@@ -1518,3 +1518,26 @@ test('tunnel and reachability buttons always release busy/disabled state on non-
   assert.match(env.nodes.get('cf-dns-result').innerHTML, /&lt;script&gt;/);
   assert.ok(notices.some(n => n.isErr && /502/.test(n.msg)));
 });
+
+test('pause Zilean background updates checkbox maps to ZILEAN_ENABLE_SCRAPING independently of ENABLE_DMM', async () => {
+  const env = form({
+    ENABLE_DMM: 'true',
+    ZILEAN_ENABLE_SCRAPING: 'false',
+    configuredKeys: ['PROVIDER_KEY'],
+  });
+  await vm.runInContext('loadSettings()', env.context);
+  assert.equal(env.nodes.get('enable-dmm').checked, true);
+  assert.equal(env.nodes.get('zilean-pause-scraping').checked, true);
+
+  await env.nodes.get('setup-form').handlers.submit({ preventDefault() {} });
+  const firstSave = env.calls.find(c => c.path === '/api/save-env').payload;
+  assert.equal(firstSave.ENABLE_DMM, 'true');
+  assert.equal(firstSave.ZILEAN_ENABLE_SCRAPING, 'false');
+
+  env.calls.length = 0;
+  env.nodes.get('zilean-pause-scraping').checked = false;
+  await env.nodes.get('setup-form').handlers.submit({ preventDefault() {} });
+  const secondSave = env.calls.find(c => c.path === '/api/save-env').payload;
+  assert.equal(secondSave.ENABLE_DMM, 'true');
+  assert.equal(secondSave.ZILEAN_ENABLE_SCRAPING, 'true');
+});

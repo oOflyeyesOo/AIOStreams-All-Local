@@ -636,6 +636,10 @@
       <div style="margin-top:16px;">
         <label class="optional-service"><input id="enable-dmm" type="checkbox" checked> Enable DMM Database (Debrid Media Manager)</label>
         <p>Calls out to community Debrid Media Manager (DMM) hashlists over the internet to periodically sync curated torrent hashes into your local Zilean container. This gives you instant (&lt;50ms) local cache hits for popular releases without scraping public trackers from scratch.</p>
+        <div style="margin-top:10px;padding-left:24px;">
+          <label class="optional-service"><input id="zilean-pause-scraping" type="checkbox"> Pause Zilean background updates; keep searches available</label>
+          <p>Pauses scheduled DMM background hashlist scraping (<code>ZILEAN_ENABLE_SCRAPING=false</code>) to save CPU and RAM while keeping AIOStreams Zilean searches (<code>ENABLE_DMM</code>) active against your local index.</p>
+        </div>
       </div>
 
       <div style="margin-top:16px;">
