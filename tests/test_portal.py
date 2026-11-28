@@ -2719,6 +2719,9 @@ class PortalTests(unittest.TestCase):
             self.assertNotIn("Zilean__Dmm__EnableScraping=${ENABLE_DMM:-${ZILEAN_ENABLE_SCRAPING:-true}}", zilean_env)
             self.assertIn("Zilean__Dmm__ScrapeSchedule=${ZILEAN_SCRAPE_SCHEDULE:-0 6 * * *}", zilean_env)
             self.assertIn("TZ=${TZ:-UTC}", zilean_env)
+            self.assertIn("DOTNET_gcServer=${ZILEAN_GC_SERVER:-0}", zilean_env)
+            self.assertIn("Zilean__Imdb__UseLucene=${ZILEAN_USE_LUCENE:-false}", zilean_env)
+            self.assertIn("Zilean__Parsing__BatchSize=${ZILEAN_BATCH_SIZE:-1000}", zilean_env)
 
         status, _, _ = self.request(
             "/api/save-env", "POST",
