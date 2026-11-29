@@ -41,25 +41,33 @@ def fixture_title(number):
     return ADJECTIVES[(number - 1) // 10] + ' ' + NOUNS[(number - 1) % 10]
 
 
-def fixture_items(title_count):
+def fixture_items(title_count, rows=1000):
     if not 1 <= title_count <= 100:
         raise ValueError('title_count must be 1..100')
+    if not 1000 <= rows <= 10000:
+        raise ValueError('ingestion rows must be 1000..10000')
     return [{'name': f"{fixture_title(1 + i % title_count).replace(' ', '.')}.{1980 + (1 + i % title_count) % 40}.1080p.WEB-DL.x264-Fixture",
-             'size': 1073741824, 'hash': format(10001 + i, '040x')} for i in range(1000)]
+             'size': 1073741824, 'hash': format(10001 + i, '040x')} for i in range(rows)]
 
 
-def run(output, repeats=2, imdb_rows=50000, title_count=1, focused=False, playback=False):
+def run(output, repeats=2, imdb_rows=50000, title_count=1, focused=False, playback=False, cpu_matrix=False):
     if not 1000 <= imdb_rows <= 500000 or not 1 <= repeats <= 3:
         raise ValueError('Fixture size/repeats out of bounds')
-    items = fixture_items(title_count)
+    if cpu_matrix and playback:
+        raise ValueError('CPU matrix is ingestion-only; do not combine with playback')
+    ingestion_rows = 10000 if cpu_matrix else 1000
+    items = fixture_items(title_count, ingestion_rows)
     project = 'aio-zilean-ingestion-' + uuid.uuid4().hex[:8]
     compose = 'compose.zilean-playback-bench.yml' if playback else 'compose.zilean-ingestion-bench.yml'
+    if cpu_matrix: compose = 'compose.zilean-cpu-bench.yml'
     base = ['docker','compose','--env-file',os.devnull,'-p',project,'-f',str(ROOT/compose)]
     env=dict(os.environ)
     report={'scope':'synthetic generic ingestion, not full DMM/IMDb or playback',
             'limitations':'Synthetic titles; not representative real-world ambiguity or full IMDb size. Shared host; memory includes fixture HTTP server and probe. Combined comparison cannot isolate GC from batch effects.',
-            'fixture_version':3,'imdb_rows':imdb_rows,'title_count':title_count,'seed_rows':1000,'ingestion_rows':1000,'runs':[]}
-    report['storage'] = 'Docker named volume; host page cache remains enabled' if playback else 'tmpfs'
+            'fixture_version':3,'imdb_rows':imdb_rows,'title_count':title_count,'seed_rows':1000,'ingestion_rows':ingestion_rows,'runs':[]}
+    report['storage'] = 'Docker named volume; host page cache remains enabled' if playback or cpu_matrix else 'tmpfs'
+    if cpu_matrix:
+        report['controlled_settings'] = {'gc_server':0,'processor_hint':2,'postgres_cpu_limit':0.5,'matching_workers':'image default (2)'}
     report['native_playback'] = playback
     if playback:
         report['scope'] = 'Synthetic generic ingestion during native AIOStreams playback, disk-backed PostgreSQL; not full DMM or remote-provider streaming'
@@ -74,9 +82,12 @@ def run(output, repeats=2, imdb_rows=50000, title_count=1, focused=False, playba
         for repeat in range(repeats):
             cases=[('baseline',1,500),('workstation',0,500),('batch1000',1,1000),('combined',0,1000)]
             if focused: cases = [cases[0], cases[-1]]
+            cases = [(name,gc,batch,0.5) for name,gc,batch in cases]
+            if cpu_matrix:
+                cases = [(f'batch{batch}-cpu{cpu}',0,batch,cpu) for cpu,batch in ((0.5,1000),(4,5000),(4,1000),(0.5,5000))]
             if repeat%2: cases.reverse()
-            for name,gc,batch in cases:
-                env.update(BENCH_GC_SERVER=str(gc),BENCH_BATCH_SIZE=str(batch))
+            for name,gc,batch,cpu in cases:
+                env.update(BENCH_GC_SERVER=str(gc),BENCH_BATCH_SIZE=str(batch),BENCH_CPU_LIMIT=str(cpu))
                 cmd(['up','-d','--no-build','--pull','never','--wait','--wait-timeout','180'],timeout=210)
                 schema=sql("SELECT column_name,data_type,udt_name,is_nullable,coalesce(column_default,'') FROM information_schema.columns WHERE table_name='Torrents' ORDER BY ordinal_position;")
                 sql(seed_sql([line.split('|') for line in schema.splitlines()]))
@@ -100,13 +111,17 @@ def run(output, repeats=2, imdb_rows=50000, title_count=1, focused=False, playba
                     media_metrics = "import urllib.request,json; print(urllib.request.urlopen('http://media-fixture:8099/metrics').read().decode())"
                     media_before = json.loads(cmd(['exec','-T','portal','python3','-c',media_metrics]))
                 before={service:cmd(['exec','-T',service,'cat','/sys/fs/cgroup/cpu.stat']) for service in ('zilean','database')}
+                cpu_max=cmd(['exec','-T','zilean','cat','/sys/fs/cgroup/cpu.max']).strip()
+                quota,period=cpu_max.split()
+                assert quota != 'max' and abs(int(quota)/int(period)-cpu)<0.001, 'CPU quota mismatch'
                 io_before={service:cmd(['exec','-T',service,'cat','/sys/fs/cgroup/io.stat']) for service in ('zilean','database')}
                 ids=cmd(['ps','-q']).splitlines()
                 images=subprocess.run(['docker','inspect','--format','{{.Name}} {{.Image}}',*ids],capture_output=True,text=True,encoding='utf-8',check=True).stdout
-                probe=subprocess.Popen(base+['exec','-T','zilean','python3','-c',PROBE],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding='utf-8',env=env)
+                probe_code = PROBE.replace('start<240', 'start<660') if cpu_matrix else PROBE
+                probe=subprocess.Popen(base+['exec','-T','zilean','python3','-c',probe_code],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding='utf-8',env=env)
                 started=time.perf_counter()
                 try:
-                    logs=cmd(['exec','-T','zilean','/app/scraper','generic-sync'],timeout=180)
+                    logs=cmd(['exec','-T','zilean','/app/scraper','generic-sync'],timeout=600 if cpu_matrix else 180)
                 finally:
                     cmd(['exec','-T','zilean','touch','/tmp/import-done'])
                 elapsed=time.perf_counter()-started
@@ -125,17 +140,17 @@ def run(output, repeats=2, imdb_rows=50000, title_count=1, focused=False, playba
                 probe = None
                 stats=json.loads(probe_out)
                 count=int(sql('SELECT count(*) FROM "Torrents";').strip())
-                matched=int(sql(f'''SELECT count(*) FROM generate_series(0,999)n JOIN "Torrents" t
+                matched=int(sql(f'''SELECT count(*) FROM generate_series(0,{ingestion_rows-1})n JOIN "Torrents" t
                     ON t."InfoHash"=lpad(to_hex(10001+n),40,'0') AND t."ImdbId"='tt'||(8000001+n%{title_count});''').strip())
                 seeds=int(sql('''SELECT count(*) FROM generate_series(1,1000)n JOIN "Torrents" t
                     ON t."InfoHash"=lpad(to_hex(n),40,'0') AND t."ImdbId"='tt9999999';''').strip())
-                assert count==2000,(count,logs[-2000:])
-                assert matched==1000,(matched,logs[-2000:])
+                assert count==1000+ingestion_rows,(count,logs[-2000:])
+                assert matched==ingestion_rows,(matched,logs[-2000:])
                 assert seeds==1000, seeds
                 assert stats['queries'] and not stats['errors'],stats
                 after={service:cmd(['exec','-T',service,'cat','/sys/fs/cgroup/cpu.stat']) for service in ('zilean','database')}
                 io_after={service:cmd(['exec','-T',service,'cat','/sys/fs/cgroup/io.stat']) for service in ('zilean','database')}
-                report['runs'].append(dict(case=name,repeat=repeat,gc=gc,batch=batch,elapsed_seconds=elapsed,total_rows=count,matched_new_rows=matched,search=stats,cpu_before=before,cpu_after=after,io_before=io_before,io_after=io_after,playback=playback_stats,images=images))
+                report['runs'].append(dict(case=name,repeat=repeat,gc=gc,batch=batch,cpu_limit=cpu,cpu_max=cpu_max,elapsed_seconds=elapsed,total_rows=count,matched_new_rows=matched,search=stats,cpu_before=before,cpu_after=after,io_before=io_before,io_after=io_after,playback=playback_stats,images=images))
                 output.write_text(json.dumps(report,indent=2))
                 print(json.dumps(report['runs'][-1]),flush=True)
                 cmd(['down','--volumes','--remove-orphans'])
@@ -165,6 +180,7 @@ if __name__=='__main__':
     p.add_argument('--title-count',type=int,default=1)
     p.add_argument('--focused',action='store_true',help='Compare baseline and combined settings only')
     p.add_argument('--disk-playback',action='store_true',help='Disposable disk-backed database with concurrent native browser playback')
+    p.add_argument('--cpu-matrix',action='store_true',help='10k releases: batches1000/5000, CPU quotas0.5/4, GC0, disk-backed PostgreSQL')
     args=p.parse_args()
     if not 1<=args.repeats<=3: p.error('repeats must be 1..3')
-    run(args.output,args.repeats,args.imdb_rows,args.title_count,args.focused,args.disk_playback)
+    run(args.output,args.repeats,args.imdb_rows,args.title_count,args.focused,args.disk_playback,args.cpu_matrix)

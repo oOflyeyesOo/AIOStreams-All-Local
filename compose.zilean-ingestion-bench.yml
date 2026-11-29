@@ -15,7 +15,7 @@ services:
       retries: 40
   zilean:
     image: ipromknight/zilean@sha256:1b828ac0604235de7adb7757d11c88c1b3bb1a6319071b0c9d99325bc0f9d477
-    cpus: 0.5
+    cpus: ${BENCH_CPU_LIMIT:-0.5}
     mem_limit: 3072m
     depends_on:
       database:

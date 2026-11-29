@@ -28,7 +28,7 @@ Require exact hash-to-IMDb matches and unchanged seed records. Keep this limited
 to ingestion; do not rerun unrelated integration suites or change live settings.
 Completed: four diverse-title cases passed exact matching, seed preservation and
 concurrent search checks. Combined GC0/batch1000 reduced mean fixture import time
-about 10% and sampled memory about 31%. Following user approval, defaults are now
+about 10% and sampled memory about 31%. Following the earlier approval, defaults became
 GC0/batch1000; explicit overrides remain respected and the CPU quota is unchanged.
 Next evidence gap: real release ambiguity, disk-backed ingestion and media playback.
 
@@ -40,6 +40,15 @@ counters. This is Docker Desktop storage, not a validation of the server's ZFS/N
 Completed: both cases passed exact ingestion/search checks and native playback
 with zero stalls/dropped frames. Import times were 26.71/23.73 seconds. See
 ZILEAN-TUNING.md for fixture scope and remaining server/high-bitrate limitations.
+
+Next focused comparison: batch1000 versus stock batch5000 with CPU quotas0.5/4,
+GC0 fixed, 10,000 incoming hashes and 250,000 IMDb entries on disposable disk-backed
+PostgreSQL. Hold processor hints and database limits constant; verify real quotas,
+exact matches and CPU-time deltas. Do not extrapolate full-import durations from
+this synthetic sample or change production defaults without reviewing results.
+Completed: all four cases passed. At 0.5 CPU, batch5000 took54.00s versus98.35s;
+at4 CPUs,19.63s versus32.13s. Stock batch5000 is the next low-load candidate;
+Approved and implemented: batch5000, GC0, CPU quota0.5; explicit overrides preserved.
 
 Baseline: a89e303. This roadmap describes acceptance work; older completed labels
 and historical performance figures do not establish that this revision passes.

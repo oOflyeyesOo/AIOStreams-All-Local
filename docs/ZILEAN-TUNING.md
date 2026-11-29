@@ -24,7 +24,7 @@ pinning or a guarantee of evenly distributed utilization. Database work runs in
 shared PostgreSQL and is outside Zilean's CPU quota. Measure both services and disk
 pressure when investigating playback stalls.
 
-Defaults are batch size 1000, workstation GC (`ZILEAN_GC_SERVER=0`), and daily
+Defaults are batch size 5000, workstation GC (`ZILEAN_GC_SERVER=0`), and daily
 04:00 UTC scraping. Existing explicit settings take precedence. To restore the
 previous tuning, set `ZILEAN_GC_SERVER=1` and `ZILEAN_BATCH_SIZE=500`. A later or
 weekly schedule changes when/how often imports run, not their instantaneous load.
@@ -118,10 +118,10 @@ sampled memory here, without a meaningful search-latency improvement. This
 comparison cannot attribute the gain to GC or batch size individually. Memory
 includes the probe and fixture server; it is sampled, not a true peak measurement.
 
-Following this comparison, the approved defaults are `ZILEAN_GC_SERVER=0` and
-`ZILEAN_BATCH_SIZE=1000`, keeping the CPU quota unchanged. Pull/recreate the stack
-to apply them; an explicit saved value of 1/500 must be changed if you want the new
-tuning. That comparison did not test a full-scale dataset, ambiguous real release
+Following this earlier comparison, the defaults were changed to `ZILEAN_GC_SERVER=0` and
+`ZILEAN_BATCH_SIZE=1000`, keeping the CPU quota unchanged. The later matrix below
+supports the current batch5000 default. That earlier comparison did not test a
+full-scale dataset, ambiguous real release
 names, disk-backed PostgreSQL or concurrent playback; the next section covers the
 bounded disk/playback follow-up.
 
@@ -155,3 +155,36 @@ establishing that server playback lag is fixed.
 The playback fixture reuses cached images built by `compose.acceptance.yml` with
 project `aio-fresh-install` (including its browser profile). The runner disables
 building/pulling during measurement and records the exact runtime image IDs.
+
+### Stock batch size versus CPU allowance — November 29
+
+Run `--cpu-matrix --imdb-rows 250000 --title-count 100 --repeats 1` to compare
+1,000/5,000-item batches at 0.5/4-CPU quotas. This fixture imports 10,000 new hashes
+so the batch sizes perform ten and two parsing batches respectively. GC0, the
+two-processor hint, default matching workers and PostgreSQL's 0.5-CPU quota are
+held constant. The database uses disposable disk volumes. CPU quotas are verified
+from the running cgroup; four CPUs is an allowance, not guaranteed utilization.
+
+| Batch | CPU limit | Import time | Average Zilean CPU | Sampled memory | Search p95 |
+| --- | --- | --- | --- | --- | --- |
+| 1,000 | 0.5 | 98.35 s | 49.4% | 349.4 MiB | 92.3 ms |
+| 5,000 | 0.5 | 54.00 s | 47.9% | 331.6 MiB | 91.3 ms |
+| 1,000 | 4 | 32.13 s | 144.8% | 345.0 MiB | 29.3 ms |
+| 5,000 | 4 | 19.63 s | 122.7% | 351.0 MiB | 30.0 ms |
+
+All four cases verified 10,000 exact new hash-to-IMDb matches, retained the 1,000
+seed records, and completed concurrent searches without errors. CPU averages are
+cgroup CPU-time deltas divided by import wall time and include helper/probe work.
+PostgreSQL averaged 12–21% CPU in the first three cases; its quota and the matching
+worker settings can limit scaling, so the four-CPU results are not maximum-throughput
+claims. A single run per case is exploratory, though the differences here are large.
+
+Following user approval, GC0/batch5000 with the existing 0.5-CPU cap is now the
+production default: 45% shorter fixture imports without raising the CPU allowance. This
+test supports the approved batch-size change. It uses 100 synthetic titles and already
+loaded IMDb metadata, excludes initial metadata downloads, does not play video,
+and cannot predict the duration of an entire real DMM import. No live data changed.
+
+Existing explicit `ZILEAN_BATCH_SIZE=1000` overrides still take precedence. Change
+that value to `5000` (or remove it to use the default) when updating/recreating the
+stack. GC remains 0 and the total CPU quota remains 0.5.

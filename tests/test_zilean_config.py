@@ -71,7 +71,7 @@ class ZileanConfigurationTests(unittest.TestCase):
                         service = json.loads(result.stdout)['services']['zilean']
                         self.assertEqual(service['environment']['Zilean__Dmm__EnableScraping'], expected)
                         self.assertEqual(service['environment']['DOTNET_gcServer'], overrides.get('ZILEAN_GC_SERVER', '0'))
-                        self.assertEqual(service['environment']['Zilean__Parsing__BatchSize'], overrides.get('ZILEAN_BATCH_SIZE', '1000'))
+                        self.assertEqual(service['environment']['Zilean__Parsing__BatchSize'], overrides.get('ZILEAN_BATCH_SIZE', '5000'))
                         self.assertEqual(float(service['cpus']), float(overrides.get('ZILEAN_CPU_LIMIT', '0.5')))
 
 

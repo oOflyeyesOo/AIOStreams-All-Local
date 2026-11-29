@@ -10,6 +10,16 @@ spec.loader.exec_module(benchmark)
 
 
 class FixtureTests(unittest.TestCase):
+    def test_cpu_matrix_fixture_exercises_both_batch_sizes(self):
+        items = fixture_items(100, 10000)
+        self.assertEqual(len({item['hash'] for item in items}), 10000)
+        self.assertEqual(len(items) // 5000, 2)
+        self.assertEqual(len(items) // 1000, 10)
+        self.assertEqual([i['name'] for i in items[:1000]], [i['name'] for i in items[5000:6000]])
+        for rows in (999, 10001):
+            with self.assertRaises(ValueError):
+                fixture_items(100, rows)
+
     def test_disk_playback_fixture_is_isolated_and_database_is_not_tmpfs(self):
         config = yaml.safe_load((Path(__file__).resolve().parents[1] / 'compose.zilean-playback-bench.yml').read_text())
         database = config['services']['database']
