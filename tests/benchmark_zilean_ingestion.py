@@ -48,17 +48,23 @@ def fixture_items(title_count):
              'size': 1073741824, 'hash': format(10001 + i, '040x')} for i in range(1000)]
 
 
-def run(output, repeats=2, imdb_rows=50000, title_count=1, focused=False):
+def run(output, repeats=2, imdb_rows=50000, title_count=1, focused=False, playback=False):
     if not 1000 <= imdb_rows <= 500000 or not 1 <= repeats <= 3:
         raise ValueError('Fixture size/repeats out of bounds')
     items = fixture_items(title_count)
     project = 'aio-zilean-ingestion-' + uuid.uuid4().hex[:8]
-    base = ['docker','compose','--env-file',os.devnull,'-p',project,'-f',str(ROOT/'compose.zilean-ingestion-bench.yml')]
+    compose = 'compose.zilean-playback-bench.yml' if playback else 'compose.zilean-ingestion-bench.yml'
+    base = ['docker','compose','--env-file',os.devnull,'-p',project,'-f',str(ROOT/compose)]
     env=dict(os.environ)
     report={'scope':'synthetic generic ingestion, not full DMM/IMDb or playback',
             'limitations':'Synthetic titles; not representative real-world ambiguity or full IMDb size. Shared host; memory includes fixture HTTP server and probe. Combined comparison cannot isolate GC from batch effects.',
             'fixture_version':3,'imdb_rows':imdb_rows,'title_count':title_count,'seed_rows':1000,'ingestion_rows':1000,'runs':[]}
+    report['storage'] = 'Docker named volume; host page cache remains enabled' if playback else 'tmpfs'
+    report['native_playback'] = playback
+    if playback:
+        report['scope'] = 'Synthetic generic ingestion during native AIOStreams playback, disk-backed PostgreSQL; not full DMM or remote-provider streaming'
     probe = None
+    player = None
     def cmd(args, data=None, timeout=150):
         r=subprocess.run(base+args,input=data,text=True,encoding='utf-8',errors='replace',capture_output=True,env=env,timeout=timeout)
         if r.returncode: raise RuntimeError((r.stderr or r.stdout)[-3000:])
@@ -71,7 +77,7 @@ def run(output, repeats=2, imdb_rows=50000, title_count=1, focused=False):
             if repeat%2: cases.reverse()
             for name,gc,batch in cases:
                 env.update(BENCH_GC_SERVER=str(gc),BENCH_BATCH_SIZE=str(batch))
-                cmd(['up','-d','--pull','never','--wait','--wait-timeout','100'],timeout=130)
+                cmd(['up','-d','--no-build','--pull','never','--wait','--wait-timeout','180'],timeout=210)
                 schema=sql("SELECT column_name,data_type,udt_name,is_nullable,coalesce(column_default,'') FROM information_schema.columns WHERE table_name='Torrents' ORDER BY ordinal_position;")
                 sql(seed_sql([line.split('|') for line in schema.splitlines()]))
                 sql(f'''INSERT INTO "ImdbFiles" ("ImdbId","Category","Title","Adult","Year")
@@ -84,7 +90,17 @@ def run(output, repeats=2, imdb_rows=50000, title_count=1, focused=False):
                 setup="import sys; from pathlib import Path; Path('/tmp/fixture.json').write_text(sys.stdin.read())"
                 cmd(['exec','-T','zilean','python3','-c',setup], json.dumps(items))
                 cmd(['exec','-d','zilean','python3','-m','http.server','8765','--bind','127.0.0.1','--directory','/tmp'])
+                if playback:
+                    cmd(['exec','-T','portal','python3','/tests/seed_install_fixture.py'])
+                    cmd(['restart','aiostreams'])
+                    cmd(['up','-d','--no-build','--no-deps','--wait','--wait-timeout','90','aiostreams'])
+                    player = subprocess.Popen(base+['run','--rm','--no-deps','browser-check'],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding='utf-8',env=env)
+                    wait_ready = "import time; from pathlib import Path; end=time.monotonic()+70\nwhile not Path('/coord/ready.json').exists() and not Path('/coord/playback.json').exists() and time.monotonic()<end: time.sleep(.2)\nassert Path('/coord/ready.json').exists(), 'Native playback did not become ready'"
+                    cmd(['exec','-T','portal','python3','-c',wait_ready],timeout=80)
+                    media_metrics = "import urllib.request,json; print(urllib.request.urlopen('http://media-fixture:8099/metrics').read().decode())"
+                    media_before = json.loads(cmd(['exec','-T','portal','python3','-c',media_metrics]))
                 before={service:cmd(['exec','-T',service,'cat','/sys/fs/cgroup/cpu.stat']) for service in ('zilean','database')}
+                io_before={service:cmd(['exec','-T',service,'cat','/sys/fs/cgroup/io.stat']) for service in ('zilean','database')}
                 ids=cmd(['ps','-q']).splitlines()
                 images=subprocess.run(['docker','inspect','--format','{{.Name}} {{.Image}}',*ids],capture_output=True,text=True,encoding='utf-8',check=True).stdout
                 probe=subprocess.Popen(base+['exec','-T','zilean','python3','-c',PROBE],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding='utf-8',env=env)
@@ -94,6 +110,16 @@ def run(output, repeats=2, imdb_rows=50000, title_count=1, focused=False):
                 finally:
                     cmd(['exec','-T','zilean','touch','/tmp/import-done'])
                 elapsed=time.perf_counter()-started
+                playback_stats = None
+                if playback:
+                    cmd(['exec','-T','portal','python3','-c',"from pathlib import Path; Path('/coord/done.json').write_text('{}')"])
+                    player_out, player_err = player.communicate(timeout=30)
+                    playback_stats = json.loads(cmd(['exec','-T','portal','cat','/coord/playback.json']))
+                    media_after = json.loads(cmd(['exec','-T','portal','python3','-c',media_metrics]))
+                    playback_stats['bytes_served_during_import'] = media_after['sent_bytes'] - media_before['sent_bytes']
+                    assert player.returncode == 0 and playback_stats['passed'], playback_stats
+                    assert playback_stats['bytes_served_during_import'] > 524288, 'Insufficient ongoing media delivery'
+                    player = None
                 probe_out,probe_err=probe.communicate(timeout=20)
                 if probe.returncode: raise RuntimeError(probe_err)
                 probe = None
@@ -108,7 +134,8 @@ def run(output, repeats=2, imdb_rows=50000, title_count=1, focused=False):
                 assert seeds==1000, seeds
                 assert stats['queries'] and not stats['errors'],stats
                 after={service:cmd(['exec','-T',service,'cat','/sys/fs/cgroup/cpu.stat']) for service in ('zilean','database')}
-                report['runs'].append(dict(case=name,repeat=repeat,gc=gc,batch=batch,elapsed_seconds=elapsed,total_rows=count,matched_new_rows=matched,search=stats,cpu_before=before,cpu_after=after,images=images))
+                io_after={service:cmd(['exec','-T',service,'cat','/sys/fs/cgroup/io.stat']) for service in ('zilean','database')}
+                report['runs'].append(dict(case=name,repeat=repeat,gc=gc,batch=batch,elapsed_seconds=elapsed,total_rows=count,matched_new_rows=matched,search=stats,cpu_before=before,cpu_after=after,io_before=io_before,io_after=io_after,playback=playback_stats,images=images))
                 output.write_text(json.dumps(report,indent=2))
                 print(json.dumps(report['runs'][-1]),flush=True)
                 cmd(['down','--volumes','--remove-orphans'])
@@ -116,6 +143,9 @@ def run(output, repeats=2, imdb_rows=50000, title_count=1, focused=False):
         report['failure'] = type(error).__name__
         raise
     finally:
+        if player is not None:
+            player.kill()
+            player.communicate(timeout=10)
         if probe is not None:
             probe.kill()
             probe.communicate(timeout=10)
@@ -134,6 +164,7 @@ if __name__=='__main__':
     p.add_argument('--imdb-rows',type=int,default=50000)
     p.add_argument('--title-count',type=int,default=1)
     p.add_argument('--focused',action='store_true',help='Compare baseline and combined settings only')
+    p.add_argument('--disk-playback',action='store_true',help='Disposable disk-backed database with concurrent native browser playback')
     args=p.parse_args()
     if not 1<=args.repeats<=3: p.error('repeats must be 1..3')
-    run(args.output,args.repeats,args.imdb_rows,args.title_count,args.focused)
+    run(args.output,args.repeats,args.imdb_rows,args.title_count,args.focused,args.disk_playback)

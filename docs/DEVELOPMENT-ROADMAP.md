@@ -32,6 +32,15 @@ about 10% and sampled memory about 31%. Following user approval, defaults are no
 GC0/batch1000; explicit overrides remain respected and the CPU quota is unchanged.
 Next evidence gap: real release ambiguity, disk-backed ingestion and media playback.
 
+November 29 focused test: disposable named-volume PostgreSQL and rate-limited
+180-second generated video, played in the native AIOStreams UI before starting
+the import. Compare baseline/combined settings with exact ingestion assertions,
+ongoing media delivery, playback progress/stalls/dropped frames, and database I/O
+counters. This is Docker Desktop storage, not a validation of the server's ZFS/NVMe.
+Completed: both cases passed exact ingestion/search checks and native playback
+with zero stalls/dropped frames. Import times were 26.71/23.73 seconds. See
+ZILEAN-TUNING.md for fixture scope and remaining server/high-bitrate limitations.
+
 Baseline: a89e303. This roadmap describes acceptance work; older completed labels
 and historical performance figures do not establish that this revision passes.
 

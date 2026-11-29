@@ -1,0 +1,186 @@
+# Disposable disk-backed ingestion and native playback fixture. No live mounts or ports.
+services:
+  database:
+    image: postgres@sha256:f4610795587492cd4fb887c2dc3de301b813278bb6f616992061141b5f15ac36
+    environment:
+      POSTGRES_PASSWORD: synthetic-benchmark-only
+      POSTGRES_DB: zilean
+    cpus: 0.5
+    mem_limit: 512m
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U postgres -d zilean
+      interval: 1s
+      timeout: 2s
+      retries: 40
+    volumes:
+    - disk-postgres:/var/lib/postgresql/data
+  zilean:
+    image: ipromknight/zilean@sha256:1b828ac0604235de7adb7757d11c88c1b3bb1a6319071b0c9d99325bc0f9d477
+    cpus: 0.5
+    mem_limit: 3072m
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      DOTNET_PROCESSOR_COUNT: '2'
+      DOTNET_gcServer: ${BENCH_GC_SERVER:-1}
+      Zilean__Database__ConnectionString: Host=database;Database=zilean;Username=postgres;Password=synthetic-benchmark-only
+      Zilean__Dmm__EnableScraping: 'false'
+      Zilean__Dmm__EnableEndpoint: 'true'
+      Zilean__Ingestion__EnableScraping: 'false'
+      Zilean__Parsing__BatchSize: ${BENCH_BATCH_SIZE:-500}
+      Zilean__Imdb__UseLucene: 'false'
+      Zilean__Ingestion__GenericInstances__0__Url: http://127.0.0.1:8765
+      Zilean__Ingestion__GenericInstances__0__EndpointType: Generic
+      Zilean__Ingestion__GenericInstances__0__EndpointSuffix: /fixture.json
+    tmpfs:
+    - /app/data
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - curl -fsS 'http://localhost:8181/dmm/filtered?query=benchmark' >/dev/null
+      interval: 2s
+      timeout: 5s
+      retries: 45
+  portal:
+    environment:
+      ADDON_PASSWORD: package-test-only-password
+      PORTAL_AUTH_REQUIRED: 'true'
+      BASE_URL: http://127.0.0.1:3001
+      AIOSTREAMS_URL: http://aiostreams:3000
+      AIO_PROJECT_NAME: aio-fresh-install
+      AIO_FRESH_INSTALL_TEST: 'true'
+      AIO_FRESH_INSTALL_TEST_PROJECT: aio-fresh-install
+      JELLYFIN_ENABLED: 'true'
+      JELLYFIN_PIN_SIGN_IN: 'true'
+      PYTHONDONTWRITEBYTECODE: '1'
+    volumes:
+    - portal-fixture:/app
+    - aiostreams-fixture:/app/data/aiostreams
+    - ./tests:/tests:ro
+    - playback-coord:/coord
+    healthcheck:
+      test:
+      - CMD
+      - python3
+      - -c
+      - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8088/healthz',timeout=3)
+      interval: 3s
+      timeout: 5s
+      retries: 20
+    image: aio-fresh-install-portal:latest
+  aiostreams:
+    entrypoint:
+    - /bin/sh
+    - /entrypoint.sh
+    environment:
+      PORT: '3000'
+      BASE_URL: http://127.0.0.1:3001
+      SECRET_KEY: '1111111111111111111111111111111111111111111111111111111111111111'
+      ADDON_PASSWORD: package-test-only-password
+      CONFIG_ACCESS_KEY: package-test-only-password
+      AIOSTREAMS_AUTH: admin:package-test-only-password
+      AIOSTREAMS_AUTH_PERMISSIONS: admin=admin
+      AIOSTREAMS_AUTH_REQUIRED: 'true'
+      ALLOW_PRIVATE_URLS: 'true'
+      DATABASE_URI: sqlite:///data/db.sqlite
+      REDIS_URI: redis://redis:6379/6
+      REDIS_URL: redis://redis:6379/6
+      JELLYFIN_ENABLED: 'true'
+      JELLYFIN_PIN_SIGN_IN: 'true'
+      JELLYFIN_LOGIN_RATE_LIMIT_MAX_REQUESTS: '50'
+      TEMPLATE_URLS: '[]'
+      WHITELISTED_REGEX_PATTERNS_URLS: '[]'
+      WHITELISTED_SEL_URLS: '[]'
+      REMUXDB_ENABLED: 'false'
+      MEDIA_INFO_PROBE: 'false'
+      AIO_PRECACHE_NEXT_EPISODE: 'false'
+      FETCH_TRAKT_ALIASES: 'false'
+      CACHE_WARMUP_ON_STARTUP: 'false'
+      NODE_OPTIONS: --max-old-space-size=384
+    volumes:
+    - aiostreams-fixture:/data
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD
+      - /nodejs/bin/node
+      - /app/scripts/healthcheck.js
+      interval: 5s
+      timeout: 8s
+      retries: 30
+      start_period: 20s
+    image: aio-fresh-install-aiostreams:latest
+  media-fixture:
+    environment:
+      AIO_FRESH_INSTALL_TEST: 'true'
+    healthcheck:
+      test:
+      - CMD
+      - python3
+      - -c
+      - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8099/health')
+      interval: 3s
+      timeout: 3s
+      retries: 90
+    image: aio-fresh-install-media-fixture:latest
+    volumes:
+    - disk-media:/media
+    - ./tests:/tests:ro
+    cpus: 2
+    command:
+    - sh
+    - -ec
+    - ffmpeg -y -hide_banner -loglevel error -f lavfi -i testsrc2=size=640x360:rate=24
+      -f lavfi -i sine=frequency=440:sample_rate=44100 -t 180 -c:v libvpx -deadline
+      realtime -cpu-used 8 -threads 2 -b:v 1000k -c:a libvorbis /media/fixture.webm
+      && python3 /tests/disk_playback_media.py
+  browser-check:
+    profiles:
+    - browser
+    init: true
+    shm_size: 512m
+    environment:
+      AIO_FRESH_INSTALL_TEST: 'true'
+    volumes:
+    - aiostreams-fixture:/fixture:ro
+    - playback-coord:/coord
+    - ./tests/ingestion-playback.cjs:/runner/ingestion-playback.cjs:ro
+    depends_on:
+      media-fixture:
+        condition: service_healthy
+      aiostreams:
+        condition: service_healthy
+    image: aio-fresh-install-browser-check:latest
+    command:
+    - node
+    - /runner/ingestion-playback.cjs
+  redis:
+    image: redis:7-alpine
+    command:
+    - redis-server
+    - --save
+    - ''
+    - --appendonly
+    - 'no'
+    healthcheck:
+      test:
+      - CMD
+      - redis-cli
+      - ping
+      interval: 3s
+      timeout: 3s
+      retries: 10
+networks:
+  default:
+    internal: true
+volumes:
+  disk-postgres: {}
+  disk-media: {}
+  portal-fixture: {}
+  aiostreams-fixture: {}
+  playback-coord: {}

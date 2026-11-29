@@ -121,5 +121,37 @@ includes the probe and fixture server; it is sampled, not a true peak measuremen
 Following this comparison, the approved defaults are `ZILEAN_GC_SERVER=0` and
 `ZILEAN_BATCH_SIZE=1000`, keeping the CPU quota unchanged. Pull/recreate the stack
 to apply them; an explicit saved value of 1/500 must be changed if you want the new
-tuning. A full-scale dataset, ambiguous real release names, disk-backed
-PostgreSQL (this fixture uses tmpfs), and concurrent media playback remain untested.
+tuning. That comparison did not test a full-scale dataset, ambiguous real release
+names, disk-backed PostgreSQL or concurrent playback; the next section covers the
+bounded disk/playback follow-up.
+
+### Disk-backed ingestion during native playback — November 29
+
+The follow-up uses `--disk-playback --focused --imdb-rows 250000 --title-count 100
+--repeats 1`. PostgreSQL and a 180-second generated video use disposable Docker
+named volumes rather than tmpfs. Chromium signs into the native AIOStreams player
+and decodes frames before the importer starts. A rate-limited fixture server keeps
+delivering video bytes throughout ingestion; the test verifies ongoing delivery.
+
+| Settings | Import | Search p95 | Sampled Zilean memory | Playback observed | Stalls / dropped frames |
+| --- | --- | --- | --- | --- | --- |
+| GC1 / batch500 | 26.71 s | 99.41 ms | 439.4 MiB | 28.46 s, 682 frames | 0 / 0 |
+| GC0 / batch1000 | 23.73 s | 97.32 ms | 294.0 MiB | 25.46 s, 610 frames | 0 / 0 |
+
+Both cases imported all 1,000 new hashes with their expected IMDb IDs and retained
+all 1,000 seed records. Playback advanced at real time with no media errors,
+pauses, loops or low-ready-state samples. First decode took 737/718 ms; the server
+delivered 4,481,024/4,005,888 bytes during the respective import windows. PostgreSQL
+cgroup I/O counters confirmed disk writes during ingestion. Test resources were removed.
+
+This is one pair of runs, a synthetic 360p ~1 Mbps VP8 stream, warm host page cache,
+and Docker Desktop's Linux storage. It does not reproduce the server's NVMe/ZFS,
+high-bitrate 4K, external provider delivery, full DMM imports, or sustained hours of
+indexing. The fixture resolves through AIOStreams but media delivery is direct
+from the local fixture, not through the built-in streaming proxy. No server settings
+or live data were changed. These results support the existing defaults without
+establishing that server playback lag is fixed.
+
+The playback fixture reuses cached images built by `compose.acceptance.yml` with
+project `aio-fresh-install` (including its browser profile). The runner disables
+building/pulling during measurement and records the exact runtime image IDs.

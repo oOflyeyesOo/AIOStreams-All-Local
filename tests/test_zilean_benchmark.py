@@ -1,6 +1,7 @@
 import importlib.util
 from pathlib import Path
 import unittest
+import yaml
 from benchmark_zilean_ingestion import fixture_items, fixture_title
 
 spec = importlib.util.spec_from_file_location("benchmark_zilean", Path(__file__).with_name("benchmark_zilean.py"))
@@ -9,6 +10,19 @@ spec.loader.exec_module(benchmark)
 
 
 class FixtureTests(unittest.TestCase):
+    def test_disk_playback_fixture_is_isolated_and_database_is_not_tmpfs(self):
+        config = yaml.safe_load((Path(__file__).resolve().parents[1] / 'compose.zilean-playback-bench.yml').read_text())
+        database = config['services']['database']
+        self.assertNotIn('tmpfs', database)
+        self.assertIn('disk-postgres:/var/lib/postgresql/data', database['volumes'])
+        self.assertTrue(config['networks']['default']['internal'])
+        for service in config['services'].values():
+            self.assertFalse(service.get('ports'))
+            self.assertFalse(service.get('privileged'))
+            for mount in service.get('volumes', []):
+                self.assertNotIn('docker.sock', mount)
+        self.assertTrue(all(not options.get('external') for options in config['volumes'].values()))
+
     def test_diverse_ingestion_fixture_is_repeatable_and_balanced(self):
         items = fixture_items(100)
         self.assertEqual(items, fixture_items(100))
