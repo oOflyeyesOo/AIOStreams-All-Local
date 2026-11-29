@@ -2698,7 +2698,7 @@ button:hover {{ background: #0369a1; }}
                 allowed = {
                     "BASE_URL", "AIOMETADATA_HOST", "AIOMETADATA_TEMPLATE", "COMPOSE_PROFILES",
                     "ENABLE_ANIME_SOURCES", "STREAMING_MODE", "BACKUP_SCHEDULE",
-                    "ENABLE_TORRENTIO", "TORRENTIO_URL", "ENABLE_DMM", "ENABLE_REMUXDB",
+                    "ENABLE_TORRENTIO", "TORRENTIO_URL", "ENABLE_DMM", "ZILEAN_ENABLE_SCRAPING", "ENABLE_REMUXDB",
                     "JELLYFIN_ENABLED", "AIO_PRECACHE_NEXT_EPISODE",
                     "DISCORD_WEBHOOK_URL",
                     "TMDB_API_KEY", "TVDB_API_KEY", "FANART_API_KEY", "MDBLIST_API_KEY", "GEMINI_API_KEY", "RPDB_API_KEY",
@@ -2737,6 +2737,12 @@ button:hover {{ background: #0369a1; }}
                     raise ValueError('Invalid optional-source state')
                 if updates.get('AIO_PRECACHE_NEXT_EPISODE', 'false').lower() not in ('true', 'false', '1', '0'):
                     raise ValueError('Invalid precache state')
+                for key in ('ENABLE_DMM', 'ZILEAN_ENABLE_SCRAPING'):
+                    if key in updates:
+                        value = updates[key].strip().lower()
+                        if value not in ('true', 'false', '1', '0'):
+                            raise ValueError('Invalid Zilean state')
+                        updates[key] = 'true' if value in ('true', '1') else 'false'
                 save_env_updates(updates)
                 self.json_response({"success": True, "updated": sorted(updates)})
             except (json.JSONDecodeError, TypeError, OSError, ValueError):
@@ -2966,6 +2972,7 @@ button:hover {{ background: #0369a1; }}
                 "ENABLE_TORRENTIO": env_vars.get("ENABLE_TORRENTIO", "true"),
                 "TORRENTIO_URL": env_vars.get("TORRENTIO_URL", ""),
                 "ENABLE_DMM": env_vars.get("ENABLE_DMM", "true"),
+                "ZILEAN_ENABLE_SCRAPING": 'false' if str(env_vars.get('ZILEAN_ENABLE_SCRAPING') or env_vars.get('ENABLE_DMM') or 'true').lower() in ('false', '0') else 'true',
                 "ENABLE_REMUXDB": env_vars.get("ENABLE_REMUXDB", "true"),
                 "JELLYFIN_ENABLED": env_vars.get("JELLYFIN_ENABLED", "true"),
                 "AIO_PRECACHE_NEXT_EPISODE": env_vars.get("AIO_PRECACHE_NEXT_EPISODE") or os.environ.get("AIO_PRECACHE_NEXT_EPISODE") or "false",
@@ -3375,9 +3382,12 @@ button:hover {{ background: #0369a1; }}
                     if norm not in normalized:
                         normalized.append(norm)
                 keys_to_update["COMPOSE_PROFILES"] = ",".join(normalized)
-            for bkey in ('ENABLE_TORRENTIO', 'ENABLE_DMM', 'ENABLE_REMUXDB', 'JELLYFIN_ENABLED', 'AIO_PRECACHE_NEXT_EPISODE'):
+            for bkey in ('ENABLE_TORRENTIO', 'ENABLE_DMM', 'ZILEAN_ENABLE_SCRAPING', 'ENABLE_REMUXDB', 'JELLYFIN_ENABLED', 'AIO_PRECACHE_NEXT_EPISODE'):
                 if bkey in keys_to_update and keys_to_update[bkey].lower() not in ('true', 'false', '1', '0'):
                     raise ValueError(f'{bkey} must be true or false')
+            for key in ('ENABLE_DMM', 'ZILEAN_ENABLE_SCRAPING'):
+                if key in keys_to_update:
+                    keys_to_update[key] = 'true' if keys_to_update[key].lower() in ('true', '1') else 'false'
             port_keys = ('PORT_PORTAL', 'PORT_AIOSTREAMS', 'PORT_AIOMETADATA', 'PORT_SUBSENSE', 'USENET_PORT')
             for pkey in port_keys:
                 if pkey in keys_to_update and keys_to_update[pkey]:

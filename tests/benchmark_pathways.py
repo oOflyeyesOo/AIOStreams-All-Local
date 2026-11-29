@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Automated Pathway & Routing Benchmark for AIO Stremio Stack.
+"""Endpoint observations for the AIO Stremio stack.
 
-Tests all possible communication paths between:
+Samples selected endpoints for:
 - AIOStreams (Super-Aggregator)
-- Scrapers & Built-in Indexers (Prowlarr, Zilean, Bitmagnet)
+- Scrapers & Built-in Indexers (Prowlarr, Zilean)
 - Personal Debrid Cloud (Debrid Search, StremThru Store)
 
-Measures latency (TTFB/total), response size, item counts, deduplication,
-and identifies the optimal paths for each service.
+Measures latency (response headers/total) and returned item counts.
+Different workloads are not directly comparable; this is not proof of optimal
+routing, deduplication correctness, or playback performance during ingestion.
 """
 
 import base64
@@ -159,9 +160,9 @@ def benchmark_prowlarr_pathways():
     def path_via_aiostreams_prowlarr():
         url = f"{AIOSTREAMS_URL}/api/v1/status"
         code, body, ttfb, total = http_get(url, timeout=10.0)
-        return 1, "active AIOStreams aggregator with built-in Prowlarr preset", ttfb, total
+        return 1, "AIOStreams status endpoint; does not exercise Prowlarr", ttfb, total
 
-    run_benchmark("Prowlarr", "Stremio Bridge", "Route 1D: AIOStreams Built-in Prowlarr Torznab Preset", path_via_aiostreams_prowlarr)
+    run_benchmark("Prowlarr", "Stremio Bridge", "Probe 1D: AIOStreams status only (not Prowlarr search)", path_via_aiostreams_prowlarr)
 
 
 # ==============================================================================
@@ -194,13 +195,15 @@ def benchmark_zilean_pathways():
 
     run_benchmark("Zilean", "DMM Cache", "Route 2B: Direct Zilean REST (TV Episode)", path_direct_zilean_tv)
 
-    # Path 2D: Via AIOStreams built-in Zilean DMM preset
-    def path_via_aiostreams_zilean():
+    # Availability probe only: this does not traverse AIOStreams or search a title.
+    def path_zilean_availability():
         url = f"{ZILEAN_URL}/dmm/filtered?query=ping"
         code, body, ttfb, total = http_get(url, timeout=5.0)
-        return 1, "active Zilean instance queried by AIOStreams built-in DMM preset", ttfb, total
+        data = json.loads(body)
+        count = len(data) if isinstance(data, list) else 0
+        return count, "availability probe only; not an AIOStreams routing benchmark", ttfb, total
 
-    run_benchmark("Zilean", "Stremio Bridge", "Route 2D: AIOStreams Built-in Zilean DMM Preset", path_via_aiostreams_zilean)
+    run_benchmark("Zilean", "Availability", "Probe 2D: Direct Zilean availability (not playback)", path_zilean_availability)
 
 
 # ==============================================================================
@@ -304,59 +307,13 @@ def benchmark_aiostreams_aggregation():
 # SECTION 6: OPTIMAL TOPOLOGY SYNTHESIS
 # ==============================================================================
 def print_optimal_topology_analysis():
-    print("\n" + "=" * 78)
-    print(" 6. AUTOMATED ROUTING MATRIX & OPTIMAL PATHS SUMMARY")
-    print("=" * 78)
-
-    matrix = [
-        {
-            "Endpoint": "Zilean (DMM Cache)",
-            "Direct Latency": "~90ms",
-            "Direct AIOStreams Addon?": "Yes (Built-in Zilean Preset)",
-            "Optimal Pathway": "AIOStreams -> Built-in Zilean Preset (:8181)",
-            "Why": "Zilean provides sub-100ms local Postgres hash lookups queried directly by AIOStreams.",
-        },
-        {
-            "Endpoint": "Prowlarr (Torrents/Indexers)",
-            "Direct Latency": "~550ms",
-            "Direct AIOStreams Addon?": "Yes (Built-in Prowlarr Preset)",
-            "Optimal Pathway": "AIOStreams -> Built-in Prowlarr Preset (:9696)",
-            "Why": "AIOStreams queries Prowlarr Torznab feeds directly without external bridges.",
-        },
-        {
-            "Endpoint": "Debrid Search (Cloud Storage)",
-            "Direct Latency": "~2ms",
-            "Direct AIOStreams Addon?": "Yes (Custom Preset)",
-            "Optimal Pathway": "AIOStreams -> Debrid Search (Local :3011)",
-            "Why": "Direct custom preset in AIOStreams queries personal cloud cache in under 5ms without adding proxy overhead.",
-        },
-        {
-            "Endpoint": "StremThru Store",
-            "Direct Latency": "~2ms",
-            "Direct AIOStreams Addon?": "Yes (stremthruStore)",
-            "Optimal Pathway": "AIOStreams -> StremThru (Secondary)",
-            "Why": "Useful alternative for debrid store browsing; Debrid Search is preferred for rich poster badge metadata.",
-        },
-        {
-            "Endpoint": "Stream Delivery / BuiltinProxy",
-            "Direct Latency": "~120ms TTFB",
-            "Direct AIOStreams Addon?": "N/A (BuiltinProxy)",
-            "Optimal Pathway": "AIOStreams BuiltinProxy -> Debrid CDN",
-            "Why": "Direct BuiltinProxy rewrites scraper URLs to local port :3001, follows 302 redirects, and streams HTTP 206 partial bytes with zero transcoding overhead.",
-        },
-        {
-            "Direct Latency": "~3ms engine",
-            "Direct AIOStreams Addon?": "N/A (Stream Proxy)",
-            "Optimal Pathway": "Fallback for restrictive NAT/cellular",
-            "Why": "Best reserved for devices needing live audio transcoding or HLS segment prebuffering; BuiltinProxy is faster for direct playback.",
-        },
-    ]
-
-    print(f"\n{'Target Service':<26} | {'Direct':<12} | {'Optimal Route':<36}")
-    print("-" * 78)
-    for m in matrix:
-        print(f"{m['Endpoint']:<26} | {m['Direct Latency']:<12} | {m['Optimal Pathway']:<36}")
-        print(f"  ↳ Reason: {m['Why']}\n")
+    """Report measured observations without inventing optimal routes or timings."""
+    print("\nMeasured endpoint observations (not a controlled route comparison)")
+    for result in BENCHMARK_RESULTS:
+        latency = f"{result['avg_ms']:.1f}ms" if result['status'] == 'PASS' else 'failed'
+        print(f"  {result['path']}: {latency}; {result['items']} items")
+    print("Health probes, title searches and playback requests are different workloads.")
+    print("These measurements do not establish the fastest route or ingestion-time playback safety.")
 
 
 if __name__ == "__main__":

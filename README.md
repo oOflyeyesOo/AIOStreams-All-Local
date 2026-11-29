@@ -29,6 +29,9 @@ docker compose --profile scrapers up -d
 
 Then open `http://localhost:8088`.
 
+If background indexing affects playback, see [Zilean tuning](docs/ZILEAN-TUNING.md)
+for pausing automatic updates while keeping existing results searchable.
+
 ### Option B: Docker Management App (Portainer / Dockge)
 
 Import **`compose.manager.yml`** as a new stack. Set environment variables in the app's UI, then deploy. See [COMPOSE.md](COMPOSE.md) for variable reference and [DEPLOYMENT.md](DEPLOYMENT.md) for a full walkthrough.

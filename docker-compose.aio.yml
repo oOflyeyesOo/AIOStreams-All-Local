@@ -26,6 +26,15 @@ services:
     environment:
       # Empty overrides preserve the appliance's saved settings and inner defaults.
       - AIO_PRECACHE_NEXT_EPISODE=${AIO_PRECACHE_NEXT_EPISODE:-}
+      - ENABLE_DMM=${ENABLE_DMM:-}
+      - ZILEAN_ENABLE_SCRAPING=${ZILEAN_ENABLE_SCRAPING:-}
+      - ZILEAN_SCRAPE_SCHEDULE=${ZILEAN_SCRAPE_SCHEDULE:-}
+      - ZILEAN_CPU_LIMIT=${ZILEAN_CPU_LIMIT:-}
+      - ZILEAN_CPU_SHARES=${ZILEAN_CPU_SHARES:-}
+      - ZILEAN_MEM_LIMIT=${ZILEAN_MEM_LIMIT:-}
+      - ZILEAN_THREADS=${ZILEAN_THREADS:-}
+      - ZILEAN_BATCH_SIZE=${ZILEAN_BATCH_SIZE:-}
+      - ZILEAN_GC_SERVER=${ZILEAN_GC_SERVER:-}
       - SUBSENSE_WARP_ENABLED=${SUBSENSE_WARP_ENABLED:-false}
       # The outer port mappings above control host access to the nested services.
       - INTERNAL_BIND_IP=0.0.0.0

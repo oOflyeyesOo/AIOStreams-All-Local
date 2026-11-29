@@ -1,5 +1,27 @@
 # Polish roadmap — November 22, 2026
 
+## Playback-safe Zilean maintenance — November 28, 2026
+
+1. Separate explicit background-scraping control from the search-provider toggle,
+   preserving legacy behavior when the new control is unset. Forward tuning
+   overrides into the appliance without overwriting its saved settings with defaults.
+2. Validate source/manager/appliance configuration and scrape/search combinations.
+   Keep current GC, batch-size and scheduling defaults until measured.
+3. Build a disposable, credential-free benchmark with pinned images and synthetic
+   data. Separate idle search from ingestion; measure correctness, latency,
+   resource use and throttling. Never import into the existing installation.
+4. Compare one setting at a time, including GC mode and batch size. Verify the
+   installed image implementation before relying on upstream-main behavior.
+5. Follow with representative ingestion plus playback-stall measurements on healthy
+   storage. Synthetic or idle-query results cannot establish server playback safety.
+6. Consider upstream reuse of IMDb matching data across batches only after confirming
+   repeated rebuilding in the deployed version and testing memory/correctness effects.
+
+Status: independent pause controls, compatibility tests, and isolated query/import
+comparisons completed. See [measured results and limitations](ZILEAN-TUNING.md).
+Representative ingestion with concurrent video playback remains pending. No new
+tuning defaults or production performance claims approved by this roadmap.
+
 Baseline: a89e303. This roadmap describes acceptance work; older completed labels
 and historical performance figures do not establish that this revision passes.
 

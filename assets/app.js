@@ -564,7 +564,9 @@ async function loadSettings(options) {
   const torrentioUrlInput = document.getElementById('torrentio-url');
   if (torrentioUrlInput) torrentioUrlInput.value = env.TORRENTIO_URL || '';
   const dmmToggle = document.getElementById('enable-dmm');
-  if (dmmToggle) dmmToggle.checked = env.ENABLE_DMM !== 'false';
+  if (dmmToggle) dmmToggle.checked = !['false', '0'].includes(String(env.ENABLE_DMM ?? 'true').toLowerCase());
+  const zileanPauseToggle = document.getElementById('zilean-pause-scraping');
+  if (zileanPauseToggle) zileanPauseToggle.checked = ['false', '0'].includes(String(env.ZILEAN_ENABLE_SCRAPING || env.ENABLE_DMM || 'true').toLowerCase());
   const remuxdbToggle = document.getElementById('enable-remuxdb');
   if (remuxdbToggle) remuxdbToggle.checked = env.ENABLE_REMUXDB !== 'false';
   const precacheToggle = document.getElementById('aio-precache-next-episode');
@@ -1477,6 +1479,7 @@ document.getElementById('setup-form').addEventListener('submit',async event=>{
     ENABLE_TORRENTIO: document.getElementById('enable-torrentio')?.checked ? 'true' : 'false',
     TORRENTIO_URL: document.getElementById('torrentio-url')?.value.trim() || '',
     ENABLE_DMM: document.getElementById('enable-dmm')?.checked ? 'true' : 'false',
+    ZILEAN_ENABLE_SCRAPING: document.getElementById('zilean-pause-scraping')?.checked ? 'false' : 'true',
     ENABLE_REMUXDB: document.getElementById('enable-remuxdb')?.checked ? 'true' : 'false',
     AIO_PRECACHE_NEXT_EPISODE: document.getElementById('aio-precache-next-episode')?.checked ? 'true' : 'false',
     JELLYFIN_ENABLED: document.getElementById('jellyfin-enabled')?.checked ? 'true' : 'false',

@@ -902,3 +902,17 @@ class BootstrapTests(unittest.TestCase):
             config = bootstrap.build_default_config(probe_services=False, base_config=base)
         self.assertTrue(config["proxy"]["enabled"])
         self.assertEqual(config["proxy"]["url"], "https://media.example.dev")
+
+    def test_zilean_preset_uses_enable_dmm_independently_of_zilean_enable_scraping(self):
+        with patch.object(bootstrap, "PREMIUMIZE_API_KEY", "fixture-key"), \
+             patch.dict(os.environ, {"ENABLE_DMM": "true", "ZILEAN_ENABLE_SCRAPING": "false"}):
+            config = bootstrap.build_default_config(probe_services=False)
+        zilean = [p for p in config["presets"] if p["type"] == "zilean"]
+        self.assertEqual(len(zilean), 1)
+        self.assertTrue(zilean[0]["enabled"])
+
+        with patch.object(bootstrap, "PREMIUMIZE_API_KEY", "fixture-key"), \
+             patch.dict(os.environ, {"ENABLE_DMM": "false", "ZILEAN_ENABLE_SCRAPING": "true"}):
+            config_disabled = bootstrap.build_default_config(probe_services=False)
+        zilean_disabled = [p for p in config_disabled["presets"] if p["type"] == "zilean"]
+        self.assertEqual(zilean_disabled, [])

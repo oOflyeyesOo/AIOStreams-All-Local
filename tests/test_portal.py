@@ -2726,5 +2726,36 @@ class PortalTests(unittest.TestCase):
             self.assertNotIn(leak.encode(), body)
 
 
+    def test_zilean_pause_saved_and_imported_independently(self):
+        for path, value, expected in (('/api/save-env', '0', 'false'), ('/api/config-import', '1', 'true')):
+            values = {'ENABLE_DMM': '1', 'ZILEAN_ENABLE_SCRAPING': value}
+            payload = values if path == '/api/save-env' else {'format': 'aio-local-config-v1', 'values': values}
+            status, _, _ = self.request(path, 'POST', payload, auth=True)
+            self.assertEqual(status, 200)
+            status, body, _ = self.request('/api/env', auth=True)
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body)['ENABLE_DMM'], 'true')
+            self.assertEqual(json.loads(body)['ZILEAN_ENABLE_SCRAPING'], expected)
+            values['ZILEAN_ENABLE_SCRAPING'] = 'invalid'
+            status, _, _ = self.request(path, 'POST', payload, auth=True)
+            self.assertEqual(status, 400)
+            values.update(ENABLE_DMM='0', ZILEAN_ENABLE_SCRAPING='1')
+            self.assertEqual(self.request(path, 'POST', payload, auth=True)[0], 200)
+            status, body, _ = self.request('/api/env', auth=True)
+            self.assertEqual(json.loads(body)['ENABLE_DMM'], 'false')
+            self.assertEqual(json.loads(body)['ZILEAN_ENABLE_SCRAPING'], 'true')
+
+    def test_zilean_pause_legacy_fallback_and_explicit_override(self):
+        for saved, expected in (({}, 'true'), ({'ENABLE_DMM': 'false'}, 'false'),
+                                ({'ENABLE_DMM': 'false', 'ZILEAN_ENABLE_SCRAPING': ''}, 'false'),
+                                ({'ENABLE_DMM': 'true', 'ZILEAN_ENABLE_SCRAPING': '0'}, 'false'),
+                                ({'ENABLE_DMM': 'false', 'ZILEAN_ENABLE_SCRAPING': '1'}, 'true')):
+            with self.subTest(saved=saved):
+                Path(portal.ENV_PATH).write_text(''.join(f'{key}={value}\n' for key, value in saved.items()), encoding='utf-8')
+                status, body, _ = self.request('/api/env', auth=True)
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(body)['ZILEAN_ENABLE_SCRAPING'], expected)
+
+
 if __name__ == "__main__":
     unittest.main()

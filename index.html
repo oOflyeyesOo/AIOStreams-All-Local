@@ -634,8 +634,12 @@
       </div>
 
       <div style="margin-top:16px;">
-        <label class="optional-service"><input id="enable-dmm" type="checkbox" checked> Enable DMM Database (Debrid Media Manager)</label>
-        <p>Calls out to community Debrid Media Manager (DMM) hashlists over the internet to periodically sync curated torrent hashes into your local Zilean container. This gives you instant (&lt;50ms) local cache hits for popular releases without scraping public trackers from scratch.</p>
+        <label class="optional-service"><input id="enable-dmm" type="checkbox" checked> Use Zilean search (DMM releases)</label>
+        <p>Search releases stored in your local Zilean database. Background updates collect new releases from community Debrid Media Manager lists.</p>
+        <div style="margin-top:10px;padding-left:24px;">
+          <label class="optional-service"><input id="zilean-pause-scraping" type="checkbox"> Pause Zilean background updates; keep searches available</label>
+          <p>After you apply settings, stops automatic imports while searches use releases already collected. Keep DMM enabled above to use these results. New releases will not be collected until updates resume; a fresh database needs an initial import.</p>
+        </div>
       </div>
 
       <div style="margin-top:16px;">

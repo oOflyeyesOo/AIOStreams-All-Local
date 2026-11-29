@@ -1,0 +1,39 @@
+# Disposable synthetic search benchmark. Never overlay this onto the live stack.
+services:
+  database:
+    image: postgres@sha256:f4610795587492cd4fb887c2dc3de301b813278bb6f616992061141b5f15ac36
+    environment:
+      POSTGRES_PASSWORD: synthetic-benchmark-only
+      POSTGRES_DB: zilean
+    tmpfs:
+      - /var/lib/postgresql/data
+    cpus: 0.5
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d zilean"]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+  zilean:
+    image: ipromknight/zilean@sha256:1b828ac0604235de7adb7757d11c88c1b3bb1a6319071b0c9d99325bc0f9d477
+    cpus: 0.5
+    mem_limit: 3072m
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      DOTNET_PROCESSOR_COUNT: "2"
+      DOTNET_gcServer: "${BENCH_GC_SERVER:-1}"
+      Zilean__Database__ConnectionString: Host=database;Database=zilean;Username=postgres;Password=synthetic-benchmark-only
+      Zilean__Dmm__EnableScraping: "false"
+      Zilean__Dmm__EnableEndpoint: "true"
+    tmpfs:
+      - /app/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS 'http://localhost:8181/dmm/filtered?query=benchmark' >/dev/null"]
+      interval: 2s
+      timeout: 5s
+      retries: 45
+networks:
+  default:
+    internal: true
