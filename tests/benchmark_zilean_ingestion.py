@@ -1,7 +1,8 @@
 """Bounded generic-ingestion fixture, never a production/full-DMM benchmark.
 
-No host ports or external network. Seeds 50k synthetic IMDb rows plus 1k searchable
-rows, then ingests 1k new synthetic releases through the real parser/matcher.
+No host ports or external network. Seeds configurable synthetic IMDb rows plus 1k
+searchable rows, then ingests 1k new releases through the real parser/matcher.
+Use --focused --imdb-rows 250000 --title-count 100 for the diverse comparison.
 Run with --output outside the repository. Each case uses a fresh database.
 """
 import argparse
@@ -15,11 +16,13 @@ import uuid
 from benchmark_zilean import seed_sql
 
 ROOT = Path(__file__).resolve().parents[1]
+ADJECTIVES = ('Amber', 'Azure', 'Crimson', 'Golden', 'Hidden', 'Quiet', 'Silver', 'Velvet', 'Wandering', 'Winter')
+NOUNS = ('Forest', 'River', 'Mountain', 'Lantern', 'Meadow', 'Garden', 'Harbor', 'Orchard', 'Valley', 'Willow')
 PROBE = r'''
 import json,time,urllib.request,pathlib,math
 samples=[]; errors=[]; memory=[]
 start=time.monotonic()
-while not pathlib.Path('/tmp/import-done').exists() and time.monotonic()-start<120:
+while not pathlib.Path('/tmp/import-done').exists() and time.monotonic()-start<240:
     t=time.perf_counter()
     try:
         with urllib.request.urlopen('http://localhost:8181/dmm/filtered?imdbId=tt9999999',timeout=10) as r: data=json.load(r)
@@ -34,13 +37,28 @@ print(json.dumps({'queries':len(s),'errors':errors,'p50_ms':s[math.ceil(len(s)*.
 '''
 
 
-def run(output, repeats=2):
+def fixture_title(number):
+    return ADJECTIVES[(number - 1) // 10] + ' ' + NOUNS[(number - 1) % 10]
+
+
+def fixture_items(title_count):
+    if not 1 <= title_count <= 100:
+        raise ValueError('title_count must be 1..100')
+    return [{'name': f"{fixture_title(1 + i % title_count).replace(' ', '.')}.{1980 + (1 + i % title_count) % 40}.1080p.WEB-DL.x264-Fixture",
+             'size': 1073741824, 'hash': format(10001 + i, '040x')} for i in range(1000)]
+
+
+def run(output, repeats=2, imdb_rows=50000, title_count=1, focused=False):
+    if not 1000 <= imdb_rows <= 500000 or not 1 <= repeats <= 3:
+        raise ValueError('Fixture size/repeats out of bounds')
+    items = fixture_items(title_count)
     project = 'aio-zilean-ingestion-' + uuid.uuid4().hex[:8]
     base = ['docker','compose','--env-file',os.devnull,'-p',project,'-f',str(ROOT/'compose.zilean-ingestion-bench.yml')]
     env=dict(os.environ)
     report={'scope':'synthetic generic ingestion, not full DMM/IMDb or playback',
-            'limitations':'All new items share one title: cache-friendly matching, not representative diverse releases. Memory includes fixture HTTP server and probe.',
-            'imdb_rows':50000,'seed_rows':1000,'ingestion_rows':1000,'runs':[]}
+            'limitations':'Synthetic titles; not representative real-world ambiguity or full IMDb size. Shared host; memory includes fixture HTTP server and probe. Combined comparison cannot isolate GC from batch effects.',
+            'fixture_version':3,'imdb_rows':imdb_rows,'title_count':title_count,'seed_rows':1000,'ingestion_rows':1000,'runs':[]}
+    probe = None
     def cmd(args, data=None, timeout=150):
         r=subprocess.run(base+args,input=data,text=True,encoding='utf-8',errors='replace',capture_output=True,env=env,timeout=timeout)
         if r.returncode: raise RuntimeError((r.stderr or r.stdout)[-3000:])
@@ -49,15 +67,22 @@ def run(output, repeats=2):
     try:
         for repeat in range(repeats):
             cases=[('baseline',1,500),('workstation',0,500),('batch1000',1,1000),('combined',0,1000)]
+            if focused: cases = [cases[0], cases[-1]]
             if repeat%2: cases.reverse()
             for name,gc,batch in cases:
                 env.update(BENCH_GC_SERVER=str(gc),BENCH_BATCH_SIZE=str(batch))
                 cmd(['up','-d','--pull','never','--wait','--wait-timeout','100'],timeout=130)
                 schema=sql("SELECT column_name,data_type,udt_name,is_nullable,coalesce(column_default,'') FROM information_schema.columns WHERE table_name='Torrents' ORDER BY ordinal_position;")
                 sql(seed_sql([line.split('|') for line in schema.splitlines()]))
-                sql('INSERT INTO "ImdbFiles" ("ImdbId","Category","Title","Adult","Year") SELECT \'tt\'||(8000000+n),\'movie\',\'Fixture Title \'||n,false,2026 FROM generate_series(1,49999)n; INSERT INTO "ImportMetadata" ("Key","Value") VALUES (\'ImdbLastImport\',jsonb_build_object(\'OccuredAt\',now(),\'EntryCount\',50000,\'Status\',2));')
-                setup="import json; from pathlib import Path; Path('/tmp/fixture.json').write_text(json.dumps([{'name':'Fixture.Title.1.2026.1080p.WEB-DL.x264-Fixture','size':1073741824,'hash':format(i,'040x')} for i in range(10001,11001)]))"
-                cmd(['exec','-T','zilean','python3','-c',setup])
+                sql(f'''INSERT INTO "ImdbFiles" ("ImdbId","Category","Title","Adult","Year")
+                    SELECT 'tt'||(8000000+n),'movie', CASE WHEN n<=100 THEN
+                    (ARRAY[{','.join(repr(x) for x in ADJECTIVES)}])[1+(n-1)/10] || ' ' ||
+                    (ARRAY[{','.join(repr(x) for x in NOUNS)}])[1+(n-1)%10]
+                    ELSE 'Fixture '||translate(substr(md5(n::text),1,12),'0123456789','ghijklmnop') END,false,1980+n%40
+                    FROM generate_series(1,{imdb_rows-1})n;
+                    INSERT INTO "ImportMetadata" ("Key","Value") VALUES ('ImdbLastImport',jsonb_build_object('OccuredAt',now(),'EntryCount',{imdb_rows},'Status',2));''')
+                setup="import sys; from pathlib import Path; Path('/tmp/fixture.json').write_text(sys.stdin.read())"
+                cmd(['exec','-T','zilean','python3','-c',setup], json.dumps(items))
                 cmd(['exec','-d','zilean','python3','-m','http.server','8765','--bind','127.0.0.1','--directory','/tmp'])
                 before={service:cmd(['exec','-T',service,'cat','/sys/fs/cgroup/cpu.stat']) for service in ('zilean','database')}
                 ids=cmd(['ps','-q']).splitlines()
@@ -65,30 +90,50 @@ def run(output, repeats=2):
                 probe=subprocess.Popen(base+['exec','-T','zilean','python3','-c',PROBE],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding='utf-8',env=env)
                 started=time.perf_counter()
                 try:
-                    logs=cmd(['exec','-T','zilean','/app/scraper','generic-sync'],timeout=120)
+                    logs=cmd(['exec','-T','zilean','/app/scraper','generic-sync'],timeout=180)
                 finally:
                     cmd(['exec','-T','zilean','touch','/tmp/import-done'])
                 elapsed=time.perf_counter()-started
                 probe_out,probe_err=probe.communicate(timeout=20)
                 if probe.returncode: raise RuntimeError(probe_err)
+                probe = None
                 stats=json.loads(probe_out)
                 count=int(sql('SELECT count(*) FROM "Torrents";').strip())
-                matched=int(sql('SELECT count(*) FROM "Torrents" WHERE "InfoHash">=lpad(to_hex(10001),40,\'0\') AND "ImdbId"=\'tt8000001\';').strip())
+                matched=int(sql(f'''SELECT count(*) FROM generate_series(0,999)n JOIN "Torrents" t
+                    ON t."InfoHash"=lpad(to_hex(10001+n),40,'0') AND t."ImdbId"='tt'||(8000001+n%{title_count});''').strip())
+                seeds=int(sql('''SELECT count(*) FROM generate_series(1,1000)n JOIN "Torrents" t
+                    ON t."InfoHash"=lpad(to_hex(n),40,'0') AND t."ImdbId"='tt9999999';''').strip())
                 assert count==2000,(count,logs[-2000:])
                 assert matched==1000,(matched,logs[-2000:])
+                assert seeds==1000, seeds
                 assert stats['queries'] and not stats['errors'],stats
                 after={service:cmd(['exec','-T',service,'cat','/sys/fs/cgroup/cpu.stat']) for service in ('zilean','database')}
                 report['runs'].append(dict(case=name,repeat=repeat,gc=gc,batch=batch,elapsed_seconds=elapsed,total_rows=count,matched_new_rows=matched,search=stats,cpu_before=before,cpu_after=after,images=images))
                 output.write_text(json.dumps(report,indent=2))
                 print(json.dumps(report['runs'][-1]),flush=True)
                 cmd(['down','--volumes','--remove-orphans'])
+    except Exception as error:
+        report['failure'] = type(error).__name__
+        raise
     finally:
-        cmd(['down','--volumes','--remove-orphans'])
+        if probe is not None:
+            probe.kill()
+            probe.communicate(timeout=10)
+        try:
+            cmd(['down','--volumes','--remove-orphans'])
+        except Exception as error:
+            report['cleanup_failure'] = type(error).__name__
+            if 'failure' not in report: raise
+        finally:
+            output.write_text(json.dumps(report,indent=2))
     return report
 
 
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);p.add_argument('--repeats',type=int,default=2)
+    p.add_argument('--imdb-rows',type=int,default=50000)
+    p.add_argument('--title-count',type=int,default=1)
+    p.add_argument('--focused',action='store_true',help='Compare baseline and combined settings only')
     args=p.parse_args()
     if not 1<=args.repeats<=3: p.error('repeats must be 1..3')
-    run(args.output,args.repeats)
+    run(args.output,args.repeats,args.imdb_rows,args.title_count,args.focused)

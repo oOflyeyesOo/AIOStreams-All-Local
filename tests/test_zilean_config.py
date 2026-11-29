@@ -57,7 +57,7 @@ class ZileanConfigurationTests(unittest.TestCase):
                  ({'ENABLE_DMM': 'true', 'ZILEAN_ENABLE_SCRAPING': 'false'}, 'false'),
                  ({'ENABLE_DMM': 'false', 'ZILEAN_ENABLE_SCRAPING': 'false'}, 'false'),
                  ({'ENABLE_DMM': 'false', 'ZILEAN_ENABLE_SCRAPING': 'true',
-                   'ZILEAN_GC_SERVER': '0', 'ZILEAN_BATCH_SIZE': '750', 'ZILEAN_CPU_LIMIT': '0.75'}, 'true')]
+                   'ZILEAN_GC_SERVER': '1', 'ZILEAN_BATCH_SIZE': '750', 'ZILEAN_CPU_LIMIT': '0.75'}, 'true')]
         with tempfile.TemporaryDirectory() as directory:
             empty = Path(directory) / 'empty.env'
             empty.write_text('')
@@ -70,8 +70,8 @@ class ZileanConfigurationTests(unittest.TestCase):
                         self.assertEqual(result.returncode, 0, 'Compose validation failed')
                         service = json.loads(result.stdout)['services']['zilean']
                         self.assertEqual(service['environment']['Zilean__Dmm__EnableScraping'], expected)
-                        self.assertEqual(service['environment']['DOTNET_gcServer'], overrides.get('ZILEAN_GC_SERVER', '1'))
-                        self.assertEqual(service['environment']['Zilean__Parsing__BatchSize'], overrides.get('ZILEAN_BATCH_SIZE', '500'))
+                        self.assertEqual(service['environment']['DOTNET_gcServer'], overrides.get('ZILEAN_GC_SERVER', '0'))
+                        self.assertEqual(service['environment']['Zilean__Parsing__BatchSize'], overrides.get('ZILEAN_BATCH_SIZE', '1000'))
                         self.assertEqual(float(service['cpus']), float(overrides.get('ZILEAN_CPU_LIMIT', '0.5')))
 
 

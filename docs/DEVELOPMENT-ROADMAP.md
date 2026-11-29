@@ -20,7 +20,17 @@
 Status: independent pause controls, compatibility tests, and isolated query/import
 comparisons completed. See [measured results and limitations](ZILEAN-TUNING.md).
 Representative ingestion with concurrent video playback remains pending. No new
-tuning defaults or production performance claims approved by this roadmap.
+tuning defaults were selected by the initial comparison alone.
+
+Focused follow-up: compare baseline against GC0/batch1000 with 250,000 synthetic
+IMDb entries and 100 distinct incoming titles, using two reversed-order passes.
+Require exact hash-to-IMDb matches and unchanged seed records. Keep this limited
+to ingestion; do not rerun unrelated integration suites or change live settings.
+Completed: four diverse-title cases passed exact matching, seed preservation and
+concurrent search checks. Combined GC0/batch1000 reduced mean fixture import time
+about 10% and sampled memory about 31%. Following user approval, defaults are now
+GC0/batch1000; explicit overrides remain respected and the CPU quota is unchanged.
+Next evidence gap: real release ambiguity, disk-backed ingestion and media playback.
 
 Baseline: a89e303. This roadmap describes acceptance work; older completed labels
 and historical performance figures do not establish that this revision passes.

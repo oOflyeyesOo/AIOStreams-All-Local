@@ -24,9 +24,9 @@ pinning or a guarantee of evenly distributed utilization. Database work runs in
 shared PostgreSQL and is outside Zilean's CPU quota. Measure both services and disk
 pressure when investigating playback stalls.
 
-Keep the current defaults until an ingestion test establishes a benefit for your
-data: batch size 500, server GC (`ZILEAN_GC_SERVER=1`), daily 04:00 UTC scraping.
-`ZILEAN_GC_SERVER=0` enables workstation GC for controlled comparisons. A later or
+Defaults are batch size 1000, workstation GC (`ZILEAN_GC_SERVER=0`), and daily
+04:00 UTC scraping. Existing explicit settings take precedence. To restore the
+previous tuning, set `ZILEAN_GC_SERVER=1` and `ZILEAN_BATCH_SIZE=500`. A later or
 weekly schedule changes when/how often imports run, not their instantaneous load.
 
 The stack's default Lumiere rebuild window is 03:00–05:00. If both importers are
@@ -88,10 +88,38 @@ concurrent searches returning the expected 200 results.
 | GC1, batch1000 | 18.44 / 18.01 s | 97.85 / 93.70 ms |
 | GC0, batch1000 | 16.45 / 17.35 s | 97.95 / 97.25 ms |
 
-The combined setting is a promising optional trial, not a new default. The fixture
+This initial comparison identified the combined setting for further testing. The fixture
 is small, all incoming titles are identical (favorable to caching), the host is
 shared, PostgreSQL also has a 0.5-CPU quota, and helper processes add overhead.
 It does not exercise full DMM downloads, a multi-million-row IMDb database, or
 video decoding. These measurements do not prove that the server's playback lag
 is fixed. Start by preventing maintenance overlap and preserving search while
 updates are paused; evaluate GC0/batch1000 against representative data afterward.
+
+### Diverse-title follow-up
+
+Run the same harness with `--focused --imdb-rows 250000 --title-count 100
+--repeats 2`. Fixture version 3 uses 100 readable two-word titles, ten releases
+per title, and varied years. Each parsing batch sees all titles. An earlier
+random-letter fixture was rejected because the release parser interpreted two
+names as tags; its timings are excluded.
+
+| Settings | Import wall time | Sampled peak container memory | Search p95 |
+| --- | --- | --- | --- |
+| GC1, batch500, first pass | 28.44 s | 416.4 MiB | 99.52 ms |
+| GC0, batch1000, first pass | 24.94 s | 293.4 MiB | 99.43 ms |
+| GC0, batch1000, reversed pass | 24.48 s | 294.0 MiB | 98.26 ms |
+| GC1, batch500, reversed pass | 26.76 s | 438.7 MiB | 96.98 ms |
+
+All four cases retained the 1,000 seed records, imported 1,000 unique new hashes
+with their exact expected IMDb IDs, and passed concurrent search assertions.
+The combined settings averaged about 10% shorter import time and 31% lower
+sampled memory here, without a meaningful search-latency improvement. This
+comparison cannot attribute the gain to GC or batch size individually. Memory
+includes the probe and fixture server; it is sampled, not a true peak measurement.
+
+Following this comparison, the approved defaults are `ZILEAN_GC_SERVER=0` and
+`ZILEAN_BATCH_SIZE=1000`, keeping the CPU quota unchanged. Pull/recreate the stack
+to apply them; an explicit saved value of 1/500 must be changed if you want the new
+tuning. A full-scale dataset, ambiguous real release names, disk-backed
+PostgreSQL (this fixture uses tmpfs), and concurrent media playback remain untested.

@@ -1,6 +1,7 @@
 import importlib.util
 from pathlib import Path
 import unittest
+from benchmark_zilean_ingestion import fixture_items, fixture_title
 
 spec = importlib.util.spec_from_file_location("benchmark_zilean", Path(__file__).with_name("benchmark_zilean.py"))
 benchmark = importlib.util.module_from_spec(spec)
@@ -8,6 +9,19 @@ spec.loader.exec_module(benchmark)
 
 
 class FixtureTests(unittest.TestCase):
+    def test_diverse_ingestion_fixture_is_repeatable_and_balanced(self):
+        items = fixture_items(100)
+        self.assertEqual(items, fixture_items(100))
+        self.assertEqual(len({item['hash'] for item in items}), 1000)
+        names = [item['name'] for item in items]
+        self.assertEqual(len(set(names)), 100)
+        self.assertTrue(all(names.count(name) == 10 for name in set(names)))
+        self.assertEqual(names[:500], names[500:])
+        self.assertTrue(fixture_title(1).replace(' ', '').isalpha())
+        for number in (0, 101):
+            with self.assertRaises(ValueError):
+                fixture_items(number)
+
     def columns(self):
         return [[n, "text", "text", "NO", ""] for n in ("InfoHash", "ImdbId", "RawTitle")]
 
