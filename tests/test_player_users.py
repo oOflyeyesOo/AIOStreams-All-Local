@@ -29,6 +29,25 @@ class PlayerUsersTests(unittest.TestCase):
         self.assertIn('/jellyfin/p/', result['inviteUrl']); self.assertTrue(result['inviteUrl'].endswith('/web/'))
         with patch.object(users, '_request', side_effect=self.request): listing = users.list_users('uuid','private','https://watch.example')
         self.assertNotIn('pin', listing); self.assertNotIn('fixture-provider-key', json.dumps(listing)); self.assertNotIn('$2b$', json.dumps(listing))
+    def test_history_access_is_explicit_and_preserves_isolation_and_credentials(self):
+        with patch.object(users, '_request', side_effect=self.request):
+            created = self.mutate(action='create', name='Alex')
+            uid = created['userId']
+            original = copy.deepcopy(users._people(self.config)[0])
+            result = self.mutate(action='set_history', id=uid, history='shared')
+            self.assertEqual(result['users'][0]['history'], 'shared')
+            person = users._people(self.config)[0]
+            for key in ('id', 'hidden', 'address', 'lock'):
+                self.assertEqual(person[key], original[key])
+            self.assertNotIn('pin', result)
+            self.assertEqual(self.config['presets'][0]['secret'], 'fixture-provider-key')
+            self.mutate(action='set_history', id=uid, history='own')
+            writes = self.writes
+            for value in ('admin', '', None, True):
+                with self.assertRaises(users.PlayerUsersError):
+                    self.mutate(action='set_history', id=uid, history=value)
+            self.assertEqual(self.writes, writes)
+
     def test_stale_or_concurrent_changes_never_write(self):
         with patch.object(users, '_request', side_effect=self.request):
             with self.assertRaises(users.PlayerUsersError): users.mutate_user('u','p','https://watch.example',{'action':'create','name':'Alex','expectedRevision':'old'})

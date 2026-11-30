@@ -1,10 +1,20 @@
 services:
+  navigation-tests:
+    build:
+      context: .
+      dockerfile: tests/browser.Dockerfile
+      target: browser
+    working_dir: /app
+    volumes:
+      - ./:/app:ro
+    command: node /app/tests/portal-navigation.browser.cjs
+
   browser-tests:
     image: node:22-alpine
     working_dir: /app
     volumes:
       - ./:/app:ro
-    command: node --test tests/maintenance-ui.test.cjs tests/optional-setup-ui.test.cjs tests/player-users-ui.test.cjs
+    command: node --test tests/maintenance-ui.test.cjs tests/optional-setup-ui.test.cjs tests/player-users-ui.test.cjs tests/address-setup-ui.test.cjs
 
   tests:
     image: python:3.11-alpine

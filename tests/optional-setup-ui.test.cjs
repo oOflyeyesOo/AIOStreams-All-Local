@@ -1556,3 +1556,64 @@ test('Zilean pause preserves legacy disabled state and accepts numeric booleans'
     assert.equal(savedPayload.ZILEAN_ENABLE_SCRAPING, paused ? 'false' : 'true');
   }
 });
+
+function compactAccountFixture(saved = {}, indexer = false) {
+  class Element {
+    constructor(tag) { this.tagName=tag.toUpperCase();this.children=[];this.dataset={};this.events={};this.attributes={};this.value='';this.classList={add(){}}; }
+    append(...nodes) { for(const node of nodes) { if(node.parent) node.parent.children=node.parent.children.filter(n=>n!==node);this.children.push(node);node.parent=this; } }
+    insertBefore() {}
+    setAttribute(key,value){this.attributes[key]=value;}
+    addEventListener(type,fn){this.events[type]=fn;}
+    querySelectorAll(selector){ return this.children.flatMap(child=>[...(child.dataset.sourceField?[child]:[]),...child.querySelectorAll(selector)]); }
+    querySelector(selector){ return selector==='[data-remove-source]' ? this.removeButton : null; }
+  }
+  const row=new Element('fieldset');row.dataset.secretSaved=saved.secretSaved?'true':'false';
+  const legend=new Element('legend'),grid=new Element('div');row.append(legend,grid);
+  const fields={};
+  for(const name of (indexer?['url','apiKey']:['host','username','password','tls','backupOnly'])) {
+    const input=new Element('input'); input.dataset.sourceField=name;input.value=saved[name]||'';input.checked=name==='tls';input.focus=()=>{input.focused=true;};input.checkValidity=()=>input.valid!==false;input.reportValidity=()=>{input.reported=true;};grid.append(input);fields[name]=input;
+  }
+  const remove=new Element('button');row.removeButton=remove;row.append(remove);
+  const context=vm.createContext({URL,document:{createElement:tag=>new Element(tag)}});
+  vm.runInContext(source.slice(source.indexOf('function compactUsenetSource('),source.indexOf('function addUsenetSource(')),context);
+  const view=context.compactUsenetSource(row,{key:indexer?'USENET_EXTRA_INDEXERS':'USENET_EXTRA_SERVERS',secret:indexer?'apiKey':'password'},saved);
+  return {row,fields,view};
+}
+
+test('saved source rows collapse without exposing usernames or credentials in summaries',()=>{
+ const {row,fields,view}=compactAccountFixture({host:'news.example.org',username:'private-user',password:'private-secret',secretSaved:true});
+ assert.equal(view.body.hidden,true);assert.equal(view.edit.attributes['aria-expanded'],'false');
+ assert.equal(view.title.textContent,'news.example.org');
+ assert.doesNotMatch(view.detail.textContent,/private-user|private-secret/);
+ assert.equal(fields.password.value,'private-secret');assert.equal(row.dataset.secretSaved,'true');
+ view.edit.events.click();assert.equal(view.body.hidden,false);assert.equal(fields.host.focused,true);
+ view.edit.events.click();assert.equal(view.body.hidden,true);
+});
+
+test('new accounts open for editing and invalid collapsed fields are revealed',()=>{
+ const {row,fields,view}=compactAccountFixture();
+ assert.equal(view.body.hidden,false);
+ fields.host.valid=false;view.edit.events.click();
+ assert.equal(view.body.hidden,false);assert.equal(fields.host.reported,true);
+ fields.host.valid=true;view.edit.events.click();assert.equal(view.body.hidden,true);
+ row.events.invalid();assert.equal(view.body.hidden,false);
+});
+
+test('indexer summary contains hostname only, never URL credentials, query or API key',()=>{
+ const {row,fields,view}=compactAccountFixture({url:'https://private-user:private-pass@indexer.example/api?apikey=query-secret',apiKey:'key-secret'},true);
+ assert.equal(view.title.textContent,'indexer.example');
+ assert.doesNotMatch(view.title.textContent+view.detail.textContent,/private-user|private-pass|query-secret|key-secret/);
+ fields.url.value='https://second.example';row.events.input();
+ assert.equal(view.title.textContent,'second.example');
+});
+
+test('health polling follows visible navigation panel and pauses on other pages',()=>{
+ const handlers={}, nodes=new Map(); let active=false, starts=0, refreshes=0;
+ for(const id of ['auto-refresh-select','advanced-tools','telemetry','maintenance']) nodes.set(id,{value:'10000',open:false,addEventListener(){},closest(){return active&&id==='telemetry'?null:{};}});
+ const context=vm.createContext({window:{portalNavigation:{}},document:{hidden:false,getElementById:id=>nodes.get(id),addEventListener:(event,fn)=>handlers[event]=fn},healthInterval:null,setInterval:()=>++starts,clearInterval:()=>{},refreshHealthTelemetry:()=>refreshes++,refreshMaintenance:async()=>{},notify:()=>{}});
+ vm.runInContext(source.slice(source.indexOf('function initHealthTelemetry()'),source.indexOf('let healthEventSource =')),context);
+ vm.runInContext('initHealthTelemetry()',context);
+ assert.equal(starts,0); active=true; handlers['portal:navigation']();
+ assert.equal(starts,1); assert.equal(refreshes,1);
+ active=false; handlers['portal:navigation'](); assert.equal(context.healthInterval,null);
+});

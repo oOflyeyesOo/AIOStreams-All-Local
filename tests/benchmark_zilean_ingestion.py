@@ -50,7 +50,8 @@ def fixture_items(title_count, rows=1000):
              'size': 1073741824, 'hash': format(10001 + i, '040x')} for i in range(rows)]
 
 
-def run(output, repeats=2, imdb_rows=50000, title_count=1, focused=False, playback=False, cpu_matrix=False):
+def run(output, repeats=2, imdb_rows=50000, title_count=1, focused=False, playback=False, cpu_matrix=False, middle_cpus=False):
+    if middle_cpus: cpu_matrix = True
     if not 1000 <= imdb_rows <= 500000 or not 1 <= repeats <= 3:
         raise ValueError('Fixture size/repeats out of bounds')
     if cpu_matrix and playback:
@@ -85,6 +86,8 @@ def run(output, repeats=2, imdb_rows=50000, title_count=1, focused=False, playba
             cases = [(name,gc,batch,0.5) for name,gc,batch in cases]
             if cpu_matrix:
                 cases = [(f'batch{batch}-cpu{cpu}',0,batch,cpu) for cpu,batch in ((0.5,1000),(4,5000),(4,1000),(0.5,5000))]
+            if middle_cpus:
+                cases = [('batch5000-cpu1',0,5000,1), ('batch5000-cpu2',0,5000,2)]
             if repeat%2: cases.reverse()
             for name,gc,batch,cpu in cases:
                 env.update(BENCH_GC_SERVER=str(gc),BENCH_BATCH_SIZE=str(batch),BENCH_CPU_LIMIT=str(cpu))
@@ -181,6 +184,7 @@ if __name__=='__main__':
     p.add_argument('--focused',action='store_true',help='Compare baseline and combined settings only')
     p.add_argument('--disk-playback',action='store_true',help='Disposable disk-backed database with concurrent native browser playback')
     p.add_argument('--cpu-matrix',action='store_true',help='10k releases: batches1000/5000, CPU quotas0.5/4, GC0, disk-backed PostgreSQL')
+    p.add_argument('--middle-cpus',action='store_true',help='10k releases: batch5000, CPU quotas1/2, GC0, disk-backed PostgreSQL')
     args=p.parse_args()
     if not 1<=args.repeats<=3: p.error('repeats must be 1..3')
-    run(args.output,args.repeats,args.imdb_rows,args.title_count,args.focused,args.disk_playback,args.cpu_matrix)
+    run(args.output,args.repeats,args.imdb_rows,args.title_count,args.focused,args.disk_playback,args.cpu_matrix,args.middle_cpus)

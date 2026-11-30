@@ -4221,3 +4221,82 @@ a.disabled, button.disabled {
 #player-users-status { margin: 12px 0; overflow-wrap: anywhere; }
 #player-users-status button { margin-left: 10px; }
 @media (max-width: 480px) { .player-users-panel { padding: 14px; } .player-users-panel > summary span { margin-left: 0; display: block; } }
+
+/* Focused pages keep configuration state while reducing visual clutter. */
+.portal-navigation-enabled .portal-page[hidden], .portal-navigation-enabled .portal-empty-shell { display:none !important; }
+.portal-page { display:grid; gap:20px; min-width:0; }
+.portal-page > * { min-width:0; width:100%; box-sizing:border-box; }
+.portal-page .setup-panel { max-width:none; }
+.topbar-nav-link[aria-current="page"] { color:var(--cyan,#38bdf8); background:rgba(56,189,248,.12); border-radius:8px; }
+#address-guidance:not(:empty) { padding:12px; border-left:3px solid #fbbf24; background:rgba(251,191,36,.07); font-size:14px; }
+@media(max-width:800px) { .topbar { flex-wrap:wrap; } .topbar-nav { display:flex !important; order:3; width:100%; overflow-x:auto; padding:8px 0; } .topbar-nav-link { flex-shrink:0; padding:10px; } }
+@media(max-width:800px) { .topbar { height:auto; padding-top:12px; padding-bottom:12px; } .topbar-nav { min-width:0; max-width:100%; } }
+@media(max-width:650px) { .topbar { margin-left:0; margin-right:0; } }
+
+/* Workspace pages: quieter surfaces, clear hierarchy, no stacked dashboard shells. */
+.portal-navigation-enabled { --workspace-surface:#111923; --workspace-border:#293442; }
+.portal-navigation-enabled main { max-width:1440px; }
+.portal-navigation-enabled .topbar-nav-link { font-size:14px; }
+.portal-page-header { display:flex; flex-direction:column; gap:8px; padding:8px 0 4px; }
+.portal-page-header h1 { margin:0; font-size:clamp(26px,3vw,34px); letter-spacing:-.035em; line-height:1.2; }
+.portal-page-header p { margin:0; color:var(--text-muted); font-size:15px; max-width:68ch; line-height:1.6; }
+.portal-page-subnav, .portal-task-nav { display:flex; flex-wrap:wrap; gap:6px; padding:0 0 14px; border-bottom:1px solid var(--workspace-border); }
+.portal-page-subnav a, .portal-task-nav a, .portal-task-nav button { padding:9px 14px; border-radius:8px; color:var(--text-muted); text-decoration:none; font-size:14px; font-weight:600; }
+.portal-page-subnav [aria-current="page"], .portal-task-nav [aria-current="page"] { background:#19374b; color:#8dd9ff; }
+.portal-page-subnav a:hover, .portal-task-nav a:hover { color:#fff; background:#1c2938; }
+.portal-navigation-enabled .portal-page-group { padding:0; margin:0; border:0; background:none; box-shadow:none; }
+.portal-navigation-enabled .portal-page-group > summary { display:none; }
+.portal-navigation-enabled [data-page-panel][hidden], .portal-status-summary[hidden] { display:none!important; }
+.portal-status-summary { display:flex; align-items:center; gap:12px; padding:12px 16px; margin-bottom:24px; border:1px solid var(--workspace-border); border-radius:10px; background:var(--workspace-surface); font-size:13px; }
+.portal-status-title { font-weight:650; flex-shrink:0; }
+.portal-status-message { color:var(--text-muted); flex:1; }
+.portal-status-summary a { color:#8dd9ff; white-space:nowrap; }
+.portal-status-summary.failed, .portal-status-summary.blocked { border-left:3px solid #fb7185; }
+.portal-status-summary.waiting, .portal-status-summary.running { border-left:3px solid #fbbf24; }
+.portal-page .panel { border:1px solid var(--workspace-border); box-shadow:none; background:var(--workspace-surface); }
+.portal-page .setup-panel { padding:0; border:0; background:none; }
+.portal-page .setup-step-card { padding:24px; border:1px solid var(--workspace-border); border-radius:12px; box-shadow:none; background:var(--workspace-surface); margin-bottom:20px; }
+.portal-page .setup-step-card:hover { box-shadow:none; border-color:var(--workspace-border); transform:none; }
+.portal-page .setup-step-header { padding-bottom:16px; margin-bottom:20px; }
+.portal-page .setup-step-badge { box-shadow:none; background:#1b2a3b; border:1px solid #344357; color:#a4d9f7; }
+.portal-page .setup-step-title { font-size:18px; }
+.portal-page .setup-step-subtitle { font-size:14px; }
+.portal-page .mode-pill { padding:12px 14px; min-height:0; box-shadow:none; border-radius:8px; }
+.portal-page .mode-pill.active { background:#172e40; border-color:#4b9dc5; box-shadow:none; }
+.portal-page .mode-pill.active .mode-pill-title { color:#a7dfff; }
+.portal-page .mode-pill-icon { display:none; }
+.portal-page .section-divider { margin:20px 0 14px; padding-top:16px; }
+.portal-page .operations-section { padding:24px; margin:0; }
+.portal-page .operations-grid { gap:16px; align-items:start; }
+.portal-page .op-card { padding:18px; border:1px solid var(--workspace-border); background:#0d141d; border-radius:10px; box-shadow:none; }
+.portal-page .op-card:hover { transform:none; box-shadow:none; border-color:#3c4b5f; }
+.portal-page .op-card .op-status-dot, .portal-page .code-dot { display:none; }
+.portal-page .op-card-title-group h3 { font-size:17px; }
+.portal-page .op-card-desc { font-size:14px; line-height:1.55; }
+.portal-page .op-console { border-radius:6px; }
+.portal-page .op-console pre { max-height:260px; overflow:auto; }
+.portal-page .op-console-header { padding:8px 12px; }
+.portal-page .player-users-panel { margin:0; border:1px solid var(--workspace-border); background:var(--workspace-surface); }
+.portal-page .player-user-row { padding:16px 0; }
+.portal-page .player-users-form { padding:16px; margin:20px 0; border:1px solid var(--workspace-border); border-radius:8px; background:#0d141d; }
+.portal-navigation-enabled :where(a,button,input,select,summary):focus-visible { outline:2px solid #7dd3fc; outline-offset:3px; }
+@media(max-width:650px) {
+ .portal-page { gap:16px; }
+ .portal-page .setup-step-card, .portal-page .operations-section { padding:16px; }
+ .portal-status-summary { flex-wrap:wrap; gap:6px 12px; margin-bottom:18px; }
+ .portal-status-message { flex-basis:100%; order:3; }
+ .portal-status-summary a { margin-left:auto; }
+ .portal-page .op-card { padding:14px; }
+ .portal-page-subnav { gap:4px; }
+ .portal-page-subnav a { padding:9px 10px; }
+ .portal-page .player-users-form { align-items:stretch; }
+}
+
+.portal-task-panel { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); gap:16px; grid-column:1 / -1; min-width:0; }
+.portal-task-panel[hidden] { display:none!important; }
+.portal-status-summary > div { display:flex; flex:1; gap:12px; align-items:baseline; flex-wrap:wrap; }
+.portal-status-summary[data-state="attention"] { border-left:3px solid #fbbf24; }
+.player-user-access { flex-basis:100%; padding:12px 16px; background:#0d141d; border:1px solid var(--workspace-border); border-radius:8px; }
+.player-user-access summary { cursor:pointer; font-weight:600; font-size:14px; }
+.player-user-access .text-button { margin:4px 12px 4px 0; display:inline-block; }
+#use-detected-address[hidden] { display:none!important; }

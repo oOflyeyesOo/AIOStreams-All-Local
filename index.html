@@ -7,18 +7,17 @@
 <meta name="theme-color" content="#1e293b">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="/assets/app.css?v=1.6.3"><script src="/assets/app.js?v=1.6.3" defer></script><script src="/assets/player-users.js?v=1" defer></script>
+<link rel="stylesheet" href="/assets/app.css?v=1.6.5"><link rel="stylesheet" href="/assets/accounts.css?v=1"><script src="/assets/portal-navigation.js?v=2" defer></script><script src="/assets/app.js?v=1.6.5" defer></script><script src="/assets/address-setup.js?v=1" defer></script><script src="/assets/player-users.js?v=2" defer></script>
 </head>
 <body>
 <main>
 <header class="topbar" role="banner">
   <a class="brand" href="/" aria-label="AIO Local home"><span class="brand-icon">a<span>i</span>o</span><span>AIO<span class="muted"> / LOCAL</span></span></a>
   <nav class="topbar-nav" aria-label="Main Navigation">
-    <a href="#manifest" class="topbar-nav-link">Addons</a>
+    <a href="#manifest" class="topbar-nav-link">Overview</a>
     <a href="#setup" class="topbar-nav-link">Setup</a>
     <a href="#player-users" class="topbar-nav-link" id="open-player-users">Users</a>
     <a href="#integrations" class="topbar-nav-link">Services</a>
-    <a href="#telemetry" class="topbar-nav-link">Health</a>
     <a href="#operations" class="topbar-nav-link">Diagnostics</a>
     <a href="#maintenance" class="topbar-nav-link">Tools</a>
   </nav>
@@ -138,7 +137,7 @@
           <div class="hub-compact-share-item">
             <div class="manifest-preview hub-endpoint-preview">
               <div class="code-label"><span>jellyfin · endpoint</span></div>
-              <code id="jellyfin-server-url-display">http://localhost:3001/jellyfin</code>
+              <code id="jellyfin-server-url-display">Available after setup</code>
             </div>
             <div class="hub-card-actions hub-share-actions compact">
               <button type="button" id="copy-jellyfin-server-url" class="light-button mini-btn" title="Copy Jellyfin server endpoint"><span>Copy URL</span> <span>⧉</span></button>
@@ -149,7 +148,7 @@
           <div class="hub-compact-share-item">
             <div class="manifest-preview hub-endpoint-preview">
               <div class="code-label"><span>webdav · stream share</span></div>
-              <code id="webdav-url">http://localhost:3001/webdav</code>
+              <code id="webdav-url">Available after setup</code>
             </div>
             <div class="hub-card-actions hub-share-actions compact">
               <button type="button" id="copy-webdav-url" class="light-button mini-btn" title="Copy WebDAV URL for Infuse, Kodi, or VLC"><span>Copy URL</span> <span>⧉</span></button>
@@ -237,8 +236,8 @@
   <div class="setup-step-header">
     <div class="setup-step-badge"><span class="step-num">1</span></div>
     <div class="setup-step-title-group">
-      <h3 class="setup-step-title">Admin &amp; Network Access</h3>
-      <p class="setup-step-subtitle">Master password, network access scope, and Web Player endpoints.</p>
+      <h3 class="setup-step-title">Access &amp; addresses</h3>
+      <p class="setup-step-subtitle">Set your admin password and choose how your devices connect.</p>
     </div>
   </div>
 
@@ -262,12 +261,14 @@
   <!-- Primary Endpoints (Web Player & Metadata) -->
   <div class="endpoints-grid">
     <div class="endpoint-field endpoint-field-primary">
-      <label class="field-label" for="base-url">Web Player Public Address (Port 3001) <span>PRIMARY ENDPOINT · REQUIRED</span></label>
-      <input id="base-url" name="BASE_URL" type="url" placeholder="https://watch.yourdomain.com" required spellcheck="false">
-      <p class="field-help" id="base-url-help">Attach your public domain or Cloudflare Tunnel to port 3001 on your reverse proxy for Web Player &amp; streams.</p>
+      <label class="field-label" for="base-url">Streaming address <span>PRIMARY ENDPOINT · REQUIRED</span></label>
+      <input id="base-url" name="BASE_URL" type="url" placeholder="http://192.168.1.50:3001" required spellcheck="false">
+      <p class="field-help" id="base-url-help">Use an address your TV and other devices can reach: your server’s network address or your public domain.</p>
+      <p id="address-guidance" class="field-help" role="status"></p>
+      <button id="use-detected-address" class="light-button" type="button" hidden>Use this server’s address</button>
     </div>
     <div class="endpoint-field">
-      <label class="field-label" for="aiometadata-host">AIOMetadata address (Port 4005) <span>OPTIONAL SUBDOMAIN</span></label>
+      <label class="field-label" for="aiometadata-host">Metadata address <span>LAN ADDRESS OR DOMAIN</span></label>
       <input id="aiometadata-host" name="AIOMETADATA_HOST" type="url" placeholder="https://aiometa.yourdomain.com" spellcheck="false">
       <p class="field-help" id="aiometa-url-help">Optional subdomain: only needed for native Stremio app outside home. Keep local when using the Web Player!</p>
     </div>
@@ -476,13 +477,13 @@
   </div>
 </div>
 
-<!-- STEP 2: Streaming Provider Accounts -->
+<!-- STEP 2: Streaming accounts -->
 <div class="setup-step-card" id="step-streaming-providers">
   <div class="setup-step-header">
     <div class="setup-step-badge"><span class="step-num">2</span></div>
     <div class="setup-step-title-group">
-      <h3 class="setup-step-title">Streaming Provider Accounts</h3>
-      <p class="setup-step-subtitle">Configure cloud debrid cache, high-speed usenet, or hybrid failover.</p>
+      <h3 class="setup-step-title">Streaming accounts</h3>
+      <p class="setup-step-subtitle">Add your debrid accounts, Usenet servers, or both.</p>
     </div>
   </div>
 
@@ -538,11 +539,11 @@
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
           <h3 style="margin:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span>NZB indexers</span>
-            <span class="op-badge">DIRECT AIOSTREAMS PRESET · ~250MS SEARCH</span>
+            <span class="op-badge">SEARCH SOURCES</span>
           </h3>
           <button type="button" id="test-saved-nzb-btn" class="mini-action-btn" style="display:none;" hidden>Test saved primary indexer</button>
         </div>
-        <p class="field-help" style="margin-top:2px;margin-bottom:10px">NZB indexers (e.g. altHUB, DrunkenSlug, AnimeTosho) are configured directly into AIOStreams as native Newznab presets with ~250ms parallel search, while Prowlarr is dedicated 100% to torrent indexing.</p>
+        <p class="field-help" style="margin-top:2px;margin-bottom:10px">Add one or more NZB indexers. Each searches through AIOStreams; your Usenet servers handle playback.</p>
         <div style="display:none;" hidden>
           <input id="nzb-indexer-url" type="hidden">
           <div id="usenet-indexer-key-fields"></div>
@@ -589,7 +590,7 @@
   <div class="setup-step-header">
     <div class="setup-step-badge"><span class="step-num">3</span></div>
     <div class="setup-step-title-group">
-      <h3 class="setup-step-title">Addon Enhancements &amp; Catalogs</h3>
+      <h3 class="setup-step-title">Catalogs &amp; extras</h3>
       <p class="setup-step-subtitle">Metadata catalogs, anime auto-skip, watch tracking, and subtitle providers.</p>
     </div>
   </div>
@@ -681,7 +682,7 @@
 </section>
 
 </div>
-<section id="integrations" class="integrations-section"><div class="integrations-heading"><div><h2>Manage services</h2></div><div class="service-toolbar"><button type="button" id="open-service-logs" class="text-button">View logs</button><button id="refresh-services" class="text-button">Refresh status</button></div></div><p class="section-description">Open a service to customize it, or view its logs here. If a UI cannot open from your browser, check that its port is published or that its reverse proxy URL is set.</p><div class="service-summary"><span class="status-dot"></span><span id="services-summary">Checking your local services…</span></div><div id="service-grid" class="service-grid"></div></section>
+<section id="integrations" class="integrations-section"><div class="integrations-heading"><div><h2>Manage services</h2></div><div class="service-toolbar"><button type="button" id="open-service-logs" class="text-button">View logs</button><button id="refresh-services" class="text-button">Refresh status</button></div></div><p class="section-description">Open a service to customize it, or view its logs here. Service dashboards open through the portal; their individual ports do not need to be exposed.</p><div class="service-summary"><span class="status-dot"></span><span id="services-summary">Checking your local services…</span></div><div id="service-grid" class="service-grid"></div></section>
 <details class="panel advanced-tools" id="advanced-tools"><summary>System Diagnostics, Backups &amp; Maintenance (Optional)</summary>
 <details class="tool-group"><summary>Health and telemetry</summary>
 <section class="operations-section panel" id="telemetry"><div class="integrations-heading"><div><div class="eyebrow">LIVE TELEMETRY &amp; SELF-HEALING</div><h2>Stack Health &amp; Watchdog.</h2></div><div class="telemetry-controls"><select id="auto-refresh-select" class="subtle-select" aria-label="Telemetry auto-refresh interval"><option value="0">Auto-refresh: Off</option><option value="5000">Auto-refresh: 5s</option><option value="10000" selected>Auto-refresh: 10s</option><option value="30000">Auto-refresh: 30s</option></select><button id="refresh-health" class="light-button">Refresh Health ↻</button><button id="run-watchdog-probe" class="light-button">Run Probe 🛡️</button></div></div><p class="section-description">Real-time resource telemetry across your active containers, self-healing endpoint watchdog status, and automated backup rotation.</p><div class="telemetry-grid"><div class="telemetry-card"><div class="stat-label">Active Containers</div><div class="stat-val text-green" id="health-fleet-count">-- / --</div><div class="stat-sub" id="health-fleet-status">All containers monitored</div></div><div class="telemetry-card"><div class="stat-label">Stack Memory</div><div class="stat-val" id="health-mem-used">-- GB</div><div class="stat-sub" id="health-mem-host">of -- GB Host (--%)</div><div class="stat-bar"><div class="stat-fill" id="health-mem-fill" style="width: 0%"></div></div></div><div class="telemetry-card"><div class="stat-label">Stack CPU Load</div><div class="stat-val text-blue" id="health-cpu-load">--%</div><div class="stat-sub" id="health-cpu-sub">Across active containers</div></div><div class="telemetry-card"><div class="stat-label">Watchdog &amp; Backups</div><div class="stat-val text-green" id="health-watchdog-state">-- / -- Online</div><div class="stat-sub" id="health-backup-summary">Checking storage…</div></div><div class="telemetry-card" id="zilean-cache-card"><div class="stat-label">Zilean DMM Cache</div><div class="stat-val text-green" id="zilean-dmm-availability">Checking…</div><div class="stat-sub" id="zilean-torrent-hash-count">Cached Hashes: --</div><div class="stat-sub" id="zilean-last-sync-status">Last Sync: Checking…</div></div></div><details id="fleet-details" class="fleet-details">
@@ -695,7 +696,7 @@
 <details class="tool-group"><summary>Backups and maintenance</summary>
 <section class="operations-section panel" id="maintenance">
 <div class="integrations-heading">
-  <div><div class="eyebrow">STACK READINESS &amp; STORAGE</div><h2>Readiness and maintenance.</h2></div>
+  <div><div class="eyebrow">STACK READINESS &amp; STORAGE</div><h2>Maintenance</h2></div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
     <button type="button" id="refresh-maintenance" class="light-button" aria-label="Refresh maintenance and readiness status">Refresh status ↻</button>
     <button type="button" id="btn-restart-stack" class="light-button" style="border-color:rgba(251,191,36,0.4);color:#fbbf24;" aria-label="Safe stack restart">Safe Stack Restart ↻</button>
@@ -898,9 +899,9 @@
 <summary>Diagnostics and benchmarks</summary>
 <section class="operations-section panel" id="operations">
 <div class="integrations-heading">
-  <div><div class="eyebrow">DIAGNOSTICS &amp; BENCHMARKS</div><h2>Check services, traffic, and providers.</h2></div>
+  <div><div class="eyebrow">DIAGNOSTICS &amp; BENCHMARKS</div><h2>Troubleshooting</h2></div>
 </div>
-<p class="section-description">Deep network diagnostic suites, provider API verifiers, latency benchmarks, and host hardware probes.</p>
+<p class="section-description">Check connections, validate accounts, and investigate playback problems.</p>
 <div class="operations-grid">
   <div class="op-card">
     <div class="op-card-header">
@@ -929,7 +930,7 @@
       </div>
       <span class="op-status-dot" id="reachability-status-dot"></span>
     </div>
-    <p class="op-card-desc">Verifies internal Docker services, published host ports (:3001, :4005, :8088), portal routes, Cloudflare origin &amp; keep-alive, streaming/proxy URLs, and public domain reachability.</p>
+    <p class="op-card-desc">Check connections between services and devices on your LAN. If remote access is enabled, check its domain and tunnel too.</p>
     <div class="op-card-actions">
       <button type="button" id="btn-test-reachability" class="light-button" aria-label="Test service, streaming, and tunnel reachability">Test Reachability 🌐</button>
     </div>
@@ -1079,7 +1080,7 @@
 </details>
 <details id="player-users" class="player-users-panel">
   <summary>Users <span class="field-help">Share your player with separate profiles</span></summary>
-  <p class="field-help">Everyone uses your providers and catalogs, with their own watch history. Invite links open only that person's profile; they do not grant portal or configuration access.</p>
+  <p class="field-help">New invitations use your providers and catalogs with separate watch history. Access &amp; privacy lets you explicitly share owner history when appropriate. Invite links open only that person's profile; they do not grant portal or configuration access.</p>
   <form id="player-users-form" class="player-users-form">
     <label for="player-user-name">Name</label>
     <input id="player-user-name" maxlength="32" required autocomplete="off" placeholder="e.g. Alex">

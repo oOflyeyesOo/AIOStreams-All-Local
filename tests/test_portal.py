@@ -19,6 +19,16 @@ spec.loader.exec_module(portal)
 
 
 class PortalTests(unittest.TestCase):
+    def test_public_addresses_preserve_lan_and_explicit_ports(self):
+        for value in ('http://nas:3000', 'http://192.168.1.50:3001', 'http://[fd00::1]:3001', 'https://watch.example.org'):
+            with self.subTest(value=value):
+                self.assertFalse(portal.public_address_status(value)['needsAttention'])
+                self.assertEqual(portal.normalize_base_url(value), value)
+        self.assertEqual(portal.normalize_base_url('nas', 4567), 'http://nas:4567')
+        self.assertEqual(portal.public_address_status('http://localhost:3001')['issue'], 'loopback')
+        self.assertEqual(portal.public_address_status('http://aiostreams:3000')['issue'], 'internal')
+
+
     def test_nntp_success_survives_socket_cleanup(self):
         sock = MagicMock()
         sock.makefile.return_value.readline.side_effect = [b"200 ready\r\n", b"381 password\r\n", b"281 accepted\r\n"]
@@ -224,8 +234,8 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(json.loads(body.decode())["manifest"], "aio-local")
 
     def test_server_address_normalization(self):
-        for value, expected in (("nas", "http://nas:3000"), ("172.20.0.2", "http://172.20.0.2:3000"),
-                                ("172.200.1.2", "https://172.200.1.2"), ("[::1]", "http://[::1]:3000"),
+        for value, expected in (("nas", "http://nas:3001"), ("172.20.0.2", "http://172.20.0.2:3001"),
+                                ("172.200.1.2", "https://172.200.1.2"), ("[::1]", "http://[::1]:3001"),
                                 ("https://example.org:3000/aio/", "https://example.org:3000/aio")):
             with self.subTest(value=value):
                 self.assertEqual(portal.normalize_base_url(value), expected)

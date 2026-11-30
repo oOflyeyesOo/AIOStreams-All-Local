@@ -1,0 +1,211 @@
+/* Move existing controls, never recreate them: unsaved settings and listeners survive navigation. */
+(function (root) {
+  'use strict';
+  function createNavigation(doc, win) {
+    const main = doc.querySelector('main');
+    if (!main || doc.getElementById('portal-pages')) return null;
+    const host = doc.createElement('div');
+    host.id = 'portal-pages';
+    const pages = {};
+    const panels = new Map();
+    const taskGroups = new Map();
+    const pageLinks = new Map();
+    const groupedPages = {
+      diagnostics: { description: 'Check service health or investigate a playback and connection problem.', labels: ['Health', 'Troubleshooting'] },
+      tools: { description: 'Maintain your stack, manage updates and protect your configuration.', labels: ['Maintenance', 'Import & export'] }
+    };
+    const definitions = [
+      ['overview', 'Overview', ['startup-readiness', 'ready-actions', 'manifest', 'playback-test-card']],
+      ['setup', 'Setup', ['setup']],
+      ['users', 'Users', ['player-users']],
+      ['services', 'Services', ['integrations']],
+      ['diagnostics', 'Diagnostics', ['telemetry', 'operations']],
+      ['tools', 'Tools', ['maintenance', 'configuration-tools']]
+    ];
+    main.insertBefore(host, doc.querySelector('.workspace-grid'));
+    // Setup output stays available on every page, even while Overview is hidden.
+    const progress = doc.getElementById('progress-panel');
+    if (progress) main.insertBefore(progress, host);
+    for (const [name, title, ids] of definitions) {
+      const page = doc.createElement('section');
+      page.className = 'portal-page';
+      page.dataset.portalPage = name;
+      page.setAttribute('aria-label', title);
+      pages[name] = page;
+      host.appendChild(page);
+      const grouped = groupedPages[name];
+      let subnav;
+      if (grouped) {
+        const heading = doc.createElement('header');
+        heading.className = 'portal-page-header';
+        const titleNode = doc.createElement('h1');
+        titleNode.textContent = title;
+        const description = doc.createElement('p');
+        description.textContent = grouped.description;
+        heading.append(titleNode, description);
+        subnav = doc.createElement('nav');
+        subnav.className = 'portal-page-subnav';
+        subnav.setAttribute('aria-label', title + ' sections');
+        page.append(heading, subnav);
+        panels.set(page, []);
+        pageLinks.set(page, []);
+      }
+      for (const [index, id] of ids.entries()) {
+        const node = doc.getElementById(id);
+        if (!node) continue;
+        const group = node.parentElement?.matches('details.tool-group') ? node.parentElement : node;
+        page.appendChild(group);
+        if (grouped) {
+          group.classList.add('portal-page-group');
+          group.dataset.pagePanel = id;
+          if (group.tagName === 'DETAILS') group.open = true;
+          panels.get(page).push(group);
+          const link = doc.createElement('a');
+          link.href = '#' + id;
+          link.textContent = grouped.labels[index];
+          subnav.appendChild(link);
+          pageLinks.get(page).push(link);
+        }
+      }
+    }
+    // Task navigation moves whole cards so all controls, values and listeners survive.
+    const updates = doc.getElementById('show-update-plan')?.closest('.op-card');
+    const maintenanceGrid = doc.querySelector('#maintenance .operations-grid');
+    if (updates && maintenanceGrid) maintenanceGrid.appendChild(updates);
+    const tasks = {
+      operations: [
+        ['network', 'Network', ['btn-test-reachability']],
+        ['playback', 'Playback & providers', ['run-smoke-test', 'validate-provider']],
+        ['scrapers', 'Scrapers & speed', ['btn-probe-flaresolverr', 'btn-run-benchmark']],
+        ['system', 'Full check', ['run-diagnostics', 'recommend-profile']]
+      ],
+      maintenance: [
+        ['backups', 'Backups', ['btn-refresh-backups', 'btn-export-encrypted-bundle']],
+        ['updates', 'Updates', ['show-update-plan']],
+        ['storage', 'Storage', ['refresh-resources', 'clean-cache']],
+        ['player', 'Player', ['btn-save-player-prefs']],
+        ['readiness', 'Readiness', ['readiness-output', 'refresh-search-status']]
+      ]
+    };
+    for (const [id, definitions] of Object.entries(tasks)) {
+      const section = doc.getElementById(id);
+      const grid = section?.querySelector('.operations-grid');
+      if (!section || !grid) continue;
+      const nav = doc.createElement('nav');
+      nav.className = 'portal-task-nav';
+      nav.setAttribute('aria-label', id === 'operations' ? 'Diagnostic tasks' : 'Maintenance tasks');
+      section.insertBefore(nav, grid);
+      const groups = [];
+      for (const [key, title, controls] of definitions) {
+        const cards = controls.map(control => doc.getElementById(control)?.closest('.op-card')).filter(Boolean);
+        if (!cards.length) continue;
+        const panel = doc.createElement('div');
+        panel.className = 'portal-task-panel';
+        panel.id = 'portal-task-' + key;
+        panel.dataset.portalTask = key;
+        panel.setAttribute('aria-label', title);
+        for (const card of cards) panel.appendChild(card);
+        grid.appendChild(panel);
+        const link = doc.createElement('a');
+        link.href = '#' + panel.id;
+        link.textContent = title;
+        nav.appendChild(link);
+        groups.push({panel, link});
+      }
+      taskGroups.set(section, groups);
+    }
+    // These shells are now empty. Dialogs and setup progress remain outside all pages.
+    doc.querySelector('.workspace-grid')?.classList.add('portal-empty-shell');
+    doc.getElementById('advanced-tools')?.classList.add('portal-empty-shell');
+    const readiness = doc.getElementById('startup-readiness');
+    const statusSummary = doc.createElement('aside');
+    statusSummary.id = 'portal-status-summary';
+    statusSummary.className = 'portal-status-summary';
+    statusSummary.setAttribute('aria-label', 'Stack status');
+    const statusText = doc.createElement('div');
+    statusText.setAttribute('role', 'status');
+    const statusTitle = doc.createElement('strong');
+    statusTitle.className = 'portal-status-title';
+    const statusMessage = doc.createElement('span');
+    statusMessage.className = 'portal-status-message';
+    statusText.append(statusTitle, statusMessage);
+    const statusLink = doc.createElement('a');
+    statusLink.href = '#startup-readiness';
+    statusLink.textContent = 'View status';
+    statusSummary.append(statusText, statusLink);
+    main.insertBefore(statusSummary, progress || host);
+    function syncStatus() {
+      statusTitle.textContent = doc.getElementById('startup-title')?.textContent || 'Stack status';
+      statusMessage.textContent = doc.getElementById('startup-message')?.textContent || '';
+      statusSummary.dataset.state = readiness?.classList.contains('ready') ? 'ready' : 'attention';
+    }
+    syncStatus();
+    if (win.MutationObserver && readiness) {
+      new win.MutationObserver(syncStatus).observe(readiness, {subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class']});
+    }
+    const links = Array.from(doc.querySelectorAll('.topbar-nav-link'));
+    function targetFor(value) {
+      if (typeof value !== 'string') return value;
+      let id = value.replace(/^#/, '');
+      try { id = decodeURIComponent(id); } catch (_) { return null; }
+      if (id === 'health') id = 'telemetry';
+      return doc.getElementById(id);
+    }
+    function showTarget(value, focus = false) {
+      const target = targetFor(value);
+      const page = target?.closest('[data-portal-page]');
+      // Global status/dialog targets must not unexpectedly hide the current page.
+      if (!page && value && value !== '#') return false;
+      const active = page || pages.overview;
+      for (const section of Object.values(pages)) section.hidden = section !== active;
+      statusSummary.hidden = active === pages.overview;
+      if (panels.has(active)) {
+        const groups = panels.get(active);
+        const selected = target?.closest('[data-page-panel]') || groups[0];
+        for (const group of groups) group.hidden = group !== selected;
+        for (const link of pageLinks.get(active)) {
+          if (link.getAttribute('href') === '#' + selected?.dataset.pagePanel) link.setAttribute('aria-current', 'page');
+          else link.removeAttribute('aria-current');
+        }
+      }
+      for (const link of links) {
+        const linked = targetFor(link.getAttribute('href'))?.closest('[data-portal-page]');
+        if (linked === active) link.setAttribute('aria-current', 'page');
+        else link.removeAttribute('aria-current');
+      }
+      for (const [section, groups] of taskGroups) {
+        if (!active.contains(section) || section.closest('[data-page-panel]')?.hidden) continue;
+        const selected = target?.closest('[data-portal-task]') || groups[0]?.panel;
+        for (const {panel, link} of groups) {
+          panel.hidden = panel !== selected;
+          if (panel === selected) link.setAttribute('aria-current', 'page');
+          else link.removeAttribute('aria-current');
+        }
+      }
+      let ancestor = target;
+      while (ancestor && ancestor !== active) {
+        if (ancestor.tagName === 'DETAILS') ancestor.open = true;
+        ancestor = ancestor.parentElement;
+      }
+      if (focus && target) {
+        // Focus headings/sections without adding them to the normal Tab sequence.
+        if (!target.matches('input,select,textarea,button,a,summary')) target.setAttribute('tabindex', '-1');
+        target.focus({ preventScroll: true });
+      }
+      doc.dispatchEvent(new win.Event("portal:navigation"));
+      return true;
+    }
+    doc.addEventListener('click', event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button > 0) return;
+      const link = event.target.closest?.('a[href^="#"]');
+      if (link && link.getAttribute('href') !== '#') showTarget(link.getAttribute('href'), true);
+    }, true);
+    win.addEventListener('hashchange', () => showTarget(win.location.hash, true));
+    doc.documentElement.classList.add('portal-navigation-enabled');
+    showTarget('');
+    showTarget(win.location.hash);
+    return { showTarget };
+  }
+  if (typeof module !== 'undefined' && module.exports) module.exports = { createNavigation };
+  if (root.document) root.portalNavigation = createNavigation(root.document, root);
+})(typeof window !== 'undefined' ? window : globalThis);

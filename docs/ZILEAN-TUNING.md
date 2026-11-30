@@ -188,3 +188,23 @@ and cannot predict the duration of an entire real DMM import. No live data chang
 Existing explicit `ZILEAN_BATCH_SIZE=1000` overrides still take precedence. Change
 that value to `5000` (or remove it to use the default) when updating/recreating the
 stack. GC remains 0 and the total CPU quota remains 0.5.
+
+### Intermediate CPU allowances — November 29
+
+`--middle-cpus --imdb-rows 250000 --title-count 100 --repeats 1` repeats the same
+10,000-release disk-backed fixture at batch5000/GC0 with 1-CPU and 2-CPU limits.
+Both cases verified all exact new matches, seed preservation and concurrent search
+correctness; test containers were removed afterward.
+
+| CPU limit | Import time | Average Zilean CPU | Sampled memory | Search p95 |
+| --- | --- | --- | --- | --- |
+| 0.5 (prior run) | 54.00 s | 47.9% | 331.6 MiB | 91.3 ms |
+| 1 | 27.00 s | 90.3% | 336.3 MiB | 66.6 ms |
+| 2 | 21.57 s | 120.5% | 336.7 MiB | 40.4 ms |
+| 4 (prior run) | 19.63 s | 122.7% | 351.0 MiB | 30.0 ms |
+
+One CPU is a useful optional speed/load compromise on this fixture: half the
+half-core import time without allowing multi-core-equivalent sustained CPU use.
+Two CPUs approaches the four-CPU result, although small differences need repeats
+before treating them as reliable. These are separate single runs on a shared host;
+fan noise and real-server playback were not measured. The default stays at0.5 CPU.

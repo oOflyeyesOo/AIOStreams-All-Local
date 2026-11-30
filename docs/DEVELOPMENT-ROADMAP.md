@@ -1,5 +1,44 @@
 # Polish roadmap — November 22, 2026
 
+## Compact account management and focused tools — November 29, 2026
+
+1. Replace stacked server/indexer forms with concise summaries and explicit editors;
+   retain saved secrets, validation, primary/backup behavior and keyboard access.
+2. Separate player-profile access from operator/admin permissions. Expose only
+   upstream-supported capabilities; never turn an invitation into shared admin access.
+3. Give Diagnostics and Tools dedicated headings and focused task views, with a
+   compact persistent status strip and working deep links.
+4. Verify desktop/mobile flows, account validation, profile access controls and
+   current regression suites before any merge or release.
+
+Status (November 30): compact primary/extra Usenet and NZB editors implemented,
+including saved-secret indicators and automatic expansion for invalid fields.
+Diagnostics and Tools now show task-specific views with preserved deep links.
+Users offers explicit own/shared history with confirmation; default invitations
+remain separate. Upstream player profiles do not provide dashboard administrator
+roles or AIOMetadata admin ACLs, so cross-service admin delegation remains a
+separate feature, not an invitation toggle. Native schema reference:
+https://github.com/Viren070/AIOStreams/blob/89f03f6f/packages/core/src/db/schemas.ts
+Validation: 421 Python tests (2 skipped), 78 UI tests, desktop/mobile task navigation,
+manual preview account editor review, structural audit and three Compose configs.
+No live account permissions or deployed settings changed. Not merged or published.
+
+## LAN-first navigation and addresses — November 29, 2026
+
+1. Separate Overview, Setup, Users, Services, Diagnostics and Tools without losing unsaved settings or deep links.
+2. Correct bare LAN address defaults; offer explicit address repair without overwriting custom domains or ports. Local use requires no domain or tunnel.
+3. Test desktop/mobile navigation and LAN/public address regressions.
+4. Follow up with a streaming-capable single-port gateway and candidate-image promotion after release acceptance. The existing admin proxy must not carry video.
+
+Current slice: focused navigation and explicit LAN address repair implemented on the
+working branch. Validation: 420 Python tests (two skipped), 74 UI tests, desktop/mobile
+navigation fixture, structural audit and source/manager/appliance Compose validation.
+Navigation fixture: `docker compose -f compose.test.yml run --build --rm navigation-tests`.
+This checks navigation with synthetic settings, not end-to-end provider playback.
+Published-address detection cannot infer custom outer Docker mappings automatically;
+keep explicit custom addresses. A shared streaming ingress and release promotion gates
+remain follow-up work; no images or main-branch changes were published in this slice.
+
 ## Playback-safe Zilean maintenance — November 28, 2026
 
 1. Separate explicit background-scraping control from the search-provider toggle,
@@ -49,6 +88,9 @@ this synthetic sample or change production defaults without reviewing results.
 Completed: all four cases passed. At 0.5 CPU, batch5000 took54.00s versus98.35s;
 at4 CPUs,19.63s versus32.13s. Stock batch5000 is the next low-load candidate;
 Approved and implemented: batch5000, GC0, CPU quota0.5; explicit overrides preserved.
+Follow-up1/2-CPU tests completed with the same10k workload:27.00s/21.57s,
+all matching/search checks passed. Production CPU quota unchanged;1CPU is an
+optional speed/load candidate, not a measured fan-noise or server-playback fix.
 
 Baseline: a89e303. This roadmap describes acceptance work; older completed labels
 and historical performance figures do not establish that this revision passes.

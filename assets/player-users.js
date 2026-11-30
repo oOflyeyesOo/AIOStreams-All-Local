@@ -68,7 +68,23 @@
         if (!busy && window.confirm(`Remove player access for ${user.name}? Existing devices can take up to 30 seconds to sign out.`)) return mutate({action: 'remove', id: user.id});
       }));
       } else row.append(node('span', 'Manage this profile in AIOStreams.', 'field-help'));
-      row.append(actions);
+      const access = node('details', undefined, 'player-user-access');
+      access.append(node('summary', 'Access & privacy'));
+      access.append(node('p', user.isolated ? 'Separate player sign-in. Uses the providers and catalogs assigned to this profile.' : 'Household profile. Manage its access in AIOStreams.', 'field-help'));
+      access.append(node('p', user.history === 'shared' ? 'History: shared with the owner, including trackers and Continue Watching.' : 'History: separate from the owner.', 'field-help'));
+      access.append(node('p', 'This player invitation does not grant access to the portal, AIOStreams configuration, or AIOMetadata administration.', 'field-help'));
+      if (user.isolated && canInvite && ['own', 'shared'].includes(user.history)) {
+        const next = user.history === 'shared' ? 'own' : 'shared';
+        access.append(button(next === 'own' ? 'Use separate history' : 'Share owner history', () => {
+          if (busy) return;
+          if (next === 'shared' && !window.confirm(`Allow ${user.name} to view and change the owner's watch history, Continue Watching and trackers? Keep separate history for guests.`)) return;
+          return mutate({action: 'set_history', id: user.id, history: next});
+        }));
+      }
+      const manage = node('a', 'Manage catalogs and service accounts', 'text-button');
+      manage.href = '#integrations';
+      access.append(manage);
+      row.append(actions, access);
       list.append(row);
     }
   }

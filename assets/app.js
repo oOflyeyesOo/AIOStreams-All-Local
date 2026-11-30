@@ -305,6 +305,67 @@ function detectIndexerName(url) {
   return 'NZB Indexer';
 }
 
+function compactUsenetSource(row, source, saved) {
+  // Keep the original inputs in the form so saved-key markers and serialization stay intact.
+  if (!document.createElement || !row.append || !row.insertBefore) return;
+  const indexer = source.key === 'USENET_EXTRA_INDEXERS';
+  const header = document.createElement('div');
+  header.className = 'source-summary';
+  const description = document.createElement('div');
+  description.className = 'source-summary-description';
+  const title = document.createElement('strong');
+  const detail = document.createElement('span');
+  detail.className = 'source-summary-detail';
+  description.append(title, detail);
+  const edit = document.createElement('button');
+  edit.type = 'button';
+  edit.className = 'text-button source-edit';
+  const body = document.createElement('div');
+  body.className = 'source-editor';
+  const remove = row.querySelector('[data-remove-source]');
+  for (const child of Array.from(row.children)) {
+    if (child.tagName !== 'LEGEND') body.append(child);
+  }
+  const actions = document.createElement('div');
+  actions.className = 'source-summary-actions';
+  actions.append(edit);
+  if (remove) actions.append(remove);
+  header.append(description, actions);
+  row.append(header, body);
+  row.classList.add('compact-source');
+  const fields = Array.from(row.querySelectorAll('[data-source-field]'));
+  const field = name => fields.find(input => input.dataset.sourceField === name);
+  function updateSummary() {
+    const raw = field(indexer ? 'url' : 'host')?.value?.trim() || '';
+    let hostname = '';
+    try { hostname = new URL(raw.includes('://') ? raw : 'https://' + raw).hostname; } catch (_) {}
+    title.textContent = hostname || (indexer ? 'New NZB indexer' : 'New Usenet server');
+    const secret = field(source.secret);
+    const credentials = secret?.value ? 'Credentials entered' : row.dataset.secretSaved === 'true' ? 'Credentials saved' : 'Credentials needed';
+    detail.textContent = indexer ? credentials : [field('backupOnly')?.checked ? 'Backup' : 'Active', field('tls')?.checked ? 'TLS' : 'No TLS', credentials].join(' · ');
+  }
+  function setEditing(editing) {
+    body.hidden = !editing;
+    edit.textContent = editing ? 'Done' : 'Edit';
+    edit.setAttribute('aria-expanded', String(editing));
+    edit.setAttribute('aria-label', (editing ? 'Finish editing ' : 'Edit ') + title.textContent);
+  }
+  edit.addEventListener('click', () => {
+    if (!body.hidden) {
+      const invalid = fields.find(input => typeof input.checkValidity === 'function' && !input.checkValidity());
+      if (invalid) { invalid.reportValidity(); return; }
+    }
+    setEditing(body.hidden);
+    if (!body.hidden) fields[0]?.focus();
+  });
+  row.addEventListener('invalid', () => setEditing(true), true);
+  row.addEventListener('input', updateSummary);
+  row.addEventListener('change', updateSummary);
+  updateSummary();
+  setEditing(!Object.keys(saved).length);
+  return { header, body, edit, title, detail, updateSummary, setEditing };
+}
+
 function addUsenetSource(source, saved = {}) {
   const list = document.getElementById(source.list);
   const template = document.getElementById(source.template);
@@ -425,12 +486,38 @@ function addUsenetSource(source, saved = {}) {
     document.getElementById(source.add).disabled = false;
     setFormDirty(true);
   });
+  compactUsenetSource(row, source, saved);
   list.append(row);
   document.getElementById(source.add).disabled = list.children.length >= 12;
   return row;
 }
 
+function compactPrimaryUsenet(settings) {
+  if (!document.querySelector || !document.createElement) return;
+  const card = document.querySelector('.usenet-primary-card');
+  if (!card) return;
+  let wrapper = card.querySelector('.primary-source-editor');
+  if (wrapper) {
+    wrapper.dataset.secretSaved = settings.USENET_PASSWORD_SAVED ? 'true' : 'false';
+    wrapper._compactSource?.updateSummary();
+    return;
+  }
+  const grid = card.querySelector(':scope > .field-grid');
+  if (!grid) return;
+  wrapper = document.createElement('div');
+  wrapper.className = 'usenet-source-row primary-source-editor';
+  wrapper.dataset.secretSaved = settings.USENET_PASSWORD_SAVED ? 'true' : 'false';
+  grid.before(wrapper);
+  wrapper.append(grid);
+  for (const [id, field] of [['usenet-host','host'], ['usenet-port','port'], ['usenet-user','username'], ['usenet-pass','password'], ['usenet-connections','connections'], ['usenet-tls','tls']]) {
+    const input = document.getElementById(id);
+    if (input) input.dataset.sourceField = field;
+  }
+  wrapper._compactSource = compactUsenetSource(wrapper, extraUsenetSources[0], settings.USENET_HOST ? {host:settings.USENET_HOST, secretSaved:!!settings.USENET_PASSWORD_SAVED} : {});
+}
+
 function loadExtraUsenetSources(settings) {
+  compactPrimaryUsenet(settings);
   for (const source of extraUsenetSources) {
     document.getElementById(source.list)?.replaceChildren();
     const button = document.getElementById(source.add);
@@ -620,6 +707,7 @@ async function loadSettings(options) {
   const baseUrl = !env.BASE_URL || env.BASE_URL.includes('yourdomain.com') ? defaultBase : env.BASE_URL;
   const baseUrlEl = document.getElementById('base-url');
   if (baseUrlEl) baseUrlEl.value = baseUrl;
+  if (typeof window !== 'undefined' && window.portalAddress) window.portalAddress.refresh(env);
 
   const proxyUrlEl = document.getElementById('proxy-url');
   if (proxyUrlEl) {
@@ -1958,8 +2046,8 @@ function setAccessScope(scope) {
     if (aiomInput && (!aiomInput.value || aiomInput.value.includes('yourdomain.com'))) {
       aiomInput.value = localAiom;
     }
-    if (baseUrlHelp) baseUrlHelp.textContent = 'Direct LAN / home server address on port 3001 (no domain required).';
-    if (aiomHelp) aiomHelp.textContent = 'Direct LAN / home server address on port 4005 for rich external catalogs.';
+    if (baseUrlHelp) baseUrlHelp.textContent = `Use your server’s LAN address (published port ${aioPort}). No domain or tunnel required.`;
+    if (aiomHelp) aiomHelp.textContent = `Use your server’s LAN address (published port ${aiomPort}) for metadata catalogs.`;
   } else {
     if (guide) {
       if (guide.style) guide.style.display = 'block';
@@ -1976,7 +2064,7 @@ function setAccessScope(scope) {
       const val = (baseUrlInput && baseUrlInput.value) ? baseUrlInput.value.trim() : (proxyUrlInput && proxyUrlInput.value ? proxyUrlInput.value.trim() : 'https://watch.yourdomain.com');
       guidePreview.textContent = val.replace(/\/+$/, '');
     }
-    if (baseUrlHelp) baseUrlHelp.textContent = 'Attach your public domain or Cloudflare Tunnel to port 3001 on your reverse proxy for Web Player & streams.';
+    if (baseUrlHelp) baseUrlHelp.textContent = `Use your public HTTPS address. Point your reverse proxy or tunnel to the published streaming port (${aioPort}); keep Docker service ports internal.`;
     if (aiomHelp) aiomHelp.textContent = 'Optional subdomain: only needed for native Stremio app outside home. Keep local when using the Web Player!';
     if (typeof generateProxySnippet === 'function') {
       try {
@@ -3065,6 +3153,7 @@ document.getElementById('open-stack-password')?.addEventListener('click', event 
   if (!settings || !password) return;
   event.preventDefault();
   settings.open = true;
+  window.portalNavigation?.showTarget(password);
   password.scrollIntoView({block: 'center'});
   password.focus({preventScroll: true});
 });
@@ -3861,6 +3950,7 @@ async function runOperations() {
           parent = parent.parentElement;
         }
         if (typeof target.scrollIntoView === 'function') {
+          window.portalNavigation?.showTarget(target);
           target.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
       }
@@ -4153,15 +4243,32 @@ function initHealthTelemetry() {
 
   const select = document.getElementById('auto-refresh-select');
   const advanced = document.getElementById('advanced-tools');
+  const sectionVisible = id => {
+    if (!window.portalNavigation) return !!advanced?.open;
+    const section = document.getElementById(id);
+    return !!section && !section.closest('[hidden]');
+  };
   const updateInterval = () => {
     clearInterval(healthInterval);
     healthInterval = null;
     const interval = Number(select?.value);
-    if (advanced?.open && !document.hidden && interval > 0) {
+    if (sectionVisible('telemetry') && !document.hidden && interval > 0) {
       healthInterval = setInterval(refreshHealthTelemetry, interval);
     }
   };
   select?.addEventListener('change', updateInterval);
+  let healthVisible = false, maintenanceVisible = false;
+  const refreshVisibleSection = () => {
+    const health = sectionVisible('telemetry') && !document.hidden;
+    const maintenance = sectionVisible('maintenance') && !document.hidden;
+    if (health && !healthVisible) refreshHealthTelemetry();
+    if (maintenance && !maintenanceVisible) refreshMaintenance().catch(error => notify(error.message, true));
+    healthVisible = health;
+    maintenanceVisible = maintenance;
+    updateInterval();
+  };
+  document.addEventListener('portal:navigation', refreshVisibleSection);
+  refreshVisibleSection();
   advanced?.addEventListener('toggle', () => {
     updateInterval();
     if (advanced.open && !document.hidden) {
@@ -4193,7 +4300,7 @@ function initHealthTelemetry() {
         startHealthStream();
         pollSetup();
         pollPlaybackReadiness();
-        if (advanced?.open) refreshHealthTelemetry();
+        if (sectionVisible('telemetry')) refreshHealthTelemetry();
         updateInterval();
       }
     });
@@ -4738,6 +4845,7 @@ function initShortcutsAndHUD() {
         e.preventDefault();
         const bundleCard = document.getElementById('card-encrypted-bundle');
         if (bundleCard) {
+          window.portalNavigation?.showTarget(bundleCard);
           bundleCard.scrollIntoView({ behavior: 'smooth' });
           const pass = document.getElementById('bundle-passphrase');
           if (pass) pass.focus();
@@ -4746,6 +4854,7 @@ function initShortcutsAndHUD() {
         e.preventDefault();
         const target = document.querySelector(navMap[e.key]);
         if (target) {
+          window.portalNavigation?.showTarget(target);
           target.scrollIntoView({ behavior: 'smooth' });
           history.pushState(null, '', navMap[e.key]);
         }

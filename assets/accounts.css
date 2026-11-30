@@ -1,0 +1,12 @@
+/* Compact account rows retain their original form inputs and validation. */
+.usenet-source-row.compact-source { padding:12px 14px; margin:10px 0; border:1px solid var(--line,#263444); border-radius:12px; background:var(--surface,#101820); min-width:0; }
+.compact-source > legend { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.source-summary { display:flex; align-items:center; justify-content:space-between; gap:14px; }
+.source-summary-description { display:grid; gap:4px; min-width:0; }
+.source-summary-description strong { font-size:14px; overflow-wrap:anywhere; }
+.source-summary-detail { font-size:12px; color:var(--text-muted,#9babbc); }
+.source-summary-actions { display:flex; align-items:center; gap:10px; flex-shrink:0; }
+.source-summary-actions button { margin:0; font-size:13px; }
+.source-editor { padding-top:16px; margin-top:12px; border-top:1px solid var(--line,#263444); }
+.source-editor[hidden] { display:none !important; }
+@media(max-width:600px) { .source-summary { align-items:flex-start; flex-wrap:wrap; gap:10px; } .source-summary-actions { margin-left:auto; } }

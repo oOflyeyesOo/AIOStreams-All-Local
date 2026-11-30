@@ -28,3 +28,14 @@ test('names are text, household profiles are read-only, and unsafe links are not
  const row=h.nodes.get('player-users-list').children[0];assert.equal(row.children[0].textContent,'<img src=x>');
  assert.equal(row.children.find(x=>x.className==='player-user-actions').children.length,0);assert.deepEqual(h.copied,[]);
 });
+
+test('shared owner history requires explicit confirmation and uses the revision-protected action',async()=>{
+ const h=harness(async()=>({...response,users:[{id:'guest',name:'Alex',isolated:true,history:'own'}]}));
+ await h.load();
+ const row=h.nodes.get('player-users-list').children[0];
+ const details=row.children.find(x=>x.className==='player-user-access');
+ assert.match(details.children.map(x=>x.textContent).join(' '),/does not grant access/);
+ const share=details.children.find(x=>x.textContent==='Share owner history');
+ await share.handlers.click();
+ assert.deepEqual(JSON.parse(h.calls[1][1].body),{action:'set_history',id:'guest',history:'shared',expectedRevision:'rev1'});
+});

@@ -121,7 +121,7 @@ def mutate_user(uuid, password, base_url, payload):
     if not isinstance(payload, dict):
         raise PlayerUsersError('Expected a player user action.')
     action = payload.get('action')
-    if action not in ('create', 'reset_pin', 'replace_link', 'remove'):
+    if action not in ('create', 'reset_pin', 'replace_link', 'remove', 'set_history'):
         raise PlayerUsersError('Unknown player user action.')
     base = _base(base_url)
     with _LOCK:
@@ -159,6 +159,10 @@ def mutate_user(uuid, password, base_url, payload):
         if action in ('create', 'reset_pin'):
             pin = ''.join(str(secrets.randbelow(10)) for _ in range(8))
             person['lock'] = pin
+        if action == 'set_history':
+            if payload.get('history') not in ('own', 'shared'):
+                raise PlayerUsersError('Select separate history or history shared with the owner.')
+            person['history'] = payload['history']
         if action == 'replace_link':
             person['address'] = secrets.token_hex(16)
         if action == 'remove':

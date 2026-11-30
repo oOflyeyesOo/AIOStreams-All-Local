@@ -1118,9 +1118,15 @@ def save_env_updates(updates):
         os.environ.update(updates)
         _ENV_CACHE.update(data={}, mtime=0.0, source="")
 
-def normalize_base_url(url_str):
+def normalize_base_url(url_str, default_port=3001):
+    try:
+        default_port = int(default_port)
+        if not 1 <= default_port <= 65535:
+            raise ValueError
+    except (ValueError, TypeError):
+        default_port = 3001
     if not url_str:
-        return "http://localhost:3000"
+        return f"http://localhost:{default_port}"
     value = str(url_str).strip().rstrip("/")
     if "://" in value:
         parsed = urllib.parse.urlsplit(value)
@@ -1138,9 +1144,55 @@ def normalize_base_url(url_str):
         local = host == "localhost" or "." not in host or host.endswith((".local", ".lan"))
     port = parsed.port
     if local:
-        authority = parsed.netloc if port else parsed.netloc + ":3000"
+        authority = parsed.netloc if port else parsed.netloc + f":{default_port}"
         return "http://" + authority + parsed.path
     return "https://" + value
+
+
+def public_address_status(configured, published_port=3001, applied_url=None):
+    """Report stored-address problems without deriving configuration from request headers."""
+    try:
+        port = int(published_port)
+        if not 1 <= port <= 65535:
+            raise ValueError
+    except (ValueError, TypeError):
+        port = 3001
+    issue = None
+    normalized = None
+    try:
+        normalized = normalize_base_url(configured, port)
+        host = urllib.parse.urlsplit(normalized).hostname.lower().rstrip(".")
+        if not configured:
+            issue = "missing"
+        elif host == "localhost" or host.endswith(".localhost"):
+            issue = "loopback"
+        elif host in ("aiostreams", "aiometadata", "portal", "stremthru", "comet"):
+            issue = "internal"
+        elif host == "yourdomain.com" or host.endswith(".yourdomain.com"):
+            issue = "placeholder"
+        else:
+            try:
+                address = ipaddress.ip_address(host)
+                if address.is_loopback:
+                    issue = "loopback"
+                elif address.is_unspecified or address.is_link_local or address.is_multicast:
+                    issue = "device-local"
+            except ValueError:
+                pass  # Private LAN addresses and local DNS names are valid client origins.
+    except (ValueError, AttributeError):
+        issue = "invalid"
+    pending = False
+    if applied_url and normalized:
+        try:
+            pending = normalize_base_url(applied_url, port) != normalized
+        except ValueError:
+            pending = True
+    return {"configuredUrl": normalized, "publishedPort": port,
+            "needsAttention": bool(issue or pending), "issue": issue,
+            "pendingApply": pending,
+            "message": ("Save an address reachable from your other devices, then connect the stack."
+                        if issue else "Connect the stack to apply the saved server address."
+                        if pending else "")}
 
 
 def derive_aiometadata_host(base_url, explicit_host=None):
@@ -1168,7 +1220,7 @@ def derive_aiometadata_host(base_url, explicit_host=None):
                     aiom_host = "aiometa." + host
                 return f"{scheme}://{aiom_host}"
             else:
-                return f"{scheme}://{host}:4005"
+                return f"{scheme}://{'[' + host + ']' if ':' in host else host}:4005"
     except Exception:
         pass
     return "http://localhost:4005"
@@ -2942,7 +2994,7 @@ button:hover {{ background: #0369a1; }}
 
             # Send only saved-key indicators, never stored credential values.
             try:
-                base_val = normalize_base_url(env_vars.get("BASE_URL") or os.environ.get("BASE_URL"))
+                base_val = normalize_base_url(env_vars.get("BASE_URL") or os.environ.get("BASE_URL"), env_vars.get("PORT_AIOSTREAMS") or os.environ.get("PORT_AIOSTREAMS", 3001))
             except Exception:
                 base_val = "http://localhost:3001"
             aiom_val = env_vars.get("AIOMETADATA_HOST") or os.environ.get("AIOMETADATA_HOST") or derive_aiometadata_host(base_val)
@@ -3011,6 +3063,7 @@ button:hover {{ background: #0369a1; }}
                 if val:
                     resp_env[port_key] = val
             resp_env["ports"] = ports
+            resp_env["publicAddress"] = public_address_status(env_vars.get("BASE_URL") or os.environ.get("BASE_URL"), ports["aiostreams"])
 
             resp = {
                 "appliance": True,
@@ -3111,6 +3164,10 @@ button:hover {{ background: #0369a1; }}
                 "uuid": uuid,
                 "encryptedPassword": encrypted_password,
                 "baseUrl": base_url,
+                "publicAddress": public_address_status(
+                    env_vars.get("BASE_URL") or os.environ.get("BASE_URL"),
+                    env_vars.get("PORT_AIOSTREAMS") or os.environ.get("PORT_AIOSTREAMS", 3001),
+                    install_info.get("base_url")),
                 "directManifest": direct_manifest,
                 "aliasManifest": alias_manifest,
                 "aiostreamsConfigure": f"{base_url}/stremio/u/local/configure" if direct_manifest else f"{base_url}/configure",
@@ -3409,7 +3466,9 @@ button:hover {{ background: #0369a1; }}
                 if not tmpl or tmpl.startswith(".") or ".." in tmpl or not re.fullmatch(r"[A-Za-z0-9_.-]+", tmpl):
                     raise ValueError('Invalid AIOMetadata template name')
             if "BASE_URL" in keys_to_update:
-                keys_to_update["BASE_URL"] = normalize_base_url(keys_to_update["BASE_URL"])
+                keys_to_update["BASE_URL"] = normalize_base_url(
+                    keys_to_update["BASE_URL"],
+                    keys_to_update.get("PORT_AIOSTREAMS") or read_saved_env().get("PORT_AIOSTREAMS") or os.environ.get("PORT_AIOSTREAMS", 3001))
                 existing = {}
                 source = ENV_PATH if os.path.isfile(ENV_PATH) else ENV_EXAMPLE_PATH
                 if os.path.isfile(source):
