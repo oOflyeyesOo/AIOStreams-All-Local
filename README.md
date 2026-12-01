@@ -195,6 +195,8 @@ Open `http://YOUR-SERVER:8088`:
 3. Click **Connect my stack** — the portal saves `.env`, provisions indexers and databases, configures AIOMetadata presets, and activates the AIOStreams profile.
 4. Copy the manifest URLs into your player.
 
+The Overview page also exposes Quick Settings for streaming mode, the AIOMetadata catalog preset, search sources, and playback options. These controls reuse the Setup values; **Connect my stack** validates, saves, and applies them. AIOMetadata reports the last preset confirmed by the service separately from a newly selected preset. Service cards distinguish services excluded by the selected Compose profile from endpoints that are unreachable; reachability alone does not verify authorization or playback.
+
 **Customize addons:** Open **Configure AIOStreams** to edit the streaming profile or **Configure AIOMetadata** to change catalogs and artwork. Sign in to AIOStreams as `admin` with `ADDON_PASSWORD`; AIOMetadata uses the same password.
 
 **Admin password:** Click **Set admin password**, enter a new password, then click **Connect my stack**. A blank field keeps the current password.

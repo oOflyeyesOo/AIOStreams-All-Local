@@ -120,9 +120,10 @@ class BootstrapTests(unittest.TestCase):
 
     def test_metadata_save_supplies_addon_password_and_uses_install_path(self):
         response = {"success": True, "userUUID": "test-id", "installUrl": "http://localhost:4005/stremio/test-id/manifest.json"}
-        with patch.dict(bootstrap.os.environ, {"AIOMETADATA_PROFILE_UUID": "", "FANART_API_KEY": "fixture-fanart", "SIMKL_CLIENT_ID": "my-simkl-client-id", "ANILIST_TOKEN": "my-anilist-token"}), patch.object(bootstrap, "make_request", return_value=response) as request, patch.object(bootstrap, "update_env_file"):
+        with patch.dict(bootstrap.os.environ, {"AIOMETADATA_PROFILE_UUID": "", "FANART_API_KEY": "fixture-fanart", "SIMKL_CLIENT_ID": "my-simkl-client-id", "ANILIST_TOKEN": "my-anilist-token"}), patch.object(bootstrap, "make_request", return_value=response) as request, patch.object(bootstrap, "update_env_file") as persist:
             result = bootstrap.setup_aiometadata_tamtaro()
             self.assertEqual(result, bootstrap.AIOMETADATA_URL + "/stremio/test-id/manifest.json")
+            persist.assert_any_call("AIOMETADATA_APPLIED_TEMPLATE", "tamtaro-aiometadata-with-anime.json")
             self.assertEqual(request.call_args.kwargs["data"]["addonPassword"], bootstrap.ADDON_PASSWORD)
             saved_config = request.call_args.kwargs["data"]["config"]
             self.assertNotIn("simklTokenId",saved_config["apiKeys"])

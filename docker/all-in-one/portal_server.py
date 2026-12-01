@@ -2675,7 +2675,7 @@ button:hover {{ background: #0369a1; }}
                     raise MetadataRequestError(502)
                 if existing_profile and user_uuid != existing_profile:
                     raise MetadataRequestError(502)
-                updates = {"AIOMETADATA_TEMPLATE": tmpl}
+                updates = {"AIOMETADATA_TEMPLATE": tmpl, "AIOMETADATA_APPLIED_TEMPLATE": tmpl}
                 if user_uuid:
                     updates["AIOMETADATA_PROFILE_UUID"] = str(user_uuid)
                 save_env_updates(updates)
@@ -3036,6 +3036,7 @@ button:hover {{ background: #0369a1; }}
                 "BASE_URL": base_val,
                 "AIOMETADATA_HOST": aiom_val,
                 "AIOMETADATA_TEMPLATE": env_vars.get("AIOMETADATA_TEMPLATE", "tamtaro-aiometadata-with-anime.json"),
+                "AIOMETADATA_APPLIED_TEMPLATE": env_vars.get("AIOMETADATA_APPLIED_TEMPLATE", ""),
                 "BACKUP_SCHEDULE": env_vars.get("BACKUP_SCHEDULE", "daily"),
                 "CLOUDFLARE_TUNNEL_TOKEN_SAVED": bool(cf_token),
                 "CLOUDFLARE_TUNNEL_METADATA": cf_meta,
@@ -3190,6 +3191,7 @@ button:hover {{ background: #0369a1; }}
                 "aiometadataManifest": aiom_manifest,
                 "aiometadataProfileUuid": aiom_profile or None,
                 "aiometadataTemplate": env_vars.get("AIOMETADATA_TEMPLATE") or os.environ.get("AIOMETADATA_TEMPLATE") or "tamtaro-aiometadata-with-anime.json",
+                "aiometadataAppliedTemplate": env_vars.get("AIOMETADATA_APPLIED_TEMPLATE") or os.environ.get("AIOMETADATA_APPLIED_TEMPLATE") or "",
             }
             self.json_response(resp)
         except Exception:
@@ -3388,8 +3390,8 @@ button:hover {{ background: #0369a1; }}
     def handle_api_save_env(self):
         try:
             data = self.read_json_body()
-            if {"AIO_PASSWORD_PREVIOUS", "AIO_PORTAL_MANAGED_PASSWORD"} & data.keys():
-                raise ValueError("Password migration settings are managed by the stack")
+            if {"AIO_PASSWORD_PREVIOUS", "AIO_PORTAL_MANAGED_PASSWORD", "AIOMETADATA_APPLIED_TEMPLATE"} & data.keys():
+                raise ValueError("Password migration and applied metadata preset settings are managed by the stack")
             if "ADDON_PASSWORD" in data:
                 password = data["ADDON_PASSWORD"]
                 if not isinstance(password, str) or not re.fullmatch(r"[A-Za-z0-9_.!@%+~=-]{8,64}", password):

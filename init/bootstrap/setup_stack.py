@@ -1081,6 +1081,7 @@ def setup_aiometadata_tamtaro():
     if isinstance(res, dict) and res.get("userUUID"):
         update_env_file("AIOMETADATA_PROFILE_UUID", str(res["userUUID"]))
     update_env_file("AIOMETADATA_TEMPLATE", template_name)
+    update_env_file("AIOMETADATA_APPLIED_TEMPLATE", template_name)
     manifest_url = f"{AIOMETADATA_URL}/manifest.json"
 
     if isinstance(res, dict):
