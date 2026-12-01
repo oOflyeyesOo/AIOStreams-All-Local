@@ -342,7 +342,7 @@ function compactUsenetSource(row, source, saved) {
     title.textContent = hostname || (indexer ? 'New NZB indexer' : 'New Usenet server');
     const secret = field(source.secret);
     const credentials = secret?.value ? 'Credentials entered' : row.dataset.secretSaved === 'true' ? 'Credentials saved' : 'Credentials needed';
-    detail.textContent = indexer ? credentials : [field('backupOnly')?.checked ? 'Backup' : 'Active', field('tls')?.checked ? 'TLS' : 'No TLS', credentials].join(' · ');
+    detail.textContent = indexer ? credentials : [field('backupOnly')?.checked ? 'Backup' : 'Active', 'Priority ' + (field('priority')?.value || '0'), field('tls')?.checked ? 'TLS' : 'No TLS', credentials].join(' · ');
   }
   function setEditing(editing) {
     body.hidden = !editing;
@@ -373,6 +373,7 @@ function addUsenetSource(source, saved = {}) {
   const row = template.content.firstElementChild.cloneNode(true);
   if (saved.id) row.dataset.sourceId = saved.id;
   if (saved.secretSaved) row.dataset.secretSaved = 'true';
+  if (source.key === 'USENET_EXTRA_SERVERS' && saved.priority === undefined && Object.keys(saved).length) saved = {...saved, priority: saved.backupOnly ? 1 : 0};
   for (const input of row.querySelectorAll('[data-source-field]')) {
     const field = input.dataset.sourceField;
     if (field === source.secret) {
@@ -509,7 +510,7 @@ function compactPrimaryUsenet(settings) {
   wrapper.dataset.secretSaved = settings.USENET_PASSWORD_SAVED ? 'true' : 'false';
   grid.before(wrapper);
   wrapper.append(grid);
-  for (const [id, field] of [['usenet-host','host'], ['usenet-port','port'], ['usenet-user','username'], ['usenet-pass','password'], ['usenet-connections','connections'], ['usenet-tls','tls']]) {
+  for (const [id, field] of [['usenet-host','host'], ['usenet-port','port'], ['usenet-user','username'], ['usenet-pass','password'], ['usenet-connections','connections'], ['usenet-priority','priority'], ['usenet-tls','tls']]) {
     const input = document.getElementById(id);
     if (input) input.dataset.sourceField = field;
   }
@@ -673,8 +674,10 @@ async function loadSettings(options) {
   }
   document.getElementById('enable-anime-sources').checked=env.ENABLE_ANIME_SOURCES==='true';
   document.getElementById('enable-usenet').checked = env.USENET_ENABLED === 'true';
-  for(const [id,key] of [['usenet-host','USENET_HOST'],['usenet-port','USENET_PORT'],['usenet-user','USENET_USER'],['usenet-connections','USENET_CONNECTIONS'],['nzb-indexer-url','NZB_INDEXER_URL']])document.getElementById(id).value=env[key]||'';
+  for(const [id,key] of [['usenet-host','USENET_HOST'],['usenet-port','USENET_PORT'],['usenet-user','USENET_USER'],['usenet-connections','USENET_CONNECTIONS'],['usenet-priority','USENET_PRIORITY'],['nzb-indexer-url','NZB_INDEXER_URL']])document.getElementById(id).value=env[key]||'';
   document.getElementById('usenet-tls').checked=env.USENET_SSL!=='false';
+  const usenetPriorityInput = document.getElementById('usenet-priority');
+  if (usenetPriorityInput) usenetPriorityInput.value = env.USENET_PRIORITY ?? '0';
   usenetPasswordSaved=!!env.USENET_PASSWORD_SAVED;
   document.getElementById('usenet-pass').value='';
   document.getElementById('usenet-pass').placeholder=usenetPasswordSaved?'Saved · enter to replace':'Usenet password';
@@ -1574,6 +1577,7 @@ document.getElementById('setup-form').addEventListener('submit',async event=>{
     ENABLE_ANIME_SOURCES:document.getElementById('enable-anime-sources').checked?'true':'false',
     USENET_ENABLED: document.getElementById('enable-usenet').checked ? 'true' : 'false',
     USENET_HOST: document.getElementById('usenet-host').value.trim(),
+    USENET_PRIORITY: document.getElementById('usenet-priority')?.value || '0',
     USENET_PORT: document.getElementById('usenet-port').value,
     USENET_USER: document.getElementById('usenet-user').value,
     USENET_CONNECTIONS: document.getElementById('usenet-connections').value,

@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#1e293b">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="/assets/app.css?v=1.6.5"><link rel="stylesheet" href="/assets/accounts.css?v=1"><script src="/assets/portal-navigation.js?v=2" defer></script><script src="/assets/app.js?v=1.6.5" defer></script><script src="/assets/address-setup.js?v=1" defer></script><script src="/assets/player-users.js?v=2" defer></script>
+<link rel="stylesheet" href="/assets/app.css?v=1.6.6"><link rel="stylesheet" href="/assets/accounts.css?v=1"><script src="/assets/portal-navigation.js?v=2" defer></script><script src="/assets/app.js?v=1.6.6" defer></script><script src="/assets/address-setup.js?v=1" defer></script><script src="/assets/player-users.js?v=2" defer></script>
 </head>
 <body>
 <main>
@@ -228,8 +228,9 @@
 
 <div class="workspace-grid">
 <section class="panel setup-panel" id="setup">
-<h2>Set up your stack</h2>
+<header class="setup-page-heading"><div class="eyebrow">YOUR STACK</div><h2>Setup</h2><p>Connect your accounts, choose your catalogs, and make this stack your own.</p></header>
 <div id="setup-sync-status" class="setup-sync-bar"><span class="sync-dot" id="setup-sync-dot"></span><span id="setup-sync-text">Checking saved settings and service readiness…</span></div>
+<nav class="setup-section-nav" aria-label="Setup sections"><a href="#step-admin-network"><strong>Access &amp; addresses</strong><span>Local network or remote access</span></a><a href="#step-streaming-providers"><strong>Streaming accounts</strong><span>Debrid, Usenet &amp; indexers</span></a><a href="#step-addon-catalogs"><strong>Catalogs &amp; extras</strong><span>Metadata and integrations</span></a><p>All changes apply together when you connect your stack.</p></nav>
 <form id="setup-form">
 <!-- STEP 1: Admin & Network Access -->
 <div class="setup-step-card" id="step-admin-network">
@@ -515,7 +516,7 @@
         <label><span class="field-label">Port <span>PORT</span></span><input id="usenet-port" type="number" min="1" max="65535" value="563"></label>
         <label><span class="field-label">Username <span>USER</span></span><input id="usenet-user" autocomplete="off"></label>
         <label><span class="field-label">Password <span>PASSWORD</span></span><input id="usenet-pass" type="password" autocomplete="off" placeholder="Usenet password"></label>
-        <label><span class="field-label">Connections <span>MAX</span></span><input id="usenet-connections" type="number" min="1" max="1000" value="10"></label>
+        <label><span class="field-label">Connections <span>MAX</span></span><input id="usenet-connections" type="number" min="1" max="1000" value="10"></label><label><span class="field-label">Priority <span>LOWER FIRST</span></span><input id="usenet-priority" type="number" min="0" max="999" value="0" required></label>
         <label class="optional-service" style="display:flex;align-items:center;gap:6px;margin-top:24px"><input id="usenet-tls" type="checkbox" checked> Use TLS encryption (Port 563)</label>
       </div>
       <div id="extra-usenet-servers"></div>
@@ -531,7 +532,7 @@
             <label>Connections <input data-source-field="connections" type="number" min="1" max="1000" value="10" required></label>
             <label class="optional-service"><input data-source-field="tls" type="checkbox" checked> Use TLS</label>
           </div>
-          <label class="optional-service"><input data-source-field="backupOnly" type="checkbox" checked> Backup only</label>
+          <label>Priority <input data-source-field="priority" type="number" min="0" max="999" value="0" required></label><p class="field-help">Lower numbers go first. Use the same number to share load. Backup-only servers are reserved for missing articles.</p><label class="optional-service"><input data-source-field="backupOnly" type="checkbox"> Backup only (optional)</label>
           <button type="button" class="text-button" data-remove-source>Remove server</button>
         </fieldset>
       </template>

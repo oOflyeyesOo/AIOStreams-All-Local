@@ -7,7 +7,7 @@ services:
     working_dir: /app
     volumes:
       - ./:/app:ro
-    command: node /app/tests/portal-navigation.browser.cjs
+    command: sh -c "node /app/tests/portal-navigation.browser.cjs && node /app/tests/setup-workspace.browser.cjs"
 
   browser-tests:
     image: node:22-alpine

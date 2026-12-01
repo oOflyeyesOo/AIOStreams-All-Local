@@ -53,7 +53,7 @@ class ZileanConfigurationTests(unittest.TestCase):
         available = subprocess.run(['docker', 'compose', 'version'], capture_output=True)
         if available.returncode:
             self.skipTest('Docker Compose plugin unavailable')
-        cases = [({}, 'true'), ({'ENABLE_DMM': 'false'}, 'false'),
+        cases = [({}, 'true'), ({'ZILEAN_CPU_LIMIT': ''}, 'true'), ({'ZILEAN_CPU_LIMIT': '0.5'}, 'true'), ({'ENABLE_DMM': 'false'}, 'false'),
                  ({'ENABLE_DMM': 'true', 'ZILEAN_ENABLE_SCRAPING': 'false'}, 'false'),
                  ({'ENABLE_DMM': 'false', 'ZILEAN_ENABLE_SCRAPING': 'false'}, 'false'),
                  ({'ENABLE_DMM': 'false', 'ZILEAN_ENABLE_SCRAPING': 'true',
@@ -72,7 +72,9 @@ class ZileanConfigurationTests(unittest.TestCase):
                         self.assertEqual(service['environment']['Zilean__Dmm__EnableScraping'], expected)
                         self.assertEqual(service['environment']['DOTNET_gcServer'], overrides.get('ZILEAN_GC_SERVER', '0'))
                         self.assertEqual(service['environment']['Zilean__Parsing__BatchSize'], overrides.get('ZILEAN_BATCH_SIZE', '5000'))
-                        self.assertEqual(float(service['cpus']), float(overrides.get('ZILEAN_CPU_LIMIT', '0.5')))
+                        self.assertEqual(float(service['cpus']), float(overrides.get('ZILEAN_CPU_LIMIT') or '1.0'))
+                        self.assertEqual(float(service['deploy']['resources']['limits']['cpus']), float(service['cpus']))
+                        self.assertFalse(service.get('cpuset'), 'CPU quota must not pin Zilean to one core')
 
 
 if __name__ == '__main__':

@@ -32,7 +32,7 @@ for parent in (*Path(__file__).resolve().parents, Path('/app')):
     if (parent / 'tools' / 'usenet_config.py').is_file():
         sys.path.insert(0, str(parent))
         break
-from tools.usenet_config import newznab_indexers, newznab_endpoint, credential, extra_sources
+from tools.usenet_config import newznab_indexers, newznab_endpoint, credential, extra_sources, server_priority
 
 def load_env_file():
     if os.environ.get("AIO_SKIP_ENV_FILE") == "true":
@@ -812,7 +812,7 @@ def sync_aiostreams_native_usenet():
             "username": user,
             "password": password,
             "maxConnections": max_connections,
-            "priority": 0,
+            "priority": server_priority(os.environ.get("USENET_PRIORITY")),
             "isBackup": False,
             "enabled": True,
             "pipelineDepth": 2
@@ -846,7 +846,7 @@ def sync_aiostreams_native_usenet():
                 "username": e_user,
                 "password": e_pass,
                 "maxConnections": max(1, min(e_conns, 1000)),
-                "priority": 1 if ex.get('backupOnly') else 0,
+                "priority": server_priority(ex.get("priority"), 1 if ex.get("backupOnly") else 0),
                 "isBackup": bool(ex.get('backupOnly', False)),
                 "enabled": True,
                 "pipelineDepth": 2

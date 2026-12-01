@@ -57,6 +57,16 @@ def main():
     code,public=request(ma+'/Users/Public');assert code==200 and len(public)==1 and public[0]['Name']=='Guest Alpha', 'Picker leaked another profile'
     code,session=login(ma,'Guest Alpha',a['pin']);assert code==200, 'Guest PIN sign-in failed'
     token=session['AccessToken']
+    assert request(portal+'/api/player-users', token=token)[0]==401, 'Player session gained portal administration'
+    config_code, config_reply = request(core+'/api/v1/user?raw=true', token=token)
+    assert config_code in (400,401,403) and not (config_reply or {}).get('userData'), 'Unexpected configuration response: '+str(config_code)
+    # The deliberately denied request also consumes the native user-API quota.
+    time.sleep(6)
+    shared=mutate('set_history',id=a['userId'],history='shared')
+    assert next(u for u in shared['users'] if u['id']==a['userId'])['history']=='shared'
+    separate=mutate('set_history',id=a['userId'],history='own')
+    assert next(u for u in separate['users'] if u['id']==a['userId'])['history']=='own'
+    assert login(ma,'Guest Alpha',a['pin'])[0]==200, 'History change broke invited sign-in'
     code,views=request(ma+'/Users/'+session['User']['Id']+'/Views',token=token)
     assert code==200 and views.get('Items'), 'Guest did not inherit owner catalogs'
     code,people=request(ma+'/Users',token=token);assert code==200 and len(people)==1 and people[0]['Name']=='Guest Alpha', 'Guest user list leaked owner or another guest'

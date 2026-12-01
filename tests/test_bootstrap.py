@@ -14,6 +14,20 @@ spec.loader.exec_module(bootstrap)
 
 
 class BootstrapTests(unittest.TestCase):
+    def test_native_usenet_uses_configured_priority_and_preserves_legacy_backup(self):
+        with patch.dict(os.environ, {
+            'USENET_ENABLED':'true','USENET_HOST':'news.fixture.invalid',
+            'USENET_USER':'fixture','USENET_PASS':'fixture','USENET_PRIORITY':'2',
+            'USENET_EXTRA_SERVERS':json.dumps([
+                {'host':'peer.fixture.invalid','username':'fixture','password':'fixture','priority':2,'backupOnly':False},
+                {'host':'later.fixture.invalid','username':'fixture','password':'fixture','priority':4,'backupOnly':False},
+                {'host':'backup.fixture.invalid','username':'fixture','password':'fixture','backupOnly':True}])
+        }, clear=True), patch.object(bootstrap,'get_aiostreams_auth_headers',return_value={}), patch.object(bootstrap,'make_request',return_value={'success':True}) as request:
+            self.assertTrue(bootstrap.sync_aiostreams_native_usenet())
+            providers=request.call_args.kwargs['data']['providers']
+            self.assertEqual([p['priority'] for p in providers],[2,2,4,1])
+            self.assertEqual([p['isBackup'] for p in providers],[False,False,False,True])
+
     def test_prowlarr_provisioning_allows_scraping_and_debrid_to_finish(self):
         with patch.object(bootstrap, "PREMIUMIZE_API_KEY", "fixture-key"):
             config = bootstrap.build_default_config(probe_services=False)

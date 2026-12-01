@@ -19,7 +19,7 @@ overrides preserve values already saved inside the appliance.
 
 ## Choosing settings
 
-The default CPU quota is 0.5 CPU, shared across all Zilean threads. This is not core
+The default CPU quota is 1.0 CPU, shared across all Zilean threads. This is not core
 pinning or a guarantee of evenly distributed utilization. Database work runs in
 shared PostgreSQL and is outside Zilean's CPU quota. Measure both services and disk
 pressure when investigating playback stalls.
@@ -207,4 +207,22 @@ One CPU is a useful optional speed/load compromise on this fixture: half the
 half-core import time without allowing multi-core-equivalent sustained CPU use.
 Two CPUs approaches the four-CPU result, although small differences need repeats
 before treating them as reliable. These are separate single runs on a shared host;
-fan noise and real-server playback were not measured. The default stays at0.5 CPU.
+fan noise and real-server playback were not measured. At the time of these tests,
+the default remained at 0.5 CPU.
+
+
+### Default CPU allowance — November 30
+
+The default total CPU quota is now `ZILEAN_CPU_LIMIT=1.0` in both source and
+manager Compose deployments. This selects the measured one-CPU compromise:
+27.00 seconds for the isolated import fixture versus 54.00 seconds at 0.5 CPU.
+Batch size remains 5000 and workstation GC remains enabled. This does not pin
+execution to one physical core or guarantee smooth per-core utilization; Docker
+can schedule threads across available cores within the total CPU-time budget.
+PostgreSQL activity is outside this quota.
+
+Existing explicit overrides, including `ZILEAN_CPU_LIMIT=0.5`, remain unchanged.
+To adopt the new allowance on an existing installation, change that saved value
+to `1.0`, or remove it to use the default, then recreate Zilean. The appliance
+continues forwarding an empty value when no override is supplied, preserving its
+saved settings. These source changes alone do not alter running containers.

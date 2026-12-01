@@ -33,10 +33,12 @@ class PlayerUsersTests(unittest.TestCase):
         with patch.object(users, '_request', side_effect=self.request):
             created = self.mutate(action='create', name='Alex')
             uid = created['userId']
+            users._people(self.config)[0]['trackers'] = ['fixture-tracker']
             original = copy.deepcopy(users._people(self.config)[0])
             result = self.mutate(action='set_history', id=uid, history='shared')
             self.assertEqual(result['users'][0]['history'], 'shared')
             person = users._people(self.config)[0]
+            self.assertNotIn('trackers', person)
             for key in ('id', 'hidden', 'address', 'lock'):
                 self.assertEqual(person[key], original[key])
             self.assertNotIn('pin', result)

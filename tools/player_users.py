@@ -163,6 +163,9 @@ def mutate_user(uuid, password, base_url, payload):
             if payload.get('history') not in ('own', 'shared'):
                 raise PlayerUsersError('Select separate history or history shared with the owner.')
             person['history'] = payload['history']
+            if person['history'] == 'shared':
+                # Native schema forbids custom trackers when using owner history.
+                person.pop('trackers', None)
         if action == 'replace_link':
             person['address'] = secrets.token_hex(16)
         if action == 'remove':

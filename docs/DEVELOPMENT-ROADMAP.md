@@ -1,5 +1,20 @@
 # Polish roadmap — November 22, 2026
 
+## Setup workspace, account priorities and user verification — November 30, 2026
+
+1. Give Setup a section navigator and readable compact form, keeping all fields in
+   one form and preserving dirty state, validation and local/remote controls.
+2. Default Zilean to a total 1.0 CPU quota (not core affinity). Preserve explicit
+   overrides, GC0 and batch5000. Existing stored limits require a deliberate edit.
+3. Expose native Usenet priority on primary and extra servers, with same-priority
+   load sharing and optional backup-only status. Preserve legacy saved backups.
+4. Verify native invited-user sign-in, isolation, history permissions, PIN/link
+   changes and revocation against a disposable stack; never use live accounts.
+
+Completed on the development branch: redesigned Setup navigation, primary/extra Usenet priorities, and the 1.0 CPU default. Fixed shared-history changes leaving incompatible custom trackers attached. Verified real native guest sign-in, cross-profile and owner isolation, denial of portal/configuration access, history changes, PIN/session revocation, link replacement, removal, and persistence after restarting portal and AIOStreams. Invites remain player-only; per-user AIOStreams/AIOMetadata administrator roles are not provided.
+
+Validation: 423 Python tests passed (two skipped), 79 UI tests passed, full-app desktop/mobile Setup checks passed, and source/manager/appliance Compose validation passed. The disposable native account fixture passed and was removed. Existing explicit CPU limits are preserved; changing an installed stack requires updating its override and recreating Zilean. No live provider accounts or user installation data were used. Merge to main approved by the user on November 30; the tested source is ready for publication. The independent final reviewer hit its usage limit; the lead completed the final diff and structural checks.
+
 ## Compact account management and focused tools — November 29, 2026
 
 1. Replace stacked server/indexer forms with concise summaries and explicit editors;

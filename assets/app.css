@@ -4300,3 +4300,35 @@ a.disabled, button.disabled {
 .player-user-access summary { cursor:pointer; font-weight:600; font-size:14px; }
 .player-user-access .text-button { margin:4px 12px 4px 0; display:inline-block; }
 #use-detected-address[hidden] { display:none!important; }
+
+/* Setup has its own workspace: section navigation, one intact form, no wizard. */
+.portal-page #setup { display:grid; grid-template-columns:210px minmax(0,1fr); gap:20px 32px; }
+.setup-page-heading, #setup > .setup-sync-bar { grid-column:1 / -1; }
+.setup-page-heading h2 { margin:6px 0 10px; font-size:32px; letter-spacing:-.03em; }
+.setup-page-heading p { margin:0; color:var(--text-muted); font-size:15px; }
+.setup-section-nav { position:sticky; top:92px; align-self:start; display:grid; gap:6px; }
+.setup-section-nav a { display:grid; gap:5px; padding:12px; color:var(--text-main); text-decoration:none; border-left:2px solid transparent; border-radius:0 8px 8px 0; }
+.setup-section-nav a:hover, .setup-section-nav a:focus-visible { background:#162636; border-left-color:#63bee9; }
+.setup-section-nav strong { font-size:14px; }
+.setup-section-nav span, .setup-section-nav p { font-size:12px; line-height:1.5; color:var(--text-muted); }
+.setup-section-nav p { padding:8px 12px; }
+#setup-form { min-width:0; }
+.portal-page #setup .setup-step-card { border:0; border-radius:0; border-top:1px solid var(--workspace-border); background:none; padding:22px 0; margin:0; scroll-margin-top:100px; }
+.portal-page #setup .setup-step-card:first-child { border-top:0; padding-top:0; }
+.portal-page #setup .setup-step-badge { display:none; }
+.portal-page #setup .setup-step-header { border:0; padding:0; margin-bottom:18px; }
+.portal-page #setup .setup-step-title { font-size:20px; }
+#setup .field-grid { gap:14px; }
+#setup .field-label { font-size:13px; }
+#setup .field-help { line-height:1.6; }
+#setup .endpoints-grid { gap:18px; }
+#setup #setup-button { width:auto; min-width:210px; margin-top:16px; }
+#setup .under-button { text-align:left; }
+#setup .mode-selector-pills { gap:8px; }
+#setup .mode-pill-desc { font-size:12px; }
+@media(max-width:900px) {
+ .portal-page #setup { grid-template-columns:minmax(0,1fr); gap:18px; }
+ .setup-section-nav { position:static; display:flex; flex-wrap:wrap; border-bottom:1px solid var(--workspace-border); padding-bottom:12px; }
+ .setup-section-nav a { flex:1; min-width:140px; padding:10px; border-left:0; border-radius:8px; background:#111d29; }
+ .setup-section-nav span, .setup-section-nav p { display:none; }
+}

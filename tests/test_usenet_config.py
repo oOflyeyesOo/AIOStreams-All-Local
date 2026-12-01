@@ -2,6 +2,26 @@ import base64,json,unittest
 from tools.usenet_config import form_updates,provider_config,public_settings
 
 class UsenetConfigTests(unittest.TestCase):
+    def test_priorities_survive_saved_secret_edits_and_public_readback(self):
+        values = self.settings()
+        values.update(form_updates({'USENET_PRIORITY':'2', 'USENET_EXTRA_SERVERS':[
+            {'host':'extra.fixture.invalid','username':'user','password':'fixture-pass','priority':'2','backupOnly':False}]}, values))
+        public = public_settings(values)
+        self.assertEqual(public['USENET_PRIORITY'], '2')
+        row = public['USENET_EXTRA_SERVERS'][0]
+        self.assertEqual(row['priority'], 2)
+        self.assertNotIn('password', row)
+        row['priority'] = '4'
+        values.update(form_updates({'USENET_EXTRA_SERVERS':[row]}, values))
+        self.assertEqual(public_settings(values)['USENET_EXTRA_SERVERS'][0]['priority'], 4)
+        self.assertEqual(provider_config(values)['Providers'][1]['Pass'], 'fixture-pass')
+        for priority in ('-1','1000','1.5',True,'invalid'):
+            with self.subTest(priority=priority), self.assertRaises(ValueError):
+                form_updates({'USENET_PRIORITY':priority}, values)
+            with self.subTest(extra_priority=priority), self.assertRaises(ValueError):
+                form_updates({'USENET_EXTRA_SERVERS':[{**row,'priority':priority}]}, values)
+
+
     def test_selected_connection_limits_are_preserved_for_primary_and_extra_servers(self):
         for connections in (1, 50, 100, 1000):
             with self.subTest(connections=connections):

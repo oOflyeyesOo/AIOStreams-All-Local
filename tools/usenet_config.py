@@ -131,6 +131,14 @@ def server_config(values, kind=1):
     return {'Type': kind, 'Host': host.strip('[]'), 'Port': port, 'UseSsl': values.get('USENET_SSL', 'true') == 'true', 'User': user, 'Pass': password, 'MaxConnections': connections}
 
 
+def server_priority(value, default=0):
+    if value is None or value == '':
+        return default
+    if isinstance(value, bool) or not re.fullmatch(r'[0-9]{1,3}', str(value)):
+        raise ValueError('Usenet priority must be a whole number from 0 to 999')
+    return int(value)
+
+
 def extra_server(row):
     return server_config({
         'USENET_HOST': row.get('host', ''),
@@ -188,6 +196,7 @@ def update_sources(updates, existing, field, secret):
                 raise ValueError('Invalid Usenet server options')
             normalized = {key: (row.get(key, default).strip() if isinstance(row.get(key), str) else row.get(key, default)) for key, default in (
                 ('host', ''), ('port', '563'), ('username', ''), ('connections', '10'), ('tls', True), ('backupOnly', False))}
+            normalized['priority'] = server_priority(row.get('priority', (old or {}).get('priority')), 1 if normalized['backupOnly'] else 0)
             normalized['password'] = value
             normalized['username'] = row.get('username', '')
             extra_server(normalized)
@@ -202,6 +211,8 @@ def form_updates(submitted, existing):
     if not isinstance(submitted, Mapping) or not isinstance(existing, Mapping):
         raise ValueError('Form updates require dictionaries')
     updates = dict(submitted)
+    if 'USENET_PRIORITY' in updates:
+        updates['USENET_PRIORITY'] = str(server_priority(updates['USENET_PRIORITY']))
     for field, secret in EXTRA_SOURCES.items():
         update_sources(updates, existing, field, secret)
     for name in ('USENET_USER','USENET_PASS'):
@@ -234,5 +245,6 @@ def public_settings(values):
     return {**extra, 'USENET_ENABLED':'true' if enabled(values) else 'false','USENET_HOST':values.get('USENET_HOST',''),
             'USENET_PORT':values.get('USENET_PORT') or '563','USENET_USER':credential(values,'USENET_USER'),
             'USENET_SSL':values.get('USENET_SSL','true'),'USENET_CONNECTIONS':values.get('USENET_CONNECTIONS') or '10',
+            'USENET_PRIORITY': str(server_priority(values.get('USENET_PRIORITY'))),
             'USENET_PASSWORD_SAVED':bool(credential(values,'USENET_PASS')),'NZB_INDEXER_URL':values.get('NZB_INDEXER_URL','')}
 
