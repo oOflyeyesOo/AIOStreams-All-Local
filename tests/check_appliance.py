@@ -34,7 +34,10 @@ assert os.environ.get('COMPOSE_CONTROL_SOCKET') == '/runtime/control.sock'
 assert os.environ.get('AIO_STARTUP_ONLY') != 'true'
 assert os.path.realpath('/app/.env') == '/data/.env'
 for host in ('aiostreams', 'lumiere-db', 'aiometadata', 'postersplus', 'subsense', 'prowlarr', 'stremthru', 'zilean'):
-    socket.getaddrinfo(host, None)
+    try:
+        socket.getaddrinfo(host, None)
+    except socket.gaierror as exc:
+        raise RuntimeError(f'Internal service hostname unavailable: {host}') from exc
 for url in ('http://aiostreams:3000/api/v1/status', 'http://prowlarr:9696/ping'):
     urllib.request.urlopen(url, timeout=5).close()
 job=p.setup_snapshot()
@@ -57,8 +60,14 @@ with urllib.request.urlopen(url, timeout=10) as response:
     assert json.load(response).get('id'), 'Metadata manifest missing ID'
 print('PASS: AIOMetadata profile save and manifest without Fanart')
 '''
-        deadline = time.monotonic() + 900
+        deadline = time.monotonic() + 1800
+        result = None
         while time.monotonic() < deadline:
+            failure = run(['docker', 'exec', name, 'cat', '/runtime/appliance-startup-failed'])
+            if failure.returncode == 0:
+                result = failure
+                print_diag('appliance startup failed', failure)
+                break
             result = run(['docker', 'exec', name, 'docker', 'compose', 'exec', '-T', 'portal', 'python3', '-c', probe])
             if result.returncode == 0:
                 print(result.stdout)

@@ -108,8 +108,8 @@ class ApplianceTests(unittest.TestCase):
         # Controller and portal start before bulk image pulls/boot contention.
         ctl_idx = script.index('docker compose up -d --no-build --wait --wait-timeout 180 controller')
         portal_idx = script.index('docker compose up -d --no-deps --no-build --wait --wait-timeout 180 portal')
-        pull_idx = script.index('docker compose pull --ignore-buildable')
-        stack_idx = script.index('docker compose up -d --remove-orphans --no-build --wait --wait-timeout 600 "${startup_services[@]}"')
+        pull_idx = script.index('python3 /app/docker/all-in-one/pull_images.py')
+        stack_idx = script.index('docker compose up -d --remove-orphans --no-build --pull never --wait --wait-timeout 600 "${startup_services[@]}"')
         self.assertLess(ctl_idx, portal_idx)
         self.assertLess(portal_idx, pull_idx)
         self.assertLess(pull_idx, stack_idx)

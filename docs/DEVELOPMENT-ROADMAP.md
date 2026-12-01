@@ -1,5 +1,9 @@
 # Polish roadmap — November 22, 2026
 
+## Appliance registry throttling recovery — November 30, 2026
+
+The appliance image built, but inner image pulls failed with `toomanyrequests`; only portal/controller started and the DNS probe masked the root cause. Serialize image downloads, retry transient failures with bounded backoff, stop startup after exhausted pulls, and expose a failure marker to the smoke test. Verify retry exhaustion, permanent failures and successful recovery without publishing an unverified appliance. Validation: Linux regression suite ran 428 tests successfully (two skipped); shell syntax and workflow YAML passed. Serialized downloads and retry behavior are covered by injected registry errors. A fresh end-to-end appliance registry run remains required before publication. User approved merging these fixes on November 30. Parallel final review was unavailable due to the agent usage limit.
+
 ## Setup workspace, account priorities and user verification — November 30, 2026
 
 1. Give Setup a section navigator and readable compact form, keeping all fields in

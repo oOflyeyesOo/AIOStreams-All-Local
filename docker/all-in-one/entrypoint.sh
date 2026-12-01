@@ -172,6 +172,8 @@ if [ "$daemon_ready" = "true" ]; then
     cd /app
     # Preserve portal settings across image replacement; import explicit runtime
     # settings safely, including encoded NNTP credentials.
+    mkdir -p /runtime
+    rm -f /runtime/appliance-startup-failed
     python3 /app/docker/all-in-one/prepare_env.py
 
     # The controller starts SubSense separately so an optional subtitle service
@@ -217,19 +219,17 @@ if [ "$daemon_ready" = "true" ]; then
         fi
 
         echo "[4/4] Pulling and starting remaining stack services..."
-        if ! docker compose pull --ignore-buildable "${startup_services[@]}"; then
-            echo "[!] Image pull encountered an error; retrying once..."
-            sleep 5
-            docker compose pull --ignore-buildable "${startup_services[@]}" || true
-        fi
-
-        if docker compose up -d --remove-orphans --no-build --wait --wait-timeout 600 "${startup_services[@]}"; then
+        if ! python3 /app/docker/all-in-one/pull_images.py "${startup_services[@]}"; then
+            echo 'Image download failed; check registry/network errors in appliance logs and restart to retry.' > /runtime/appliance-startup-failed
+            echo "[ERROR] Image download failed. Portal remains available; stack services have not started."
+        elif docker compose up -d --remove-orphans --no-build --pull never --wait --wait-timeout 600 "${startup_services[@]}"; then
             # Use the same controller action as the setup button. It applies the
             # saved environment and runs bootstrap inside the service network.
             if ! docker compose exec -T portal python3 -c 'import importlib.util; s=importlib.util.spec_from_file_location("portal", "/app/docker/all-in-one/portal_server.py"); p=importlib.util.module_from_spec(s); s.loader.exec_module(p); p.launch_setup()'; then
                 echo "[!] Automatic setup could not start. Open the portal and choose Connect my stack."
             fi
         else
+            echo "Service startup failed; inspect inner Compose status and logs." > /runtime/appliance-startup-failed
             echo "[ERROR] Service startup failed. Inspect inner Compose status and logs."
             docker compose ps -a 2>&1 || true
             docker compose logs --tail 30 2>&1 || true
