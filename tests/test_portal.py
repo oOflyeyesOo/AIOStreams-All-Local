@@ -470,12 +470,13 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(portal.derive_aiometadata_host("https://aio.example.com", "https://custom-meta.example.com"), "https://custom-meta.example.com")
 
     def test_manifest_info_includes_aiometadata_subdomain_and_manifest(self):
-        portal.save_env_updates({"BASE_URL": "https://aio.example.com", "AIOMETADATA_PROFILE_UUID": "test-uuid-123", "JELLYFIN_ENABLED": "true"})
+        portal.save_env_updates({"BASE_URL": "https://aio.example.com", "AIOMETADATA_PROFILE_UUID": "test-uuid-123", "AIOMETADATA_APPLIED_TEMPLATE": "", "JELLYFIN_ENABLED": "true"})
         status, body, _ = self.request("/api/manifest-info", auth=True)
         self.assertEqual(status, 200)
         data = json.loads(body)
         self.assertEqual(data.get("aiometadataHost"), "https://aiometa.example.com")
         self.assertEqual(data.get("aiometadataManifest"), "https://aiometa.example.com/stremio/test-uuid-123/manifest.json")
+        self.assertEqual(data.get("aiometadataAppliedTemplate"), "")
         self.assertEqual(data["aiometadataConfigure"], "https://aiometa.example.com/stremio/test-uuid-123/configure")
         self.assertEqual(data["aiostreamsDashboard"], "https://aio.example.com/admin")
         self.assertIsNone(data["jellyfinUser"])
@@ -574,6 +575,7 @@ class PortalTests(unittest.TestCase):
         self.assertTrue(isinstance(data, dict))
 
     def test_aiometadata_template_saved_and_returned_in_env(self):
+        portal.save_env_updates({"AIOMETADATA_APPLIED_TEMPLATE": ""})
         status, body, _ = self.request(
             "/api/save-env", "POST",
             {"AIOMETADATA_TEMPLATE": "tamtaro-aiometadata-without-anime.json"},
@@ -584,6 +586,13 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(status, 200)
         data = json.loads(body)
         self.assertEqual(data.get("AIOMETADATA_TEMPLATE"), "tamtaro-aiometadata-without-anime.json")
+        self.assertEqual(data.get("AIOMETADATA_APPLIED_TEMPLATE"), "")
+        status, _, _ = self.request(
+            "/api/save-env", "POST",
+            {"AIOMETADATA_APPLIED_TEMPLATE": "unconfirmed.json"},
+            auth=True, headers={"Content-Type": "application/json"}
+        )
+        self.assertEqual(status, 400)
 
     def test_aiometadata_service_ui_url_resolves_profile(self):
         env_with_uuid = {"PORT_AIOMETADATA": "4005", "AIOMETADATA_PROFILE_UUID": "test-prof-uuid-456"}
@@ -619,6 +628,7 @@ class PortalTests(unittest.TestCase):
                 data = json.loads(body)
                 self.assertTrue(data.get("success"))
                 self.assertEqual(data.get("uuid"), "applied-uuid-789")
+                self.assertEqual(portal.read_saved_env().get("AIOMETADATA_APPLIED_TEMPLATE"), "grabberhawk-aiometadata-config.json")
                 self.assertIn("/stremio/applied-uuid-789/configure", data.get("configureUrl"))
         finally:
             if prev_uuid:
@@ -644,6 +654,7 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(update.args[1]["config"]["apiKeys"]["traktTokenId"], "saved-link")
         self.assertEqual(update.args[1]["config"]["jellyfinUsers"], [{"id": "mine"}])
         persist.assert_called_once()
+        self.assertEqual(persist.call_args.args[0]["AIOMETADATA_APPLIED_TEMPLATE"], "tamtaro-aiometadata-with-anime.json")
 
     def test_metadata_failed_update_never_creates_replacement_profile(self):
         from tools.metadata_config import MetadataRequestError

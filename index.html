@@ -183,6 +183,61 @@
       </div>
     </div>
   </section>
+  <section id="quick-settings" class="quick-settings-panel panel" aria-labelledby="quick-settings-title">
+    <header class="quick-settings-header">
+      <div>
+        <h2 id="quick-settings-title">Quick settings</h2>
+        <p>Common choices for streaming, catalogs, sources, and playback. Changes apply when you connect your stack.</p>
+      </div>
+      <span id="quick-settings-state" class="quick-settings-state" role="status" aria-live="polite">Loading saved settings…</span>
+    </header>
+    <div class="quick-settings-grid">
+      <section class="quick-settings-group" aria-labelledby="quick-streaming-title">
+        <h3 id="quick-streaming-title">Streaming mode</h3>
+        <div id="quick-setting-streaming"></div>
+        <p>Provider credentials and server details stay in Setup.</p>
+        <a href="#step-streaming-providers">Manage provider accounts ↗</a>
+      </section>
+      <section class="quick-settings-group" aria-labelledby="quick-metadata-title">
+        <h3 id="quick-metadata-title">Catalog preset</h3>
+        <div id="quick-setting-metadata-preset"></div>
+        <p id="quick-metadata-state" class="quick-settings-note" role="status">Checking the last applied preset…</p>
+      </section>
+      <section class="quick-settings-group" aria-labelledby="quick-sources-title">
+        <h3 id="quick-sources-title">Search sources</h3>
+        <div class="quick-setting-row" id="quick-setting-torrentio">
+          <div><strong>Torrentio</strong><p>External source; enabling it sends your provider key to Torrentio.</p></div>
+          <div id="quick-control-torrentio"></div>
+        </div>
+        <div class="quick-setting-row" id="quick-setting-zilean">
+          <div><strong>Zilean DMM</strong><p>Search local results independently from background imports.</p></div>
+          <div class="quick-setting-controls"><div id="quick-control-dmm"></div><div id="quick-control-zilean-pause"></div></div>
+        </div>
+        <div class="quick-setting-row" id="quick-setting-remuxdb">
+          <div><strong>RemuxDB</strong><p>Use media probe data to improve stream sorting.</p></div>
+          <div id="quick-control-remuxdb"></div>
+        </div>
+      </section>
+      <section class="quick-settings-group" aria-labelledby="quick-playback-title">
+        <h3 id="quick-playback-title">Playback</h3>
+        <div class="quick-setting-row" id="quick-setting-jellyfin">
+          <div><strong>Web Player bridge</strong><p>Embedded Jellyfin-compatible player and external app endpoint.</p></div>
+          <div id="quick-control-jellyfin"></div>
+        </div>
+        <div class="quick-setting-row" id="quick-setting-precache">
+          <div><strong>Next episode pre-cache</strong><p>May increase background provider API requests.</p></div>
+          <div id="quick-control-precache"></div>
+        </div>
+      </section>
+    </div>
+    <footer class="quick-settings-footer">
+      <p>Need credentials, addresses, or advanced options? Open full Setup.</p>
+      <div>
+        <a class="light-button" href="#setup">Full Setup</a>
+        <button type="button" id="quick-settings-apply" class="primary-button">Connect my stack <span>↗</span></button>
+      </div>
+    </footer>
+  </section>
   <details class="startup-checklist"><summary>Service checks</summary><pre id="startup-checks">Checking services…</pre></details>
 <section class="progress-panel panel" id="progress-panel" hidden><div><h3 id="progress-title">Setup progress</h3><p id="progress-description">Setup output will appear here when you connect your stack.</p><div class="progress-actions" id="progress-actions" style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;"><button type="button" id="btn-toggle-setup-logs" class="mini-action-btn" hidden>View setup output ▾</button><button type="button" id="btn-inspect-container-logs" class="mini-action-btn">Inspect container logs ↓</button></div></div><details id="setup-details" class="setup-details-accordion" hidden><summary>Setup details</summary><pre id="setup-logs"></pre></details></section>
 <div id="playback-test-card" class="playback-test-card" style="display:none;">
@@ -437,6 +492,7 @@
     </div>
     <input type="hidden" id="streaming-mode" name="STREAMING_MODE" value="debrid">
   </div>
+  <p class="quick-setting-location"><a href="#quick-setting-streaming">Choose streaming mode in Overview quick settings ↗</a></p>
 
   <div id="debrid-provider-container">
     <div class="section-divider"><span>Primary Debrid Account <strong style="color:var(--accent-gold);font-size:12px;margin-left:6px;font-weight:700;">(1 KEY NEEDED TO START)</strong></span><span class="optional">HIGH-SPEED CLOUD CACHE</span></div>
@@ -544,6 +600,7 @@
         <button type="button" id="copy-template-json" class="mini-action-btn" title="Copy template JSON to clipboard">Copy JSON ⧉</button>
         <a id="download-template-json" class="mini-action-btn" href="/templates/aiometadata-configs/tamtaro-aiometadata-with-anime.json" download="tamtaro-aiometadata-with-anime.json" title="Download template JSON file">Download JSON ↓</a>
       </div>
+      <p class="quick-setting-location"><a href="#quick-setting-metadata-preset">Choose and apply a catalog preset in Overview quick settings ↗</a></p>
     </div>
     <select id="aiometadata-template" name="AIOMETADATA_TEMPLATE">
       <option value="tamtaro-aiometadata-with-anime.json" selected>Tamtaro Complete (with Anime Catalogs: Airing, Seasons, Studios, Rankings) [Recommended]</option>
@@ -552,7 +609,7 @@
     </select>
     <p class="field-help" id="template-description">Includes 20+ Anime catalogs (Jikan MAL airing schedule, upcoming, seasons, studios, top rankings) mapped to TVDB/IMDb with Posters+ rating badges.</p>
     <div class="template-profile-pill">
-      <span style="color:var(--text-muted);display:flex;align-items:center;gap:6px;"><span>Profile Status:</span> <strong id="aiom-profile-badge" style="color:var(--accent-cyan);">Ready (UUID: <span id="aiom-active-uuid">loading…</span>)</strong></span>
+      <span style="color:var(--text-muted);display:flex;align-items:center;gap:6px;"><span>Profile identity:</span> <strong id="aiom-profile-badge" style="color:var(--accent-cyan);">UUID <span id="aiom-active-uuid">loading…</span></strong></span>
       <div style="display:flex;gap:6px;align-items:center;">
         <button type="button" id="btn-sync-aiometadata" class="mini-action-btn" style="color:var(--accent-cyan);" title="Push selected template configuration into AIOMetadata">Apply Preset ⚡</button>
         <a id="quick-configure-aiometa" class="mini-action-btn" href="#" target="_blank" rel="noopener noreferrer" style="color:var(--accent-gold);">Open Profile ↗</a>

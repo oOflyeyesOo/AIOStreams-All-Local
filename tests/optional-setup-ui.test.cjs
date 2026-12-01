@@ -31,7 +31,7 @@ function form(saved){
   const document={
     querySelectorAll(){ return []; },
     getElementById(id){
-      if(!nodes.has(id))nodes.set(id,{value:'',checked:false,style:{},handlers:{},addEventListener(type,handler){this.handlers[type]=handler;},scrollIntoView(){},closest(){return this;}});
+      if(!nodes.has(id))nodes.set(id,{value:'',checked:false,style:{},dataset:{},handlers:{},addEventListener(type,handler){this.handlers[type]=handler;},scrollIntoView(){},closest(){return this;}});
       return nodes.get(id);
     }
   };
@@ -363,6 +363,7 @@ test('aiometadata template selector updates description and links on change', as
   const sel = env.document.getElementById('aiometadata-template');
   const desc = env.document.getElementById('template-description');
   const dl = env.document.getElementById('download-template-json');
+  const status = env.document.getElementById('quick-metadata-state');
 
   sel.value = 'grabberhawk-aiometadata-config.json';
   vm.runInContext('updateTemplateDisplay()', env.context);
@@ -378,6 +379,14 @@ test('aiometadata template selector updates description and links on change', as
   vm.runInContext('updateTemplateDisplay()', env.context);
   assert.match(desc.textContent, /20\+ Anime catalogs/i);
   assert.equal(dl.download, 'tamtaro-aiometadata-with-anime.json');
+
+  sel.value = 'tamtaro-aiometadata-with-anime.json';
+  vm.runInContext("renderMetadataPresetStatus('tamtaro-aiometadata-with-anime.json')", env.context);
+  assert.match(status.textContent, /matches the last confirmed apply/);
+  vm.runInContext("renderMetadataPresetStatus('grabberhawk-aiometadata-config.json')", env.context);
+  assert.match(status.textContent, /differs from the last confirmed apply/);
+  vm.runInContext("renderMetadataPresetStatus('')", env.context);
+  assert.match(status.textContent, /No confirmed applied preset is recorded/);
 });
 
 test('bidirectional sync between base-url and proxy-url updates preview and paired field', async () => {

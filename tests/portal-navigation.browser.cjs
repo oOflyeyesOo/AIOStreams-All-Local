@@ -13,7 +13,16 @@ const fs = require('node:fs');
  for(const width of [1440,390]) {
    await page.setViewportSize({width,height:900});
    await page.goto('http://fixture/');
+   if(!await page.locator('#quick-settings').isVisible()) throw Error('Overview quick settings missing');
+   for(const id of ['enable-torrentio','enable-dmm','zilean-pause-scraping','enable-remuxdb','jellyfin-enabled','aio-precache-next-episode','streaming-mode','aiometadata-template']){
+     if(await page.locator(`#${id}`).count()!==1) throw Error(`Quick setting ${id} is missing or duplicated`);
+     if(!await page.locator(`#${id}`).evaluate(el=>el.closest('#quick-settings'))) throw Error(`${id} is not in Overview quick settings`);
+   }
+   if(await page.locator('#aiometadata-template').getAttribute('form')!=='setup-form') throw Error('Moved preset selector lost its Setup form owner');
+   await page.locator('#enable-torrentio').check();
+   if(!await page.locator('#enable-torrentio').isChecked()) throw Error('Quick setting toggle did not preserve its value');
    await page.locator('a.topbar-nav-link[href="#setup"]').click();
+   if(!await page.locator('a.quick-setting-location[href="#quick-settings"]').count()) throw Error('Setup quick-settings shortcut missing');
    await page.locator('#base-url').fill('http://192.168.1.50:3001');
    await page.locator('a.topbar-nav-link[href="#integrations"]').click();
    if(await page.locator('#setup').isVisible()) throw Error('Setup remains visible on Services');

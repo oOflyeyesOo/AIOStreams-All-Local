@@ -796,6 +796,7 @@ async function loadSettings(options) {
     if (testEl) testEl.hidden = !(saved && supportsSavedKeyValidation(key));
   }
   if (typeof setFormDirty === 'function') setFormDirty(false);
+  if (typeof renderQuickSettingsState === 'function') renderQuickSettingsState();
   return true;
 }
 
@@ -804,6 +805,7 @@ let manifestLoaded = false;
 async function loadManifest() {
   const info = await api('/api/manifest-info');
   cachedManifestInfo = info;
+  renderMetadataPresetStatus(info.aiometadataAppliedTemplate, info.aiometadataTemplate);
   manifestLoaded = true;
   const aioPort = (cachedEnv && cachedEnv.ports && cachedEnv.ports.aiostreams) || (cachedEnv && cachedEnv.PORT_AIOSTREAMS) || 3001;
   const aioBase = info.baseUrl || `${location.protocol}//${location.hostname}:${aioPort}`;
@@ -1300,10 +1302,12 @@ async function refreshServices() {
     const content = document.createElement('div');
     const name = document.createElement('strong'); name.textContent = service.name;
     const group = document.createElement('small'); group.textContent = service.group;
-    const status = document.createElement('span'); status.className = `service-state${service.enabled===false?' optional':service.reachable?'':' offline'}`;
-    status.textContent=service.enabled===false?'Off':'';
-    status.title = service.enabled === false ? 'Optional off' : service.reachable ? 'Accepting connections' : 'Not reachable yet';
+    const state = service.enabled === false ? 'profile-disabled' : service.reachable ? 'reachable' : 'unreachable';
+    const status = document.createElement('span'); status.className = `service-state ${state}`;
+    status.textContent = service.enabled === false ? 'Profile disabled' : service.reachable ? 'Reachable' : 'Unreachable';
+    status.title = service.enabled === false ? 'Excluded by the selected Compose profile' : service.reachable ? 'TCP endpoint accepts connections; this does not verify authorization or playback' : 'Expected service endpoint did not respond';
     status.setAttribute('aria-label',status.title);
+    card.dataset.serviceState = state;
     content.append(name, group);
     const actions = document.createElement('div');
     actions.className = 'service-card-actions';
@@ -1326,6 +1330,19 @@ async function refreshServices() {
         openServiceViewer(service.name, embedUrl, service.uiUrl);
       });
       if (canEmbedService(embedUrl)) actions.append(embedBtn);
+    }
+    const quickSettingTarget = {
+      AIOStreams: '#quick-setting-streaming',
+      AIOMetadata: '#quick-setting-metadata-preset',
+      Zilean: '#quick-setting-zilean'
+    }[service.name];
+    if (quickSettingTarget) {
+      const settingsLink = document.createElement('a');
+      settingsLink.className = 'service-embed-btn';
+      settingsLink.href = quickSettingTarget;
+      settingsLink.textContent = 'Quick settings ↗';
+      settingsLink.setAttribute('aria-label', `Open ${service.name} quick settings`);
+      actions.append(settingsLink);
     }
     if (service.host === 'aiostreams' || service.name === 'AIOStreams') {
       const aioPort = (cachedEnv && cachedEnv.ports && cachedEnv.ports.aiostreams) || (cachedEnv && cachedEnv.PORT_AIOSTREAMS) || 3001;
@@ -1531,6 +1548,7 @@ async function pollSetup() {
       }
     }
     lastJobStatus = job.status;
+    renderQuickSettingsState();
     renderPlaybackReadiness();
     pollTimer = setTimeout(pollSetup, running ? 1600 : (job.status === 'complete' ? 30000 : 5000));
   } catch(error) {
@@ -1666,6 +1684,10 @@ document.getElementById('setup-form').addEventListener('submit',async event=>{
 });
 
 document.getElementById('refresh-services').addEventListener('click',()=>refreshServices().catch(error=>notify(error.message, true)));
+document.getElementById('quick-settings-apply')?.addEventListener('click', () => {
+  const setupButton = document.getElementById('setup-button');
+  if (setupButton && !setupButton.disabled) setupButton.click();
+});
 
 async function copyToClipboard(text, successMsg, triggerBtn) {
   if (!text) return false;
@@ -1847,6 +1869,11 @@ if (setupFormEl) {
   setupFormEl.addEventListener('input', () => { if (typeof setFormDirty === 'function') setFormDirty(true); });
   setupFormEl.addEventListener('change', () => { if (typeof setFormDirty === 'function') setFormDirty(true); });
 }
+const quickSettings = document.getElementById('quick-settings');
+if (quickSettings) {
+  quickSettings.addEventListener('input', () => { if (typeof setFormDirty === 'function') setFormDirty(true); });
+  quickSettings.addEventListener('change', () => { if (typeof setFormDirty === 'function') setFormDirty(true); });
+}
 
 document.getElementById('easynews-pass-remove')?.addEventListener('click', event => {
   event.preventDefault();
@@ -1889,6 +1916,25 @@ function updateTemplateDisplay() {
       : val.includes('grabberhawk')
       ? 'Curated Grabberhawk metadata configuration with extensive movie & TV series discovery, spotlight collections, and Posters+ artwork.'
       : 'Clean standard Tamtaro configuration with TMDB & TVDB catalogs without anime collections. Fast loading with Posters+ ratings.';
+  }
+  renderMetadataPresetStatus();
+}
+
+function renderMetadataPresetStatus(appliedTemplate = typeof cachedEnv !== 'undefined' ? cachedEnv.AIOMETADATA_APPLIED_TEMPLATE : '') {
+  const status = document.getElementById('quick-metadata-state');
+  const select = document.getElementById('aiometadata-template');
+  if (!status || !select) return;
+  const selectedTemplate = select.value || 'tamtaro-aiometadata-with-anime.json';
+  const selectedLabel = select.selectedOptions?.[0]?.textContent || selectedTemplate;
+  if (!appliedTemplate) {
+    status.textContent = 'No confirmed applied preset is recorded yet. Apply a preset to confirm the active catalog configuration.';
+    status.dataset.state = 'unknown';
+  } else if (selectedTemplate === appliedTemplate) {
+    status.textContent = `Selected preset matches the last confirmed apply: ${selectedLabel}.`;
+    status.dataset.state = 'applied';
+  } else {
+    status.textContent = `Selected preset differs from the last confirmed apply (${appliedTemplate}). Apply it to update AIOMetadata.`;
+    status.dataset.state = 'draft';
   }
 }
 
@@ -1933,6 +1979,8 @@ if (syncAiomBtn) {
         body: JSON.stringify({ template: val })
       });
       if (res && res.success) {
+        cachedEnv.AIOMETADATA_APPLIED_TEMPLATE = res.template || val;
+        renderMetadataPresetStatus(cachedEnv.AIOMETADATA_APPLIED_TEMPLATE);
         flashStatus(`✓ Applied ${val} to AIOMetadata!`);
         if (res.configureUrl) {
           const quickLink = document.getElementById('quick-configure-aiometa');
@@ -1961,6 +2009,7 @@ if (syncAiomBtn) {
 function setFormDirty(dirty) {
   if (dirty) settingsEditRevision++;
   setupFormDirty = dirty;
+  if (typeof renderQuickSettingsState === 'function') renderQuickSettingsState();
   renderPlaybackReadiness();
   const syncText = document.getElementById('setup-sync-text');
   const syncDot = document.getElementById('setup-sync-dot');
@@ -1977,6 +2026,27 @@ function setFormDirty(dirty) {
     syncText.textContent = 'Settings loaded. Service readiness is checked separately above.';
     syncText.style.color = '#34d399';
     if (syncDot) { syncDot.style.background = '#10b981'; syncDot.style.boxShadow = '0 0 8px #10b981'; }
+  }
+}
+
+function renderQuickSettingsState() {
+  const status = document.getElementById('quick-settings-state');
+  const apply = document.getElementById('quick-settings-apply');
+  if (!status) return;
+  const state = setupFormDirty ? 'draft' : lastJobStatus === 'running' ? 'running' : lastJobStatus === 'failed' ? 'failed' : lastJobStatus === 'complete' ? 'applied' : 'saved';
+  const labels = {
+    draft: 'Unsaved changes',
+    running: 'Applying settings…',
+    failed: 'Setup needs attention',
+    applied: 'Setup completed',
+    saved: 'Saved settings'
+  };
+  status.dataset.state = state;
+  status.textContent = labels[state];
+  if (apply) {
+    apply.disabled = setupSaveInFlight || lastJobStatus === 'running';
+    apply.setAttribute('aria-busy', lastJobStatus === 'running' ? 'true' : 'false');
+    apply.title = setupFormDirty ? 'Validate and apply the unsaved settings' : 'Validate settings and apply them to the stack';
   }
 }
 
