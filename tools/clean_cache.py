@@ -47,6 +47,29 @@ def _has_workspace_symlink(path: Path, allowed_roots: set) -> bool:
     return cur.is_symlink()
 
 
+# The appliance intentionally links its source workspace to the mounted data volume.
+# Do not generalize this exception to arbitrary workspace or nested cache symlinks.
+_APPLIANCE_WORKSPACE = Path("/app")
+_APPLIANCE_DATA_ROOT = Path("/data")
+
+
+def _cache_data_root(repo_root: Path) -> Path:
+    data_dir = repo_root / "data"
+    if not data_dir.is_symlink():
+        return data_dir.resolve() if data_dir.exists() else data_dir
+    try:
+        if (repo_root == _APPLIANCE_WORKSPACE
+                and data_dir.readlink() == _APPLIANCE_DATA_ROOT
+                and _APPLIANCE_DATA_ROOT.is_dir()
+                and not _APPLIANCE_DATA_ROOT.is_symlink()
+                and _APPLIANCE_DATA_ROOT.resolve() == _APPLIANCE_DATA_ROOT):
+            return _APPLIANCE_DATA_ROOT
+    except (OSError, RuntimeError):
+        pass
+    # Leave untrusted links unresolved so the normal containment guard rejects them.
+    return data_dir
+
+
 def clean_stack_cache(repo_root: Path = None, include_poster_cache: bool = False, dry_run: bool = False) -> dict:
     """
     Purge ephemeral scraper dumps and temporary cache stores.
@@ -56,8 +79,7 @@ def clean_stack_cache(repo_root: Path = None, include_poster_cache: bool = False
         repo_root = Path(__file__).resolve().parent.parent
 
     repo_root = Path(repo_root).resolve()
-    data_dir = repo_root / "data"
-    data_root = data_dir.resolve() if (data_dir.exists() and not data_dir.is_symlink()) else data_dir
+    data_root = _cache_data_root(repo_root)
     allowed_roots = {repo_root, data_root}
     details = []
     total_bytes = 0

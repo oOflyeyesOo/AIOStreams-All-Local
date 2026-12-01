@@ -4332,3 +4332,21 @@ a.disabled, button.disabled {
  .setup-section-nav a { flex:1; min-width:140px; padding:10px; border-left:0; border-radius:8px; background:#111d29; }
  .setup-section-nav span, .setup-section-nav p { display:none; }
 }
+
+/* Remote access uses the same quiet form layout as local access. */
+#remote-access-guide { margin: 24px 0 0; padding: 24px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; overflow: visible; }
+#remote-access-guide::before { display: none; }
+.remote-settings-heading h4 { margin: 0 0 8px; font-size: 18px; }
+.remote-settings-heading p, #remote-access-guide .cf-hub-explanation { color: var(--text-muted); font-size: 14px; line-height: 1.6; margin: 0 0 18px; }
+.remote-player-address { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 20px; }
+.remote-player-address > div { min-width: 0; display: grid; gap: 6px; }
+.remote-player-address code { overflow-wrap: anywhere; font-size: 14px; }
+#remote-access-guide .integrated-proxy-card, #remote-access-guide .cf-dns-hub { padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none; }
+#remote-access-guide .cf-dns-hub { padding-top: 20px; margin-top: 20px; border-top: 1px solid var(--line); }
+#remote-access-guide .cf-connector-title { color: var(--text); font-size: 16px; }
+#remote-access-guide .field-label, #remote-access-guide .field-help-inline, #remote-access-guide .field-sub-note { font-size: 13px; }
+#remote-access-guide .cf-cname-copy-box { background: transparent; border-color: var(--line); padding: 14px; }
+#remote-access-guide .integrated-proxy-actions { gap: 8px; }
+#remote-access-guide .light-button { font-size: 13px; min-height: 38px; }
+#remote-access-guide .remote-access-note { margin-top: 20px; }
+@media (max-width: 600px) { .remote-player-address { align-items: flex-start; flex-direction: column; } #remote-access-guide .cf-origin-controls { flex-direction: column; } #remote-access-guide .integrated-proxy-actions > button { flex: 1 1 auto; } }

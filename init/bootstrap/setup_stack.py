@@ -443,32 +443,48 @@ def setup_prowlarr_auth():
         print(f"[Prowlarr Setup] Note on auth bypass check: {e}", flush=True)
 
 def setup_prowlarr_flaresolverr():
+    """Byparr uses Prowlarr's FlareSolverr API and requires matching routing tags."""
     headers = {"X-Api-Key": PROWLARR_API_KEY}
     proxies = make_request(f"{PROWLARR_URL}/api/v1/indexerproxy", headers=headers)
-    if isinstance(proxies, list):
-        for p in proxies:
-            if isinstance(p, dict) and (p.get("implementation", "").lower() == "flaresolverr" or "flaresolverr" in p.get("name", "").lower()):
-                print("[Prowlarr Setup] ✓ FlareSolverr proxy is already registered.", flush=True)
-                return
-
-    payload = {
-        "name": "FlareSolverr Local",
-        "implementation": "FlareSolverr",
-        "configContract": "FlareSolverrSettings",
-        "enable": True,
-        "tags": [],
-        "fields": [
-            {"name": "host", "value": FLARESOLVERR_URL},
-            {"name": "requestTimeout", "value": 15}
-        ]
+    if not isinstance(proxies, list):
+        print("[Prowlarr Setup] Could not read proxy configuration; leaving it unchanged.", flush=True)
+        return None
+    compatible = [p for p in proxies if isinstance(p, dict) and p.get('implementation', '').lower() == 'flaresolverr']
+    managed = next((p for p in compatible if p.get('name') in ('FlareSolverr Local', 'Byparr Local')
+                    and any(f.get('name') == 'host' and str(f.get('value', '')).rstrip('/') == FLARESOLVERR_URL
+                            for f in p.get('fields', []) if isinstance(f, dict))), None)
+    if compatible and managed is None:
+        print("[Prowlarr Setup] Custom challenge proxy preserved; configure its indexer tags in Prowlarr.", flush=True)
+        return None
+    tags = make_request(f"{PROWLARR_URL}/api/v1/tag", headers=headers)
+    if not isinstance(tags, list):
+        return None
+    tag = next((t for t in tags if isinstance(t, dict) and t.get('label') == 'aio-byparr'), None)
+    if tag is None:
+        tag = make_request(f"{PROWLARR_URL}/api/v1/tag", method='POST', data={'label': 'aio-byparr'}, headers=headers)
+    if not isinstance(tag, dict) or not isinstance(tag.get('id'), int) or tag['id'] <= 0:
+        return None
+    tag_id = tag['id']
+    payload = dict(managed) if managed else {
+        'name': 'Byparr Local', 'implementation': 'FlareSolverr',
+        'configContract': 'FlareSolverrSettings', 'enable': True,
+        'fields': [{'name': 'host', 'value': FLARESOLVERR_URL}, {'name': 'requestTimeout', 'value': 60}],
     }
-    res = make_request(f"{PROWLARR_URL}/api/v1/indexerproxy", method="POST", data=payload, headers=headers)
-    if isinstance(res, dict) and "id" in res:
-        print(f"[Prowlarr Setup] ✓ Successfully registered FlareSolverr proxy ({FLARESOLVERR_URL})!", flush=True)
-    else:
-        print(f"[Prowlarr Setup] Note adding FlareSolverr proxy: {res}", flush=True)
+    # Preserve existing timeout, enabled state and unrelated tags/settings.
+    payload['name'] = 'Byparr Local'
+    payload['tags'] = list(dict.fromkeys([*(payload.get('tags') or []), tag_id]))
+    if managed and payload == managed:
+        return tag_id if managed.get('enable', False) else None
+    suffix = f"/{managed['id']}" if managed else ''
+    response = make_request(f"{PROWLARR_URL}/api/v1/indexerproxy{suffix}",
+                            method='PUT' if managed else 'POST', data=payload, headers=headers)
+    if isinstance(response, dict) and response.get('id') and payload.get('enable'):
+        print("[Prowlarr Setup] Byparr proxy routing is configured.", flush=True)
+        return tag_id
+    print("[Prowlarr Setup] Byparr routing was not enabled; check the proxy in Prowlarr.", flush=True)
+    return None
 
-def setup_prowlarr_indexers():
+def setup_prowlarr_indexers(proxy_tag=None):
     headers = {"X-Api-Key": PROWLARR_API_KEY}
     existing_indexers = make_request(f"{PROWLARR_URL}/api/v1/indexer", headers=headers)
     existing_definitions = set()
@@ -544,6 +560,15 @@ def setup_prowlarr_indexers():
         target_lower = target.lower().strip()
         target_lookup = indexer_aliases.get(target_lower, target_lower)
         if any(target_lower in d or target_lookup in d for d in existing_definitions):
+            if proxy_tag and isinstance(existing_indexers, list):
+                for existing in existing_indexers:
+                    if not isinstance(existing, dict) or not existing.get('id'):
+                        continue
+                    names = {str(existing.get(k, '')).lower() for k in ('definitionName', 'name')}
+                    if names.intersection({target_lower, target_lookup}) and proxy_tag not in (existing.get('tags') or []):
+                        # Keep disabled indexers disabled and preserve custom settings.
+                        updated = dict(existing, tags=[*(existing.get('tags') or []), proxy_tag])
+                        make_request(f"{PROWLARR_URL}/api/v1/indexer/{existing['id']}", method='PUT', data=updated, headers=headers)
             continue
 
         matched_schema = None
@@ -561,6 +586,8 @@ def setup_prowlarr_indexers():
             indexer_payload["enable"] = True
             indexer_payload["priority"] = 25
             indexer_payload["appProfileId"] = 1
+            if proxy_tag:
+                indexer_payload["tags"] = list(dict.fromkeys([*(indexer_payload.get('tags') or []), proxy_tag]))
 
             res = make_request(f"{PROWLARR_URL}/api/v1/indexer", method="POST", data=indexer_payload, headers=headers)
             if isinstance(res, dict) and "id" in res:
@@ -2559,8 +2586,8 @@ def main():
     if wait_for_prowlarr():
         try:
             setup_prowlarr_auth()
-            setup_prowlarr_flaresolverr()
-            setup_prowlarr_indexers()
+            proxy_tag = setup_prowlarr_flaresolverr()
+            setup_prowlarr_indexers(proxy_tag=proxy_tag)
             tune_prowlarr_indexers()
             setup_usenet_indexer()
         except Exception as e:

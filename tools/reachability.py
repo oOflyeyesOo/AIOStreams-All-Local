@@ -62,7 +62,7 @@ SERVICE_REACHABILITY_SPECS = {
     "postersplus": {"name": "Posters+", "path": "/health", "critical": False},
     "subsense": {"name": "SubSense", "path": "/", "critical": False},
     "lumiere-db": {"name": "LumiereDB", "path": "/health", "critical": False},
-    "flaresolverr": {"name": "FlareSolverr", "path": "/", "critical": False},
+    "flaresolverr": {"name": "Byparr", "path": "/", "critical": False},
     "anime-kitsu": {"name": "Anime Kitsu", "path": "/manifest.json", "critical": False},
     "jikan-api": {"name": "Jikan API", "path": "/v4", "critical": False},
 }

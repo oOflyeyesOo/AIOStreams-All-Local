@@ -412,3 +412,12 @@ test('diagnostics show problems first and collapse passed and untested checks',(
  assert.match(context.summary.innerHTML,/1 not tested/);
  assert.doesNotMatch(context.summary.innerHTML,/All checked targets reachable/);
 });
+
+test('partial cache cleanup keeps counts and readable errors',async()=>{
+ const env=environment(async()=>({success:false,freed_mb:2,total_files:3,errors:['Prowlarr Logs: PermissionError'],details:[]}),()=>true);
+ await vm.runInContext('runOperations()',env.context);
+ const button=env.document.getElementById('clean-cache');
+ await button.handlers.click({currentTarget:button});
+ assert.match(env.nodes.get('cache-output').textContent,/Cleared 2 MB \(3 files\)/);
+ assert.match(env.nodes.get('cache-output').textContent,/Skipped or failed:\nProwlarr Logs/);
+});

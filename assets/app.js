@@ -2088,6 +2088,8 @@ async function generateProxySnippet() {
                     (typeof window !== 'undefined' && window.location ? window.location.origin : '');
   const outputEl = document.getElementById('proxy-output');
 
+  const snippetPanel = document.getElementById('proxy-snippet-container');
+  if (snippetPanel) snippetPanel.style.display = format === 'cloudflare' ? 'none' : 'block';
   const cfPanel = document.getElementById('cloudflare-automation-panel');
   if (cfPanel) {
     cfPanel.style.display = (format === 'cloudflare') ? 'block' : 'none';
@@ -2404,9 +2406,9 @@ async function refreshCloudflareStatus() {
         html += `<div style="color:#34d399;font-weight:700;">✓ Local aio-tunnel container is running (Origin: <code>${escapeHtml(recommendedOrigin)}</code>). Remote connectivity is not verified.</div>
                  <div style="font-size:11.5px;color:var(--text-muted);margin-top:4px;">Status: ${escapeHtml(res.local_tunnel.status)}</div>`;
       } else if (res.token_configured) {
-        html += `<div style="color:#fbbf24;font-weight:600;">⚠️ Tunnel token is saved, but local container aio-tunnel is stopped. Click 'Start Local Tunnel ▶' below to route traffic.</div>`;
+        html += `<div style="color:#fbbf24;font-weight:600;">⚠️ Tunnel token is saved, but local container aio-tunnel is stopped. Click 'Start' below to route traffic.</div>`;
       } else {
-        html += `<div style="color:var(--text-muted);font-size:12px;">ℹ️ No running Cloudflare connectors detected. Enter your Tunnel Token below and click 'Start Local Tunnel ▶'. Recommended origin: <code>${escapeHtml(recommendedOrigin)}</code>.</div>`;
+        html += `<div style="color:var(--text-muted);font-size:12px;">ℹ️ No running Cloudflare connectors detected. Enter your Tunnel Token below and click 'Start'. Recommended origin: <code>${escapeHtml(recommendedOrigin)}</code>.</div>`;
       }
     }
 
@@ -2889,7 +2891,7 @@ document.getElementById('btn-push-cf-dns')?.addEventListener('click', async (e) 
         }
         if (!res.tunnel_started && !res.external_connector_active) {
           statusHtml += `<div style="margin-top:8px;padding:8px 10px;background:rgba(251,191,36,0.1);border:1px solid rgba(251,191,36,0.3);border-radius:6px;font-size:12px;color:#fbbf24;">
-            <strong>⚠️ 502 Bad Gateway Prevention:</strong> DNS is pointing to Cloudflare, but local connector startup was not confirmed. Check its status and logs, then use <strong>Start Local Tunnel ▶</strong> if needed. A running connector alone does not verify the origin service.
+            <strong>⚠️ 502 Bad Gateway Prevention:</strong> DNS is pointing to Cloudflare, but local connector startup was not confirmed. Check its status and logs, then use <strong>Start</strong> if needed. A running connector alone does not verify the origin service.
           </div>`;
         } else if (res.external_connector_active) {
           statusHtml += `<div style="margin-top:8px;padding:8px 10px;background:rgba(52,211,153,0.1);border:1px solid rgba(52,211,153,0.3);border-radius:6px;font-size:12px;color:#34d399;">
@@ -3592,10 +3594,10 @@ async function runOperations() {
       const freedMb = result.freed_mb ?? 0;
       const summary = dryRun
         ? `Preview: ${freedMb} MB recoverable (${result.total_files || 0} files).`
-        : `Cleared ${freedMb} MB.`;
+        : `Cleared ${freedMb} MB (${result.total_files || 0} files).`;
       document.getElementById('cache-output').textContent = result.success
         ? `${summary}${detailLines}`
-        : `Cleanup incomplete: ${(result.errors || []).join('; ') || result.error || 'Unknown error'}`;
+        : `${dryRun ? 'Preview incomplete' : 'Cleanup incomplete'}. ${summary}${detailLines}\nSkipped or failed:\n${(result.errors || []).join('\n') || result.error || 'Unknown error'}`;
     } catch (error) { document.getElementById('cache-output').textContent = error.message; }
     finally {
       button.disabled = false;
@@ -4012,7 +4014,7 @@ async function runOperations() {
   document.getElementById('btn-probe-flaresolverr')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     const out = output('flaresolverr-output');
-    if (out) out.textContent = 'Probing FlareSolverr service on port 8191…';
+    if (out) out.textContent = 'Checking Byparr connection…';
     btn.disabled = true;
     try {
       const res = await api('/api/flaresolverr');
