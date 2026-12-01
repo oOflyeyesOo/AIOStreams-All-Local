@@ -3,7 +3,7 @@
 INTEGRATIONS = (
     ("AIOStreams", "aiostreams", 3000, "Core"),
     ("Prowlarr", "prowlarr", 9696, "Indexers"),
-    ("FlareSolverr", "flaresolverr", 8191, "Indexers"),
+    ("Byparr", "flaresolverr", 8191, "Indexers"),
     ("Zilean", "zilean", 8181, "Indexers"),
     ("AIOMetadata", "aiometadata", 4005, "Metadata"),
     ("Anime Kitsu", "anime-kitsu", 7000, "Metadata"),

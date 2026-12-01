@@ -39,6 +39,16 @@ const assert=require('node:assert/strict');
    assert.equal(await row.locator('[data-source-field="priority"]').inputValue(),'0');
    await row.getByRole('button',{name:'Remove server'}).click();
    await page.locator('#scope-remote').click();assert.equal(await page.locator('#base-url').inputValue(),env.BASE_URL);
+   assert.equal(await page.locator('#remote-access-guide').isVisible(),true);
+   assert.equal(await page.locator('#cf-tunnel-token').isVisible(),true);
+   assert.equal(await page.locator('#proxy-snippet-container').isVisible(),false);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
+   await page.locator('#proxy-format').selectOption('nginx');
+   assert.equal(await page.locator('#cloudflare-automation-panel').isVisible(),false);
+   assert.equal(await page.locator('#proxy-snippet-container').isVisible(),true);
+   await page.locator('#proxy-format').selectOption('cloudflare');
+   assert.equal(await page.locator('#cf-tunnel-token').isVisible(),true);
+   assert.equal(await page.locator('#proxy-snippet-container').isVisible(),false);
    await page.locator('#scope-local').click();assert.equal(await page.locator('#base-url').inputValue(),env.BASE_URL);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
   }
