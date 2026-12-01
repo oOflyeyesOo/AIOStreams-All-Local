@@ -261,5 +261,6 @@ Generate a stripped-down Compose setup with selected services: open [`tools/stac
 | [DEPLOYMENT.md](DEPLOYMENT.md) | Full deployment walkthrough, environment variables, upgrade procedures |
 | [COMPOSE.md](COMPOSE.md) | Compose file reference, management-app import guide |
 | [docs/STREAMING-PATH.md](docs/STREAMING-PATH.md) | End-to-end streaming path, transport details, curl diagnostics |
+| [docs/BENCHMARKING.md](docs/BENCHMARKING.md) | Bounded local whole-system benchmarks and provider-safety scope |
 | [docs/ANIME-AND-PROFILES.md](docs/ANIME-AND-PROFILES.md) | Anime ecosystem, AniSkip, SeaDex, profile templates |
 | [docs/IMMUTABLE-RELEASES.md](docs/IMMUTABLE-RELEASES.md) | Digest-pinned release bundles and recovery guide |
