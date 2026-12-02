@@ -2746,6 +2746,63 @@ class PortalTests(unittest.TestCase):
             self.assertEqual(status, 500)
             self.assertNotIn(leak.encode(), body)
 
+    def test_zilean_scraping_decoupled_from_enable_dmm_in_compose_and_portal(self):
+        import yaml
+        repo_root = Path(__file__).resolve().parents[1]
+        for compose_name in ("docker-compose.yml", "compose.manager.yml"):
+            compose_data = yaml.safe_load((repo_root / compose_name).read_text(encoding="utf-8"))
+            zilean_env = compose_data["services"]["zilean"]["environment"]
+            self.assertIn("Zilean__Dmm__EnableScraping=${ZILEAN_ENABLE_SCRAPING:-${ENABLE_DMM:-true}}", zilean_env)
+            self.assertNotIn("Zilean__Dmm__EnableScraping=${ENABLE_DMM:-${ZILEAN_ENABLE_SCRAPING:-true}}", zilean_env)
+            self.assertIn("Zilean__Dmm__ScrapeSchedule=${ZILEAN_SCRAPE_SCHEDULE:-0 6 * * *}", zilean_env)
+            self.assertIn("TZ=${TZ:-UTC}", zilean_env)
+            self.assertIn("DOTNET_gcServer=${ZILEAN_GC_SERVER:-0}", zilean_env)
+            self.assertIn("Zilean__Imdb__UseLucene=${ZILEAN_USE_LUCENE:-false}", zilean_env)
+            self.assertIn("Zilean__Parsing__BatchSize=${ZILEAN_BATCH_SIZE:-5000}", zilean_env)
+
+        status, _, _ = self.request(
+            "/api/save-env", "POST",
+            {
+                "ENABLE_DMM": "true",
+                "ZILEAN_ENABLE_SCRAPING": "false",
+                "ZILEAN_SCRAPE_SCHEDULE": "0 6 * * *",
+            },
+            auth=True, headers={"Content-Type": "application/json"}
+        )
+        self.assertEqual(status, 200)
+
+        status, body, _ = self.request("/api/env", auth=True)
+        self.assertEqual(status, 200)
+        data = json.loads(body)
+        self.assertEqual(data.get("ENABLE_DMM"), "true")
+        self.assertEqual(data.get("ZILEAN_ENABLE_SCRAPING"), "false")
+        self.assertEqual(data.get("ZILEAN_SCRAPE_SCHEDULE"), "0 6 * * *")
+
+        for bad_payload in (
+            {"ZILEAN_ENABLE_SCRAPING": "invalid"},
+            {"ZILEAN_SCRAPE_SCHEDULE": "not a cron"},
+            {"ZILEAN_SCRAPE_SCHEDULE": "0 6 * * * ; echo hi"},
+        ):
+            status, _, _ = self.request(
+                "/api/save-env", "POST", bad_payload,
+                auth=True, headers={"Content-Type": "application/json"}
+            )
+            self.assertEqual(status, 400)
+
+        status, _, _ = self.request(
+            "/api/config-import", "POST",
+            {
+                "format": "aio-local-config-v1",
+                "values": {
+                    "ENABLE_DMM": "true",
+                    "ZILEAN_ENABLE_SCRAPING": "false",
+                    "ZILEAN_SCRAPE_SCHEDULE": "30 7 * * *",
+                },
+            },
+            auth=True, headers={"Content-Type": "application/json"}
+        )
+        self.assertEqual(status, 200)
+
 
     def test_zilean_pause_saved_and_imported_independently(self):
         for path, value, expected in (('/api/save-env', '0', 'false'), ('/api/config-import', '1', 'true')):
