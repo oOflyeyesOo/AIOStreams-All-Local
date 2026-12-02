@@ -110,6 +110,10 @@ else
   NODE_EXEC="/nodejs/bin/node"
 fi
 
+# Wait for Prowlarr when its Compose profile is enabled. In optional-only
+# profiles, skip quickly when the Prowlarr service is absent from DNS.
+"$NODE_EXEC" /wait-for-prowlarr.js
+
 # 6. Check for ALIASED_CONFIGURATIONS or auto-hydrate from persistent install metadata
 case "$ALIASED_CONFIGURATIONS" in
   *null*|*undefined*|*": "*|*" :*"|"")

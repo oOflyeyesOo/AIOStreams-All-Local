@@ -30,6 +30,12 @@ def generate(source):
         # the source profiles so they are not silently enabled on every install.
         if 'core' in service.get('profiles', []):
             service.pop('profiles', None)
+        if name == 'aiostreams':
+            service['environment'] = [
+                entry for entry in service.get('environment', [])
+                if not entry.startswith('AIOSTREAMS_PROWLARR_WAIT=')
+            ]
+            service['environment'].append('AIOSTREAMS_PROWLARR_WAIT=true')
         if name in PACKAGED:
             service['image'] = '${AIO_IMAGE_PREFIX:-ghcr.io/ooflyeyesoo/aio-local}-' + PACKAGED[name] + ':${AIO_IMAGE_TAG:-latest}'
         # Every host port is configurable in a management app's environment editor.

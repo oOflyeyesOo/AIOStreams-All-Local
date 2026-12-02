@@ -20,6 +20,7 @@ ENTRYPOINT ["python3", "-u", "/controller.py"]
 
 FROM ghcr.io/viren070/aiostreams:latest AS aiostreams
 COPY docker/aiostreams/entrypoint.sh /entrypoint.sh
+COPY docker/aiostreams/wait-for-prowlarr.js /wait-for-prowlarr.js
 COPY templates/builtin /app/resources/templates
 
 FROM python:3.11-alpine AS bootstrap

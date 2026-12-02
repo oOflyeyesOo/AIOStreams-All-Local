@@ -180,6 +180,7 @@ services:
       # --- Internal Tracker Integrations ---
       - BUILTIN_PROWLARR_URL=http://prowlarr:9696
       - BUILTIN_PROWLARR_API_KEY=${PROWLARR_API_KEY:-prowlarr_internal_secret_key_99}
+      - AIOSTREAMS_PROWLARR_WAIT=${AIOSTREAMS_PROWLARR_WAIT:-${COMPOSE_PROFILES:-auto}}
 
       # --- Local Debrid Proxy & Stream Router (StremThru) ---
       - BUILTIN_STREMTHRU_URL=http://stremthru:8080
@@ -218,6 +219,7 @@ services:
       - ./data/aiostreams:/data
       - ./templates/builtin:/app/resources/templates:ro
       - ./docker/aiostreams/entrypoint.sh:/entrypoint.sh:ro
+      - ./docker/aiostreams/wait-for-prowlarr.js:/wait-for-prowlarr.js:ro
     networks:
       stremio-net:
         aliases:

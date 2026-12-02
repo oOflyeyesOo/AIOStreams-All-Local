@@ -51,6 +51,49 @@ class PackagedPortalTests(unittest.TestCase):
         self.assertNotIn('anime-kitsu', default)
         self.assertIn('COMPOSE_PROFILES=${COMPOSE_PROFILES:-}', manager['services']['portal']['environment'])
 
+    def test_prowlarr_readiness_is_wired_for_each_deployment_path(self):
+        source = yaml.safe_load((ROOT / 'docker-compose.yml').read_text(encoding='utf-8'))
+        source_aio = source['services']['aiostreams']
+        source_environment = source_aio['environment']
+        self.assertIn(
+            'AIOSTREAMS_PROWLARR_WAIT=${AIOSTREAMS_PROWLARR_WAIT:-${COMPOSE_PROFILES:-auto}}',
+            source_environment,
+        )
+        self.assertIn(
+            './docker/aiostreams/wait-for-prowlarr.js:/wait-for-prowlarr.js:ro',
+            source_aio['volumes'],
+        )
+        self.assertNotIn('prowlarr', source_aio.get('depends_on', {}))
+        self.assertEqual(set(source['services']['prowlarr']['profiles']), {'core', 'scrapers', 'all'})
+
+        manager = generate(yaml.safe_load((ROOT / 'docker-compose.yml').read_text(encoding='utf-8')))
+        manager_aio = manager['services']['aiostreams']
+        self.assertIn('AIOSTREAMS_PROWLARR_WAIT=true', manager_aio['environment'])
+        self.assertNotIn('prowlarr', manager_aio.get('depends_on', {}))
+
+        packaged_dockerfile = (ROOT / 'docker/packaged/Dockerfile').read_text(encoding='utf-8')
+        self.assertIn(
+            'COPY docker/aiostreams/wait-for-prowlarr.js /wait-for-prowlarr.js',
+            packaged_dockerfile,
+        )
+        appliance_dockerfile = (ROOT / 'docker/all-in-one/Dockerfile').read_text(encoding='utf-8')
+        self.assertIn('COPY docker/ /app/docker/', appliance_dockerfile)
+        self.assertIn('COPY docker-compose.yml /app/docker-compose.yml', appliance_dockerfile)
+
+        for profiles, expects_prowlarr in (
+            ({'core'}, True),
+            ({'scrapers'}, True),
+            ({'all'}, True),
+            ({'anime'}, False),
+            ({'anime-db'}, False),
+            ({'tunnel'}, False),
+        ):
+            active = {
+                name for name, service in source['services'].items()
+                if not service.get('profiles') or set(service['profiles']).intersection(profiles)
+            }
+            self.assertEqual('prowlarr' in active, expects_prowlarr, profiles)
+
     def test_profile_selection_survives_reseed_and_accepts_manager_override(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
