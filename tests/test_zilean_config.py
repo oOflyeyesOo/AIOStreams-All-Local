@@ -41,7 +41,7 @@ class ZileanConfigurationTests(unittest.TestCase):
             except OSError:
                 self.skipTest('Symlink creation requires OS permission')
             (root / '.env.example').write_text((ROOT / '.env.example').read_text())
-            module.prepare(root, data, {'ENABLE_DMM': 'true', 'ZILEAN_ENABLE_SCRAPING': 'false', 'ZILEAN_GC_SERVER': '0'})
+            module.prepare(root, data, {'ADDON_PASSWORD': 'fixture-master-password', 'ENABLE_DMM': 'true', 'ZILEAN_ENABLE_SCRAPING': 'false', 'ZILEAN_GC_SERVER': '0'})
             module.prepare(root, data, {key: '' for key in CONTROLS})
             values = dict(line.split('=', 1) for line in (data / '.env').read_text().splitlines() if '=' in line and not line.startswith('#'))
             self.assertEqual(values['ENABLE_DMM'], 'true')

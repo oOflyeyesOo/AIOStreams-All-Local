@@ -47,25 +47,35 @@ cd AIOStreams-All-Local
 ```
 
 On Windows PowerShell, run `.\setup.ps1 -Start -Profile core` instead of the
-last command. The setup script creates `.env` and generates missing internal
-credentials. When the containers start, open **http://localhost:8088**, enter
-the provider details you use, and select **Connect my stack**.
+last command. Both scripts run the dedicated `.env` setup container before
+Compose starts; generated credentials stay in the private `.env` file. When the
+containers start, open **http://localhost:8088**, enter the provider details you
+use, and select **Connect my stack**.
+
+For manual source Compose startup, generate `.env` first, then start the stack:
+
+```sh
+SETUP_UID="$(id -u)" SETUP_GID="$(id -g)" docker compose -f compose.setup.yml --profile setup run --rm env-init
+docker compose --profile core up -d --build
+```
 
 ### Prebuilt all-in-one with Docker Run
 
 The published appliance image starts the full service stack inside one
-container. Create a private `.env` with the required settings and unique
-secrets described in [the Docker Run guide](DEPLOYMENT.md#all-in-one-docker-run),
-then run:
+container. It creates and persists its internal configuration and generates
+unique internal service secrets on first boot. Set a unique `ADDON_PASSWORD`
+and the URLs for your install, then run:
 
 ```sh
-docker run -d --name aio-stack --privileged --restart unless-stopped --env-file .env -p 127.0.0.1:8088:8088 -p 3001:3001 -p 4005:4005 -v aio-data:/data ghcr.io/ooflyeyesoo/aiostreams-aio:latest
+docker run -d --name aio-stack --privileged --restart unless-stopped -e ADDON_PASSWORD=replace-with-a-unique-password -e BASE_URL=http://localhost:3001 -e AIOMETADATA_HOST=http://localhost:4005 -p 127.0.0.1:8088:8088 -p 3001:3001 -p 4005:4005 -v aio-data:/data ghcr.io/ooflyeyesoo/aiostreams-aio:latest
 ```
 
 This needs no repository checkout, but it does require `--privileged` for its
-nested Docker engine. Docker Compose does not generate a host `.env`; the image
-persists application settings in `aio-data` but does not generate fresh secret
-values. For the full requirements and security trade-offs, see the linked guide.
+nested Docker engine. Replace the password placeholder. Docker stores
+environment values in container metadata; use a private `--env-file` if you
+don't want a literal password in shell history. The `aio-data` volume retains
+the generated secrets and application settings. For requirements and
+trade-offs, see the linked guide.
 
 ## Before exposing it remotely
 

@@ -34,6 +34,10 @@ if [ -d "/data" ]; then
     ln -s /data /app/data
 fi
 
+# Prepare persistent configuration and unique internal secrets before exposing
+# the status portal or starting services.
+python3 /app/docker/all-in-one/prepare_env.py
+
 # 2. Prevent containerd 10-second hang on ZFS in Proxmox LXC containers
 # In LXC on ZFS, containerd attempts to query /dev/zfs which hangs for 10s,
 # causing dockerd's internal healthcheck to timeout ("timeout waiting for containerd").
@@ -170,11 +174,8 @@ ensure_fallback_portal() {
 
 if [ "$daemon_ready" = "true" ]; then
     cd /app
-    # Preserve portal settings across image replacement; import explicit runtime
-    # settings safely, including encoded NNTP credentials.
     mkdir -p /runtime
     rm -f /runtime/appliance-startup-failed
-    python3 /app/docker/all-in-one/prepare_env.py
 
     # The controller starts SubSense separately so an optional subtitle service
     # cannot prevent the network-connected portal from becoming available.

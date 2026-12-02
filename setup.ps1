@@ -52,6 +52,23 @@ function Write-Info    { param([string]$Msg) Write-Host "[i] $Msg" -ForegroundCo
 function Write-Warn    { param([string]$Msg) Write-Host "[!] $Msg" -ForegroundColor Yellow }
 function Write-Err     { param([string]$Msg) Write-Host "[-] $Msg" -ForegroundColor Red }
 
+function Initialize-Environment {
+    Write-Info "Initializing .env with the setup container..."
+    $previousUid = $env:SETUP_UID
+    $previousGid = $env:SETUP_GID
+    try {
+        $env:SETUP_UID = "0"
+        $env:SETUP_GID = "0"
+        docker compose -f compose.setup.yml --profile setup run --rm env-init
+        if ($LASTEXITCODE -ne 0) {
+            throw "The environment setup container failed."
+        }
+    } finally {
+        $env:SETUP_UID = $previousUid
+        $env:SETUP_GID = $previousGid
+    }
+}
+
 # Ensure required directory structures exist
 function Ensure-Directories {
     Write-Info "Ensuring data and configuration directory structures..."
@@ -185,7 +202,7 @@ function Open-SetupPortal {
 
     Write-Header "AIO Local Setup Portal"
     Write-Success "Opening Setup Portal: $portalUrl"
-    Write-Info "Sign in with username 'admin' and your ADDON_PASSWORD (default: admin)."
+    Write-Info "Find the generated ADDON_PASSWORD in the private .env file."
     Start-Process $portalUrl
 }
 
@@ -235,13 +252,12 @@ function Invoke-CLIWizard {
     $rdInput = Read-Host "Real-Debrid API Token [$currentRd]"
     if (-not [string]::IsNullOrWhiteSpace($rdInput)) { $currentRd = $rdInput }
 
-    # Retain or generate secrets
-    $secretKey = if ($existingEnv.ContainsKey("SECRET_KEY") -and $existingEnv["SECRET_KEY"]) { $existingEnv["SECRET_KEY"] } else { [System.Guid]::NewGuid().ToString("N") + [System.Guid]::NewGuid().ToString("N") }
-    $pgPass = if ($existingEnv.ContainsKey("POSTGRES_PASSWORD") -and $existingEnv["POSTGRES_PASSWORD"]) { $existingEnv["POSTGRES_PASSWORD"] } else { "pg_" + [System.Guid]::NewGuid().ToString("N").Substring(0, 16) }
-    $prowlarrKey = if ($existingEnv.ContainsKey("PROWLARR_API_KEY") -and $existingEnv["PROWLARR_API_KEY"]) { $existingEnv["PROWLARR_API_KEY"] } else { "prow_" + [System.Guid]::NewGuid().ToString("N").Substring(0, 16) }
-    $stremthruAuth = if ($existingEnv.ContainsKey("STREMTHRU_AUTH") -and $existingEnv["STREMTHRU_AUTH"]) { $existingEnv["STREMTHRU_AUTH"] } else { "admin:" + [System.Guid]::NewGuid().ToString("N").Substring(0, 12) }
-    $addonPassword = if ($existingEnv.ContainsKey("ADDON_PASSWORD") -and $existingEnv["ADDON_PASSWORD"]) { $existingEnv["ADDON_PASSWORD"] } else { "aio_" + [System.Guid]::NewGuid().ToString("N").Substring(0, 24) }
-    $postersKey = if ($existingEnv.ContainsKey("POSTERSPLUS_ACCESS_KEY") -and $existingEnv["POSTERSPLUS_ACCESS_KEY"]) { $existingEnv["POSTERSPLUS_ACCESS_KEY"] } else { "posters_" + [System.Guid]::NewGuid().ToString("N") }
+    $secretKey = if ($existingEnv.ContainsKey("SECRET_KEY")) { $existingEnv["SECRET_KEY"] } else { "" }
+    $pgPass = if ($existingEnv.ContainsKey("POSTGRES_PASSWORD")) { $existingEnv["POSTGRES_PASSWORD"] } else { "" }
+    $prowlarrKey = if ($existingEnv.ContainsKey("PROWLARR_API_KEY")) { $existingEnv["PROWLARR_API_KEY"] } else { "" }
+    $stremthruAuth = if ($existingEnv.ContainsKey("STREMTHRU_AUTH")) { $existingEnv["STREMTHRU_AUTH"] } else { "" }
+    $addonPassword = if ($existingEnv.ContainsKey("ADDON_PASSWORD")) { $existingEnv["ADDON_PASSWORD"] } else { "" }
+    $postersKey = if ($existingEnv.ContainsKey("POSTERSPLUS_ACCESS_KEY")) { $existingEnv["POSTERSPLUS_ACCESS_KEY"] } else { "" }
 
     $pmKey = if ($existingEnv.ContainsKey("PREMIUMIZE_API_KEY")) { $existingEnv["PREMIUMIZE_API_KEY"] } else { "" }
     $adKey = if ($existingEnv.ContainsKey("ALLDEBRID_API_KEY")) { $existingEnv["ALLDEBRID_API_KEY"] } else { "" }
@@ -290,6 +306,7 @@ WHITELISTED_SEL_URLS=["https://raw.githubusercontent.com/Tam-Taro/SEL-Filtering-
 "@
     Set-Content -Path (Join-Path $ScriptDir ".env") -Value $envContent -Encoding utf8
     Write-Success ".env generated and saved."
+    Initialize-Environment
 
     # Write 01-init-dbs.sql
     $sqlContent = @"
@@ -310,43 +327,7 @@ function Start-Stack {
     param([string]$ComposeProfile = "")
     Write-Header "Starting Docker Compose Stack"
     Ensure-Directories
-    $envPath = Join-Path $ScriptDir ".env"
-    $examplePath = Join-Path $ScriptDir ".env.example"
-    if (-not (Test-Path $envPath)) {
-        if (Test-Path $examplePath) {
-            Write-Warn ".env not found. Copying .env.example with unique security keys..."
-            Copy-Item $examplePath $envPath
-            $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-            $b = New-Object byte[] 32; $rng.GetBytes($b); $randSecret = -join ($b | ForEach-Object { "{0:x2}" -f $_ })
-            $b16 = New-Object byte[] 16; $rng.GetBytes($b16); $randPg = -join ($b16 | ForEach-Object { "{0:x2}" -f $_ })
-            $b16_2 = New-Object byte[] 16; $rng.GetBytes($b16_2); $randProwl = -join ($b16_2 | ForEach-Object { "{0:x2}" -f $_ })
-            (Get-Content $envPath) `
-                -replace 'e2c019d4536f9a039b56f8f1dfba8919634e2c8846bb1999252c79213bc01b09', $randSecret `
-                -replace 'postgres_supersecret_db_pass_2026', $randPg `
-                -replace 'prowlarr_internal_secret_key_99', $randProwl |
-                Set-Content $envPath
-            Write-Success "Generated unique cryptographic keys for SECRET_KEY, POSTGRES_PASSWORD, and PROWLARR_API_KEY."
-        }
-    }
-    $envLines = Get-Content $envPath
-    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-    $keysToEnsure = @("SECRET_KEY", "POSTGRES_PASSWORD", "PROWLARR_API_KEY", "STREMTHRU_AUTH", "POSTERSPLUS_ACCESS_KEY", "ADDON_PASSWORD")
-    foreach ($key in $keysToEnsure) {
-        $line = $envLines | Where-Object { $_ -match "^$key=" } | Select-Object -Last 1
-        $value = if ($line) { $line.Substring($key.Length + 1) } else { "" }
-        if ([string]::IsNullOrWhiteSpace($value) -or $value -in @("admin", "postgres_supersecret_db_pass_2026", "prowlarr_internal_secret_key_99")) {
-            $bytes = New-Object byte[] 24
-            $rng.GetBytes($bytes)
-            $generated = -join ($bytes | ForEach-Object { "{0:x2}" -f $_ })
-            if ($line) {
-                $envLines = $envLines | ForEach-Object { if ($_ -match "^$key=") { "$key=$generated" } else { $_ } }
-            } else {
-                $envLines += "$key=$generated"
-            }
-        }
-    }
-    Set-Content -Path $envPath -Value $envLines -Encoding utf8
-    Write-Success "Internal credentials verified and missing values generated."
+    Initialize-Environment
     if ($ComposeProfile) {
         Write-Info "Launching with profile: $ComposeProfile..."
         docker compose --profile $ComposeProfile up -d --remove-orphans
@@ -442,6 +423,7 @@ function Invoke-Restore {
 
 function Invoke-Update {
     Write-Header "Updating AIO Local Services & Container Images"
+    Initialize-Environment
     $stages = @(
         @{ Message = "Pulling container images"; Arguments = @("compose", "pull") },
         @{ Message = "Rebuilding custom images"; Arguments = @("compose", "build", "--pull") },
