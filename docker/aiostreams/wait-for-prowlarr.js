@@ -1,0 +1,93 @@
+'use strict';
+
+const http = require('node:http');
+const dns = require('node:dns').promises;
+const { setTimeout: sleep } = require('node:timers/promises');
+
+const PROWLARR_PROFILES = new Set(['core', 'scrapers', 'all']);
+const HEALTH_PATH = '/ping';
+const WAIT_TIMEOUT_MS = 180_000;
+const RETRY_INTERVAL_MS = 1_000;
+const DISCOVERY_INTERVAL_MS = 500;
+const DISCOVERY_ATTEMPTS = 5;
+const AUTO_DISCOVERY_ATTEMPTS = 10;
+
+function profileRequiresProwlarr(value) {
+  const profiles = String(value || '')
+    .split(',')
+    .map((profile) => profile.trim().toLowerCase())
+    .filter(Boolean);
+  return profiles.some((profile) => PROWLARR_PROFILES.has(profile));
+}
+
+function checkProwlarr(url, timeoutMs = 3_000) {
+  return new Promise((resolve) => {
+    const request = http.get(url, { timeout: timeoutMs }, (response) => {
+      response.resume();
+      resolve(response.statusCode === 200);
+    });
+    request.on('timeout', () => request.destroy());
+    request.on('error', () => resolve(false));
+  });
+}
+
+async function waitForProwlarr(options = {}) {
+  const {
+    profileValue = process.env.AIOSTREAMS_PROWLARR_WAIT || 'auto',
+    baseUrl = process.env.BUILTIN_PROWLARR_URL || 'http://prowlarr:9696',
+    lookup = dns.lookup,
+    probe = checkProwlarr,
+    pause = sleep,
+    timeoutMs = WAIT_TIMEOUT_MS,
+    retryIntervalMs = RETRY_INTERVAL_MS,
+    discoveryIntervalMs = DISCOVERY_INTERVAL_MS,
+    discoveryAttempts,
+    log = console.log,
+  } = options;
+  const url = new URL(baseUrl);
+  url.pathname = HEALTH_PATH;
+  url.search = '';
+  url.hash = '';
+
+  const required = profileRequiresProwlarr(profileValue);
+  if (!required) {
+    const attempts = discoveryAttempts
+      ?? (String(profileValue).trim().toLowerCase() === 'auto' ? AUTO_DISCOVERY_ATTEMPTS : DISCOVERY_ATTEMPTS);
+    let found = false;
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      try {
+        await lookup(url.hostname);
+        found = true;
+        break;
+      } catch {
+        if (attempt + 1 < attempts) await pause(discoveryIntervalMs);
+      }
+    }
+    if (!found) {
+      log('[AIOStreams] Prowlarr is not active in this profile; skipping readiness wait.');
+      return 'skipped';
+    }
+  }
+
+  log(`[AIOStreams] Waiting for Prowlarr readiness at ${url.origin}${HEALTH_PATH}.`);
+  const deadline = Date.now() + timeoutMs;
+  do {
+    if (await probe(url)) {
+      log('[AIOStreams] Prowlarr is ready.');
+      return 'ready';
+    }
+    if (Date.now() >= deadline) break;
+    await pause(retryIntervalMs);
+  } while (Date.now() <= deadline);
+
+  throw new Error(`Prowlarr did not become ready within ${Math.ceil(timeoutMs / 1000)} seconds.`);
+}
+
+if (require.main === module) {
+  waitForProwlarr().catch((error) => {
+    console.error(`[AIOStreams] ERROR: ${error.message}`);
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { checkProwlarr, profileRequiresProwlarr, waitForProwlarr };
