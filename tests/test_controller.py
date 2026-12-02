@@ -128,7 +128,6 @@ class ControllerTests(unittest.TestCase):
         config = {'services': {
             'prowlarr': {'profiles': ['core', 'scrapers', 'all']},
             'zilean': {'profiles': ['core', 'scrapers', 'all']},
-            'bitmagnet': {'profiles': ['core', 'scrapers', 'all']},
             'flaresolverr': {'profiles': ['core', 'scrapers', 'all']},
             'stremthru': {'profiles': ['core', 'scrapers', 'all']},
             'aiometadata': {'profiles': ['core', 'scrapers', 'all']},
@@ -150,6 +149,6 @@ class ControllerTests(unittest.TestCase):
                  patch.object(controller, 'log_command', side_effect=command):
                 controller.apply()
 
-        for svc in ['prowlarr', 'zilean', 'bitmagnet', 'flaresolverr', 'stremthru', 'aiometadata', 'postersplus', 'lumiere-db', 'anime-kitsu']:
+        for svc in ['prowlarr', 'zilean', 'flaresolverr', 'stremthru', 'aiometadata', 'postersplus', 'lumiere-db', 'anime-kitsu']:
             self.assertIn(svc, started)
         self.assertNotIn('jikan-api', started)

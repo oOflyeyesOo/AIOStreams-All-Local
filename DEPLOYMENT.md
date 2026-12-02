@@ -1,112 +1,68 @@
-# Deploy from a Docker management app
+# Deployment options
 
-Use [compose.manager.yml](compose.manager.yml) for Portainer, Dockge or another
-Docker Compose stack editor on a Linux **x86-64 / amd64** server or NAS. It uses
-prebuilt images and named volumes: no Git checkout, source builds or host folders
-are required. This is a Docker Standalone stack, not a Swarm or Kubernetes manifest.
-ARM hosts are not currently covered by the published image set.
+There are two supported ways to run the project:
 
-## Paste and deploy
+1. **Source Compose** — clone the repository and build any local images. This is
+   the simplest route for a personal installation; see the commands in the
+   [README](README.md).
+2. **Management-app Compose** — use the prebuilt
+   [`compose.manager.yml`](compose.manager.yml) with Portainer, Dockge, or a
+   similar Docker Compose stack editor.
 
-1. Create a Compose stack named `aio-local` in your management app.
-2. Paste the **entire** contents of `compose.manager.yml` into its editor.
-3. Set `ADDON_PASSWORD` in the stack's environment settings. Use a password without
-   quotes, dollar signs, hash characters or line breaks. The default is `admin`.
-4. Deploy, then open `http://YOUR-SERVER:8088` and sign in as `admin`.
-5. Enter your server address and provider keys in the portal, choose **Connect my
-   stack**, and copy the manifest URL into your player.
+Both use Docker Compose on a single Docker Engine. The manager file is not a
+Swarm or Kubernetes manifest. Check that the published image architecture is
+available for your host before choosing the prebuilt-image option.
 
-First startup can take several minutes while services initialize and build
-their caches. The setup controller allows up to ten minutes for service health
-before reporting a startup failure.
+## Management-app deployment
 
-The setup controller and portal maintenance tools mount the host Docker socket.
-Both therefore have Docker-engine control. Protect portal credentials and keep its
-port on a trusted network. See [COMPOSE.md](COMPOSE.md).
+1. Create a new Compose stack and paste the full contents of `compose.manager.yml`.
+2. Set `ADDON_PASSWORD` to a unique, strong value in the stack's environment.
+3. Deploy the stack and open `http://YOUR-SERVER:8088` on a trusted network.
+4. Enter provider details in the portal and select **Connect my stack**.
+5. Copy the generated AIOStreams manifest URL into Stremio.
 
-The controller applies settings to this Compose project only. Keep the project
-name stable. Change provider keys in the portal; a manager redeploy initially uses
-its own environment, so choose **Connect my stack** again after redeploying to
-reapply saved keys.
+First startup can take several minutes while services initialize. Keep the stack
+project name stable so the controller continues to manage the intended Compose
+project. After changing environment settings or redeploying, use **Connect my
+stack** to apply the saved configuration.
 
-## Image access and versions
+The manager file reads settings from the stack's environment:
 
-Images are published under `ghcr.io/ooflyeyesoo/aio-local-*` with `latest` and
-full commit-SHA tags. The six packaged images are `aiostreams`, `kitsu`, `portal`,
-`bootstrap`, `controller`, and `postgres-init`. Wait for all six builds to succeed
-before installing a new revision. Set `AIO_IMAGE_TAG` to a successful commit SHA to
-keep all packaged components on the same release.
-
-This repository is private. If its GHCR packages are private, add a GHCR registry
-credential with read permission in your Docker management app before deployment.
-
-| Setting | Default | Purpose |
+| Setting | Default | Use |
 | --- | --- | --- |
-| `ADDON_PASSWORD` | `admin` | Master secret for portal authentication, protected endpoints, and internal AIOStreams access key |
-| `PORT_PORTAL` | `8088` | Host port for the setup page |
-| `AIO_IMAGE_TAG` | `latest` | Tag shared by packaged components |
-| `AIO_IMAGE_PREFIX` | `ghcr.io/ooflyeyesoo/aio-local` | Image namespace, useful for forks/local builds |
-| `INTERNAL_BIND_IP` | `127.0.0.1` | Bind internal dashboards and web players to a trusted LAN IP when needed |
-| `DOCKER_SOCKET` | `/var/run/docker.sock` | Host Docker socket path |
+| `ADDON_PASSWORD` | Set this yourself | Portal and protected service access |
+| `AIO_IMAGE_TAG` | `latest` | Select the packaged component tag |
+| `AIO_IMAGE_PREFIX` | `ghcr.io/ooflyeyesoo/aio-local` | Select the image namespace |
+| `INTERNAL_BIND_IP` | `127.0.0.1` | Bind internal dashboards to a trusted LAN address when needed |
+| `PORT_*` | Service-specific | Override a published host port if it conflicts |
 
-Do not run a source installation and a manager installation with the default
-ports on the same host at the same time.
+Images are pulled from GitHub Container Registry. If a package is private for
+your account, configure registry credentials with package read access. Do not
+run a source deployment and a manager deployment on the same host with the
+default ports.
 
-## Storage, updates and removal
+The portal and controller mount the Docker socket and therefore have significant
+control over the Docker Engine. Keep portal access restricted. Do not expose
+port `8088` publicly as part of player ingress.
 
-`aio-config` stores saved settings and the packaged UI/Compose definition. Each
-application has its own named data volume. Back up all volumes before upgrades.
-Pull the new images, redeploy through your management app, then choose
-**Connect my stack**. Upgrades refresh packaged files while preserving saved
-provider keys and application data.
+The manager stack uses named volumes to retain configuration and service data.
+Keep the same stack project and volumes when redeploying, and use the portal
+backup controls before changing images. Removing containers is different from
+deleting their volumes; deleting volumes erases the stored data.
 
-Stopping the stack stops its containers. Removing the stack without deleting
-volumes keeps its data available for redeployment under the same project name.
+## Updates and data
 
-## Stack profiles vs. Manager deployment
-
-### Source Compose Profiles (`docker-compose.yml`)
-
-When deploying from source, profiles let you run only the components you need:
-
-- **`core`** (default stack): AIOStreams, AIOMetadata, LumiereDB, Posters+, SubSense, Prowlarr (torrents), Zilean DMM hash cache, Bitmagnet, StremThru, FlareSolverr, and backing databases/cache. Usenet streaming is handled natively by AIOStreams.
-- **`anime`**: Adds Anime Kitsu and Jikan API / MongoDB for anime metadata and fillers.
-- **`tunnel`**: Automated Cloudflare Tunnel ingress (`cloudflared`). Can be deployed afterwards for remote access.
-- **`all`**: Activates all continuous services simultaneously.
-
-### Packaged Manager Deployment (`compose.manager.yml`)
-
-The packaged manager configuration automatically includes all continuous
-microservices without profile flags, while allowing full host-port customization
-via `PORT_<SERVICE>` environment variables.
-
-## Source Compose option
-
-Clone the repository and use `docker-compose.yml` for custom settings or local builds:
+For a source deployment, update the checkout and recreate the services:
 
 ```sh
-docker compose --profile core up -d --build --remove-orphans
+git pull --ff-only
+docker compose up -d --build
 ```
 
-To build the manager images locally, tag all targets consistently:
+For a management-app deployment, pull/redeploy the chosen images using the same
+stack and named volumes. In either case, back up first and apply configuration
+again in the portal if requested. Do not delete Compose volumes when removing
+or recreating containers unless you intend to erase application data.
 
-```sh
-for target in portal controller aiostreams bootstrap postgres-init; do
-  docker build -f docker/packaged/Dockerfile --target "$target" -t "aio-local-$target:local" .
-done
-docker build -f docker/anime-kitsu/Dockerfile -t aio-local-kitsu:local .
-AIO_IMAGE_PREFIX=aio-local AIO_IMAGE_TAG=local docker compose -f compose.manager.yml up -d
-```
-
-For maintainers, `python3 scripts/generate_manager_compose.py` regenerates the
-manager configuration from the source stack (requires `PyYAML==6.0.3`).
-
-## Host ports and firewall
-
-Every published host port in `compose.manager.yml` can be set as `PORT_<SERVICE>`
-(hyphens become underscores), including `PORT_LUMIEREDB`, `PORT_AIOSTREAMS`,
-`PORT_AIOMETADATA`, and `PORT_PORTAL`. Cloudflare Tunnel remains disabled unless
-its `tunnel` profile is selected and a token supplied.
-
-Tracing tools (`tools/trace_proxy.py`, `tests/trace_requests.py`) are opt-in test
-instruments, not deployed in the normal manager stack.
+See [Operations](docs/OPERATIONS.md) for backup and recovery guidance, and
+[Compose services and profiles](COMPOSE.md) for source-stack details.

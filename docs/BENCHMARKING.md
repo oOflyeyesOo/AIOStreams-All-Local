@@ -24,7 +24,7 @@ docker exec aio-portal python3 /app/tests/benchmark_system.py --runs 5 --timeout
 ```
 
 `--runs` accepts 1–10 and `--timeout` accepts 0.1–10 seconds. The probes cover
-Portal, AIOStreams, Prowlarr, Byparr, Zilean, AIOMetadata, Anime Kitsu, Posters+,
+Portal, AIOStreams, Prowlarr, FlareSolverr, Zilean, AIOMetadata, Anime Kitsu, Posters+,
 SubSense, StremThru, LumiereDB, shared PostgreSQL, and shared Redis. The local
 search case is one indexed Zilean lookup per sample. The benchmark also reads
 the installed AIOStreams profile (if locally available) to inventory enabled

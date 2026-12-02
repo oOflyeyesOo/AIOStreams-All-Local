@@ -747,53 +747,6 @@ class BootstrapTests(unittest.TestCase):
         with patch.object(bootstrap, "is_url_reachable", side_effect=lambda url, timeout=1.0: "jikan-api" in url):
             self.assertEqual(bootstrap.resolve_jikan_api_base("", probe_services=True), "http://jikan-api:8080/v4")
 
-    def test_bitmagnet_prowlarr_registration_when_reachable(self):
-        schemas = [
-            {"definitionName": "Torznab", "implementation": "Torznab", "name": "Torznab", "fields": [
-                {"name": "baseUrl", "value": ""},
-                {"name": "apiPath", "value": ""},
-                {"name": "apiKey", "value": ""},
-            ]}
-        ]
-        requests = []
-        def request(url, method="GET", data=None, headers=None, timeout=12):
-            if url.endswith("/api/v1/indexer") and method == "GET":
-                return []
-            if url.endswith("/api/v1/indexer/schema"):
-                return schemas
-            if method == "POST":
-                requests.append((url, data))
-                return {"id": 10}
-            return {}
-
-        with patch.object(bootstrap, "make_request", side_effect=request), \
-             patch.object(bootstrap, "is_url_reachable", side_effect=lambda url, timeout=1.0: "bitmagnet" in url):
-            bootstrap.setup_prowlarr_indexers()
-
-        bitmagnet_req = next((d for u, d in requests if "Bitmagnet" in str(d.get("name"))), None)
-        self.assertIsNone(bitmagnet_req)
-
-    def test_bitmagnet_aiostreams_preset_when_configured(self):
-        with patch.dict(os.environ, {"BITMAGNET_URL": "http://bitmagnet:3333"}), \
-             patch.object(bootstrap, 'REALDEBRID_API_KEY', 'rd_test'), \
-             patch.object(bootstrap, "is_url_reachable", side_effect=lambda url, timeout=1.0: "bitmagnet" in url or "aiostreams" in url):
-            config = bootstrap.build_default_config(probe_services=True)
-            preset = next((p for p in config.get("presets", []) if p.get("instanceId") == "bitmagnet-local"), None)
-            self.assertIsNone(preset)
-
-    def test_bitmagnet_aiostreams_preset_omitted_when_unreachable(self):
-        base = {
-            "presets": [
-                {"type": "torznab", "instanceId": "bitmagnet-local", "options": {"url": "http://bitmagnet:3333/torznab"}}
-            ]
-        }
-        with patch.dict(os.environ, {"BITMAGNET_URL": "http://bitmagnet:3333"}), \
-             patch.object(bootstrap, 'REALDEBRID_API_KEY', 'rd_test'), \
-             patch.object(bootstrap, "is_url_reachable", return_value=False):
-            config = bootstrap.build_default_config(probe_services=True, base_config=base)
-            preset = next((p for p in config.get("presets", []) if p.get("instanceId") == "bitmagnet-local"), None)
-            self.assertIsNone(preset)
-
     def test_deprecated_presets_removal(self):
         base = {
             "presets": [

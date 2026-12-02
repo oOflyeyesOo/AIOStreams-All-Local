@@ -7,7 +7,7 @@
 
 ## Architecture Principles
 
-- **Single Ingress:** Only AIOStreams (`:3001`) and AIOMetadata (`:4005`) are exposed externally for remote streaming. All background daemons and database services bind to `127.0.0.1` on `stremio-net`.
+- **Remote Ingress:** The three primary user-facing host mappings are the administrative portal (`:8088`), AIOStreams (`:3001`), and AIOMetadata (`:4005`). Other internal services also have host mappings that bind to `127.0.0.1`. Only the two addon ports are intended for public remote ingress; keep the portal on a trusted, firewalled network.
 - **Zero-Exposure Embedded Management:** Upstream service web dashboards (Prowlarr, Posters+, StremThru, Anime Kitsu) are accessed through the portal's authenticated reverse proxy (`/service-proxy/<service>/`) without opening extra host ports.
 - **Atomic Operations:** Configuration saves and container provisioning use file-locking and scalar validation to prevent corruption.
 

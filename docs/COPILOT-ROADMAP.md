@@ -25,16 +25,16 @@ an integration test.
 The repository already contains:
 
 - A Compose appliance with core, scraper, proxy, web, tunnel, and all-in-one
-  profiles in [`docker-compose.yml`](./docker-compose.yml).
+  profiles in [`docker-compose.yml`](../docker-compose.yml).
 - A setup portal and bootstrap/configuration path in
-  [`docker/all-in-one/portal_server.py`](./docker/all-in-one/portal_server.py)
-  and [`init/bootstrap/setup_stack.py`](./init/bootstrap/setup_stack.py).
+  [`docker/all-in-one/portal_server.py`](../docker/all-in-one/portal_server.py)
+  and [`init/bootstrap/setup_stack.py`](../init/bootstrap/setup_stack.py).
 - Local templates for AIOStreams filtering, expressions, formatters, regex
-  rankings, metadata, and setup presets in [`templates/`](./templates/).
+  rankings, metadata, and setup presets in [`templates/`](../templates/).
 - Unit, failure-mode, browser bootstrap, database initialization, and live
-  probes in [`tests/`](./tests/).
+  probes in [`tests/`](../tests/).
 - Backup, cache cleanup, resource monitoring, and a client-side stack builder
-  in [`tools/`](./tools/).
+  in [`tools/`](../tools/).
 
 The release is not yet a trustworthy completion point because:
 
@@ -185,8 +185,8 @@ manual-test recipe, or an explicit experimental label in the portal and docs.
   “failed” state.
 - Add structured logs with correlation/request IDs and redaction tests.
 - Add resource thresholds and cache controls based on
-  [`tools/resources.py`](./tools/resources.py) and
-  [`tools/clean_cache.py`](./tools/clean_cache.py).
+  [`tools/resources.py`](../tools/resources.py) and
+  [`tools/clean_cache.py`](../tools/clean_cache.py).
 - Benchmark the core, scraper, proxy, and all profiles on low-memory hosts.
 - Define latency/error budgets for manifest, catalog, stream selection, and
   first-byte playback.
@@ -223,7 +223,7 @@ surfaces.
 Do not call a release complete until all gates below are green:
 
 1. **Static:** YAML, shell, Python, JavaScript, and generated-file validation.
-2. **Unit:** all tests under [`tests/`](./tests/).
+2. **Unit:** all tests under [`tests/`](../tests/).
 3. **Compose:** default, `core`, `scrapers`, `proxies`, `web`, `tunnel`, and
    all-in-one configuration validation.
 4. **Install:** fresh setup on a disposable host.

@@ -317,7 +317,7 @@ all runtime, Compose, bootstrap, portal, UI, template, and test files.
 3. **Broken links, UI-backend parity, QoL & test coverage**:
    - Fix AniSkip response parsing (`res.results` / `res.malId`), remove fake telemetry HUD (`G` shortcut), fix `#copy-jellyfin-password` fallback, fix live Player Preferences sync (`PUT /api/v1/user` with UUID auth + full language name + `jpn`), unify Posters+ & error surfacing in `tools/metadata_config.py`, pass SubSense language/OpenSubtitles config in `setup_stack.py`.
    - Surface QoL controls in UI (profile selector, `AIO_PRECACHE_NEXT_EPISODE`, `OPENSUBTITLES_API_KEY`, `EASYNEWS_*`, Cloudflare `Stop`/`Restart` + tunnel project scoping + `zone_id` account lookup, Trakt/Simkl/AniList pair/OAuth status, backup archive list, safe restart button, extra containers in log selector), and fix `/app.webmanifest` icon + `tools/stack-builder/index.html`.
-   - Fix `tests/check_stack.py` (`lumiere-db`, optional `subsense`, pure `anime` profile), clean stale Bitmagnet/Comet/`:3011` references in tests/docs/`templates/`, and add unit coverage for `doctor.py`, `generate_manager_compose.py`, and `check_stack.py`.
+   - Fix `tests/check_stack.py` (`lumiere-db`, optional `subsense`, pure `anime` profile), clean stale removed-service and `:3011` references in tests/docs/`templates/`, and add unit coverage for `doctor.py`, `generate_manager_compose.py`, and `check_stack.py`.
 
 ### Priority P2 — Container Hardening & Polish
 
