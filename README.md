@@ -7,10 +7,20 @@ and supporting local services are included.
 
 ## Features
 
-- One portal to configure providers, catalogs, and generated Stremio manifests.
-- AIOStreams aggregation with optional debrid and Usenet configuration.
-- AIOMetadata catalogs, with optional anime services and a web player.
-- Local Docker Compose services, health checks, and backup controls.
+- Configure providers and generated Stremio manifests in one
+  [setup portal](DEPLOYMENT.md).
+- Combine optional debrid and Usenet sources with
+  [AIOStreams](docs/STREAMING-PATH.md).
+- Browse [AIOMetadata catalogs](docs/ANIME-AND-PROFILES.md), with optional anime services
+  and an AIOStreams web player.
+- Manage local services and backups with
+  [Docker Compose](COMPOSE.md) and the [operations guide](docs/OPERATIONS.md).
+
+**Detailed guides:** [Deployment](DEPLOYMENT.md) · [Services and profiles](COMPOSE.md) ·
+[Remote access](docs/CLOUDFLARE-AND-WEB-PLAYER.md) ·
+[Anime options](docs/ANIME-AND-PROFILES.md) ·
+[Streaming flow](docs/STREAMING-PATH.md) ·
+[Backups and troubleshooting](docs/OPERATIONS.md)
 
 ## Get started
 
@@ -37,13 +47,5 @@ a trusted network and firewall it from the public internet. Other internal
 service ports bind to loopback by default. See
 [Remote access](docs/CLOUDFLARE-AND-WEB-PLAYER.md) before configuring public ingress.
 
-## Guides
-
-- [Documentation index](docs/README.md) — find the right guide
-- [Deployment options](DEPLOYMENT.md) — source setup and management-app deployment
-- [Compose services and profiles](COMPOSE.md)
-- [Operations, backups, and troubleshooting](docs/OPERATIONS.md)
-- [Remote access](docs/CLOUDFLARE-AND-WEB-PLAYER.md)
-- [Anime options](docs/ANIME-AND-PROFILES.md)
-- [Streaming flow](docs/STREAMING-PATH.md)
-- [Benchmarks](docs/BENCHMARKING.md) — local, bounded checks and safety limits
+More detail is available in the [documentation index](docs/README.md), including
+[safe benchmarking](docs/BENCHMARKING.md).
