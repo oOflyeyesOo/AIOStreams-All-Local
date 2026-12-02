@@ -7,6 +7,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.usenet_config import form_updates
+from tools.env_secrets import INTERNAL_SECRET_DEFAULTS, missing_secrets
 
 
 def prepare(root, data, environment):
@@ -24,6 +25,10 @@ def prepare(root, data, environment):
     if existing.get('AIO_PORTAL_MANAGED_PASSWORD') == 'true':
         incoming.pop('ADDON_PASSWORD', None)
     updates = form_updates(incoming, existing)
+    addon_password = updates.get('ADDON_PASSWORD') or existing.get('ADDON_PASSWORD', '')
+    if not addon_password.strip() or addon_password.strip() == 'admin':
+        raise ValueError('Set a unique ADDON_PASSWORD before starting the appliance')
+    updates.update(missing_secrets({**existing, **updates}))
     profile_val = updates.get('COMPOSE_PROFILES', existing.get('COMPOSE_PROFILES', ''))
     if profile_val:
         cleaned = profile_val.split('#', 1)[0].strip().strip("\"'")

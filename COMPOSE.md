@@ -7,6 +7,25 @@ AIOStreams, the setup portal, and the supporting services selected by
 For installation steps, see [Deployment options](DEPLOYMENT.md). For the packaged
 management-app stack, see [`compose.manager.yml`](compose.manager.yml).
 
+## First-run environment setup
+
+Before manually starting the source stack, run the dedicated setup container:
+
+```sh
+SETUP_UID="$(id -u)" SETUP_GID="$(id -g)" docker compose -f compose.setup.yml --profile setup run --rm env-init
+docker compose --profile core up -d --build
+```
+
+The first command creates `.env` from `.env.example` or adds only missing
+internal credentials to an existing `.env`. It preserves configured values,
+does not print secrets, and writes the file atomically with restrictive
+permissions. Run it before `docker compose up`: Compose reads host `.env`
+values before any service starts. `setup.sh` and `setup.ps1` run this preflight
+for you. On Linux, set the setup container's UID/GID as shown so your `.env`
+remains editable by your account; on Windows, use `setup.ps1` or omit that
+prefix. Management-app deployments do not use this service; enter settings in
+the stack editor.
+
 ## Main services
 
 | Service | Role |

@@ -22,10 +22,10 @@ class ApplianceTests(unittest.TestCase):
                 (root / 'probe').unlink()
             except OSError:
                 self.skipTest('Symlink creation requires OS permission')
-            (root / '.env.example').write_text('COMPOSE_PROFILES=core\nUSENET_ENABLED=false\nUSENET_HOST=\nUSENET_USER=\nUSENET_PASS=\nPREMIUMIZE_API_KEY=\n')
+            (root / '.env.example').write_text('COMPOSE_PROFILES=core\nADDON_PASSWORD=\nSECRET_KEY=\nPOSTGRES_PASSWORD=\nPROWLARR_API_KEY=\nPOSTERSPLUS_ACCESS_KEY=\nSTREMTHRU_AUTH=\nUSENET_ENABLED=false\nUSENET_HOST=\nUSENET_USER=\nUSENET_PASS=\nPREMIUMIZE_API_KEY=\n')
             (root / '.env').write_text('PREMIUMIZE_API_KEY=fixture-saved\n')
             password = "fixture$pass'\""
-            prepare_env.prepare(root, data, {'COMPOSE_PROFILES': 'core', 'USENET_ENABLED': 'true', 'USENET_HOST': 'news.fixture', 'USENET_USER': 'fixture-user', 'USENET_PASS': password})
+            prepare_env.prepare(root, data, {'COMPOSE_PROFILES': 'core', 'ADDON_PASSWORD': 'fixture-master-password', 'USENET_ENABLED': 'true', 'USENET_HOST': 'news.fixture', 'USENET_USER': 'fixture-user', 'USENET_PASS': password})
             self.assertTrue((root / '.env').is_symlink())
             text = (data / '.env').read_text()
             self.assertNotIn(password, text)
@@ -33,8 +33,14 @@ class ApplianceTests(unittest.TestCase):
             self.assertEqual(credential(values, 'USENET_PASS'), password)
             self.assertEqual(values['COMPOSE_PROFILES'], 'core')
             self.assertEqual(values['PREMIUMIZE_API_KEY'], 'fixture-saved')
+            secrets_before_restart = {key: values[key] for key in prepare_env.INTERNAL_SECRET_DEFAULTS}
             prepare_env.prepare(root, data, {})
             self.assertEqual((data / '.env').read_text(), text)
+            self.assertEqual(
+                {key: dict(line.split('=', 1) for line in (data / '.env').read_text().splitlines() if '=' in line)[key]
+                 for key in secrets_before_restart},
+                secrets_before_restart,
+            )
 
     def test_appliance_restart_preserves_portal_profiles_unless_explicitly_overridden(self):
         import yaml
@@ -52,7 +58,7 @@ class ApplianceTests(unittest.TestCase):
                 self.skipTest('Symlink creation requires OS permission')
             # Use the shipped template so fresh-install defaults are covered too.
             (root / '.env.example').write_text((ROOT / '.env.example').read_text())
-            default_environment = {'COMPOSE_PROFILES': ''}
+            default_environment = {'COMPOSE_PROFILES': '', 'ADDON_PASSWORD': 'fixture-master-password'}
             prepare_env.prepare(root, data, default_environment)
 
             def saved():
@@ -79,15 +85,15 @@ class ApplianceTests(unittest.TestCase):
                 (root / 'probe').unlink()
             except OSError:
                 self.skipTest('Symlink creation requires OS permission')
-            (root / '.env.example').write_text('COMPOSE_PROFILES=core\nADDON_PASSWORD=admin\n')
-            (root / '.env').write_text('COMPOSE_PROFILES="scrapers,anime-db,tunnel" # legacy comment\n')
+            (root / '.env.example').write_text('COMPOSE_PROFILES=core\nADDON_PASSWORD=\n')
+            (root / '.env').write_text('COMPOSE_PROFILES="scrapers,anime-db,tunnel" # legacy comment\nADDON_PASSWORD=fixture-master-password\n')
             prepare_env.prepare(root, data, {})
             text = (data / '.env').read_text()
             values = dict(line.split('=', 1) for line in text.splitlines() if '=' in line)
             self.assertEqual(values['COMPOSE_PROFILES'], 'core,anime,tunnel')
 
             # Legacy single 'scrapers' profile
-            (data / '.env').write_text('COMPOSE_PROFILES=scrapers\n')
+            (data / '.env').write_text('COMPOSE_PROFILES=scrapers\nADDON_PASSWORD=fixture-master-password\n')
             prepare_env.prepare(root, data, {})
             values = dict(line.split('=', 1) for line in (data / '.env').read_text().splitlines() if '=' in line)
             self.assertEqual(values['COMPOSE_PROFILES'], 'core')
@@ -96,6 +102,65 @@ class ApplianceTests(unittest.TestCase):
             prepare_env.prepare(root, data, {'COMPOSE_PROFILES': 'scrapers'})
             values = dict(line.split('=', 1) for line in (data / '.env').read_text().splitlines() if '=' in line)
             self.assertEqual(values['COMPOSE_PROFILES'], 'core')
+
+    def test_prepare_generates_missing_internal_secrets_and_replaces_defaults(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'app'
+            data = Path(directory) / 'data'
+            root.mkdir()
+            try:
+                (root / 'probe').symlink_to(root / 'missing')
+                (root / 'probe').unlink()
+            except OSError:
+                self.skipTest('Symlink creation requires OS permission')
+            (root / '.env.example').write_text(
+                'ADDON_PASSWORD=\nSECRET_KEY=\nPOSTGRES_PASSWORD=\nPROWLARR_API_KEY=\n'
+                'POSTERSPLUS_ACCESS_KEY=\nSTREMTHRU_AUTH=\n'
+            )
+            (data / '.env').parent.mkdir(parents=True, exist_ok=True)
+            (data / '.env').write_text(
+                'ADDON_PASSWORD=fixture-master-password\n'
+                'SECRET_KEY=e2c019d4536f9a039b56f8f1dfba8919634e2c8846bb1999252c79213bc01b09\n'
+                'POSTGRES_PASSWORD=postgres_supersecret_db_pass_2026\n'
+                'PROWLARR_API_KEY=prowlarr_internal_secret_key_99\n'
+                'POSTERSPLUS_ACCESS_KEY=admin\nSTREMTHRU_AUTH=\n'
+                'CUSTOM_SETTING=preserve-me\n'
+            )
+            prepare_env.prepare(root, data, {})
+            saved = dict(
+                line.split('=', 1) for line in (data / '.env').read_text().splitlines()
+                if '=' in line and not line.startswith('#')
+            )
+            self.assertEqual(saved['ADDON_PASSWORD'], 'fixture-master-password')
+            self.assertEqual(saved['CUSTOM_SETTING'], 'preserve-me')
+            for key, unsafe_values in prepare_env.INTERNAL_SECRET_DEFAULTS.items():
+                with self.subTest(key=key):
+                    self.assertNotIn(saved[key], unsafe_values)
+                    self.assertRegex(saved[key], r'^[0-9a-f]{64}$')
+            generated = {key: saved[key] for key in prepare_env.INTERNAL_SECRET_DEFAULTS}
+            prepare_env.prepare(root, data, {})
+            saved_after_restart = dict(
+                line.split('=', 1) for line in (data / '.env').read_text().splitlines()
+                if '=' in line and not line.startswith('#')
+            )
+            self.assertEqual(
+                {key: saved_after_restart[key] for key in generated},
+                generated,
+            )
+
+    def test_prepare_rejects_missing_or_default_addon_password(self):
+        for password in ('', '   ', 'admin'):
+            with self.subTest(password=password):
+                with tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory) / 'app'
+                    data = Path(directory) / 'data'
+                    root.mkdir()
+                    (root / '.env.example').write_text('ADDON_PASSWORD=\n')
+                    if password:
+                        (data / '.env').parent.mkdir(parents=True, exist_ok=True)
+                        (data / '.env').write_text(f'ADDON_PASSWORD={password}\n')
+                    with self.assertRaisesRegex(ValueError, 'unique ADDON_PASSWORD'):
+                        prepare_env.prepare(root, data, {})
 
     def test_entrypoint_uses_networked_portal_and_single_controller_setup(self):
         script = (ROOT / 'docker/all-in-one/entrypoint.sh').read_text()
