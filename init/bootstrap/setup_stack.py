@@ -582,6 +582,20 @@ def setup_prowlarr_indexers(proxy_tag=None):
                 break
 
         if matched_schema:
+            missing_credentials = [
+                str(field.get("name") or "").lower()
+                for field in matched_schema.get("fields", [])
+                if isinstance(field, dict)
+                and str(field.get("name") or "").lower() in ("username", "password")
+                and not str(field.get("value") or "").strip()
+            ]
+            if missing_credentials:
+                print(
+                    f"[Prowlarr Setup] Skipping {matched_schema.get('name', target)}: "
+                    "username/password fields are blank; configure them manually in Prowlarr if needed.",
+                    flush=True,
+                )
+                continue
             indexer_payload = dict(matched_schema)
             indexer_payload["enable"] = True
             indexer_payload["priority"] = 25

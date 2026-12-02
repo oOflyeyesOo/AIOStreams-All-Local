@@ -7,7 +7,11 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.usenet_config import form_updates
-from tools.env_secrets import INTERNAL_SECRET_DEFAULTS, missing_secrets
+from tools.env_secrets import (
+    INTERNAL_SECRET_DEFAULTS,
+    missing_secrets,
+    secrets_to_preserve,
+)
 
 
 def prepare(root, data, environment):
@@ -28,7 +32,18 @@ def prepare(root, data, environment):
     addon_password = updates.get('ADDON_PASSWORD') or existing.get('ADDON_PASSWORD', '')
     if not addon_password.strip() or addon_password.strip() == 'admin':
         raise ValueError('Set a unique ADDON_PASSWORD before starting the appliance')
-    updates.update(missing_secrets({**existing, **updates}))
+    combined_values = {**existing, **updates}
+    preserve_keys = secrets_to_preserve(data, combined_values)
+    if preserve_keys:
+        print(
+            '[Setup] Saved stack data exists; preserving default or empty secret values instead of rotating them. '
+            'Restore missing or incorrect values from backup.',
+            flush=True,
+        )
+    updates.update(missing_secrets(
+        combined_values,
+        preserve_keys=preserve_keys,
+    ))
     profile_val = updates.get('COMPOSE_PROFILES', existing.get('COMPOSE_PROFILES', ''))
     if profile_val:
         cleaned = profile_val.split('#', 1)[0].strip().strip("\"'")

@@ -11,6 +11,11 @@
 - Internal service ports bind to loopback by default. Changing
   `INTERNAL_BIND_IP` to `0.0.0.0` makes those ports reachable on all host
   interfaces; apply firewall rules before doing so.
+- AIOStreams uses `SECRET_KEY` to encrypt saved configurations. Setup generates
+  one for a fresh install and preserves the existing value when AIOStreams data
+  is present. Keep the key with your backups; changing or losing it can make
+  saved configurations undecryptable. Restore the original key rather than
+  generating a replacement.
 
 ## Backups and restore
 
@@ -79,3 +84,8 @@ Docker Engine is running, and confirm the selected profile and required host
 ports. If a manifest URL fails remotely, verify that its public base URL,
 DNS/TLS ingress, and selected service endpoints match the addresses clients can
 reach.
+
+Automatic Prowlarr setup skips indexers whose schema has blank username or
+password fields. Configure those credentials in Prowlarr before enabling the
+indexer. Indexer or proxy validation failures are separate from service startup
+readiness.

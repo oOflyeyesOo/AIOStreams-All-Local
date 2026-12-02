@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools.env_secrets import missing_secrets
+from tools.env_secrets import missing_secrets, secrets_to_preserve
 
 
 ACTIVE_SETTING = re.compile(r'^\s*([A-Z][A-Z0-9_]*)\s*=\s*(.*)$')
@@ -37,7 +37,22 @@ def initialize(root):
                 raise ValueError(f'.env contains duplicate {key} entries; resolve them before setup')
             values[key] = value.strip().strip("\"'")
 
-    generated = missing_secrets(values, include_addon_password=True)
+    preserve_keys = secrets_to_preserve(
+        root / 'data',
+        values,
+        include_addon_password=True,
+    )
+    if preserve_keys:
+        print(
+            'Saved stack data exists; preserving default or empty secret values instead of rotating them. '
+            'Restore missing or incorrect values from backup.',
+            file=sys.stderr,
+        )
+    generated = missing_secrets(
+        values,
+        include_addon_password=True,
+        preserve_keys=preserve_keys,
+    )
     if not generated:
         if target.exists():
             os.chmod(target, 0o600)
@@ -77,7 +92,7 @@ def main():
     except (OSError, ValueError) as error:
         print(f'Environment setup failed: {error}', file=sys.stderr)
         return 1
-    print('.env initialized with unique credentials.' if changed else '.env already has unique credentials.')
+    print('.env initialized; missing credentials generated.' if changed else '.env already initialized.')
     return 0
 
 
