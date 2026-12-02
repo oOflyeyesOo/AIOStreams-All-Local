@@ -50,6 +50,48 @@ Keep the same stack project and volumes when redeploying, and use the portal
 backup controls before changing images. Removing containers is different from
 deleting their volumes; deleting volumes erases the stored data.
 
+## All-in-one Docker Run
+
+The published image `ghcr.io/ooflyeyesoo/aiostreams-aio:latest` is a separate
+packaging option, built from `docker/all-in-one/Dockerfile` and exercised by the
+repository's Docker Run appliance test. It starts the full Compose service stack
+inside one outer container using Docker-in-Docker; it is not an AIOStreams-only
+container or an unprivileged replacement for the source stack.
+
+This mode requires `--privileged` so the inner Docker daemon can run. Use it
+only on a host where you accept that level of container access. The named volume
+`aio-data` stores the appliance's settings and service data. The example command
+maps the portal to loopback and publishes the two addon ports; keep the portal
+private and firewall addon access as appropriate.
+
+Docker Compose reads `.env` before it starts a container, so a service cannot
+generate that host file for the same Compose invocation. The all-in-one image
+copies its template into the persistent volume as `/data/.env`, but does not
+generate fresh cryptographic values. For a manually created, private `.env`
+used with `docker run --env-file .env`, set at least these values:
+
+| Variable | Requirement |
+| --- | --- |
+| `COMPOSE_PROFILES` | `core` for the standard service set |
+| `INTERNAL_BIND_IP` | `0.0.0.0` inside the appliance so its nested services accept forwarded connections |
+| `ADDON_PASSWORD` | Unique, strong password; do not use the default `admin` |
+| `SECRET_KEY` | Unique random value; keep it stable across restarts |
+| `POSTGRES_PASSWORD` | Unique random database password |
+| `PROWLARR_API_KEY` | Unique random key |
+| `POSTERSPLUS_ACCESS_KEY` | Unique random key |
+| `STREMTHRU_AUTH` | Unique random value |
+
+If you do not want a host `.env`, supply the same values through Docker's
+container environment settings instead. That passes configuration into the
+appliance; it does not generate or rotate secrets. Avoid placing literal
+secrets in shell command history.
+
+Set provider API keys later in the setup portal. The source `setup.sh` and
+`setup.ps1` generate these internal values automatically; Docker Run does not.
+You may also deploy the same appliance through
+[`docker-compose.aio.yml`](docker-compose.aio.yml), which maps additional
+internal service ports to loopback by default.
+
 ## Updates and data
 
 For a source deployment, update the checkout and recreate the services:
