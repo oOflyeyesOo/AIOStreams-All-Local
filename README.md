@@ -1,9 +1,6 @@
 # AIOStreams All Local
 
-A self-hosted Docker Compose setup centered on **AIOStreams** and **AIOMetadata**.
-Use the setup portal to configure your providers, apply the stack configuration,
-and install the generated manifest in Stremio. An optional AIOStreams web player
-and supporting local services are included.
+Self-hosted AIOStreams and AIOMetadata, configured in one portal.
 
 ## Features
 
