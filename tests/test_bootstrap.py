@@ -106,6 +106,36 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(len(requests), 1)
         self.assertEqual(requests[0][1]["definitionName"], "yts")
 
+    def test_prowlarr_indexer_setup_skips_blank_login_credentials(self):
+        schemas = [
+            {
+                "definitionName": "bakabt",
+                "name": "BakaBT",
+                "fields": [
+                    {"name": "username", "value": ""},
+                    {"name": "password", "value": ""},
+                ],
+            },
+            {"definitionName": "yts", "name": "YTS"},
+        ]
+        requests = []
+
+        def request(url, method="GET", data=None, headers=None, timeout=12):
+            if url.endswith("/api/v1/indexer") and method == "GET":
+                return []
+            if url.endswith("/api/v1/indexer/schema"):
+                return schemas
+            if method == "POST":
+                requests.append(data)
+                return {"id": 8}
+            raise AssertionError(f"Unexpected request: {method} {url}")
+
+        with patch.object(bootstrap, "make_request", side_effect=request), \
+             patch.object(bootstrap, "TARGET_INDEXERS", ["bakabt", "yts"]):
+            bootstrap.setup_prowlarr_indexers()
+
+        self.assertEqual([payload["definitionName"] for payload in requests], ["yts"])
+
     def test_error_entries_are_not_playable(self):
         self.assertEqual(bootstrap.playable_streams({"streams": [{"name": "Error", "title": "Invalid Api Key"}]}), [])
         self.assertEqual(bootstrap.playable_streams({"streams": [{"url": "https://comet.feels.legal/", "title": "Invalid Api Key"}]}), [])

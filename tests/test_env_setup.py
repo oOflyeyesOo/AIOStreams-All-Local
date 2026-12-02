@@ -78,6 +78,22 @@ class EnvironmentSetupTests(unittest.TestCase):
             values_after = self._values(root / '.env')
             self.assertEqual({key: values_after[key] for key in SECRET_KEYS}, generated)
 
+    def test_existing_stack_data_keeps_legacy_placeholder_secrets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            state = root / 'data' / 'aiostreams'
+            state.mkdir(parents=True)
+            (state / 'aiostreams_install.json').write_text('{"uuid":"fixture"}')
+            (root / '.env.example').write_text('COMPOSE_PROFILES=core\n')
+            legacy = {
+                key: next(iter(values))
+                for key, values in INTERNAL_SECRET_DEFAULTS.items()
+            }
+            legacy['ADDON_PASSWORD'] = 'admin'
+            (root / '.env').write_text(''.join(f'{key}={value}\n' for key, value in legacy.items()))
+            self.assertFalse(initialize(root))
+            self.assertEqual(self._values(root / '.env'), legacy)
+
     def test_symlink_and_duplicate_secret_entries_are_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -148,6 +148,37 @@ class ApplianceTests(unittest.TestCase):
                 generated,
             )
 
+    def test_prepare_preserves_legacy_secret_key_when_aiostreams_data_exists(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'app'
+            data = Path(directory) / 'data'
+            root.mkdir()
+            state = data / 'aiostreams'
+            state.mkdir(parents=True)
+            (state / 'aiostreams_install.json').write_text('{"uuid":"fixture"}')
+            try:
+                (root / 'probe').symlink_to(root / 'missing')
+                (root / 'probe').unlink()
+            except OSError:
+                self.skipTest('Symlink creation requires OS permission')
+            (root / '.env.example').write_text('ADDON_PASSWORD=\nSECRET_KEY=\n')
+            legacy = {
+                key: next(iter(values))
+                for key, values in prepare_env.INTERNAL_SECRET_DEFAULTS.items()
+            }
+            legacy['ADDON_PASSWORD'] = 'fixture-master-password'
+            (data / '.env').write_text(''.join(f'{key}={value}\n' for key, value in legacy.items()))
+
+            prepare_env.prepare(root, data, {})
+            saved = dict(
+                line.split('=', 1) for line in (data / '.env').read_text().splitlines()
+                if '=' in line and not line.startswith('#')
+            )
+            self.assertEqual(
+                {key: saved[key] for key in prepare_env.INTERNAL_SECRET_DEFAULTS},
+                {key: legacy[key] for key in prepare_env.INTERNAL_SECRET_DEFAULTS},
+            )
+
     def test_prepare_rejects_missing_or_default_addon_password(self):
         for password in ('', '   ', 'admin'):
             with self.subTest(password=password):
