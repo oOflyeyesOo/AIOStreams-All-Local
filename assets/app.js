@@ -655,6 +655,16 @@ async function loadSettings(options) {
   if (dmmToggle) dmmToggle.checked = !['false', '0'].includes(String(env.ENABLE_DMM ?? 'true').toLowerCase());
   const zileanPauseToggle = document.getElementById('zilean-pause-scraping');
   if (zileanPauseToggle) zileanPauseToggle.checked = ['false', '0'].includes(String(env.ZILEAN_ENABLE_SCRAPING || env.ENABLE_DMM || 'true').toLowerCase());
+  const zileanBatchInput = document.getElementById('zilean-batch-size');
+  if (zileanBatchInput) zileanBatchInput.value = env.ZILEAN_BATCH_SIZE || '5000';
+  const zileanThreadsInput = document.getElementById('zilean-threads');
+  if (zileanThreadsInput) zileanThreadsInput.value = env.ZILEAN_THREADS || '2';
+  const zileanGcSelect = document.getElementById('zilean-gc-server');
+  if (zileanGcSelect) zileanGcSelect.value = env.ZILEAN_GC_SERVER === '1' ? '1' : '0';
+  const zileanScheduleInput = document.getElementById('zilean-scrape-schedule');
+  if (zileanScheduleInput) zileanScheduleInput.value = env.ZILEAN_SCRAPE_SCHEDULE || '0 6 * * *';
+  const stackTzInput = document.getElementById('stack-tz');
+  if (stackTzInput) stackTzInput.value = env.TZ || 'UTC';
   const remuxdbToggle = document.getElementById('enable-remuxdb');
   if (remuxdbToggle) remuxdbToggle.checked = env.ENABLE_REMUXDB !== 'false';
   const precacheToggle = document.getElementById('aio-precache-next-episode');
@@ -1589,6 +1599,11 @@ document.getElementById('setup-form').addEventListener('submit',async event=>{
     TORRENTIO_URL: document.getElementById('torrentio-url')?.value.trim() || '',
     ENABLE_DMM: document.getElementById('enable-dmm')?.checked ? 'true' : 'false',
     ZILEAN_ENABLE_SCRAPING: document.getElementById('zilean-pause-scraping')?.checked ? 'false' : 'true',
+    ZILEAN_BATCH_SIZE: document.getElementById('zilean-batch-size')?.value?.trim() || '5000',
+    ZILEAN_THREADS: document.getElementById('zilean-threads')?.value?.trim() || '2',
+    ZILEAN_GC_SERVER: document.getElementById('zilean-gc-server')?.value || '0',
+    ZILEAN_SCRAPE_SCHEDULE: document.getElementById('zilean-scrape-schedule')?.value?.trim() || '0 6 * * *',
+    TZ: document.getElementById('stack-tz')?.value?.trim() || 'UTC',
     ENABLE_REMUXDB: document.getElementById('enable-remuxdb')?.checked ? 'true' : 'false',
     AIO_PRECACHE_NEXT_EPISODE: document.getElementById('aio-precache-next-episode')?.checked ? 'true' : 'false',
     JELLYFIN_ENABLED: document.getElementById('jellyfin-enabled')?.checked ? 'true' : 'false',
@@ -4952,3 +4967,25 @@ Promise.allSettled([loadSettings(),loadManifest().finally(refreshServices),pollS
 
 renderPlaybackReadiness();
 pollPlaybackReadiness();
+
+document.getElementById('btn-restart-service')?.addEventListener('click', async () => {
+  const btn = document.getElementById('btn-restart-service');
+  const select = document.getElementById('restart-service-select');
+  const statusEl = document.getElementById('restart-service-status');
+  const service = select ? select.value : '';
+  if (btn) btn.disabled = true;
+  if (statusEl) statusEl.textContent = service ? `Restarting ${service}…` : 'Restarting stack…';
+  try {
+    const res = await api('/api/restart', {
+      method: 'POST',
+      body: JSON.stringify(service ? { service } : {}),
+    });
+    if (statusEl) statusEl.textContent = res.message || 'Restart initiated.';
+    notify(res.message || 'Restart initiated.', 'success');
+  } catch (err) {
+    if (statusEl) statusEl.textContent = err.message || 'Restart failed.';
+    notify(err.message || 'Restart failed.', 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});

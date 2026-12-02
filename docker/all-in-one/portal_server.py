@@ -2750,7 +2750,7 @@ button:hover {{ background: #0369a1; }}
                 allowed = {
                     "BASE_URL", "AIOMETADATA_HOST", "AIOMETADATA_TEMPLATE", "COMPOSE_PROFILES",
                     "ENABLE_ANIME_SOURCES", "STREAMING_MODE", "BACKUP_SCHEDULE",
-                    "ENABLE_TORRENTIO", "TORRENTIO_URL", "ENABLE_DMM", "ZILEAN_ENABLE_SCRAPING", "ZILEAN_SCRAPE_SCHEDULE", "ENABLE_REMUXDB",
+                    "ENABLE_TORRENTIO", "TORRENTIO_URL", "ENABLE_DMM", "ZILEAN_ENABLE_SCRAPING", "ZILEAN_SCRAPE_SCHEDULE", "ZILEAN_BATCH_SIZE", "ZILEAN_THREADS", "ZILEAN_GC_SERVER", "TZ", "ENABLE_REMUXDB",
                     "JELLYFIN_ENABLED", "AIO_PRECACHE_NEXT_EPISODE",
                     "DISCORD_WEBHOOK_URL",
                     "TMDB_API_KEY", "TVDB_API_KEY", "FANART_API_KEY", "MDBLIST_API_KEY", "GEMINI_API_KEY", "RPDB_API_KEY",
@@ -2801,6 +2801,26 @@ button:hover {{ background: #0369a1; }}
                         fields = sched.split()
                         if len(fields) != 5 or any(not re.fullmatch(r"[0-9*,/-]+", f) for f in fields):
                             raise ValueError('ZILEAN_SCRAPE_SCHEDULE must be a 5-field cron expression')
+                if 'ZILEAN_BATCH_SIZE' in updates and updates['ZILEAN_BATCH_SIZE'].strip():
+                    batch = int(updates['ZILEAN_BATCH_SIZE'].strip())
+                    if batch < 100 or batch > 20000:
+                        raise ValueError('ZILEAN_BATCH_SIZE must be between 100 and 20000')
+                    updates['ZILEAN_BATCH_SIZE'] = str(batch)
+                if 'ZILEAN_THREADS' in updates and updates['ZILEAN_THREADS'].strip():
+                    threads = int(updates['ZILEAN_THREADS'].strip())
+                    if threads < 1 or threads > 16:
+                        raise ValueError('ZILEAN_THREADS must be between 1 and 16')
+                    updates['ZILEAN_THREADS'] = str(threads)
+                if 'ZILEAN_GC_SERVER' in updates and updates['ZILEAN_GC_SERVER'].strip():
+                    gc_val = updates['ZILEAN_GC_SERVER'].strip()
+                    if gc_val not in ('0', '1'):
+                        raise ValueError('ZILEAN_GC_SERVER must be 0 or 1')
+                    updates['ZILEAN_GC_SERVER'] = gc_val
+                if 'TZ' in updates and updates['TZ'].strip():
+                    tz_val = updates['TZ'].strip()
+                    if not re.fullmatch(r"[A-Za-z0-9_/+.-]{1,64}", tz_val):
+                        raise ValueError('Invalid TZ timezone')
+                    updates['TZ'] = tz_val
                 save_env_updates(updates)
                 self.json_response({"success": True, "updated": sorted(updates)})
             except (json.JSONDecodeError, TypeError, OSError, ValueError):
@@ -3032,6 +3052,10 @@ button:hover {{ background: #0369a1; }}
                 "ENABLE_DMM": env_vars.get("ENABLE_DMM", "true"),
                 "ZILEAN_ENABLE_SCRAPING": 'false' if str(env_vars.get('ZILEAN_ENABLE_SCRAPING') or env_vars.get('ENABLE_DMM') or 'true').lower() in ('false', '0') else 'true',
                 "ZILEAN_SCRAPE_SCHEDULE": env_vars.get("ZILEAN_SCRAPE_SCHEDULE") or "0 6 * * *",
+                "ZILEAN_BATCH_SIZE": env_vars.get("ZILEAN_BATCH_SIZE") or "5000",
+                "ZILEAN_THREADS": env_vars.get("ZILEAN_THREADS") or "2",
+                "ZILEAN_GC_SERVER": env_vars.get("ZILEAN_GC_SERVER") or "0",
+                "TZ": env_vars.get("TZ") or "UTC",
                 "ENABLE_REMUXDB": env_vars.get("ENABLE_REMUXDB", "true"),
                 "JELLYFIN_ENABLED": env_vars.get("JELLYFIN_ENABLED", "true"),
                 "AIO_PRECACHE_NEXT_EPISODE": env_vars.get("AIO_PRECACHE_NEXT_EPISODE") or os.environ.get("AIO_PRECACHE_NEXT_EPISODE") or "false",
@@ -3523,6 +3547,23 @@ button:hover {{ background: #0369a1; }}
 
     def handle_api_restart(self):
         try:
+            service = None
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > 0:
+                raw = self.rfile.read(min(length, 4096))
+                if raw.strip():
+                    body = json.loads(raw.decode("utf-8"))
+                    if isinstance(body, dict) and body.get("service"):
+                        candidate = str(body["service"]).strip()
+                        allowed_services = {
+                            "aiostreams", "zilean", "prowlarr", "aiometadata",
+                            "subsense", "cloudflared", "shared-postgres", "shared-redis",
+                            "stremthru", "bento", "anime-kitsu", "lumiere-db",
+                        }
+                        if candidate not in allowed_services:
+                            self.json_response({"success": False, "error": f"Unknown or unsupported service: {candidate}"}, 400)
+                            return
+                        service = candidate
             if os.environ.get("COMPOSE_CONTROL_SOCKET"):
                 status, resp = control_request("POST", "/apply")
                 self.send_response(200 if status in (200, 202, 409) else 503)
@@ -3530,11 +3571,13 @@ button:hover {{ background: #0369a1; }}
                 self.end_headers()
                 self.wfile.write(json.dumps(resp).encode("utf-8"))
                 return
-            subprocess.Popen(["docker", "compose", "restart"], cwd=WEB_ROOT)
+            cmd = ["docker", "compose", "restart", service] if service else ["docker", "compose", "restart"]
+            subprocess.Popen(cmd, cwd=WEB_ROOT)
+            msg = f"Restart initiated for {service}." if service else "Stack restart initiated."
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(json.dumps({"success": True, "message": "Stack restart initiated."}).encode("utf-8"))
+            self.wfile.write(json.dumps({"success": True, "message": msg}).encode("utf-8"))
         except Exception:
             self.send_response(500)
             self.send_header("Content-Type", "application/json")

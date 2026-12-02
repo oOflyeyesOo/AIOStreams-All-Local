@@ -647,6 +647,38 @@
       </div>
     </div>
 
+    <div class="optional-setup" id="stack-tuning-panel">
+      <h3>Stack tuning &amp; service controls</h3>
+      <p>Adjust Compose/<code>.env</code> tuning values and restart individual services without leaving Settings. Save your changes below, then restart the affected service.</p>
+      <div class="step-settings-grid" style="margin-top:12px;">
+        <label><span class="field-label">Zilean batch size (<code>ZILEAN_BATCH_SIZE</code>)</span><input id="zilean-batch-size" type="number" min="100" max="20000" step="100" value="5000"></label>
+        <label><span class="field-label">Zilean CPU threads (<code>ZILEAN_THREADS</code>)</span><input id="zilean-threads" type="number" min="1" max="16" step="1" value="2"></label>
+        <label><span class="field-label">Zilean .NET GC mode (<code>ZILEAN_GC_SERVER</code>)</span>
+          <select id="zilean-gc-server">
+            <option value="0">0 — Workstation GC (lower RAM, tighter search latency)</option>
+            <option value="1">1 — Server GC (higher throughput)</option>
+          </select>
+        </label>
+        <label><span class="field-label">Zilean scrape schedule (<code>ZILEAN_SCRAPE_SCHEDULE</code>)</span><input id="zilean-scrape-schedule" type="text" placeholder="0 6 * * *" value="0 6 * * *" autocomplete="off"></label>
+        <label><span class="field-label">Stack timezone (<code>TZ</code>)</span><input id="stack-tz" type="text" placeholder="UTC" value="UTC" autocomplete="off"></label>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:14px;">
+        <select id="restart-service-select" aria-label="Service to restart" style="min-width:180px;">
+          <option value="">All stack services</option>
+          <option value="aiostreams">aiostreams</option>
+          <option value="zilean">zilean</option>
+          <option value="prowlarr">prowlarr</option>
+          <option value="aiometadata">aiometadata</option>
+          <option value="subsense">subsense</option>
+          <option value="cloudflared">cloudflared</option>
+          <option value="shared-postgres">shared-postgres</option>
+          <option value="shared-redis">shared-redis</option>
+        </select>
+        <button type="button" id="btn-restart-service" class="light-button" style="margin:0;padding:10px 14px;white-space:nowrap;">Restart service ↻</button>
+        <span id="restart-service-status" class="field-help" style="margin:0;"></span>
+      </div>
+    </div>
+
     <div class="optional-setup"><h3>Anime sources · optional</h3><label class="optional-service"><input id="enable-anime-sources" type="checkbox"> Enable additional native anime sources</label><p>Anime Tosho, nekoBT and TsukiHime run directly through AIOStreams for anime requests only. Sources without a compatible account stay disabled.</p>
       <div class="aniskip-box">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
