@@ -1,10 +1,11 @@
 # Immutable releases and recovery
 
-Manager deployments can use `compose.release.yml` and `release.lock.json` from a
-successful **Build Docker manager images** workflow artifact. The lock pins the
-nine packaged images and every upstream image by digest. The workflow starts that
-exact set, checks internal endpoints and tests sequential stream routing before
-uploading the bundle. Artifacts expire after 90 days; retain your installed bundle.
+Manager deployments can use the generated `compose.release.yml` and
+`release.lock.json` from a successful
+[Build Docker manager images workflow](../.github/workflows/build-manager-images.yml)
+artifact. The lock pins packaged images and upstream images by digest. The
+workflow validates the bundle before publishing the artifact; download and retain
+the exact bundle used by your installation if you need to redeploy it later.
 
 Paste the complete release Compose file into Portainer/Dockge, set a private
 `ADDON_PASSWORD`, deploy, then enter keys on the portal. Keep the same project
@@ -53,10 +54,9 @@ recovery directory and never upload it with a release.
 This is an offline snapshot restore, not a guarantee that every upstream migration
 is reversible. Stop other writers and take a host/volume snapshot for major database
 upgrades. Restoring older archives without SQL/profile coverage cannot satisfy the
-upgrade gate. Legacy archives remain available to the separate restore command,
-with their original limitations. Restore separately managed PostgreSQL roles or
-grants before relying on a custom-role deployment; the supported dump deliberately
-does not recreate the server's global role catalog.
+upgrade gate. Restore separately managed PostgreSQL roles or grants before relying
+on a custom-role deployment; the supported dump deliberately does not recreate the
+server's global role catalog.
 
 ## Acceptance evidence
 
@@ -68,4 +68,7 @@ This tests the recovery machinery; it is not evidence for arbitrary upstream
 database-version downgrades. Provider keys were blank throughout. The retained
 installation and original workspace archive were not changed.
 
-The current [tested bundle](https://github.com/oOflyeyesOo/AIOStreams-All-Local/actions/runs/43020613160/artifacts/13855052857) is source `9f3c526e5de4e2112b8cd920937a05192164892e`. It passed fresh Linux startup, 18 default endpoint checks, optional-service and fixture NNTP acceptance, native preset validation and strict routing/concurrency checks. [Machine-readable evidence](validation/2026-11-11-linux-release.json) records its artifact digest and boundaries.
+The [release workflow](../.github/workflows/build-manager-images.yml) is the
+source of current bundle artifacts and their validation. A successful historical
+workflow run is evidence only for that exact bundle; use the current artifact and
+its lock file when planning an upgrade.

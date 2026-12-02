@@ -1,106 +1,84 @@
-# Docker Compose deployment and testing
+# Compose services and profiles
 
-## First installation
+The source deployment uses [`docker-compose.yml`](docker-compose.yml). It runs
+AIOStreams, the setup portal, and the supporting services selected by
+`COMPOSE_PROFILES` in `.env`. The example environment selects `core`.
 
-Run `docker compose up -d --build`, then open `http://SERVER:8088`. The portal
-uses HTTP Basic authentication: username `admin`, password `ADDON_PASSWORD`
-(default `admin`). Enter your server address, your debrid provider API key,
-and optional metadata keys (TMDB, TVDB, MDBList).
+For installation steps, see [Deployment options](DEPLOYMENT.md). For the packaged
+management-app stack, see [`compose.manager.yml`](compose.manager.yml).
 
-The portal saves your configuration into `.env` safely (with concurrency locks and
-scalar validation to prevent command injection), then launches the automated stack
-provisioner (`stack-bootstrap`) to configure Prowlarr indexers, Posters+ rating
-badges, AIOMetadata profiles, and the AIOStreams unified super-addon profile.
+## Main services
 
-### Docker-engine access
+| Service | Role |
+| --- | --- |
+| Portal (`8088`) | Configure the stack, view health, and manage backups |
+| AIOStreams (`3001`) | Stream aggregation, generated Stremio manifest, and optional web player |
+| AIOMetadata (`4005`) | Catalogs and metadata |
+| Prowlarr | Torrent indexer management and search |
+| Zilean | Local DMM hash cache |
+| LumiereDB | Local title-search index used by AIOMetadata |
+| StremThru | Optional debrid store and proxy integration |
+| Posters+ and SubSense | Optional poster artwork and subtitle integrations |
+| PostgreSQL and Redis | Shared internal data and cache services |
 
-The controller mounts the host Docker socket for setup; the portal also mounts it
-for backup, restore and maintenance. Either container has effective Docker-engine
-control. Keep the portal authenticated and on a trusted network.
+Most service-to-service traffic uses the private `stremio-net` Docker network.
+Internal service host ports use `INTERNAL_BIND_IP` (default `127.0.0.1`).
 
-### Port Exposure & Firewall Protection
+## Profiles
 
-By default, internal microservices (LumiereDB, Prowlarr, Zilean, StremThru, etc.)
-bind their host ports to `127.0.0.1` using `INTERNAL_BIND_IP`. On a VPS or
-unfirewalled host, Docker will not expose these internal scrapers to the public
-internet. Only the two player ingress points are published externally:
+Set profiles in `.env` with `COMPOSE_PROFILES`, or pass them to `docker compose`.
+The source Compose file defines:
 
-- **Port 3001**: AIOStreams super-addon and media streaming
-- **Port 4005**: AIOMetadata catalogs and poster rating overlays
+| Profile | Purpose |
+| --- | --- |
+| `core` | Standard set of local supporting services; selected by `.env.example` |
+| `anime` | Self-hosted Jikan API/database and Anime Kitsu |
+| `anime-db` | Alias profile for the self-hosted anime services |
+| `scrapers` | Core services plus Anime Kitsu |
+| `tunnel` | Optional Cloudflare Tunnel connector |
+| `all` | Full core and anime service set; add `tunnel` separately if needed |
+| `test` | One-off stack health check; use against a running stack |
 
-If you run on a private LAN NAS (Unraid, TrueNAS, Synology) and want direct LAN
-access to internal dashboards (e.g. Prowlarr UI), set `INTERNAL_BIND_IP=0.0.0.0`
-in `.env`.
+The portal, AIOStreams, and shared infrastructure are not gated by these
+optional-service profiles. Profile names select services; they do not represent
+separate products or player applications. To add the tunnel while retaining the
+default services, set `COMPOSE_PROFILES=core,tunnel` in `.env`.
 
-A manual recovery path or standalone setup run:
+## Host ports and network access
 
-```sh
-docker compose up -d
-docker compose run --rm stack-bootstrap
-```
+The three primary user-facing host ports are `8088`, `3001`, and `4005`. Other
+internal services also have host mappings, but bind to loopback by default.
+Only `3001` and `4005` are intended for public remote ingress; `8088` is the
+administrative portal and must remain on a trusted network.
 
-Configuration values containing quotes, dollar signs or line breaks must be edited
-directly in `.env` using Compose's dotenv syntax.
+The main published ports are:
 
-## Optional services
+| Host port | Service | Guidance |
+| --- | --- | --- |
+| `8088` | Portal | Administrative UI; keep on a trusted network or restrict with a firewall |
+| `3001` | AIOStreams | Player/addon ingress; use TLS ingress for remote access |
+| `4005` | AIOMetadata | Catalog/addon ingress when clients need it remotely |
 
-Public indexers are seeded into Prowlarr when reachable. External indexer uptime,
-Cloudflare challenges and rate limits can affect results.
+Other published service ports bind to `INTERNAL_BIND_IP`, which defaults to
+loopback. Changing it to `0.0.0.0` exposes those dashboards on every host
+interface; do this only on a trusted network with suitable firewall rules.
 
-For Usenet, enter the server, port, username, password, TLS and connection count
-on the setup page. Add Newznab indexer URL/API key pairs (e.g. altHUB, DrunkenSlug),
-which are provisioned directly as native Newznab presets in AIOStreams (~250ms parallel searches),
-keeping Prowlarr 100% dedicated to torrent indexers. Disabling Usenet stops its managed provider connections while retaining
-credentials.
+## Configuration and checks
 
-Torrentio is enabled by default (`ENABLE_TORRENTIO=true`). Set it to `false` to
-omit it, or set `TORRENTIO_URL` to point to a custom endpoint. Additional optional
-enrichments: `ENABLE_REMUXDB=true` (audio/video probe metadata), `ENABLE_DMM=true`
-(Debrid Media Manager hashlist syncing via Zilean), and
-`AIO_PRECACHE_NEXT_EPISODE=true` (background next-episode prefetch).
+Use the setup portal for normal settings. `.env.example` documents the supported
+environment variables; keep secrets in the ignored `.env` and do not share
+credential-bearing backups or diagnostics.
 
-Jikan self-hosted anime metadata is optional; set `JIKAN_API_BASE` to use a local
-instance instead of the public API.
-
-Zilean's initial DMM import and AIOMetadata's initial caches create CPU, disk and
-network load. Zilean limits are configurable in `.env`. All services have rotated
-Docker logs (10 MB, three files).
-
-## Repeatable tests
-
-Use Docker Compose v2.24 or newer for the optional test configuration.
-
-```sh
-docker compose -p aio-tests -f compose.test.yml run --rm tests
-docker compose -p aio-tests -f compose.test.yml run --rm browser-tests
-docker compose -p aio-tests -f compose.test.yml run --rm database-test
-docker compose -p aio-tests -f compose.test.yml down --volumes
-```
-
-Read-only provider authentication summaries:
+To check the Compose model without starting services:
 
 ```sh
-docker compose -p aio-tests -f compose.test.yml run --rm providers
+docker compose --env-file .env.example config --quiet
 ```
 
-After the stack is running:
+To check the running stack's internal endpoints:
 
 ```sh
 docker compose --profile test run --rm stack-check
 ```
 
-The default stack checks 18 internal continuous services. TCP reachability is not
-an application or playback guarantee.
-
-## Updates and recovery
-
-Back up `.env` and the complete `data/` directory. Keep `SECRET_KEY` unchanged for
-existing profiles. Most upstream service images still use `latest`; validate
-updates before deploying to your main host.
-
-### Additional native sources
-
-The setup page can enable Anime Tosho, nekoBT and TsukiHime for anime requests.
-EasyNews direct search uses `EASYNEWS_USER`/`EASYNEWS_PASSWORD` from `.env` and
-runs directly through AIOStreams. These sources are opt-in; paid EasyNews access
-remains unverified.
+See [Operations](docs/OPERATIONS.md) for updates, backups, and troubleshooting.
