@@ -195,10 +195,10 @@ function Invoke-Tests {
     docker exec aio-portal python3 /app/tests/check_all_services_e2e.py
 }
 
-# Run Automated Pathway & Speed Benchmarks
+# Run bounded, read-only local system benchmarks
 function Invoke-Benchmarks {
-    Write-Header "Running Automated Pathway & Speed Benchmarks"
-    docker exec aio-portal python3 /app/tests/benchmark_pathways.py
+    Write-Header "Running Bounded Read-Only System Benchmarks"
+    docker exec aio-portal python3 /app/tests/benchmark_system.py
 }
 
 # Interactive CLI Wizard

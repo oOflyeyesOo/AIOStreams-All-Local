@@ -323,8 +323,8 @@ run_tests() {
 }
 
 run_benchmarks() {
-    write_header "Running Automated Pathway & Speed Benchmarks"
-    docker exec aio-portal python3 /app/tests/benchmark_pathways.py
+    write_header "Running Bounded Read-Only System Benchmarks"
+    docker exec aio-portal python3 /app/tests/benchmark_system.py
 }
 
 backup_stack() {
