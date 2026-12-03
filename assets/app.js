@@ -2569,6 +2569,7 @@ function renderZileanScrapingStatus() {
     pill.textContent = 'Scraping active';
     pill.title = `Background DMM scraping enabled (${schedule} ${tz}).`;
   }
+  if (typeof syncZileanCacheCardIndicator === 'function') syncZileanCacheCardIndicator();
 }
 
 function renderQuickSettingsState() {
@@ -3606,6 +3607,17 @@ function renderReachabilityResults(res, resultsEl, summaryEl, statusDotEl) {
     statusDotEl.classList.remove('ok', 'error', 'warn');
     statusDotEl.classList.add(state === 'fail' ? 'error' : state);
   }
+  if (resultsEl?.id === 'reachability-results') {
+    const pill = document.getElementById('reachability-state-pill');
+    const card = document.getElementById('card-reachability');
+    const opState = state === 'fail' ? 'error' : state;
+    const opLabel = state === 'fail' ? 'Attention' : (state === 'warn' ? 'Review' : 'Healthy');
+    if (pill) {
+      pill.textContent = opLabel;
+      if (pill.dataset) pill.dataset.state = opState;
+    }
+    if (card?.dataset) card.dataset.opState = opState;
+  }
   if (!resultsEl) return summaryHtml;
   if (resultsEl.style) resultsEl.style.display = 'block';
   if (!checks.length) {
@@ -3656,6 +3668,16 @@ async function runReachabilityCheck(options = {}) {
     || (typeof cachedCloudflareStatus !== 'undefined' && cachedCloudflareStatus?.recommended_origin ? cachedCloudflareStatus.recommended_origin : '');
 
   const origText = btn ? btn.textContent : '';
+  const isTroubleshootingReachability = !options.resultsId || options.resultsId === 'reachability-results';
+  if (isTroubleshootingReachability) {
+    const pill = document.getElementById('reachability-state-pill');
+    const card = document.getElementById('card-reachability');
+    if (pill) {
+      pill.textContent = 'Running…';
+      if (pill.dataset) pill.dataset.state = 'running';
+    }
+    if (card?.dataset) card.dataset.opState = 'running';
+  }
   if (btn) {
     btn.disabled = true;
     btn.setAttribute?.('aria-busy', 'true');
@@ -3683,6 +3705,15 @@ async function runReachabilityCheck(options = {}) {
     }
     return res;
   } catch (err) {
+    if (isTroubleshootingReachability) {
+      const pill = document.getElementById('reachability-state-pill');
+      const card = document.getElementById('card-reachability');
+      if (pill) {
+        pill.textContent = 'Failed';
+        if (pill.dataset) pill.dataset.state = 'error';
+      }
+      if (card?.dataset) card.dataset.opState = 'error';
+    }
     if (summaryEl) summaryEl.innerHTML = `<span style="color:#f87171;">✗ Reachability check failed: ${escapeHtml(err.message)}</span>`;
     if (resultsEl) resultsEl.innerHTML = `<div class="reachability-item reachability-fail"><strong>✗ Reachability check failed:</strong> ${escapeHtml(err.message)}</div>`;
     if (typeof notify === 'function') notify(`Reachability check failed: ${err.message}`, true);
@@ -4518,6 +4549,38 @@ async function runOperations() {
   };
   document.getElementById('preview-cache')?.addEventListener('click', event => runCacheAction(event.currentTarget, true));
   document.getElementById('clean-cache')?.addEventListener('click', event => runCacheAction(event.currentTarget, false));
+  const setOpPill = (pillId, state, label) => {
+    const pill = document.getElementById(pillId);
+    if (!pill) return;
+    pill.textContent = label;
+    if (pill.dataset) pill.dataset.state = state;
+    const card = pill.closest?.('.op-card');
+    if (card?.dataset) card.dataset.opState = state;
+  };
+  const runOpAction = async (button, pillId, busyLabel, fn) => {
+    const origText = button ? button.textContent : '';
+    if (button) {
+      button.disabled = true;
+      button.setAttribute?.('aria-busy', 'true');
+      button.textContent = busyLabel;
+    }
+    setOpPill(pillId, 'running', 'Running…');
+    try {
+      return await fn();
+    } finally {
+      if (button) {
+        button.disabled = false;
+        button.removeAttribute?.('aria-busy');
+        button.textContent = origText;
+      }
+    }
+  };
+  document.getElementById('btn-copy-diagnostics')?.addEventListener('click', event => {
+    const summary = typeof buildDiagnosticsSummary === 'function' ? buildDiagnosticsSummary() : '';
+    if (summary && typeof copyToClipboard === 'function') {
+      copyToClipboard(summary, 'Diagnostics summary copied to clipboard.', event.currentTarget);
+    }
+  });
   document.getElementById('btn-test-reachability')?.addEventListener('click', event => {
     if (typeof runReachabilityCheck === 'function') {
       return runReachabilityCheck({
@@ -4528,33 +4591,53 @@ async function runOperations() {
       });
     }
   });
-  document.getElementById('run-diagnostics')?.addEventListener('click', async () => {
-    try {
-      const result = await api('/api/diagnostics');
-      const lines = [];
-      lines.push('=== READINESS & COMPONENT HEALTH ===');
-      for (const item of (result.checks || [])) {
-        const mark = item.status === 'ready' ? '✓' : (item.status === 'attention' ? '⚠' : '✗');
-        lines.push(`${mark} ${item.name.toUpperCase()}: ${item.detail}`);
+  document.getElementById('run-diagnostics')?.addEventListener('click', event => runOpAction(
+    event.currentTarget,
+    'diagnostics-state-pill',
+    'Running…',
+    async () => {
+      try {
+        const result = await api('/api/diagnostics');
+        const lines = [];
+        lines.push('=== READINESS & COMPONENT HEALTH ===');
+        for (const item of (result.checks || [])) {
+          const mark = item.status === 'ready' ? '✓' : (item.status === 'attention' ? '⚠' : '✗');
+          lines.push(`${mark} ${item.name.toUpperCase()}: ${item.detail}`);
+        }
+        lines.push('\n=== REACHABLE SERVICES ===');
+        const reachable = (result.integrations || []).filter(i => i.reachable);
+        const unreachable = (result.integrations || []).filter(i => !i.reachable && i.enabled !== false);
+        lines.push(`• Online (${reachable.length}): ` + (reachable.map(i => i.name).join(', ') || 'none'));
+        if (unreachable.length > 0) {
+          lines.push(`• Offline (${unreachable.length}): ` + unreachable.map(i => i.name).join(', '));
+        }
+        lines.push('\n=== SAVED CREDENTIALS (REDACTED) ===');
+        lines.push((result.configuredKeys || []).join(', ') || 'No provider keys configured.');
+        output('diagnostics-output').textContent = lines.join('\n');
+        const hasIssues = (result.checks || []).some(c => c.status !== 'ready') || unreachable.length > 0;
+        setOpPill('diagnostics-state-pill', hasIssues ? 'warn' : 'ok', hasIssues ? 'Attention' : 'Healthy');
+      } catch (error) {
+        output('diagnostics-output').textContent = error.message;
+        setOpPill('diagnostics-state-pill', 'error', 'Failed');
       }
-      lines.push('\n=== REACHABLE SERVICES ===');
-      const reachable = (result.integrations || []).filter(i => i.reachable);
-      const unreachable = (result.integrations || []).filter(i => !i.reachable && i.enabled !== false);
-      lines.push(`• Online (${reachable.length}): ` + (reachable.map(i => i.name).join(', ') || 'none'));
-      if (unreachable.length > 0) {
-        lines.push(`• Offline (${unreachable.length}): ` + unreachable.map(i => i.name).join(', '));
+    }
+  ));
+  document.getElementById('run-smoke-test')?.addEventListener('click', event => runOpAction(
+    event.currentTarget,
+    'smoke-state-pill',
+    'Testing…',
+    async () => {
+      try {
+        const result = await api('/api/smoke-test', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({kind:document.getElementById('smoke-kind').value, id:document.getElementById('smoke-id').value})});
+        output('smoke-output').textContent = JSON.stringify(result, null, 2);
+        const ok = result?.success !== false && result?.ok !== false;
+        setOpPill('smoke-state-pill', ok ? 'ok' : 'warn', ok ? 'Passed' : 'Attention');
+      } catch (error) {
+        output('smoke-output').textContent = error.message;
+        setOpPill('smoke-state-pill', 'error', 'Failed');
       }
-      lines.push('\n=== SAVED CREDENTIALS (REDACTED) ===');
-      lines.push((result.configuredKeys || []).join(', ') || 'No provider keys configured.');
-      output('diagnostics-output').textContent = lines.join('\n');
-    } catch (error) { output('diagnostics-output').textContent = error.message; }
-  });
-  document.getElementById('run-smoke-test')?.addEventListener('click', async () => {
-    try {
-      const result = await api('/api/smoke-test', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({kind:document.getElementById('smoke-kind').value, id:document.getElementById('smoke-id').value})});
-      output('smoke-output').textContent = JSON.stringify(result, null, 2);
-    } catch (error) { output('smoke-output').textContent = error.message; }
-  });
+    }
+  ));
   const providerCheckSelect = document.getElementById('provider-check');
   const providerKeyInput = document.getElementById('provider-key');
   const syncProviderKeyPlaceholder = () => {
@@ -4569,20 +4652,46 @@ async function runOperations() {
   };
   providerCheckSelect?.addEventListener('change', syncProviderKeyPlaceholder);
   syncProviderKeyPlaceholder();
-  document.getElementById('validate-provider')?.addEventListener('click', async () => {
-    try {
-      const provider = document.getElementById('provider-check').value;
-      const rawKey = document.getElementById('provider-key').value;
-      const key = (provider === 'nzb' && !rawKey.trim()) ? 'saved' : rawKey;
-      const result = await api('/api/validate-provider', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({provider, key})});
-      output('provider-output').textContent = `${result.status.toUpperCase()}: ${result.detail}`;
-      document.getElementById('provider-key').value = '';
-    } catch (error) { output('provider-output').textContent = error.message; }
-  });
-  document.getElementById('recommend-profile')?.addEventListener('click', async () => {
-    try { output('profile-output').textContent = JSON.stringify(await api('/api/profile-recommendation'), null, 2); }
-    catch (error) { output('profile-output').textContent = error.message; }
-  });
+  document.getElementById('validate-provider')?.addEventListener('click', event => runOpAction(
+    event.currentTarget,
+    'provider-state-pill',
+    'Validating…',
+    async () => {
+      try {
+        const provider = document.getElementById('provider-check').value;
+        const rawKey = document.getElementById('provider-key').value;
+        const key = (provider === 'nzb' && !rawKey.trim()) ? 'saved' : rawKey;
+        const result = await api('/api/validate-provider', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({provider, key})});
+        const status = String(result.status || '').toLowerCase();
+        output('provider-output').textContent = `${String(result.status || 'UNKNOWN').toUpperCase()}: ${result.detail}`;
+        document.getElementById('provider-key').value = '';
+        if (['ok', 'valid', 'ready', 'connected'].includes(status)) {
+          setOpPill('provider-state-pill', 'ok', 'Valid');
+        } else if (['warn', 'attention'].includes(status)) {
+          setOpPill('provider-state-pill', 'warn', 'Attention');
+        } else {
+          setOpPill('provider-state-pill', 'error', 'Invalid');
+        }
+      } catch (error) {
+        output('provider-output').textContent = error.message;
+        setOpPill('provider-state-pill', 'error', 'Failed');
+      }
+    }
+  ));
+  document.getElementById('recommend-profile')?.addEventListener('click', event => runOpAction(
+    event.currentTarget,
+    'profile-state-pill',
+    'Checking…',
+    async () => {
+      try {
+        output('profile-output').textContent = JSON.stringify(await api('/api/profile-recommendation'), null, 2);
+        setOpPill('profile-state-pill', 'ok', 'Ready');
+      } catch (error) {
+        output('profile-output').textContent = error.message;
+        setOpPill('profile-state-pill', 'error', 'Failed');
+      }
+    }
+  ));
   const proxyUrlInput = document.getElementById('proxy-url');
   if (proxyUrlInput && !proxyUrlInput.value) {
     proxyUrlInput.value = document.getElementById('base-url')?.value || (typeof window !== 'undefined' && window.location ? window.location.origin : '');
@@ -4607,13 +4716,20 @@ async function runOperations() {
     }
   });
 
-  document.getElementById('show-update-plan')?.addEventListener('click', async event => {
-    const btn = event?.currentTarget || document.getElementById('show-update-plan');
-    setBusy(btn, true, 'Checking…');
-    try { output('update-output').textContent = JSON.stringify(await api('/api/update-plan'), null, 2); }
-    catch (error) { output('update-output').textContent = error.message; }
-    finally { setBusy(btn, false); }
-  });
+  document.getElementById('show-update-plan')?.addEventListener('click', event => runOpAction(
+    event.currentTarget,
+    'update-state-pill',
+    'Checking…',
+    async () => {
+      try {
+        output('update-output').textContent = JSON.stringify(await api('/api/update-plan'), null, 2);
+        setOpPill('update-state-pill', 'ok', 'Loaded');
+      } catch (error) {
+        output('update-output').textContent = error.message;
+        setOpPill('update-state-pill', 'error', 'Failed');
+      }
+    }
+  ));
 
   const handleExportConfig = async event => {
     const btn = event?.currentTarget || document.getElementById('export-config');
@@ -4947,47 +5063,60 @@ async function runOperations() {
     }
   });
 
-  document.getElementById('btn-probe-flaresolverr')?.addEventListener('click', async (e) => {
-    const btn = e.currentTarget;
-    const out = output('flaresolverr-output');
-    if (out) out.textContent = 'Checking Byparr connection…';
-    btn.disabled = true;
-    try {
-      const res = await api('/api/flaresolverr');
-      if (out) out.textContent = `${res.status.toUpperCase()}: ${res.message}`;
-    } catch (err) {
-      if (out) out.textContent = `Offline: ${err.message}`;
-    } finally {
-      btn.disabled = false;
+  document.getElementById('btn-probe-flaresolverr')?.addEventListener('click', event => runOpAction(
+    event.currentTarget,
+    'flaresolverr-state-pill',
+    'Checking…',
+    async () => {
+      const out = output('flaresolverr-output');
+      if (out) out.textContent = 'Checking Byparr connection…';
+      try {
+        const res = await api('/api/flaresolverr');
+        const status = String(res.status || '').toLowerCase();
+        if (out) out.textContent = `${String(res.status || 'UNKNOWN').toUpperCase()}: ${res.message}`;
+        if (['ok', 'online', 'healthy', 'ready'].includes(status)) {
+          setOpPill('flaresolverr-state-pill', 'ok', 'Online');
+        } else {
+          setOpPill('flaresolverr-state-pill', 'warn', 'Attention');
+        }
+      } catch (err) {
+        if (out) out.textContent = `Offline: ${err.message}`;
+        setOpPill('flaresolverr-state-pill', 'error', 'Offline');
+      }
     }
-  });
+  ));
 
-  document.getElementById('btn-run-benchmark')?.addEventListener('click', async (e) => {
-    const btn = e.currentTarget;
-    const out = output('benchmark-output');
-    if (out) out.textContent = 'Measuring latency across stack components…';
-    btn.disabled = true;
-    try {
-      const res = await api('/api/benchmark');
-      const lines = [];
-      if (res.internal_latencies) {
-        for (const [name, info] of Object.entries(res.internal_latencies)) {
-          lines.push(`• ${name}: ${info.status === 'ok' ? `${info.latency_ms} ms (OK)` : `Unreachable (${info.error})`}`);
+  document.getElementById('btn-run-benchmark')?.addEventListener('click', event => runOpAction(
+    event.currentTarget,
+    'benchmark-state-pill',
+    'Running…',
+    async () => {
+      const out = output('benchmark-output');
+      if (out) out.textContent = 'Measuring latency across stack components…';
+      try {
+        const res = await api('/api/benchmark');
+        const lines = [];
+        let unreachableCount = 0;
+        if (res.internal_latencies) {
+          for (const [name, info] of Object.entries(res.internal_latencies)) {
+            if (info.status !== 'ok') unreachableCount += 1;
+            lines.push(`• ${name}: ${info.status === 'ok' ? `${info.latency_ms} ms (OK)` : `Unreachable (${info.error})`}`);
+          }
         }
-      }
-      if (res.debrid_latencies && Object.keys(res.debrid_latencies).length > 0) {
-        lines.push('\nUpstream Debrid APIs:');
-        for (const [name, info] of Object.entries(res.debrid_latencies)) {
-          lines.push(`• ${name}: ${info.latency_ms ? `${info.latency_ms} ms` : info.status}`);
+        if (res.debrid_latencies && Object.keys(res.debrid_latencies).length > 0) {
+          lines.push('\nUpstream Debrid APIs:');
+          for (const [name, info] of Object.entries(res.debrid_latencies)) {
+            lines.push(`• ${name}: ${info.latency_ms ? `${info.latency_ms} ms` : info.status}`);
+          }
         }
+        if (out) out.textContent = lines.join('\n') || JSON.stringify(res, null, 2);
+        setOpPill('benchmark-state-pill', unreachableCount > 0 ? 'warn' : 'ok', unreachableCount > 0 ? 'Partial' : 'Complete');
+      } catch (err) {
+        if (out) out.textContent = `Benchmark failed: ${err.message}`;
+        setOpPill('benchmark-state-pill', 'error', 'Failed');
       }
-      if (out) out.textContent = lines.join('\n') || JSON.stringify(res, null, 2);
-    } catch (err) {
-      if (out) out.textContent = `Benchmark failed: ${err.message}`;
-    } finally {
-      btn.disabled = false;
     }
-  });
+  ));
 
   document.getElementById('btn-test-aniskip')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget;
@@ -5046,6 +5175,207 @@ async function runOperations() {
 
 }
 
+function resourceThresholdLevel(percent, kind = 'mem') {
+  const val = Number(percent) || 0;
+  if (kind === 'cpu') {
+    if (val > 60) return { level: 'high', textClass: 'text-red' };
+    if (val > 20) return { level: 'warn', textClass: 'text-amber' };
+    return { level: 'ok', textClass: 'text-green' };
+  }
+  if (kind === 'stack_cpu') {
+    if (val > 80) return { level: 'high', textClass: 'text-red' };
+    if (val > 50) return { level: 'warn', textClass: 'text-amber' };
+    return { level: 'ok', textClass: 'text-green' };
+  }
+  if (val >= 85) return { level: 'high', textClass: 'text-red' };
+  if (val >= 70) return { level: 'warn', textClass: 'text-amber' };
+  return { level: 'ok', textClass: 'text-green' };
+}
+
+function formatTelemetryTime(timestamp) {
+  const dt = timestamp ? new Date(timestamp) : new Date();
+  if (Number.isNaN(dt.getTime())) return String(timestamp || '--');
+  try {
+    return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  } catch (_) {
+    return dt.toISOString().slice(11, 19);
+  }
+}
+
+function updateHealthLastUpdated(timestamp, state = 'ok', prefix = 'Updated') {
+  const badge = document.getElementById('health-last-updated');
+  if (!badge) return;
+  if (badge.dataset) badge.dataset.state = state;
+  if (state === 'loading') {
+    badge.textContent = 'Updating…';
+    badge.title = 'Refreshing container and watchdog telemetry…';
+    return;
+  }
+  if (state === 'error') {
+    badge.textContent = 'Update failed';
+    badge.title = timestamp ? `Last telemetry refresh failed (${timestamp})` : 'Telemetry refresh failed';
+    return;
+  }
+  const dt = timestamp ? new Date(timestamp) : new Date();
+  badge.textContent = `${prefix}: ${formatTelemetryTime(dt)}`;
+  badge.title = Number.isNaN(dt.getTime()) ? String(timestamp || '') : dt.toISOString();
+}
+
+function syncZileanCacheCardIndicator(stats = {}) {
+  const badge = document.getElementById('zilean-scraping-badge');
+  const hint = document.getElementById('zilean-schedule-hint');
+  const card = document.getElementById('zilean-cache-card');
+  if (!badge && !hint && !card) return;
+
+  const env = (typeof cachedEnv !== 'undefined' && cachedEnv) ? cachedEnv : {};
+  const dmmToggle = document.getElementById('enable-dmm');
+  const pauseToggle = document.getElementById('zilean-pause-scraping');
+  const schedInput = document.getElementById('zilean-scrape-schedule');
+  const tzInput = document.getElementById('stack-tz');
+
+  const dmmEnabled = dmmToggle
+    ? Boolean(dmmToggle.checked)
+    : !['false', '0'].includes(String(env.ENABLE_DMM ?? 'true').toLowerCase());
+  const envPaused = ['false', '0'].includes(
+    String(env.ZILEAN_ENABLE_SCRAPING ?? env.ENABLE_DMM ?? 'true').toLowerCase()
+  );
+  const scrapingPaused = pauseToggle
+    ? Boolean(pauseToggle.checked)
+    : (typeof stats?.scraping_paused === 'boolean'
+      ? stats.scraping_paused
+      : (typeof stats?.scraping_enabled === 'boolean' ? !stats.scraping_enabled : envPaused));
+
+  const schedule = (schedInput?.value?.trim?.() || '')
+    || stats?.scrape_schedule
+    || env.ZILEAN_SCRAPE_SCHEDULE
+    || '0 6 * * *';
+  const tz = (tzInput?.value?.trim?.() || '')
+    || stats?.tz
+    || env.TZ
+    || 'UTC';
+
+  let state = 'active';
+  let label = 'Scraping active';
+  let hintText = `Schedule: ${schedule} (${tz})`;
+
+  if (!dmmEnabled) {
+    state = 'off';
+    label = 'Search off';
+    hintText = 'DMM search disabled in Setup';
+  } else if (scrapingPaused) {
+    state = 'paused';
+    label = 'Scraping paused';
+    hintText = `Local search active · Schedule paused (${schedule} ${tz})`;
+  }
+
+  if (badge) {
+    badge.textContent = label;
+    if (badge.dataset) badge.dataset.state = state;
+    badge.title = hintText;
+  }
+  if (hint) hint.textContent = hintText;
+  if (card?.dataset) card.dataset.zileanState = state;
+}
+
+function renderTelemetryFleetRows(tbody, containers) {
+  if (!tbody || !Array.isArray(containers)) return;
+  tbody.innerHTML = '';
+  if (containers.length === 0) {
+    const emptyRow = document.createElement('tr');
+    emptyRow.innerHTML = '<td colspan="6" class="telemetry-empty-cell">No active containers reported.</td>';
+    tbody.appendChild(emptyRow);
+    return;
+  }
+  containers.forEach(c => {
+    const tr = document.createElement('tr');
+    const cpuNum = parseFloat(c.cpu_percent) || 0;
+    const cpuInfo = resourceThresholdLevel(cpuNum, 'cpu');
+    const cpuWidth = Math.min(Math.max(cpuNum, 0), 100);
+    const memPctNum = parseFloat(c.mem_percent) || 0;
+    const memInfo = resourceThresholdLevel(memPctNum, 'mem');
+    const memWidth = Math.min(Math.max(memPctNum, 0), 100);
+    const rawStatus = String(c.status || 'running').toLowerCase();
+    const isStopped = ['exited', 'dead', 'stopped', 'unhealthy', 'offline', 'error'].some(s => rawStatus.includes(s));
+    const isWarn = !isStopped && ['paused', 'restarting', 'starting', 'degraded'].some(s => rawStatus.includes(s));
+    const statusClass = isStopped ? 'badge-danger' : (isWarn ? 'badge-warn' : 'badge-healthy');
+    const statusLabel = rawStatus ? rawStatus.toUpperCase() : 'RUNNING';
+    tr.innerHTML = `
+      <td><strong>${escapeHtml(c.name)}</strong></td>
+      <td class="${cpuInfo.textClass}">
+        <div class="telemetry-mini-cell">
+          <strong>${escapeHtml(c.cpu_percent)}%</strong>
+          <div class="telemetry-mini-bar"><div class="telemetry-mini-fill" data-level="${cpuInfo.level}" style="width: ${cpuWidth}%"></div></div>
+        </div>
+      </td>
+      <td>${escapeHtml(c.mem_used_mb)} MB <span class="muted">/ ${escapeHtml(c.mem_limit_mb)} MB</span></td>
+      <td class="${memInfo.textClass}">
+        <div class="telemetry-mini-cell">
+          <strong>${escapeHtml(c.mem_percent)}%</strong>
+          <div class="telemetry-mini-bar"><div class="telemetry-mini-fill" data-level="${memInfo.level}" style="width: ${memWidth}%"></div></div>
+        </div>
+      </td>
+      <td class="muted">${escapeHtml(c.net_io)}</td>
+      <td><span class="${statusClass}">● ${escapeHtml(statusLabel)}</span></td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+function buildDiagnosticsSummary() {
+  const readText = (id, fallback = '') => {
+    const el = document.getElementById(id);
+    const txt = (el?.textContent || '').trim();
+    return txt || fallback;
+  };
+  const lines = [
+    '=== AIO PORTAL DIAGNOSTICS SUMMARY ===',
+    `Captured: ${new Date().toISOString()}`,
+    `Last Telemetry Update: ${readText('health-last-updated', 'Not recorded')}`,
+    '',
+    '--- TELEMETRY ---',
+    `Containers: ${readText('health-fleet-count', '--')}`,
+    `Memory: ${readText('health-mem-used', '--')} (${readText('health-mem-host', '--')})`,
+    `CPU Load: ${readText('health-cpu-load', '--')} (${readText('health-cpu-sub', '--')})`,
+    `Watchdog: ${readText('health-watchdog-state', '--')}`,
+    `Backups: ${readText('health-backup-summary', '--')}`,
+    `Zilean DMM: ${readText('zilean-dmm-availability', '--')} [${readText('zilean-scraping-badge', '--')}] | ${readText('zilean-torrent-hash-count', '--')} | ${readText('zilean-last-sync-status', '--')}`,
+    `Zilean Schedule: ${readText('zilean-schedule-hint', '--')}`
+  ];
+
+  const tbody = document.getElementById('telemetry-table-body');
+  if (tbody && Array.isArray(tbody.children) && tbody.children.length > 0) {
+    const rows = Array.from(tbody.children)
+      .map(tr => Array.from(tr.children || []).map(td => (td.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' | '))
+      .filter(row => row && !row.includes('Loading live container metrics'));
+    if (rows.length > 0) {
+      lines.push('', '--- CONTAINER FLEET ---', ...rows);
+    }
+  }
+
+  lines.push('', '--- DIAGNOSTICS SUITE ---', readText('diagnostics-output', 'Not run yet.'));
+  lines.push('', '--- REACHABILITY ---', readText('reachability-summary', 'Not tested yet.'));
+  const reachDetails = readText('reachability-results', '');
+  if (reachDetails) {
+    lines.push(reachDetails.replace(/\s+\n/g, '\n').replace(/\n{3,}/g, '\n\n'));
+  }
+
+  const optionalOutputs = [
+    ['BENCHMARK', 'benchmark-output', 'Not run yet.'],
+    ['BYPARR', 'flaresolverr-output', 'Not probed yet.'],
+    ['SMOKE TEST', 'smoke-output', 'Not run yet.'],
+    ['PROVIDER CHECK', 'provider-output', 'Not run yet.'],
+    ['PROFILE RECOMMENDATION', 'profile-output', 'Not run yet.'],
+    ['UPDATE PLAN', 'update-output', 'Backup is recommended before updates.']
+  ];
+  for (const [label, id, placeholder] of optionalOutputs) {
+    const val = readText(id, '');
+    if (val && val !== placeholder) {
+      lines.push('', `--- ${label} ---`, val);
+    }
+  }
+  return lines.join('\n');
+}
+
 async function updateZileanCacheStats(providedStats) {
   const availEl = document.getElementById('zilean-dmm-availability');
   const countEl = document.getElementById('zilean-torrent-hash-count');
@@ -5064,6 +5394,7 @@ async function updateZileanCacheStats(providedStats) {
       stats = (res && res.stats) ? res.stats : (res || {});
     }
     const isHealthy = Boolean(stats.healthy);
+    syncZileanCacheCardIndicator(stats);
 
     if (availEl) {
       availEl.textContent = isHealthy ? 'Available' : 'Unavailable';
@@ -5083,6 +5414,7 @@ async function updateZileanCacheStats(providedStats) {
       }
     }
   } catch (err) {
+    syncZileanCacheCardIndicator({});
     if (availEl) {
       availEl.textContent = 'Unavailable';
       availEl.className = 'stat-val text-amber';
@@ -5094,80 +5426,124 @@ async function updateZileanCacheStats(providedStats) {
 
 let healthInterval = null;
 
+function applyTelemetrySnapshot(data, { stream = false } = {}) {
+  if (!data) return;
+  const res = data.resources || {};
+  const wd = data.watchdog || {};
+  const bk = data.backup || {};
+  const idx = data.indexer_health || {};
+  const zil = data.zilean || {};
+
+  const countEl = document.getElementById('health-fleet-count');
+  if (countEl && (!stream || res.container_count !== undefined)) {
+    countEl.textContent = `${res.container_count || 0} Containers`;
+  }
+
+  const memPct = Number(res.host_mem_percent || 0);
+  const memThreshold = resourceThresholdLevel(memPct, 'mem');
+  const memEl = document.getElementById('health-mem-used');
+  if (memEl && (!stream || res.total_mem_gb !== undefined)) {
+    memEl.textContent = `${res.total_mem_gb || 0} GB`;
+    memEl.className = `stat-val ${memThreshold.textClass}`;
+  }
+
+  const memSubEl = document.getElementById('health-mem-host');
+  if (memSubEl && (!stream || res.host_limit_gb !== undefined)) {
+    memSubEl.textContent = `of ${res.host_limit_gb || 0} GB Host (${res.host_mem_percent || 0}%)`;
+  }
+
+  const memFill = document.getElementById('health-mem-fill');
+  if (memFill && (!stream || res.host_mem_percent !== undefined)) {
+    memFill.style.width = `${Math.min(Math.max(memPct, 0), 100)}%`;
+    if (memFill.dataset) memFill.dataset.level = memThreshold.level;
+  }
+
+  const cpuPct = Number(res.total_cpu_percent || 0);
+  const cpuThreshold = resourceThresholdLevel(cpuPct, 'stack_cpu');
+  const cpuEl = document.getElementById('health-cpu-load');
+  if (cpuEl && (!stream || res.total_cpu_percent !== undefined)) {
+    cpuEl.textContent = `${res.total_cpu_percent || 0}%`;
+    cpuEl.className = `stat-val ${cpuThreshold.textClass}`;
+  }
+
+  const cpuFill = document.getElementById('health-cpu-fill');
+  if (cpuFill && (!stream || res.total_cpu_percent !== undefined)) {
+    cpuFill.style.width = `${Math.min(Math.max(cpuPct, 0), 100)}%`;
+    if (cpuFill.dataset) cpuFill.dataset.level = cpuThreshold.level;
+  }
+
+  const cpuSubEl = document.getElementById('health-cpu-sub');
+  if (cpuSubEl && (!stream || res.container_count !== undefined)) {
+    cpuSubEl.textContent = `Across ${res.container_count || 'active'} containers`;
+  }
+
+  const wdEl = document.getElementById('health-watchdog-state');
+  if (wdEl && (!stream || wd.total_services !== undefined)) {
+    const idxText = idx.total_indexers ? ` (${idx.healthy_indexers}/${idx.total_indexers} Indexers)` : '';
+    wdEl.textContent = `${wd.healthy_count || 0} / ${wd.total_services || 0} Online${idxText}`;
+    wdEl.className = wd.overall === 'healthy' ? 'stat-val text-green' : 'stat-val text-amber';
+  }
+
+  const bkEl = document.getElementById('health-backup-summary');
+  if (bkEl && (!stream || bk.count !== undefined)) {
+    const zilText = zil.healthy ? ' • Zilean DMM Active' : '';
+    bkEl.textContent = `${bk.count || 0} Backups (${bk.total_size_mb || 0} MB) • Retaining 5${zilText}`;
+  }
+
+  updateHealthLastUpdated(data.timestamp, 'ok', stream ? 'Live' : 'Updated');
+}
+
 async function refreshHealthTelemetry() {
   try {
     const data = await api('/api/health-stats');
-    if (!data || !data.success) return;
-
-    const res = data.resources || {};
-    const wd = data.watchdog || {};
-    const bk = data.backup || {};
-
-    const countEl = document.getElementById('health-fleet-count');
-    if (countEl) countEl.textContent = `${res.container_count || 0} Containers`;
-
-    const memEl = document.getElementById('health-mem-used');
-    if (memEl) memEl.textContent = `${res.total_mem_gb || 0} GB`;
-
-    const memSubEl = document.getElementById('health-mem-host');
-    if (memSubEl) memSubEl.textContent = `of ${res.host_limit_gb || 0} GB Host (${res.host_mem_percent || 0}%)`;
-
-    const memFill = document.getElementById('health-mem-fill');
-    if (memFill) memFill.style.width = `${Math.min(res.host_mem_percent || 0, 100)}%`;
-
-    const cpuEl = document.getElementById('health-cpu-load');
-    if (cpuEl) cpuEl.textContent = `${res.total_cpu_percent || 0}%`;
-    const cpuSubEl = document.getElementById('health-cpu-sub');
-    if (cpuSubEl) cpuSubEl.textContent = `Across ${res.container_count || 'active'} containers`;
-
-        const zil = data.zilean || {};
-    const idx = data.indexer_health || {};
-
-    const wdEl = document.getElementById('health-watchdog-state');
-    if (wdEl) {
-      const idxText = idx.total_indexers ? ` (${idx.healthy_indexers}/${idx.total_indexers} Indexers)` : '';
-      wdEl.textContent = `${wd.healthy_count || 0} / ${wd.total_services || 0} Online${idxText}`;
-      wdEl.className = wd.overall === 'healthy' ? 'stat-val text-green' : 'stat-val text-amber';
+    if (!data || !data.success) {
+      updateHealthLastUpdated(null, 'error');
+      return;
     }
 
-    const bkEl = document.getElementById('health-backup-summary');
-    if (bkEl) {
-      const zilText = zil.healthy ? ' • Zilean DMM Active' : '';
-      bkEl.textContent = `${bk.count || 0} Backups (${bk.total_size_mb || 0} MB) • Retaining 5${zilText}`;
-    }
-
-    await updateZileanCacheStats(zil);
+    applyTelemetrySnapshot(data, { stream: false });
+    await updateZileanCacheStats(data.zilean || {});
 
     const tbody = document.getElementById('telemetry-table-body');
-    if (tbody && Array.isArray(res.containers)) {
-      tbody.innerHTML = '';
-      res.containers.forEach(c => {
-        const tr = document.createElement('tr');
-        const cpuNum = parseFloat(c.cpu_percent) || 0;
-        const cpuClass = cpuNum > 60 ? 'text-red' : (cpuNum > 20 ? 'text-amber' : 'text-green');
-        tr.innerHTML = `
-          <td><strong>${escapeHtml(c.name)}</strong></td>
-          <td class="${cpuClass}"><strong>${escapeHtml(c.cpu_percent)}%</strong></td>
-          <td>${escapeHtml(c.mem_used_mb)} MB <span class="muted">/ ${escapeHtml(c.mem_limit_mb)} MB</span></td>
-          <td>${escapeHtml(c.mem_percent)}%</td>
-          <td class="muted">${escapeHtml(c.net_io)}</td>
-          <td><span class="badge-healthy">● RUNNING</span></td>
-        `;
-        tbody.appendChild(tr);
-      });
+    if (tbody && Array.isArray(data.resources?.containers)) {
+      renderTelemetryFleetRows(tbody, data.resources.containers);
     }
-
   } catch (err) {
+    updateHealthLastUpdated(err?.message, 'error');
     console.error('Failed to refresh health telemetry:', err);
   }
 }
 
 function initHealthTelemetry() {
-  document.getElementById('refresh-health')?.addEventListener('click', () => {
-    refreshHealthTelemetry().then(() => notify('Stack health updated ↻'));
+  document.getElementById('refresh-health')?.addEventListener('click', async event => {
+    const btn = event.currentTarget;
+    const origText = btn ? btn.textContent : '';
+    if (btn) {
+      btn.disabled = true;
+      btn.setAttribute?.('aria-busy', 'true');
+      btn.textContent = 'Refreshing…';
+    }
+    if (typeof updateHealthLastUpdated === 'function') updateHealthLastUpdated(null, 'loading');
+    try {
+      await refreshHealthTelemetry();
+      notify('Stack health updated ↻');
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.removeAttribute?.('aria-busy');
+        btn.textContent = origText;
+      }
+    }
   });
 
-  document.getElementById('run-watchdog-probe')?.addEventListener('click', async () => {
+  document.getElementById('run-watchdog-probe')?.addEventListener('click', async event => {
+    const btn = event.currentTarget;
+    const origText = btn ? btn.textContent : '';
+    if (btn) {
+      btn.disabled = true;
+      btn.setAttribute?.('aria-busy', 'true');
+      btn.textContent = 'Probing…';
+    }
     try {
       notify('Running watchdog probe across 14 service endpoints…');
       const probeRes = await api('/api/watchdog', { method: 'POST' });
@@ -5175,6 +5551,12 @@ function initHealthTelemetry() {
       await refreshHealthTelemetry();
     } catch (e) {
       notify(`Watchdog probe failed: ${e.message}`, true);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.removeAttribute?.('aria-busy');
+        btn.textContent = origText;
+      }
     }
   });
 
@@ -5255,8 +5637,6 @@ function applyHealthStreamPayload(data) {
   if (!data) return;
   const res = data.resources || {};
   const wd = data.watchdog || {};
-  const bk = data.backup || {};
-  const idx = data.indexer_health || {};
   const zil = data.zilean || {};
 
   const latencyBadge = document.getElementById('topbar-latency-badge');
@@ -5274,33 +5654,7 @@ function applyHealthStreamPayload(data) {
     latencyBadge.className = 'latency-badge ' + (latencyMs < 50 ? 'latency-green' : (latencyMs < 200 ? 'latency-yellow' : 'latency-red'));
   }
 
-  const countEl = document.getElementById('health-fleet-count');
-  if (countEl && res.container_count !== undefined) countEl.textContent = `${res.container_count || 0} Containers`;
-
-  const memEl = document.getElementById('health-mem-used');
-  if (memEl && res.total_mem_gb !== undefined) memEl.textContent = `${res.total_mem_gb || 0} GB`;
-
-  const memSubEl = document.getElementById('health-mem-host');
-  if (memSubEl && res.host_limit_gb !== undefined) memSubEl.textContent = `of ${res.host_limit_gb || 0} GB Host (${res.host_mem_percent || 0}%)`;
-
-  const memFill = document.getElementById('health-mem-fill');
-  if (memFill && res.host_mem_percent !== undefined) memFill.style.width = `${Math.min(res.host_mem_percent || 0, 100)}%`;
-
-  const cpuEl = document.getElementById('health-cpu-load');
-  if (cpuEl && res.total_cpu_percent !== undefined) cpuEl.textContent = `${res.total_cpu_percent || 0}%`;
-
-  const wdEl = document.getElementById('health-watchdog-state');
-  if (wdEl && wd.total_services !== undefined) {
-    const idxText = idx.total_indexers ? ` (${idx.healthy_indexers}/${idx.total_indexers} Indexers)` : '';
-    wdEl.textContent = `${wd.healthy_count || 0} / ${wd.total_services || 0} Online${idxText}`;
-    wdEl.className = wd.overall === 'healthy' ? 'stat-val text-green' : 'stat-val text-amber';
-  }
-
-  const bkEl = document.getElementById('health-backup-summary');
-  if (bkEl && bk.count !== undefined) {
-    const zilText = zil.healthy ? ' • Zilean DMM Active' : '';
-    bkEl.textContent = `${bk.count || 0} Backups (${bk.total_size_mb || 0} MB) • Retaining 5${zilText}`;
-  }
+  applyTelemetrySnapshot(data, { stream: true });
 
   if (zil && Object.keys(zil).length > 0) {
     updateZileanCacheStats(zil);
@@ -5308,21 +5662,7 @@ function applyHealthStreamPayload(data) {
 
   const tbody = document.getElementById('telemetry-table-body');
   if (tbody && Array.isArray(res.containers) && res.containers.length > 0) {
-    tbody.innerHTML = '';
-    res.containers.forEach(c => {
-      const tr = document.createElement('tr');
-      const cpuNum = parseFloat(c.cpu_percent) || 0;
-      const cpuClass = cpuNum > 60 ? 'text-red' : (cpuNum > 20 ? 'text-amber' : 'text-green');
-      tr.innerHTML = `
-        <td><strong>${escapeHtml(c.name)}</strong></td>
-        <td class="${cpuClass}"><strong>${escapeHtml(c.cpu_percent)}%</strong></td>
-        <td>${escapeHtml(c.mem_used_mb)} MB <span class="muted">/ ${escapeHtml(c.mem_limit_mb)} MB</span></td>
-        <td>${escapeHtml(c.mem_percent)}%</td>
-        <td class="muted">${escapeHtml(c.net_io)}</td>
-        <td><span class="badge-healthy">● RUNNING</span></td>
-      `;
-      tbody.appendChild(tr);
-    });
+    renderTelemetryFleetRows(tbody, res.containers);
   }
 }
 

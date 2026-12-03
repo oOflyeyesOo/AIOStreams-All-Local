@@ -762,12 +762,12 @@
 <section id="integrations" class="integrations-section"><div class="integrations-heading"><div><div class="eyebrow">SERVICE FLEET &amp; DASHBOARDS</div><h2>Manage services</h2></div><div class="service-toolbar"><button type="button" id="open-service-logs" class="text-button">View logs</button><button type="button" id="refresh-services" class="text-button">Refresh status ↻</button></div></div><p class="section-description">Open a service UI to customize it, inspect live logs, or restart individual services. Service dashboards open through the portal; their individual ports do not need to be exposed.</p><div class="service-summary-bar"><div class="service-summary"><span class="status-dot" id="services-summary-dot" aria-hidden="true"></span><span id="services-summary">Checking your local services…</span><span id="services-online-pill" class="services-online-pill" data-state="checking">-- / -- Online</span></div><div id="service-filter-bar" class="service-filter-bar" role="group" aria-label="Filter services by status"><button type="button" id="filter-services-all" class="service-filter-pill is-active" data-service-filter="all" aria-pressed="true">All <span class="service-filter-count" id="filter-count-all">0</span></button><button type="button" id="filter-services-online" class="service-filter-pill" data-service-filter="online" aria-pressed="false">Online <span class="service-filter-count" id="filter-count-online">0</span></button><button type="button" id="filter-services-attention" class="service-filter-pill" data-service-filter="attention" aria-pressed="false">Attention / Stopped <span class="service-filter-count" id="filter-count-attention">0</span></button></div></div><div id="service-grid" class="service-grid"></div></section>
 <details class="panel advanced-tools" id="advanced-tools"><summary>System Diagnostics, Backups &amp; Maintenance (Optional)</summary>
 <details class="tool-group"><summary>Health and telemetry</summary>
-<section class="operations-section panel" id="telemetry"><div class="integrations-heading"><div><div class="eyebrow">LIVE TELEMETRY &amp; SELF-HEALING</div><h2>Stack Health &amp; Watchdog.</h2></div><div class="telemetry-controls"><select id="auto-refresh-select" class="subtle-select" aria-label="Telemetry auto-refresh interval"><option value="0">Auto-refresh: Off</option><option value="5000">Auto-refresh: 5s</option><option value="10000" selected>Auto-refresh: 10s</option><option value="30000">Auto-refresh: 30s</option></select><button id="refresh-health" class="light-button">Refresh Health ↻</button><button id="run-watchdog-probe" class="light-button">Run Probe 🛡️</button></div></div><p class="section-description">Real-time resource telemetry across your active containers, self-healing endpoint watchdog status, and automated backup rotation.</p><div class="telemetry-grid"><div class="telemetry-card"><div class="stat-label">Active Containers</div><div class="stat-val text-green" id="health-fleet-count">-- / --</div><div class="stat-sub" id="health-fleet-status">All containers monitored</div></div><div class="telemetry-card"><div class="stat-label">Stack Memory</div><div class="stat-val" id="health-mem-used">-- GB</div><div class="stat-sub" id="health-mem-host">of -- GB Host (--%)</div><div class="stat-bar"><div class="stat-fill" id="health-mem-fill" style="width: 0%"></div></div></div><div class="telemetry-card"><div class="stat-label">Stack CPU Load</div><div class="stat-val text-blue" id="health-cpu-load">--%</div><div class="stat-sub" id="health-cpu-sub">Across active containers</div></div><div class="telemetry-card"><div class="stat-label">Watchdog &amp; Backups</div><div class="stat-val text-green" id="health-watchdog-state">-- / -- Online</div><div class="stat-sub" id="health-backup-summary">Checking storage…</div></div><div class="telemetry-card" id="zilean-cache-card"><div class="stat-label">Zilean DMM Cache</div><div class="stat-val text-green" id="zilean-dmm-availability">Checking…</div><div class="stat-sub" id="zilean-torrent-hash-count">Cached Hashes: --</div><div class="stat-sub" id="zilean-last-sync-status">Last Sync: Checking…</div></div></div><details id="fleet-details" class="fleet-details">
+<section class="operations-section panel" id="telemetry"><div class="integrations-heading"><div><div class="eyebrow">LIVE TELEMETRY &amp; SELF-HEALING</div><h2>Stack Health &amp; Watchdog.</h2></div><div class="telemetry-controls"><span id="health-last-updated" class="telemetry-updated-badge" data-state="idle" title="Last telemetry update">Updated: --</span><select id="auto-refresh-select" class="subtle-select" aria-label="Telemetry auto-refresh interval"><option value="0">Auto-refresh: Off</option><option value="5000">Auto-refresh: 5s</option><option value="10000" selected>Auto-refresh: 10s</option><option value="30000">Auto-refresh: 30s</option></select><button type="button" id="refresh-health" class="light-button">Refresh Health ↻</button><button type="button" id="run-watchdog-probe" class="light-button">Run Probe 🛡️</button></div></div><p class="section-description">Real-time resource telemetry across your active containers, self-healing endpoint watchdog status, and automated backup rotation.</p><div class="telemetry-grid"><div class="telemetry-card"><div class="stat-label">Active Containers</div><div class="stat-val text-green" id="health-fleet-count">-- / --</div><div class="stat-sub" id="health-fleet-status">All containers monitored</div></div><div class="telemetry-card"><div class="stat-label">Stack Memory</div><div class="stat-val" id="health-mem-used">-- GB</div><div class="stat-sub" id="health-mem-host">of -- GB Host (--%)</div><div class="stat-bar"><div class="stat-fill" id="health-mem-fill" style="width: 0%" data-level="ok"></div></div></div><div class="telemetry-card"><div class="stat-label">Stack CPU Load</div><div class="stat-val text-blue" id="health-cpu-load">--%</div><div class="stat-sub" id="health-cpu-sub">Across active containers</div><div class="stat-bar"><div class="stat-fill" id="health-cpu-fill" style="width: 0%" data-level="ok"></div></div></div><div class="telemetry-card"><div class="stat-label">Watchdog &amp; Backups</div><div class="stat-val text-green" id="health-watchdog-state">-- / -- Online</div><div class="stat-sub" id="health-backup-summary">Checking storage…</div></div><div class="telemetry-card" id="zilean-cache-card"><div class="telemetry-card-head"><div class="stat-label">Zilean DMM Cache</div><span id="zilean-scraping-badge" class="telemetry-status-pill" data-state="active">Scraping active</span></div><div class="stat-val text-green" id="zilean-dmm-availability">Checking…</div><div class="stat-sub" id="zilean-torrent-hash-count">Cached Hashes: --</div><div class="stat-sub" id="zilean-last-sync-status">Last Sync: Checking…</div><div class="stat-sub telemetry-schedule-hint" id="zilean-schedule-hint">Schedule: 0 6 * * * (UTC)</div></div></div><details id="fleet-details" class="fleet-details">
 <summary>
   <span>Per-container fleet metrics (CPU, RAM, Net I/O) ▾</span>
-  <span style="font-size:13px;color:var(--text-muted);">Click to expand</span>
+  <span class="fleet-summary-hint">Click to expand</span>
 </summary>
-<div class="fleet-controls"><h4 style="margin: 0; font-size: 14px; font-weight: 600; color:var(--text-main);">Container Fleet Telemetry</h4><div style="display: flex; gap: 8px;"><a class="subtle-link" href="/api/backup" download style="margin: 0;">Download Backup (Keep 5) ↓</a><label for="backup-schedule-select" style="font-size:13.5px;color:var(--text-muted);display:flex;align-items:center;gap:6px">Schedule:<select id="backup-schedule-select" class="subtle-select" style="font-size:13px;padding:3px 6px"><option value="daily" selected>Daily (Keep 5)</option><option value="weekly">Weekly (Keep 5)</option><option value="off">Manual Only</option></select></label><button id="btn-prune-backups" class="subtle-link" style="background: none; border: none; cursor: pointer; color: var(--accent-gold); font-size: 13px;">Prune Old Backups ⤓</button></div></div><div class="telemetry-table-wrapper" style="margin-top: 12px;"><table class="telemetry-table"><thead><tr><th>Container</th><th>CPU %</th><th>RAM Used / Limit</th><th>RAM %</th><th>Net I/O</th><th>Status</th></tr></thead><tbody id="telemetry-table-body"><tr><td colspan="6" style="text-align:center; padding: 18px; color: var(--text-muted);">Loading live container metrics…</td></tr></tbody></table></div>
+<div class="fleet-controls"><h4 class="fleet-controls-title">Container Fleet Telemetry</h4><div class="fleet-actions"><a class="subtle-link" href="/api/backup" download>Download Backup (Keep 5) ↓</a><label for="backup-schedule-select" class="fleet-schedule-label">Schedule:<select id="backup-schedule-select" class="subtle-select"><option value="daily" selected>Daily (Keep 5)</option><option value="weekly">Weekly (Keep 5)</option><option value="off">Manual Only</option></select></label><button type="button" id="btn-prune-backups" class="subtle-link fleet-prune-btn">Prune Old Backups ⤓</button></div></div><div class="telemetry-table-wrapper"><table class="telemetry-table"><thead><tr><th>Container</th><th>CPU %</th><th>RAM Used / Limit</th><th>RAM %</th><th>Net I/O</th><th>Status</th></tr></thead><tbody id="telemetry-table-body"><tr><td colspan="6" class="telemetry-empty-cell">Loading live container metrics…</td></tr></tbody></table></div>
 </details></section>
 </details>
 <details class="tool-group"><summary>Backups and maintenance</summary>
@@ -1075,6 +1075,9 @@
 <section class="operations-section panel" id="operations">
 <div class="integrations-heading">
   <div><div class="eyebrow">DIAGNOSTICS &amp; BENCHMARKS</div><h2>Troubleshooting</h2></div>
+  <div class="operations-header-actions">
+    <button type="button" id="btn-copy-diagnostics" class="light-button">Copy Diagnostics Summary</button>
+  </div>
 </div>
 <p class="section-description">Check connections, validate accounts, and investigate playback problems.</p>
 <div class="operations-grid">
@@ -1084,12 +1087,15 @@
         <span class="op-badge">SYSTEM</span>
         <h3>Diagnostics suite</h3>
       </div>
-      <span class="op-status-dot"></span>
+      <div class="op-card-status">
+        <span id="diagnostics-state-pill" class="op-state-pill" data-state="idle">Idle</span>
+        <span class="op-status-dot"></span>
+      </div>
     </div>
     <p class="op-card-desc">Runs an end-to-end audit across container fleet health, network sockets, and permissions.</p>
     <div class="op-card-actions op-actions-split">
-      <button id="run-diagnostics" class="light-button">Run diagnostics 🔍</button>
-      <a id="btn-download-diagnostics" class="light-button" href="/api/diagnostics/export" download="aio-diagnostics-report.txt" style="text-decoration:none;">Download ⤓</a>
+      <button type="button" id="run-diagnostics" class="light-button">Run diagnostics 🔍</button>
+      <a id="btn-download-diagnostics" class="light-button" href="/api/diagnostics/export" download="aio-diagnostics-report.txt">Download ⤓</a>
     </div>
     <div class="op-console">
       <div class="op-console-header"><span>diagnostics · audit</span><span class="code-dot">● ● ●</span></div>
@@ -1103,7 +1109,10 @@
         <span class="op-badge">NETWORK</span>
         <h3>Service &amp; Tunnel Reachability</h3>
       </div>
-      <span class="op-status-dot" id="reachability-status-dot"></span>
+      <div class="op-card-status">
+        <span id="reachability-state-pill" class="op-state-pill" data-state="idle">Not tested</span>
+        <span class="op-status-dot" id="reachability-status-dot"></span>
+      </div>
     </div>
     <p class="op-card-desc">Check connections between services and devices on your LAN. If remote access is enabled, check its domain and tunnel too.</p>
     <div class="op-card-actions">
@@ -1119,7 +1128,10 @@
         <span class="op-badge">STREAM</span>
         <h3>Smoke test</h3>
       </div>
-      <span class="op-status-dot"></span>
+      <div class="op-card-status">
+        <span id="smoke-state-pill" class="op-state-pill" data-state="idle">Idle</span>
+        <span class="op-status-dot"></span>
+      </div>
     </div>
     <p class="op-card-desc">Tests stream resolution and manifest generation for a specific IMDb ID or provider content.</p>
     <div class="op-card-inputs">
@@ -1133,7 +1145,7 @@
       </div>
     </div>
     <div class="op-card-actions">
-      <button id="run-smoke-test" class="light-button">Test manifest stream ▶</button>
+      <button type="button" id="run-smoke-test" class="light-button">Test manifest stream ▶</button>
     </div>
     <div class="op-console">
       <div class="op-console-header"><span>smoke-test · stream</span><span class="code-dot">● ● ●</span></div>
@@ -1147,7 +1159,10 @@
         <span class="op-badge">AUTH</span>
         <h3>Provider validation</h3>
       </div>
-      <span class="op-status-dot"></span>
+      <div class="op-card-status">
+        <span id="provider-state-pill" class="op-state-pill" data-state="idle">Idle</span>
+        <span class="op-status-dot"></span>
+      </div>
     </div>
     <p class="op-card-desc">Tests single API keys directly against provider authentication endpoints without saving.</p>
     <div class="op-card-inputs">
@@ -1161,7 +1176,7 @@
       </div>
     </div>
     <div class="op-card-actions">
-      <button id="validate-provider" class="light-button">Validate key 🛡️</button>
+      <button type="button" id="validate-provider" class="light-button">Validate key 🛡️</button>
     </div>
     <div class="op-console">
       <div class="op-console-header"><span>provider · auth</span><span class="code-dot">● ● ●</span></div>
@@ -1175,7 +1190,10 @@
         <span class="op-badge">BYPASS</span>
         <h3>Byparr connection check</h3>
       </div>
-      <span class="op-status-dot"></span>
+      <div class="op-card-status">
+        <span id="flaresolverr-state-pill" class="op-state-pill" data-state="idle">Idle</span>
+        <span class="op-status-dot"></span>
+      </div>
     </div>
     <p class="op-card-desc">Checks Byparr through its FlareSolverr-compatible API. Individual indexers can still reject requests.</p>
     <div class="op-card-actions">
@@ -1193,7 +1211,10 @@
         <span class="op-badge">LATENCY</span>
         <h3>Speed &amp; latency benchmark</h3>
       </div>
-      <span class="op-status-dot"></span>
+      <div class="op-card-status">
+        <span id="benchmark-state-pill" class="op-state-pill" data-state="idle">Idle</span>
+        <span class="op-status-dot"></span>
+      </div>
     </div>
     <p class="op-card-desc">Measures internal stack and provider network round-trip response times.</p>
     <div class="op-card-actions">
@@ -1211,11 +1232,14 @@
         <span class="op-badge">HARDWARE</span>
         <h3>Profile recommendation</h3>
       </div>
-      <span class="op-status-dot"></span>
+      <div class="op-card-status">
+        <span id="profile-state-pill" class="op-state-pill" data-state="idle">Idle</span>
+        <span class="op-status-dot"></span>
+      </div>
     </div>
     <p class="op-card-desc">Checks available host CPU &amp; RAM to recommend the best profile (core vs all).</p>
     <div class="op-card-actions">
-      <button id="recommend-profile" class="light-button">Check host resources 💻</button>
+      <button type="button" id="recommend-profile" class="light-button">Check host resources 💻</button>
     </div>
     <div class="op-console">
       <div class="op-console-header"><span>profile · recommendation</span><span class="code-dot">● ● ●</span></div>
@@ -1231,11 +1255,14 @@
         <span class="op-badge">SAFETY</span>
         <h3>Updates &amp; Safety Net</h3>
       </div>
-      <span class="op-status-dot"></span>
+      <div class="op-card-status">
+        <span id="update-state-pill" class="op-state-pill" data-state="idle">Idle</span>
+        <span class="op-status-dot"></span>
+      </div>
     </div>
     <p class="op-card-desc">Inspects upgrade requirements, creates pre-flight backups, and manages rollback recovery.</p>
     <div class="op-card-actions">
-      <button id="show-update-plan" class="light-button">Show safe update plan 🔄</button>
+      <button type="button" id="show-update-plan" class="light-button">Show safe update plan 🔄</button>
     </div>
     <div class="op-console">
       <div class="op-console-header"><span>update · safety-plan</span><span class="code-dot">● ● ●</span></div>

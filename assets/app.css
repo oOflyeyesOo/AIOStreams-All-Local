@@ -2159,9 +2159,16 @@ input[data-saved="true"]::placeholder {
 }
 
 /* Operations Grid & Modern Diagnostic Cards */
+.operations-header-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
 .operations-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
   gap: 16px;
   margin-top: 18px;
 }
@@ -2176,8 +2183,21 @@ input[data-saved="true"]::placeholder {
   justify-content: space-between;
   gap: 12px;
   box-shadow: var(--shadow-sm);
-  transition: all 0.15s ease;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
   min-width: 0;
+}
+
+.op-card[data-op-state="running"] {
+  border-color: rgba(245, 158, 11, 0.4);
+}
+.op-card[data-op-state="ok"] {
+  border-color: rgba(16, 185, 129, 0.32);
+}
+.op-card[data-op-state="warn"] {
+  border-color: rgba(245, 158, 11, 0.36);
+}
+.op-card[data-op-state="error"] {
+  border-color: rgba(244, 63, 94, 0.42);
 }
 
 .op-card:hover {
@@ -2203,12 +2223,60 @@ details.op-card summary.op-card-header::-webkit-details-marker {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 10px;
 }
 
 .op-card-title-group {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.op-card-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.op-state-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(148, 163, 184, 0.1);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.op-state-pill[data-state="running"] {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+}
+
+.op-state-pill[data-state="ok"] {
+  border-color: rgba(16, 185, 129, 0.4);
+  background: rgba(16, 185, 129, 0.14);
+  color: #34d399;
+}
+
+.op-state-pill[data-state="warn"] {
+  border-color: rgba(245, 158, 11, 0.4);
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+}
+
+.op-state-pill[data-state="error"] {
+  border-color: rgba(244, 63, 94, 0.45);
+  background: rgba(244, 63, 94, 0.15);
+  color: #fda4af;
 }
 
 .op-card-title-group h3 {
@@ -2272,22 +2340,32 @@ details.op-card summary.op-card-header::-webkit-details-marker {
   display: flex;
   gap: 8px;
   align-items: center;
+  flex-wrap: wrap;
   margin-top: 2px;
+}
+
+.op-card-actions a.light-button {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .op-actions-split {
   display: flex;
   gap: 8px;
   align-items: center;
+  flex-wrap: wrap;
 }
 
 .op-actions-split select {
-  flex: 1;
+  flex: 1 1 160px;
   padding: 8px 10px;
   font-size: 13px;
 }
 
-.op-actions-split button {
+.op-actions-split button,
+.op-actions-split a.light-button {
   white-space: nowrap;
 }
 
@@ -2350,7 +2428,7 @@ details.op-card summary.op-card-header::-webkit-details-marker {
 /* Telemetry KPI Cards & Table */
 .telemetry-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
   gap: 14px;
   margin-top: 20px;
 }
@@ -2362,7 +2440,68 @@ details.op-card summary.op-card-header::-webkit-details-marker {
   padding: 16px;
   display: flex;
   flex-direction: column;
+  gap: 4px;
   box-shadow: var(--shadow-sm);
+  min-width: 0;
+}
+
+.telemetry-card[data-zilean-state="paused"] {
+  border-color: rgba(245, 158, 11, 0.3);
+}
+
+.telemetry-card[data-zilean-state="off"] {
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+.telemetry-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.telemetry-status-pill,
+.telemetry-updated-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(148, 163, 184, 0.1);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.telemetry-status-pill[data-state="active"],
+.telemetry-updated-badge[data-state="ok"] {
+  border-color: rgba(16, 185, 129, 0.4);
+  background: rgba(16, 185, 129, 0.14);
+  color: #34d399;
+}
+
+.telemetry-status-pill[data-state="paused"],
+.telemetry-updated-badge[data-state="loading"] {
+  border-color: rgba(245, 158, 11, 0.42);
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+}
+
+.telemetry-updated-badge[data-state="error"] {
+  border-color: rgba(244, 63, 94, 0.45);
+  background: rgba(244, 63, 94, 0.15);
+  color: #fda4af;
+}
+
+.telemetry-schedule-hint {
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 11.5px !important;
+  color: #94a3b8;
+  overflow-wrap: anywhere;
 }
 
 .telemetry-card .stat-label {
@@ -2387,22 +2526,32 @@ details.op-card summary.op-card-header::-webkit-details-marker {
 }
 
 .telemetry-card .stat-bar {
-  height: 5px;
+  height: 6px;
   background: rgba(255, 255, 255, 0.08);
-  border-radius: 3px;
+  border-radius: 9999px;
   overflow: hidden;
-  margin-top: 10px;
+  margin-top: 8px;
 }
 
 .telemetry-card .stat-fill {
   height: 100%;
-  background: linear-gradient(90deg, #10b981, #38bdf8);
-  transition: width 0.4s ease;
+  background: linear-gradient(90deg, #10b981, #34d399);
+  transition: width 0.4s ease, background 0.25s ease;
+}
+
+.telemetry-card .stat-fill[data-level="warn"],
+.telemetry-mini-fill[data-level="warn"] {
+  background: linear-gradient(90deg, #d97706, #fbbf24);
+}
+
+.telemetry-card .stat-fill[data-level="high"],
+.telemetry-mini-fill[data-level="high"] {
+  background: linear-gradient(90deg, #e11d48, #f87171);
 }
 
 .telemetry-controls {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   align-items: center;
   flex-wrap: wrap;
 }
@@ -2421,6 +2570,7 @@ details.op-card summary.op-card-header::-webkit-details-marker {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   max-width: 100%;
+  margin-top: 12px;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: var(--radius-md);
   background: #090d12;
@@ -2432,6 +2582,7 @@ details.op-card summary.op-card-header::-webkit-details-marker {
   border-collapse: collapse;
   font-size: 13.5px;
   text-align: left;
+  font-variant-numeric: tabular-nums;
 }
 
 .telemetry-table th {
@@ -2447,20 +2598,65 @@ details.op-card summary.op-card-header::-webkit-details-marker {
   padding: 10px 14px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.04);
   color: var(--text-sub);
+  vertical-align: middle;
 }
 
 .telemetry-table tr:hover td {
   background: rgba(255, 255, 255, 0.02);
 }
 
+.telemetry-empty-cell {
+  text-align: center;
+  padding: 18px !important;
+  color: var(--text-muted) !important;
+}
+
+.telemetry-mini-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 64px;
+}
+
+.telemetry-mini-bar {
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.telemetry-mini-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #10b981, #34d399);
+  transition: width 0.35s ease;
+}
+
+.badge-healthy,
+.badge-warn,
+.badge-danger {
+  padding: 2px 8px;
+  border-radius: 12px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .badge-healthy {
   background: rgba(16, 185, 129, 0.12);
   color: #34d399;
   border: 1px solid rgba(16, 185, 129, 0.25);
-  padding: 2px 8px;
-  border-radius: 12px;
-  font-size: 12px;
-  font-weight: 600;
+}
+
+.badge-warn {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+.badge-danger {
+  background: rgba(244, 63, 94, 0.14);
+  color: #fda4af;
+  border: 1px solid rgba(244, 63, 94, 0.32);
 }
 
 .text-green { color: #34d399 !important; }
@@ -3067,6 +3263,11 @@ footer {
   user-select: none;
 }
 
+.fleet-summary-hint {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
 .fleet-controls {
   margin-top: 14px;
   display: flex;
@@ -3074,6 +3275,67 @@ footer {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
+}
+
+.fleet-controls-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.fleet-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.fleet-actions .subtle-link {
+  margin: 0;
+}
+
+.fleet-schedule-label {
+  font-size: 13.5px;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fleet-schedule-label .subtle-select {
+  font-size: 13px;
+  padding: 4px 8px;
+}
+
+.fleet-prune-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--accent-gold);
+  font-size: 13px;
+  padding: 0;
+}
+
+@media (max-width: 650px) {
+  .telemetry-controls,
+  .operations-header-actions {
+    width: 100%;
+  }
+  .telemetry-controls > .light-button,
+  .operations-header-actions > .light-button {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+  .op-card-actions > .light-button,
+  .op-actions-split > .light-button {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+  .fleet-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
 }
 
 .player-action-btn {
