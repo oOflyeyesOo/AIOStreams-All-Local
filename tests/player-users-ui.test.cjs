@@ -1,9 +1,15 @@
 const test=require('node:test');const assert=require('node:assert/strict');const fs=require('fs');const vm=require('vm');
-function harness(reply){
- class Node{constructor(){this.children=[];this.handlers={};this.value='';this.open=false;this.disabled=false;this.textContent='';}append(...items){this.children.push(...items)}replaceChildren(...items){this.children=items;this.textContent=''}setAttribute(){}focus(){}querySelectorAll(){return this.children.flatMap(c=>typeof c==='object'?[c,...c.querySelectorAll()]:[])}addEventListener(k,h){this.handlers[k]=h}}
- const nodes=new Map(['player-users','player-users-list','player-users-status','player-users-form','player-user-name','player-users-refresh','open-player-users'].map(id=>[id,new Node()]));
+function harness(reply, opts={}){
+ class Node{constructor(){this.children=[];this.handlers={};this.value='';this.open=false;this.disabled=false;this.hidden=false;this.textContent='';this.dataset={};this.attributes={};}append(...items){this.children.push(...items)}replaceChildren(...items){this.children=items;this.textContent=''}setAttribute(k,v){this.attributes[k]=v}focus(){}querySelectorAll(){return this.children.flatMap(c=>typeof c==='object'?[c,...c.querySelectorAll()]:[])}addEventListener(k,h){this.handlers[k]=h}}
+ const ids=['player-users','player-users-list','player-users-status','player-users-form','player-user-name','player-users-refresh','open-player-users'];
+ if(opts.withExtras){ids.push('player-users-count-badge','player-users-toolbar','player-users-search','player-users-search-clear','player-users-filter-count','player-users-copy-owner-uuid');}
+ const nodes=new Map(ids.map(id=>[id,new Node()]));
  nodes.get('player-users').children=[nodes.get('player-users-form'),nodes.get('player-users-list'),nodes.get('player-users-status'),nodes.get('player-users-refresh')];
- const calls=[],copied=[];const ctx={document:{getElementById:id=>nodes.get(id),createElement:()=>new Node()},URL,window:{confirm:()=>true},api:async(...args)=>{calls.push(args);return reply(...args)},copyToClipboard:(v)=>copied.push(v)};
+ const calls=[],copied=[];
+ const copyFn=opts.copyFn||((v)=>{copied.push(v);return true;});
+ const win={confirm:()=>true};
+ if(opts.copyPlayerCred)win.copyPlayerCred=opts.copyPlayerCred;
+ const ctx={document:{getElementById:id=>nodes.get(id),createElement:()=>new Node()},URL,window:win,api:async(...args)=>{calls.push(args);return reply(...args)},copyToClipboard:copyFn};
  vm.runInNewContext(fs.readFileSync('assets/player-users.js','utf8'),ctx);
  return{nodes,calls,copied,async load(){nodes.get('player-users').open=true;await nodes.get('player-users').handlers.toggle()},async submit(name){nodes.get('player-user-name').value=name;return nodes.get('player-users-form').handlers.submit({preventDefault(){}})}};
 }
@@ -38,4 +44,118 @@ test('shared owner history requires explicit confirmation and uses the revision-
  const share=details.children.find(x=>x.textContent==='Share owner history');
  await share.handlers.click();
  assert.deepEqual(JSON.parse(h.calls[1][1].body),{action:'set_history',id:'guest',history:'shared',expectedRevision:'rev1'});
+});
+
+test('summary badge, empty state, PIN/history badges, and unsafe serverUrl filtering work cleanly',async()=>{
+ const h=harness(async()=>({...response,maxUsers:20,users:[]}),{withExtras:true});
+ await h.load();
+ const badge=h.nodes.get('player-users-count-badge');
+ assert.equal(badge.textContent,'0 / 20 profiles');
+ assert.equal(badge.dataset.state,'empty');
+ assert.equal(h.nodes.get('player-users-toolbar').hidden,true);
+ assert.equal(h.nodes.get('player-users-list').children[0].className,'player-users-empty');
+
+ const populated=harness(async()=>({
+  ...response,
+  maxUsers:20,
+  users:[
+   {id:'guest-111',name:'Alex',isolated:true,hasPin:true,history:'own',inviteUrl:'https://watch.example/jellyfin/p/abc/web/',serverUrl:'https://watch.example/jellyfin/p/abc'},
+   {id:'guest-222',name:'Sam',isolated:true,hasPin:false,history:'shared',inviteUrl:'https://watch.example/jellyfin/p/def/web/',serverUrl:'javascript:alert(1)'}
+  ]
+ }),{withExtras:true});
+ await populated.load();
+ assert.equal(populated.nodes.get('player-users-count-badge').textContent,'2 / 20 profiles');
+ assert.equal(populated.nodes.get('player-users-count-badge').dataset.state,'ready');
+ assert.equal(populated.nodes.get('player-users-toolbar').hidden,false);
+
+ const firstRow=populated.nodes.get('player-users-list').children[0];
+ const firstMeta=firstRow.children.find(x=>x.className==='player-user-meta');
+ assert.ok(firstMeta.children.some(x=>x.textContent==='PIN configured'));
+ assert.ok(firstMeta.children.some(x=>x.textContent==='Separate history'));
+ assert.ok(firstMeta.children.some(x=>x.textContent==='guest-111'));
+ const firstActions=firstRow.children.find(x=>x.className==='player-user-actions');
+ assert.ok(firstActions.children.some(x=>x.textContent==='Copy server URL'));
+ assert.ok(firstActions.children.some(x=>x.textContent==='Copy profile ID'));
+ assert.ok(firstActions.children.some(x=>x.textContent==='Open Web Player ↗'));
+
+ const secondRow=populated.nodes.get('player-users-list').children[1];
+ const secondMeta=secondRow.children.find(x=>x.className==='player-user-meta');
+ assert.ok(secondMeta.children.some(x=>x.textContent==='No PIN set'));
+ assert.ok(secondMeta.children.some(x=>x.textContent==='Shared owner history'));
+ const secondActions=secondRow.children.find(x=>x.className==='player-user-actions');
+ assert.equal(secondActions.children.some(x=>x.textContent==='Copy server URL'),false);
+});
+
+test('inline copy feedback triggers only when clipboard copy succeeds',async()=>{
+ const h=harness(async()=>({
+  ...response,
+  users:[{id:'guest-111',name:'Alex',isolated:true,hasPin:true,history:'own',inviteUrl:'https://watch.example/jellyfin/p/abc/web/',serverUrl:'https://watch.example/jellyfin/p/abc'}]
+ }),{withExtras:true});
+ await h.load();
+ const row=h.nodes.get('player-users-list').children[0];
+ const feedback=row.children.find(x=>x.className==='player-user-copy-feedback');
+ const actions=row.children.find(x=>x.className==='player-user-actions');
+ const copyId=actions.children.find(x=>x.textContent==='Copy profile ID');
+ await copyId.handlers.click({currentTarget:copyId});
+ assert.deepEqual(h.copied,['guest-111']);
+ assert.equal(feedback.textContent,'Profile ID copied ✓');
+ assert.equal(copyId.dataset.copied,'true');
+
+ const failing=harness(async()=>({
+  ...response,
+  users:[{id:'guest-111',name:'Alex',isolated:true,hasPin:true,history:'own',inviteUrl:'https://watch.example/jellyfin/p/abc/web/'}]
+ }),{withExtras:true,copyFn:()=>false});
+ await failing.load();
+ const failRow=failing.nodes.get('player-users-list').children[0];
+ const failFeedback=failRow.children.find(x=>x.className==='player-user-copy-feedback');
+ const failBtn=failRow.children.find(x=>x.className==='player-user-actions').children.find(x=>x.textContent==='Copy profile ID');
+ await failBtn.handlers.click({currentTarget:failBtn});
+ assert.equal(failFeedback.textContent,'');
+ assert.equal(failBtn.dataset.copied,undefined);
+});
+
+test('search filter narrows profiles, renders clearable empty match state, and owner UUID button delegates safely',async()=>{
+ const ownerCopies=[];
+ const h=harness(async()=>({
+  ...response,
+  users:[
+   {id:'guest-111',name:'Alex',isolated:true,hasPin:true,history:'own',inviteUrl:'https://watch.example/jellyfin/p/abc/web/'},
+   {id:'guest-222',name:'Sam',isolated:true,hasPin:false,history:'shared',inviteUrl:'https://watch.example/jellyfin/p/def/web/'}
+  ]
+ }),{withExtras:true,copyPlayerCred:(which,btn)=>{ownerCopies.push({which,btn});return true;}});
+ await h.load();
+ const search=h.nodes.get('player-users-search');
+ search.value='sam';
+ search.handlers.input();
+ assert.equal(h.nodes.get('player-users-list').children.length,1);
+ assert.equal(h.nodes.get('player-users-list').children[0].children[0].textContent,'Sam');
+ assert.equal(h.nodes.get('player-users-filter-count').textContent,'Showing 1 of 2');
+ assert.equal(h.nodes.get('player-users-search-clear').hidden,false);
+
+ search.value='nobody-here';
+ search.handlers.input();
+ const noMatch=h.nodes.get('player-users-list').children[0];
+ assert.equal(noMatch.className,'player-users-empty player-users-empty--filtered');
+ const resetBtn=noMatch.children.find(x=>x.textContent==='Clear filter');
+ resetBtn.handlers.click();
+ assert.equal(search.value,'');
+ assert.equal(h.nodes.get('player-users-list').children.length,2);
+
+ const ownerBtn=h.nodes.get('player-users-copy-owner-uuid');
+ ownerBtn.handlers.click({currentTarget:ownerBtn});
+ assert.equal(ownerCopies.length,1);
+ assert.equal(ownerCopies[0].which,'user');
+});
+
+test('index.html keeps single outer details tag for player-users and renders pairing callout',()=>{
+ const html=fs.readFileSync('index.html','utf8');
+ const start=html.indexOf('<details id="player-users"');
+ const firstClose=html.indexOf('</details>',start);
+ assert.ok(start!==-1 && firstClose!==-1);
+ const block=html.slice(start,firstClose+10);
+ assert.match(block,/player-users-count-badge/);
+ assert.match(block,/player-users-pairing-callout/);
+ assert.match(block,/UUID or alias/);
+ assert.match(block,/manifest\.json/);
+ assert.equal(block.includes('<details',1),false,'#player-users must not nest <details> in index.html');
 });
