@@ -1271,7 +1271,15 @@ async function startLumiereRebuild(button, badge) {
     return false;
   }
   lumiereRebuildPending = true;
-  if (button) { button.disabled = true; button.textContent = 'Requesting rebuild…'; }
+  if (button) {
+    button.disabled = true;
+    button.setAttribute?.('aria-busy', 'true');
+    button.textContent = 'Requesting rebuild…';
+  }
+  if (badge) {
+    badge.textContent = 'Requesting rebuild…';
+    if (badge.dataset) badge.dataset.state = 'busy';
+  }
   try {
     let baseline = null;
     try { baseline = await api('/api/lumiere/stats'); } catch (_) {}
@@ -1280,12 +1288,19 @@ async function startLumiereRebuild(button, badge) {
     showToast('LumiereDB rebuild request accepted. Waiting for completion evidence…');
     return await pollLumiereRebuildProgress(button, badge, baseline);
   } catch (error) {
-    if (badge) badge.textContent = 'Rebuild request failed';
+    if (badge) {
+      badge.textContent = 'Rebuild request failed';
+      if (badge.dataset) badge.dataset.state = 'error';
+    }
     showToast('Failed to request rebuild: ' + error.message);
     return false;
   } finally {
     lumiereRebuildPending = false;
-    if (button) { button.disabled = false; button.textContent = 'Rebuild index ↻'; }
+    if (button) {
+      button.disabled = false;
+      button.removeAttribute?.('aria-busy');
+      button.textContent = 'Rebuild index ↻';
+    }
   }
 }
 
@@ -1294,6 +1309,10 @@ function pollLumiereRebuildProgress(button, badge, baseline = null) {
   let observedActivity = false;
   const baselineGeneration = baseline?.success && baseline.online === true && typeof baseline.generationId === 'string' ? baseline.generationId : null;
   if (button) button.textContent = 'Waiting for rebuild…';
+  if (badge) {
+    badge.textContent = 'Waiting for rebuild…';
+    if (badge.dataset) badge.dataset.state = 'busy';
+  }
   return new Promise(resolve => {
     const poll = async () => {
       attempts++;
@@ -1301,7 +1320,10 @@ function pollLumiereRebuildProgress(button, badge, baseline = null) {
         const stats = await api('/api/lumiere/stats');
         if (stats?.success && stats.online === true) {
           if (['error', 'failed'].includes(stats.phase)) {
-            if (badge) badge.textContent = 'Index reports a failure; check logs';
+            if (badge) {
+              badge.textContent = 'Index reports a failure; check logs';
+              if (badge.dataset) badge.dataset.state = 'error';
+            }
             showToast('LumiereDB reports a failure. Rebuild completion was not verified.');
             resolve(false);
             return;
@@ -1310,21 +1332,34 @@ function pollLumiereRebuildProgress(button, badge, baseline = null) {
           if (active) observedActivity = true;
           const changedGeneration = baselineGeneration && typeof stats.generationId === 'string' && stats.generationId && stats.generationId !== baselineGeneration;
           if (stats.phase === 'idle' && stats.ready === true && (changedGeneration || observedActivity)) {
-            if (badge) badge.textContent = 'Ready · rebuild completion observed';
+            if (badge) {
+              badge.textContent = 'Ready · rebuild completion observed';
+              if (badge.dataset) badge.dataset.state = 'ok';
+            }
             showToast('LumiereDB returned to ready after an observed index update.');
             resolve(true);
             return;
           }
-          if (badge) badge.textContent = active ? `Reported phase: ${stats.phase}` : 'Waiting for rebuild completion evidence…';
+          if (badge) {
+            badge.textContent = active ? `Reported phase: ${stats.phase}` : 'Waiting for rebuild completion evidence…';
+            if (badge.dataset) badge.dataset.state = 'busy';
+          }
           if (button) button.textContent = active ? `Index: ${stats.phase}…` : 'Waiting for rebuild…';
         } else if (badge) {
           badge.textContent = 'Index unavailable · rebuild not verified';
+          if (badge.dataset) badge.dataset.state = 'warn';
         }
       } catch (_) {
-        if (badge) badge.textContent = 'Status unavailable · rebuild not verified';
+        if (badge) {
+          badge.textContent = 'Status unavailable · rebuild not verified';
+          if (badge.dataset) badge.dataset.state = 'warn';
+        }
       }
       if (attempts >= 60) {
-        if (badge) badge.textContent = 'Rebuild completion not verified; check logs';
+        if (badge) {
+          badge.textContent = 'Rebuild completion not verified; check logs';
+          if (badge.dataset) badge.dataset.state = 'warn';
+        }
         showToast('Could not verify rebuild completion. It may still be running; check service logs before retrying.');
         resolve(false);
         return;
@@ -4003,8 +4038,21 @@ async function runPlaybackTest() {
 
 function renderBackupArchives(telemetry) {
   const listEl = document.getElementById('backup-archives-list');
+  const countPill = document.getElementById('backup-archives-count');
   if (!listEl) return;
   const archives = Array.isArray(telemetry?.archives) ? telemetry.archives : [];
+  if (countPill) {
+    if (!archives.length) {
+      countPill.textContent = '0 archives';
+      if (countPill.dataset) countPill.dataset.state = 'warn';
+    } else {
+      const totalMb = Number.isFinite(Number(telemetry?.total_size_mb))
+        ? Number(telemetry.total_size_mb)
+        : archives.reduce((sum, arch) => sum + (Number(arch?.size_mb) || 0), 0);
+      countPill.textContent = `${archives.length} archive${archives.length === 1 ? '' : 's'} · ${totalMb.toFixed(2)} MB`;
+      if (countPill.dataset) countPill.dataset.state = 'ok';
+    }
+  }
   if (!archives.length) {
     listEl.innerHTML = '<div style="font-size:12.5px;color:var(--text-muted);padding:6px 2px;">No backup archives found in backups/.</div>';
     return;
@@ -4026,7 +4074,7 @@ function renderBackupArchives(telemetry) {
         <span class="backup-archive-sub"><span>${dateStr}</span><span>•</span><span>${escapeHtml(sizeLabel)}</span>${pgBadge}</span>
       </div>
       <div class="backup-archive-actions">
-        <button type="button" class="mini-action-btn btn-restore-backup" data-archive="${safeName}" aria-label="Restore backup ${safeName}">Restore ↺</button>
+        <button type="button" class="mini-action-btn btn-danger-outline btn-restore-backup" data-archive="${safeName}" aria-label="Restore backup ${safeName}">Restore ↺</button>
       </div>
     </div>`;
   }).join('');
@@ -4053,10 +4101,15 @@ async function restoreBackupArchive(filename, button) {
   const restoreBtns = Array.from(document.querySelectorAll?.('.btn-restore-backup') || []);
   const targets = restoreBtns.length ? restoreBtns : (button ? [button] : []);
   const origText = button ? button.textContent : '';
+  const actionPill = document.getElementById('backup-action-status');
   targets.forEach(btn => { if (btn) btn.disabled = true; });
   if (button) {
     button.setAttribute?.('aria-busy', 'true');
     button.textContent = 'Restoring…';
+  }
+  if (actionPill) {
+    actionPill.textContent = 'Restoring…';
+    if (actionPill.dataset) actionPill.dataset.state = 'busy';
   }
   try {
     const res = await api('/api/backups/restore', {
@@ -4069,11 +4122,19 @@ async function restoreBackupArchive(filename, button) {
     }
     const out = document.getElementById('maintenance-output');
     if (out) out.textContent = res?.message || `Restored ${filename}.`;
+    if (actionPill) {
+      actionPill.textContent = 'Restored';
+      if (actionPill.dataset) actionPill.dataset.state = 'ok';
+    }
     notify(res?.message || `Backup ${filename} restored.`);
     return true;
   } catch (error) {
     const out = document.getElementById('maintenance-output');
     if (out) out.textContent = `Restore failed: ${error.message}`;
+    if (actionPill) {
+      actionPill.textContent = 'Restore failed';
+      if (actionPill.dataset) actionPill.dataset.state = 'error';
+    }
     notify(`Restore failed: ${error.message}`, true);
     return false;
   } finally {
@@ -4089,10 +4150,15 @@ async function pruneBackups(keepLast, button) {
   const parsed = Number.parseInt(keepLast, 10);
   const keep = Number.isFinite(parsed) ? Math.min(100, Math.max(1, parsed)) : 5;
   const origText = button ? button.textContent : '';
+  const actionPill = document.getElementById('backup-action-status');
   if (button) {
     button.disabled = true;
     button.setAttribute?.('aria-busy', 'true');
     button.textContent = 'Pruning…';
+  }
+  if (actionPill) {
+    actionPill.textContent = 'Pruning…';
+    if (actionPill.dataset) actionPill.dataset.state = 'busy';
   }
   try {
     const res = await api('/api/backups/prune', {
@@ -4104,7 +4170,12 @@ async function pruneBackups(keepLast, button) {
       throw new Error(res.error || 'Prune failed');
     }
     const prunedCount = res?.pruned ? res.pruned.length : 0;
-    notify(`Backup retention: kept ${res?.retained?.length || 0} (limit ${keep}), deleted ${prunedCount} old archive(s).`);
+    const retainedCount = res?.retained ? res.retained.length : 0;
+    if (actionPill) {
+      actionPill.textContent = `Kept ${retainedCount} · pruned ${prunedCount}`;
+      if (actionPill.dataset) actionPill.dataset.state = 'ok';
+    }
+    notify(`Backup retention: kept ${retainedCount} (limit ${keep}), deleted ${prunedCount} old archive(s).`);
     await refreshBackupsList();
     if (typeof refreshHealthTelemetry === 'function') {
       refreshHealthTelemetry().catch(() => {});
@@ -4113,6 +4184,10 @@ async function pruneBackups(keepLast, button) {
   } catch (e) {
     const out = document.getElementById('maintenance-output');
     if (out) out.textContent = `Prune failed: ${e.message}`;
+    if (actionPill) {
+      actionPill.textContent = 'Prune failed';
+      if (actionPill.dataset) actionPill.dataset.state = 'error';
+    }
     notify(`Prune failed: ${e.message}`, true);
     return null;
   } finally {
@@ -4125,61 +4200,158 @@ async function pruneBackups(keepLast, button) {
 }
 
 async function refreshMaintenance() {
-  const state = await api('/api/maintenance');
-  document.getElementById('readiness-output').textContent = [
-    `Provider keys: ${state.readiness.providerConfigured ? 'configured' : 'missing'}`,
-    `Metadata key: ${state.readiness.metadataConfigured ? 'configured' : 'missing'}`,
-    'Authorization: run a provider check to test access',
-    'Playback: not verified by configuration alone',
-    state.security.defaultPassword ? 'Portal password: replace the default before remote access' : 'Portal password: configured'
-  ].join('\n');
-  const backup = state.backup;
-  document.getElementById('maintenance-output').textContent = [
-    `Release: ${state.release.release || 'not pinned'} (${state.release.status})`,
-    `Backup: ${backup.status}`,
-    backup.createdAt ? `Created: ${new Date(backup.createdAt).toLocaleString()}` : 'Make a backup before an upgrade.',
-    `PostgreSQL included: ${backup.postgresIncluded ? 'yes' : 'not confirmed'}`
-  ].join('\n');
-  if (typeof refreshBackupsList === 'function') {
-    try { await refreshBackupsList(); } catch (_) {}
+  const refreshBtn = document.getElementById('refresh-maintenance');
+  const maintPill = document.getElementById('maintenance-status-pill');
+  const readinessPill = document.getElementById('readiness-status-pill');
+  const releasePill = document.getElementById('maintenance-release-pill');
+  const releaseSummary = document.getElementById('maintenance-release-summary');
+  const origText = refreshBtn ? refreshBtn.textContent : '';
+  if (refreshBtn) {
+    refreshBtn.disabled = true;
+    refreshBtn.setAttribute?.('aria-busy', 'true');
+    refreshBtn.textContent = 'Refreshing…';
+  }
+  if (maintPill) {
+    maintPill.textContent = 'Refreshing…';
+    if (maintPill.dataset) maintPill.dataset.state = 'busy';
+  }
+  try {
+    const state = await api('/api/maintenance');
+    const readinessOut = document.getElementById('readiness-output');
+    if (readinessOut) {
+      readinessOut.textContent = [
+        `Provider keys: ${state.readiness.providerConfigured ? 'configured' : 'missing'}`,
+        `Metadata key: ${state.readiness.metadataConfigured ? 'configured' : 'missing'}`,
+        'Authorization: run a provider check to test access',
+        'Playback: not verified by configuration alone',
+        state.security.defaultPassword ? 'Portal password: replace the default before remote access' : 'Portal password: configured'
+      ].join('\n');
+    }
+    const readinessReady = Boolean(state.readiness?.providerConfigured && state.readiness?.metadataConfigured && !state.security?.defaultPassword);
+    if (readinessPill) {
+      readinessPill.textContent = readinessReady ? 'Ready' : 'Needs attention';
+      if (readinessPill.dataset) readinessPill.dataset.state = readinessReady ? 'ok' : 'warn';
+    }
+    const backup = state.backup || {};
+    const maintOut = document.getElementById('maintenance-output');
+    if (maintOut) {
+      maintOut.textContent = [
+        `Release: ${state.release.release || 'not pinned'} (${state.release.status})`,
+        `Backup: ${backup.status}`,
+        backup.createdAt ? `Created: ${new Date(backup.createdAt).toLocaleString()}` : 'Make a backup before an upgrade.',
+        `PostgreSQL included: ${backup.postgresIncluded ? 'yes' : 'not confirmed'}`
+      ].join('\n');
+    }
+    if (releasePill) {
+      releasePill.textContent = state.release?.pinned ? 'Pinned' : 'Unpinned';
+      if (releasePill.dataset) releasePill.dataset.state = state.release?.pinned ? 'ok' : 'warn';
+    }
+    if (releaseSummary) {
+      const countText = Number.isFinite(Number(state.release?.imageCount)) ? ` · ${state.release.imageCount} images` : '';
+      releaseSummary.textContent = `Release: ${state.release?.release || 'not pinned'} (${state.release?.status || 'Unknown'})${countText}`;
+    }
+    if (maintPill) {
+      maintPill.textContent = readinessReady ? 'Ready' : 'Attention needed';
+      if (maintPill.dataset) maintPill.dataset.state = readinessReady ? 'ok' : 'warn';
+    }
+    if (typeof refreshBackupsList === 'function') {
+      try { await refreshBackupsList(); } catch (_) {}
+    }
+  } catch (err) {
+    if (maintPill) {
+      maintPill.textContent = 'Refresh failed';
+      if (maintPill.dataset) maintPill.dataset.state = 'error';
+    }
+    if (readinessPill) {
+      readinessPill.textContent = 'Check failed';
+      if (readinessPill.dataset) readinessPill.dataset.state = 'error';
+    }
+    throw err;
+  } finally {
+    if (refreshBtn) {
+      refreshBtn.disabled = false;
+      refreshBtn.removeAttribute?.('aria-busy');
+      refreshBtn.textContent = origText;
+    }
   }
 }
 
 async function runOperations() {
-  document.getElementById('refresh-maintenance')?.addEventListener('click', () => refreshMaintenance().catch(error=>notify(error.message, true)));
-  document.getElementById('btn-refresh-backups')?.addEventListener('click', async event => {
-    const btn = event?.currentTarget || document.getElementById('btn-refresh-backups');
-    const orig = btn ? btn.textContent : '';
-    if (btn) {
+  const setPill = (id, text, state) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = text;
+    if (el.dataset) el.dataset.state = state;
+  };
+  const setBusy = (btn, busy, busyLabel) => {
+    if (!btn) return;
+    if (busy) {
+      if (btn._origText === undefined) btn._origText = btn.textContent;
       btn.disabled = true;
       btn.setAttribute?.('aria-busy', 'true');
-      btn.textContent = 'Refreshing…';
+      if (busyLabel) btn.textContent = busyLabel;
+    } else {
+      btn.disabled = false;
+      btn.removeAttribute?.('aria-busy');
+      if (btn._origText !== undefined) {
+        btn.textContent = btn._origText;
+        delete btn._origText;
+      }
     }
+  };
+  const output = id => document.getElementById(id);
+
+  document.getElementById('refresh-maintenance')?.addEventListener('click', () => refreshMaintenance().catch(error => notify(error.message, true)));
+  document.getElementById('btn-refresh-backups')?.addEventListener('click', async event => {
+    const btn = event?.currentTarget || document.getElementById('btn-refresh-backups');
+    setBusy(btn, true, 'Refreshing…');
+    setPill('backup-action-status', 'Refreshing…', 'busy');
     try {
       if (typeof refreshBackupsList === 'function') await refreshBackupsList();
+      setPill('backup-action-status', 'Archives refreshed', 'ok');
     } catch (error) {
       const out = document.getElementById('maintenance-output');
       if (out) out.textContent = `Could not load backup archives: ${error.message}`;
+      setPill('backup-action-status', 'Refresh failed', 'error');
       notify(`Could not load backup archives: ${error.message}`, true);
     } finally {
-      if (btn) {
-        btn.disabled = false;
-        btn.removeAttribute?.('aria-busy');
-        btn.textContent = orig;
-      }
+      setBusy(btn, false);
     }
   });
   document.getElementById('btn-maintenance-prune-backups')?.addEventListener('click', event => {
     const keepVal = document.getElementById('backup-keep-last')?.value || 5;
     if (typeof pruneBackups === 'function') pruneBackups(keepVal, event.currentTarget);
   });
+  document.getElementById('btn-maint-check-updates')?.addEventListener('click', async event => {
+    const btn = event?.currentTarget || document.getElementById('btn-maint-check-updates');
+    setBusy(btn, true, 'Checking…');
+    setPill('maintenance-release-pill', 'Checking…', 'busy');
+    try {
+      const plan = await api('/api/update-plan');
+      const cmds = Array.isArray(plan?.commands) && plan.commands.length ? plan.commands.join(' && ') : 'See Updates tab';
+      const summaryText = `Plan: ${plan?.status || 'manual-review'} • Backup first: ${plan?.backupFirst ? 'recommended' : 'optional'} • Commands: ${cmds}`;
+      const summaryEl = document.getElementById('maintenance-release-summary');
+      if (summaryEl) summaryEl.textContent = summaryText;
+      const maintOut = document.getElementById('maintenance-output');
+      if (maintOut) maintOut.textContent = JSON.stringify(plan, null, 2);
+      const updateOut = document.getElementById('update-output');
+      if (updateOut) updateOut.textContent = JSON.stringify(plan, null, 2);
+      setPill('maintenance-release-pill', 'Plan ready', 'ok');
+    } catch (error) {
+      const summaryEl = document.getElementById('maintenance-release-summary');
+      if (summaryEl) summaryEl.textContent = `Update plan check failed: ${error.message}`;
+      setPill('maintenance-release-pill', 'Check failed', 'error');
+      notify(`Update plan check failed: ${error.message}`, true);
+    } finally {
+      setBusy(btn, false);
+    }
+  });
   document.getElementById('btn-restart-stack')?.addEventListener('click', async event => {
     const button = event?.currentTarget || document.getElementById('btn-restart-stack');
     if (!confirm('Restart stack containers? Active streams will briefly pause.')) return;
-    const origText = button.textContent;
-    button.disabled = true;
-    button.setAttribute?.('aria-busy', 'true');
-    button.textContent = 'Restarting…';
+    setBusy(button, true, 'Restarting…');
+    setPill('maintenance-status-pill', 'Restarting…', 'busy');
+    setPill('readiness-status-pill', 'Restarting…', 'busy');
     try {
       const result = await api('/api/restart', {
         method: 'POST',
@@ -4192,33 +4364,126 @@ async function runOperations() {
       const msg = result?.message || 'Stack restart initiated.';
       const readinessOut = document.getElementById('readiness-output');
       if (readinessOut) readinessOut.textContent = msg;
+      setPill('maintenance-status-pill', 'Restart initiated', 'warn');
+      setPill('readiness-status-pill', 'Restarting', 'warn');
       notify(msg, false);
     } catch (error) {
       const readinessOut = document.getElementById('readiness-output');
       if (readinessOut) readinessOut.textContent = `Stack restart failed: ${error.message}`;
+      setPill('maintenance-status-pill', 'Restart failed', 'error');
+      setPill('readiness-status-pill', 'Restart failed', 'error');
       notify(`Stack restart failed: ${error.message}`, true);
     } finally {
-      button.disabled = false;
-      button.removeAttribute?.('aria-busy');
-      button.textContent = origText;
+      setBusy(button, false);
     }
   });
-  document.getElementById('refresh-resources')?.addEventListener('click', async () => {
+  document.getElementById('refresh-resources')?.addEventListener('click', async event => {
+    const btn = event?.currentTarget || document.getElementById('refresh-resources');
+    setBusy(btn, true, 'Checking…');
+    setPill('resources-status-pill', 'Checking…', 'busy');
     try {
       const result = await api('/api/resources');
       document.getElementById('resources-output').textContent = result.success ? `${result.container_count} containers\n${result.total_mem_gb} GB memory\n${result.total_cpu_percent}% CPU` : result.error;
-    } catch (error) { document.getElementById('resources-output').textContent = error.message; }
+      setPill('resources-status-pill', result.success ? `${result.container_count} active` : 'Unavailable', result.success ? 'ok' : 'warn');
+    } catch (error) {
+      document.getElementById('resources-output').textContent = error.message;
+      setPill('resources-status-pill', 'Check failed', 'error');
+    } finally {
+      setBusy(btn, false);
+    }
   });
-  document.getElementById('refresh-search-status')?.addEventListener('click', async () => {
-    try { document.getElementById('search-status-output').textContent = JSON.stringify(await api('/api/search-status'), null, 2); }
-    catch (error) { document.getElementById('search-status-output').textContent = error.message; }
+  document.getElementById('refresh-search-status')?.addEventListener('click', async event => {
+    const btn = event?.currentTarget || document.getElementById('refresh-search-status');
+    setBusy(btn, true, 'Checking…');
+    setPill('search-status-pill', 'Checking…', 'busy');
+    try {
+      document.getElementById('search-status-output').textContent = JSON.stringify(await api('/api/search-status'), null, 2);
+      setPill('search-status-pill', 'Online', 'ok');
+    } catch (error) {
+      document.getElementById('search-status-output').textContent = error.message;
+      setPill('search-status-pill', 'Unavailable', 'error');
+    } finally {
+      setBusy(btn, false);
+    }
+  });
+  document.getElementById('btn-maint-lumiere-stats')?.addEventListener('click', async event => {
+    const btn = event?.currentTarget || document.getElementById('btn-maint-lumiere-stats');
+    setBusy(btn, true, 'Loading…');
+    setPill('maint-lumiere-status', 'Checking…', 'busy');
+    setPill('maint-db-pill', 'Checking…', 'busy');
+    try {
+      const res = await api('/api/lumiere/stats');
+      const label = typeof lumiereStatusLabel === 'function' ? lumiereStatusLabel(res) : (res?.ready ? 'Ready' : 'Checked');
+      const state = res?.online === false ? 'warn' : (res?.ready ? 'ok' : 'warn');
+      setPill('maint-lumiere-status', label, state);
+      setPill('maint-db-pill', 'Updated', 'ok');
+      const out = document.getElementById('maint-db-output');
+      if (out) {
+        const lines = [`LumiereDB: ${label}`];
+        if (res?.docs !== undefined && res?.docs !== null) lines.push(`Indexed titles: ${res.docs}`);
+        if (res?.episodes !== undefined && res?.episodes !== null) lines.push(`Episodes mapped: ${res.episodes}`);
+        if (res?.generationId) lines.push(`Generation: ${res.generationId}`);
+        out.textContent = lines.join('\n');
+      }
+      if (typeof showLumiereStats === 'function') showLumiereStats();
+    } catch (error) {
+      setPill('maint-lumiere-status', 'Unavailable', 'error');
+      setPill('maint-db-pill', 'Error', 'error');
+      const out = document.getElementById('maint-db-output');
+      if (out) out.textContent = `LumiereDB stats failed: ${error.message}`;
+    } finally {
+      setBusy(btn, false);
+    }
+  });
+  document.getElementById('btn-maint-lumiere-rebuild')?.addEventListener('click', async event => {
+    const btn = event?.currentTarget || document.getElementById('btn-maint-lumiere-rebuild');
+    const badge = document.getElementById('maint-lumiere-status');
+    setPill('maint-db-pill', 'Rebuilding…', 'busy');
+    const out = document.getElementById('maint-db-output');
+    if (out) out.textContent = 'Requesting LumiereDB index rebuild…';
+    const ok = typeof startLumiereRebuild === 'function'
+      ? await startLumiereRebuild(btn, badge)
+      : false;
+    setPill('maint-db-pill', ok ? 'Rebuild verified' : 'Check logs', ok ? 'ok' : 'warn');
+    if (out && badge?.textContent) out.textContent = `LumiereDB: ${badge.textContent}`;
+  });
+  document.getElementById('btn-maint-zilean-check')?.addEventListener('click', async event => {
+    const btn = event?.currentTarget || document.getElementById('btn-maint-zilean-check');
+    setBusy(btn, true, 'Checking…');
+    setPill('maint-zilean-status', 'Checking…', 'busy');
+    setPill('maint-db-pill', 'Checking…', 'busy');
+    try {
+      const res = await api('/api/zilean-stats');
+      const stats = res?.stats || res || {};
+      const healthy = Boolean(stats.healthy);
+      const latency = stats.latency_ms !== undefined && stats.latency_ms !== null ? ` (${stats.latency_ms}ms)` : '';
+      const statusText = healthy ? `Online${latency}` : (stats.status || 'Offline');
+      setPill('maint-zilean-status', statusText, healthy ? 'ok' : 'error');
+      setPill('maint-db-pill', healthy ? 'Healthy' : 'Attention', healthy ? 'ok' : 'warn');
+      const out = document.getElementById('maint-db-output');
+      if (out) {
+        const lines = [`Zilean DMM: ${statusText}`];
+        if (stats.message) lines.push(`Detail: ${stats.message}`);
+        if (stats.engine) lines.push(`Engine: ${stats.engine}`);
+        if (stats.cached_hashes !== undefined && stats.cached_hashes !== null) lines.push(`Cached hashes: ${stats.cached_hashes}`);
+        out.textContent = lines.join('\n');
+      }
+    } catch (error) {
+      setPill('maint-zilean-status', 'Check failed', 'error');
+      setPill('maint-db-pill', 'Error', 'error');
+      const out = document.getElementById('maint-db-output');
+      if (out) out.textContent = `Zilean check failed: ${error.message}`;
+    } finally {
+      setBusy(btn, false);
+    }
+  });
+  document.getElementById('btn-maint-zilean-logs')?.addEventListener('click', () => {
+    if (typeof showContainerLogs === 'function') showContainerLogs('zilean');
   });
   const runCacheAction = async (button, dryRun) => {
     if (!dryRun && !confirm('Clear temporary cache? Stored profiles and databases will be kept.')) return;
-    const origText = button.textContent;
-    button.disabled = true;
-    button.setAttribute?.('aria-busy', 'true');
-    button.textContent = dryRun ? 'Previewing…' : 'Clearing…';
+    setBusy(button, true, dryRun ? 'Previewing…' : 'Clearing…');
+    setPill('cache-status-pill', dryRun ? 'Previewing…' : 'Clearing…', 'busy');
     try {
       const includePosterCache = Boolean(document.getElementById('clean-cache-posters')?.checked);
       const result = await api('/api/clean-cache', {
@@ -4239,16 +4504,20 @@ async function runOperations() {
       document.getElementById('cache-output').textContent = result.success
         ? `${summary}${detailLines}`
         : `${dryRun ? 'Preview incomplete' : 'Cleanup incomplete'}. ${summary}${detailLines}\nSkipped or failed:\n${(result.errors || []).join('\n') || result.error || 'Unknown error'}`;
-    } catch (error) { document.getElementById('cache-output').textContent = error.message; }
-    finally {
-      button.disabled = false;
-      button.removeAttribute?.('aria-busy');
-      button.textContent = origText;
+      setPill(
+        'cache-status-pill',
+        result.success ? (dryRun ? `Preview: ${freedMb} MB` : `Cleared ${freedMb} MB`) : 'Incomplete',
+        result.success ? 'ok' : 'warn'
+      );
+    } catch (error) {
+      document.getElementById('cache-output').textContent = error.message;
+      setPill('cache-status-pill', 'Error', 'error');
+    } finally {
+      setBusy(button, false);
     }
   };
   document.getElementById('preview-cache')?.addEventListener('click', event => runCacheAction(event.currentTarget, true));
   document.getElementById('clean-cache')?.addEventListener('click', event => runCacheAction(event.currentTarget, false));
-  const output = id => document.getElementById(id);
   document.getElementById('btn-test-reachability')?.addEventListener('click', event => {
     if (typeof runReachabilityCheck === 'function') {
       return runReachabilityCheck({
@@ -4338,43 +4607,65 @@ async function runOperations() {
     }
   });
 
-  document.getElementById('show-update-plan')?.addEventListener('click', async () => {
+  document.getElementById('show-update-plan')?.addEventListener('click', async event => {
+    const btn = event?.currentTarget || document.getElementById('show-update-plan');
+    setBusy(btn, true, 'Checking…');
     try { output('update-output').textContent = JSON.stringify(await api('/api/update-plan'), null, 2); }
     catch (error) { output('update-output').textContent = error.message; }
+    finally { setBusy(btn, false); }
   });
 
-  const handleExportConfig = async () => {
+  const handleExportConfig = async event => {
+    const btn = event?.currentTarget || document.getElementById('export-config');
+    setBusy(btn, true, 'Exporting…');
+    setPill('config-output', 'Exporting stack config…', 'busy');
     try {
       const response = await api('/api/config-export');
       const blob = new Blob([JSON.stringify(response, null, 2)], {type:'application/json'});
       const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'aio-local-config-redacted.json'; link.click(); URL.revokeObjectURL(link.href);
-      output('config-output').textContent = 'Configuration JSON exported.';
+      setPill('config-output', '✓ Exported redacted stack config (aio-local-config-redacted.json).', 'ok');
       notify('Configuration exported successfully.');
     } catch (error) {
-      output('config-output').textContent = error.message;
+      setPill('config-output', `Export failed: ${error.message}`, 'error');
       notify('Export failed: ' + error.message, true);
+    } finally {
+      setBusy(btn, false);
     }
   };
   document.getElementById('export-config')?.addEventListener('click', handleExportConfig);
   document.getElementById('quick-export-config')?.addEventListener('click', handleExportConfig);
 
-  document.getElementById('export-profile')?.addEventListener('click', async () => {
+  document.getElementById('export-profile')?.addEventListener('click', async event => {
+    const btn = event?.currentTarget || document.getElementById('export-profile');
+    setBusy(btn, true, 'Downloading…');
+    setPill('config-output', 'Preparing AIOStreams profile…', 'busy');
     try {
       const response = await fetch('/api/export-profile');
       if (!response.ok) throw new Error(`Server returned ${response.status}`);
       const blob = await response.blob();
       const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'aio-local-optimized-profile.json'; link.click(); URL.revokeObjectURL(link.href);
-      output('config-output').textContent = 'Optimized profile downloaded.';
-    } catch (error) { output('config-output').textContent = error.message; }
+      setPill('config-output', '✓ Downloaded AIOStreams profile (aio-local-optimized-profile.json).', 'ok');
+    } catch (error) {
+      setPill('config-output', `Profile export failed: ${error.message}`, 'error');
+    } finally {
+      setBusy(btn, false);
+    }
   });
-  document.getElementById('export-aiometa-profile')?.addEventListener('click', async () => {
+  document.getElementById('export-aiometa-profile')?.addEventListener('click', async event => {
+    const btn = event?.currentTarget || document.getElementById('export-aiometa-profile');
+    setBusy(btn, true, 'Downloading…');
+    setPill('config-output', 'Preparing AIOMetadata profile…', 'busy');
     try {
       const response = await fetch('/api/export-aiometadata');
       if (!response.ok) throw new Error(`Server returned ${response.status}`);
       const blob = await response.blob();
       const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'aio-local-aiometadata-profile.json'; link.click(); URL.revokeObjectURL(link.href);
-      output('config-output').textContent = 'AIOMetadata profile downloaded.';
-    } catch (error) { output('config-output').textContent = error.message; }
+      setPill('config-output', '✓ Downloaded AIOMetadata profile (aio-local-aiometadata-profile.json).', 'ok');
+    } catch (error) {
+      setPill('config-output', `AIOMetadata export failed: ${error.message}`, 'error');
+    } finally {
+      setBusy(btn, false);
+    }
   });
 
   const handleImportConfig = async (event) => {
@@ -4383,6 +4674,9 @@ async function runOperations() {
       event.target.value = '';
       return;
     }
+    const importLabel = document.getElementById('import-config-label');
+    if (importLabel) importLabel.setAttribute?.('aria-busy', 'true');
+    setPill('config-output', `Importing ${file.name}…`, 'busy');
     try {
       const data = JSON.parse(await file.text());
       const values = data.values && typeof data.values === 'object' ? data.values : data;
@@ -4397,13 +4691,14 @@ async function runOperations() {
       }
       const result = await api('/api/config-import', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({format:'aio-local-config-v1', values})});
       const updatedCount = result.updated ? result.updated.length : 0;
-      output('config-output').textContent = `Imported ${updatedCount} supported settings.`;
+      setPill('config-output', `✓ Imported ${updatedCount} supported settings.`, 'ok');
       notify(`Configuration imported successfully (${updatedCount} settings updated).`);
-      await loadSettings();
+      if (typeof loadSettings === 'function') await loadSettings();
     } catch (error) {
-      output('config-output').textContent = error.message;
+      setPill('config-output', `Import failed: ${error.message}`, 'error');
       notify('Import failed: ' + error.message, true);
     } finally {
+      if (importLabel) importLabel.removeAttribute?.('aria-busy');
       event.target.value = '';
     }
   };

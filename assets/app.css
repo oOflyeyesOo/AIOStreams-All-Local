@@ -5092,3 +5092,291 @@ a.disabled, button.disabled {
 #remote-access-guide .light-button { font-size: 13px; min-height: 38px; }
 #remote-access-guide .remote-access-note { margin-top: 20px; }
 @media (max-width: 600px) { .remote-player-address { align-items: flex-start; flex-direction: column; } #remote-access-guide .cf-origin-controls { flex-direction: column; } #remote-access-guide .integrated-proxy-actions > button { flex: 1 1 auto; } }
+
+/* Tools: Maintenance sub-cards, busy spinners, status pills, danger framing, and Config Portability */
+@keyframes tools-spin {
+  to { transform: rotate(360deg); }
+}
+
+.maint-header-actions,
+.op-header-meta {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.tools-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  font: 600 11.5px/1.2 var(--font-mono);
+  color: #cbd5e1;
+  background: rgba(148, 163, 184, 0.12);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+.tools-status-pill[data-state="busy"] {
+  color: #bae6fd;
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.4);
+}
+
+.tools-status-pill[data-state="ok"] {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.36);
+}
+
+.tools-status-pill[data-state="warn"] {
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.38);
+}
+
+.tools-status-pill[data-state="error"] {
+  color: #fecdd3;
+  background: rgba(244, 63, 94, 0.16);
+  border-color: rgba(244, 63, 94, 0.42);
+}
+
+.config-status-pill {
+  white-space: normal;
+  word-break: break-word;
+}
+
+#maintenance .light-button:disabled,
+#maintenance .mini-action-btn:disabled,
+#configuration-tools .light-button:disabled {
+  opacity: 0.62;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.light-button[aria-busy="true"]::before,
+.mini-action-btn[aria-busy="true"]::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  margin-right: 6px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  display: inline-block;
+  flex-shrink: 0;
+  animation: tools-spin 0.7s linear infinite;
+}
+
+.maint-subcard-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.maint-subcard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(8, 13, 20, 0.72);
+}
+
+.maint-subcard-full {
+  grid-column: 1 / -1;
+}
+
+.maint-subcard-danger {
+  border-color: rgba(244, 63, 94, 0.28);
+  background: linear-gradient(180deg, rgba(244, 63, 94, 0.05) 0%, rgba(12, 16, 22, 0.86) 100%);
+}
+
+.maint-subcard-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.maint-subcard-head h4,
+.config-tool-card h3 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.maint-subcard-summary,
+.maint-subcard-hint {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.maint-subcard-actions,
+.config-tool-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.maint-index-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.maint-index-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-xs);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.maint-index-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.maint-index-meta strong {
+  font-size: 13.5px;
+  color: var(--text-main);
+}
+
+.op-badge-danger {
+  color: #fda4af;
+  background: rgba(244, 63, 94, 0.14);
+  border-color: rgba(244, 63, 94, 0.35);
+}
+
+.op-badge-warn {
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.op-danger-note {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-xs);
+  border-left: 3px solid rgba(244, 63, 94, 0.65);
+  background: rgba(244, 63, 94, 0.07);
+  color: #fecdd3;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.btn-danger-action {
+  border-color: rgba(244, 63, 94, 0.45) !important;
+  background: rgba(244, 63, 94, 0.14) !important;
+  color: #fecdd3 !important;
+}
+
+.btn-danger-action:hover:not(:disabled) {
+  border-color: rgba(244, 63, 94, 0.72) !important;
+  background: rgba(244, 63, 94, 0.24) !important;
+  color: #fff !important;
+}
+
+.btn-danger-outline {
+  border-color: rgba(244, 63, 94, 0.42) !important;
+  color: #fda4af !important;
+  background: rgba(244, 63, 94, 0.08) !important;
+}
+
+.btn-danger-outline:hover:not(:disabled) {
+  border-color: rgba(244, 63, 94, 0.7) !important;
+  background: rgba(244, 63, 94, 0.18) !important;
+  color: #fff !important;
+}
+
+.btn-warning-action,
+.btn-warning-outline {
+  border-color: rgba(245, 158, 11, 0.42) !important;
+  color: #fde68a !important;
+  background: rgba(245, 158, 11, 0.1) !important;
+}
+
+.btn-warning-action:hover:not(:disabled),
+.btn-warning-outline:hover:not(:disabled) {
+  border-color: rgba(245, 158, 11, 0.7) !important;
+  background: rgba(245, 158, 11, 0.2) !important;
+  color: #fff !important;
+}
+
+.config-tools-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 18px;
+}
+
+.config-tool-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px 18px;
+  border-radius: 10px;
+  border: 1px solid var(--workspace-border);
+  background: #0d141d;
+}
+
+.config-tool-card-warn {
+  border-color: rgba(245, 158, 11, 0.28);
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.04) 0%, #0d141d 100%);
+}
+
+.config-file-tag {
+  font: 500 11.5px/1.2 var(--font-mono);
+  color: #94a3b8;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: var(--radius-xs);
+  padding: 3px 7px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.config-tool-actions .light-button {
+  margin: 0;
+  width: auto;
+  max-width: 100%;
+}
+
+@media (max-width: 760px) {
+  .maint-subcard-grid,
+  .config-tools-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 650px) {
+  .maint-header-actions,
+  .maint-subcard-actions,
+  .config-tool-actions {
+    width: 100%;
+  }
+  .maint-subcard-actions .light-button,
+  .config-tool-actions .light-button {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}

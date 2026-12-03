@@ -774,9 +774,10 @@
 <section class="operations-section panel" id="maintenance">
 <div class="integrations-heading">
   <div><div class="eyebrow">STACK READINESS &amp; STORAGE</div><h2>Maintenance</h2></div>
-  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+  <div class="maint-header-actions">
+    <span id="maintenance-status-pill" class="tools-status-pill" data-state="idle" role="status" aria-live="polite">Ready</span>
     <button type="button" id="refresh-maintenance" class="light-button" aria-label="Refresh maintenance and readiness status">Refresh status ↻</button>
-    <button type="button" id="btn-restart-stack" class="light-button" style="border-color:rgba(251,191,36,0.4);color:#fbbf24;" aria-label="Safe stack restart">Safe Stack Restart ↻</button>
+    <button type="button" id="btn-restart-stack" class="light-button btn-warning-action" aria-label="Safe stack restart">Safe Stack Restart ↻</button>
   </div>
 </div>
 <p class="section-description">Configured keys and reachable services are separate from authorization and playback checks.</p>
@@ -787,7 +788,10 @@
         <span class="op-badge">STATUS</span>
         <h3>Readiness</h3>
       </div>
-      <span class="op-status-dot"></span>
+      <div class="op-header-meta">
+        <span id="readiness-status-pill" class="tools-status-pill" data-state="idle">Checking…</span>
+        <span class="op-status-dot"></span>
+      </div>
     </div>
     <p class="op-card-desc">Validates core services, database connections, and configured credentials.</p>
     <div class="op-console">
@@ -802,27 +806,65 @@
         <span class="op-badge">STORAGE</span>
         <h3>Release and backup</h3>
       </div>
-      <span class="op-status-dot"></span>
-    </div>
-    <p class="op-card-desc">Generates a complete standalone archive of your configs, databases, and keys, or restores from a saved snapshot.</p>
-    <div class="op-card-actions" style="flex-wrap:wrap;justify-content:space-between;">
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-        <a class="light-button" href="/api/backup" download style="text-decoration:none;">Download fresh backup ⤓</a>
-        <button type="button" id="btn-refresh-backups" class="light-button">Refresh archives ↻</button>
-      </div>
-      <div class="backup-retention-bar">
-        <label class="field-label" for="backup-keep-last" style="margin:0;white-space:nowrap;">Keep last</label>
-        <select id="backup-keep-last" aria-label="Number of backup archives to keep">
-          <option value="3">3 archives</option>
-          <option value="5" selected>5 archives</option>
-          <option value="10">10 archives</option>
-          <option value="15">15 archives</option>
-          <option value="30">30 archives</option>
-        </select>
-        <button type="button" id="btn-maintenance-prune-backups" class="light-button">Prune old backups ⤓</button>
+      <div class="op-header-meta">
+        <span id="backup-archives-count" class="tools-status-pill" data-state="idle">Checking…</span>
+        <span class="op-status-dot"></span>
       </div>
     </div>
-    <div id="backup-archives-list" class="backup-archives-list" aria-live="polite">Loading backup archives…</div>
+    <p class="op-card-desc">Verify image release pins, generate standalone backups of configs and databases, or restore from a saved snapshot.</p>
+    <div class="maint-subcard-grid">
+      <div class="maint-subcard">
+        <div class="maint-subcard-head">
+          <div class="op-card-title-group">
+            <span class="op-badge">IMAGES</span>
+            <h4>Image Updates &amp; Release</h4>
+          </div>
+          <span id="maintenance-release-pill" class="tools-status-pill" data-state="idle">Checking…</span>
+        </div>
+        <p id="maintenance-release-summary" class="maint-subcard-summary">Checking pinned release metadata…</p>
+        <div class="maint-subcard-actions">
+          <button type="button" id="btn-maint-check-updates" class="mini-action-btn">Check update plan 🔄</button>
+          <a href="#show-update-plan" class="mini-action-btn" style="text-decoration:none;">Open Updates tab ↗</a>
+        </div>
+      </div>
+
+      <div class="maint-subcard">
+        <div class="maint-subcard-head">
+          <div class="op-card-title-group">
+            <span class="op-badge">SNAPSHOTS</span>
+            <h4>Backups &amp; Retention</h4>
+          </div>
+          <span id="backup-action-status" class="tools-status-pill" data-state="idle" aria-live="polite">Ready</span>
+        </div>
+        <div class="maint-subcard-actions">
+          <a class="light-button" href="/api/backup" download style="text-decoration:none;">Download fresh backup ⤓</a>
+          <button type="button" id="btn-refresh-backups" class="light-button">Refresh archives ↻</button>
+        </div>
+        <div class="backup-retention-bar">
+          <label class="field-label" for="backup-keep-last" style="margin:0;white-space:nowrap;">Keep last</label>
+          <select id="backup-keep-last" aria-label="Number of backup archives to keep">
+            <option value="3">3 archives</option>
+            <option value="5" selected>5 archives</option>
+            <option value="10">10 archives</option>
+            <option value="15">15 archives</option>
+            <option value="30">30 archives</option>
+          </select>
+          <button type="button" id="btn-maintenance-prune-backups" class="light-button btn-warning-outline">Prune old backups ⤓</button>
+        </div>
+      </div>
+
+      <div class="maint-subcard maint-subcard-danger maint-subcard-full">
+        <div class="maint-subcard-head">
+          <div class="op-card-title-group">
+            <span class="op-badge op-badge-danger">RESTORE</span>
+            <h4>Saved Archives &amp; Recovery</h4>
+          </div>
+          <span class="tools-status-pill" data-state="warn">Overwrites live state</span>
+        </div>
+        <p class="op-danger-note">Restoring an archive overwrites current <code>.env</code> settings and databases. Download a fresh backup before restoring.</p>
+        <div id="backup-archives-list" class="backup-archives-list" aria-live="polite">Loading backup archives…</div>
+      </div>
+    </div>
     <div class="op-console">
       <div class="op-console-header"><span>backup · release</span><span class="code-dot">● ● ●</span></div>
       <pre id="maintenance-output" aria-live="polite">Checking saved release…</pre>
@@ -835,11 +877,14 @@
         <span class="op-badge">MEMORY</span>
         <h3>Resource use</h3>
       </div>
-      <span class="op-status-dot"></span>
+      <div class="op-header-meta">
+        <span id="resources-status-pill" class="tools-status-pill" data-state="idle">Idle</span>
+        <span class="op-status-dot"></span>
+      </div>
     </div>
     <p class="op-card-desc">Inspects memory consumption and active threads across container processes.</p>
     <div class="op-card-actions">
-      <button id="refresh-resources" class="light-button">Check resource use 📊</button>
+      <button type="button" id="refresh-resources" class="light-button">Check resource use 📊</button>
     </div>
     <div class="op-console">
       <div class="op-console-header"><span>resources · monitor</span><span class="code-dot">● ● ●</span></div>
@@ -923,7 +968,7 @@
     </div>
     <div class="op-card-actions op-actions-split">
       <button type="button" id="btn-export-encrypted-bundle" class="light-button">Export Encrypted Bundle 🔒</button>
-      <button type="button" id="btn-import-encrypted-bundle" class="light-button">Import Bundle 🔓</button>
+      <button type="button" id="btn-import-encrypted-bundle" class="light-button btn-warning-outline">Import Bundle 🔓</button>
       <input type="file" id="bundle-file-input" accept=".json" style="display:none;">
     </div>
     <div class="op-console">
@@ -932,23 +977,73 @@
     </div>
   </div>
 
-  <div class="op-card">
+  <div class="op-card op-card-wide" id="card-storage-indexes">
     <div class="op-card-header">
       <div class="op-card-title-group">
-        <span class="op-badge">CACHE</span>
-        <h3>Temporary cache</h3>
+        <span class="op-badge">STORAGE &amp; INDEXES</span>
+        <h3>Indexes &amp; Temporary Cache</h3>
       </div>
       <span class="op-status-dot"></span>
     </div>
-    <p class="op-card-desc">Preview temporary files and their size before clearing them. Saved profiles, credentials and databases are kept.</p>
-    <label class="optional-service" style="margin:0;font-size:13px;"><input type="checkbox" id="clean-cache-posters" aria-label="Include Posters+ Image Cache"> Include Posters+ Image Cache</label>
-    <div class="op-card-actions op-actions-split" style="flex-wrap:wrap;">
-      <button type="button" id="preview-cache" class="light-button" aria-label="Preview recoverable temporary cache">Preview Cache 🔍</button>
-      <button type="button" id="clean-cache" class="light-button" aria-label="Clear temporary cache">Clear temporary cache 🧹</button>
-    </div>
-    <div class="op-console">
-      <div class="op-console-header"><span>cache · flush</span><span class="code-dot">● ● ●</span></div>
-      <pre id="cache-output" aria-live="polite">No cleanup requested.</pre>
+    <p class="op-card-desc">Inspect local search indexes (LumiereDB &amp; Zilean) and preview or clear temporary cache files.</p>
+    <div class="maint-subcard-grid">
+      <div class="maint-subcard">
+        <div class="maint-subcard-head">
+          <div class="op-card-title-group">
+            <span class="op-badge">INDEXES</span>
+            <h4>Database &amp; Index Maintenance</h4>
+          </div>
+          <span id="maint-db-pill" class="tools-status-pill" data-state="idle">Ready</span>
+        </div>
+        <div class="maint-index-list">
+          <div class="maint-index-row">
+            <div class="maint-index-meta">
+              <strong>LumiereDB IMDb Index</strong>
+              <span id="maint-lumiere-status" class="tools-status-pill" data-state="idle">Not checked</span>
+            </div>
+            <div class="maint-subcard-actions">
+              <button type="button" id="btn-maint-lumiere-stats" class="mini-action-btn">LumiereDB Stats 📊</button>
+              <button type="button" id="btn-maint-lumiere-rebuild" class="mini-action-btn btn-warning-outline">Rebuild index ↻</button>
+            </div>
+          </div>
+          <div class="maint-index-row">
+            <div class="maint-index-meta">
+              <strong>Zilean DMM Hash Cache</strong>
+              <span id="maint-zilean-status" class="tools-status-pill" data-state="idle">Not checked</span>
+            </div>
+            <div class="maint-subcard-actions">
+              <button type="button" id="btn-maint-zilean-check" class="mini-action-btn">Check Zilean Status ⚡</button>
+              <button type="button" id="btn-maint-zilean-logs" class="mini-action-btn">View Zilean Logs</button>
+            </div>
+            <p class="maint-subcard-hint">Background scraping follows your <code>ZILEAN_SCRAPE_SCHEDULE</code> in Setup.</p>
+          </div>
+        </div>
+        <div class="op-console">
+          <div class="op-console-header"><span>indexes · status</span><span class="code-dot">● ● ●</span></div>
+          <pre id="maint-db-output" aria-live="polite">Use Stats or Check Zilean Status to inspect local index health.</pre>
+        </div>
+      </div>
+
+      <div class="maint-subcard maint-subcard-danger">
+        <div class="maint-subcard-head">
+          <div class="op-card-title-group">
+            <span class="op-badge op-badge-danger">CACHE</span>
+            <h4>Temporary cache</h4>
+          </div>
+          <span id="cache-status-pill" class="tools-status-pill" data-state="idle" aria-live="polite">Idle</span>
+        </div>
+        <p class="op-card-desc">Preview temporary files and their size before clearing them. Saved profiles, credentials and databases are kept.</p>
+        <label class="optional-service" style="margin:0;font-size:13px;"><input type="checkbox" id="clean-cache-posters" aria-label="Include Posters+ Image Cache"> Include Posters+ Image Cache</label>
+        <div class="op-card-actions op-actions-split" style="flex-wrap:wrap;">
+          <button type="button" id="preview-cache" class="light-button" aria-label="Preview recoverable temporary cache">Preview Cache 🔍</button>
+          <button type="button" id="clean-cache" class="light-button btn-danger-action" aria-label="Clear temporary cache">Clear temporary cache 🧹</button>
+        </div>
+        <p class="op-danger-note">Clearing deletes cached temporary files (and Posters+ images if checked). Use Preview Cache first to inspect recoverable space.</p>
+        <div class="op-console">
+          <div class="op-console-header"><span>cache · flush</span><span class="code-dot">● ● ●</span></div>
+          <pre id="cache-output" aria-live="polite">No cleanup requested.</pre>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -958,11 +1053,14 @@
         <span class="op-badge">METRICS</span>
         <h3>Search requests</h3>
       </div>
-      <span class="op-status-dot"></span>
+      <div class="op-header-meta">
+        <span id="search-status-pill" class="tools-status-pill" data-state="idle">Idle</span>
+        <span class="op-status-dot"></span>
+      </div>
     </div>
     <p class="op-card-desc">Live request counts and response latency across internal search brokers.</p>
     <div class="op-card-actions">
-      <button id="refresh-search-status" class="light-button">Check search activity 📈</button>
+      <button type="button" id="refresh-search-status" class="light-button">Check search activity 📈</button>
     </div>
     <div class="op-console">
       <div class="op-console-header"><span>broker · activity</span><span class="code-dot">● ● ●</span></div>
@@ -1152,7 +1250,73 @@
 </section>
 </details>
 <details class="tool-group"><summary>Configuration import and export</summary>
-<section class="operations-section panel" id="configuration-tools"><div class="eyebrow">CONFIGURATION PORTABILITY</div><h2>Move or protect your setup.</h2><p class="section-description">Export the optimized AIOStreams profile, or export and import your complete stack configuration.</p><button id="export-profile" class="light-button">Download optimized profile JSON</button><button id="export-aiometa-profile" class="light-button">Download AIOMetadata profile JSON</button><button id="export-config" class="light-button">Export Config JSON</button><label class="light-button" for="import-config">Import Config JSON<input id="import-config" type="file" accept="application/json" hidden></label><span id="config-output" role="status"></span></section>
+<section class="operations-section panel" id="configuration-tools">
+  <div class="integrations-heading">
+    <div>
+      <div class="eyebrow">CONFIGURATION PORTABILITY</div>
+      <h2>Move or protect your setup.</h2>
+    </div>
+    <span id="config-output" class="tools-status-pill config-status-pill" data-state="idle" role="status" aria-live="polite">Ready to export or import</span>
+  </div>
+  <p class="section-description">Download standalone AIOStreams or AIOMetadata profile JSONs, or export and import your stack configuration.</p>
+  <div class="config-tools-grid">
+    <div class="config-tool-card">
+      <div class="maint-subcard-head">
+        <div class="op-card-title-group">
+          <span class="op-badge">AIOSTREAMS</span>
+          <h3>AIOStreams Profile</h3>
+        </div>
+        <span class="config-file-tag">aio-local-optimized-profile.json</span>
+      </div>
+      <p class="op-card-desc">Contains your live or generated AIOStreams addon layout, debrid/usenet stream filters, sorting rules, and service bindings.</p>
+      <div class="config-tool-actions">
+        <button type="button" id="export-profile" class="light-button">Download optimized profile JSON</button>
+      </div>
+    </div>
+
+    <div class="config-tool-card">
+      <div class="maint-subcard-head">
+        <div class="op-card-title-group">
+          <span class="op-badge">AIOMETADATA</span>
+          <h3>AIOMetadata Profile</h3>
+        </div>
+        <span class="config-file-tag">aio-local-aiometadata-profile.json</span>
+      </div>
+      <p class="op-card-desc">Contains your AIOMetadata catalog definitions, TMDB/TVDB/anime mappings, and rating poster configuration.</p>
+      <div class="config-tool-actions">
+        <button type="button" id="export-aiometa-profile" class="light-button">Download AIOMetadata profile JSON</button>
+      </div>
+    </div>
+
+    <div class="config-tool-card">
+      <div class="maint-subcard-head">
+        <div class="op-card-title-group">
+          <span class="op-badge">.ENV · REDACTED</span>
+          <h3>Stack Config Bundle</h3>
+        </div>
+        <span class="config-file-tag">aio-local-config-redacted.json</span>
+      </div>
+      <p class="op-card-desc">Exports <code>BASE_URL</code>, Compose profiles, and a redacted inventory of configured secret keys (never raw API keys or passwords). Use Encrypted Bundle (v2) for full secrets.</p>
+      <div class="config-tool-actions">
+        <button type="button" id="export-config" class="light-button">Export Config JSON</button>
+      </div>
+    </div>
+
+    <div class="config-tool-card config-tool-card-warn">
+      <div class="maint-subcard-head">
+        <div class="op-card-title-group">
+          <span class="op-badge op-badge-warn">IMPORT · .ENV</span>
+          <h3>Restore Stack Config</h3>
+        </div>
+        <span class="config-file-tag">aio-local-config-v1</span>
+      </div>
+      <p class="op-card-desc">Imports a stack config JSON to update <code>BASE_URL</code>, templates, profiles, and supported API keys in <code>.env</code>. Overwrites matching existing settings.</p>
+      <div class="config-tool-actions">
+        <label id="import-config-label" class="light-button btn-warning-outline" for="import-config">Import Config JSON<input id="import-config" type="file" accept="application/json" hidden></label>
+      </div>
+    </div>
+  </div>
+</section>
 </details>
 </details>
 <details id="player-users" class="player-users-panel">

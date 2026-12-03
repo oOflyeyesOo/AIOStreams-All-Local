@@ -421,3 +421,202 @@ test('partial cache cleanup keeps counts and readable errors',async()=>{
  assert.match(env.nodes.get('cache-output').textContent,/Cleared 2 MB \(3 files\)/);
  assert.match(env.nodes.get('cache-output').textContent,/Skipped or failed:\nProwlarr Logs/);
 });
+
+test('Tools section exposes maintenance sub-cards, danger framing, and structured configuration-tools cards', () => {
+ const html = fs.readFileSync('index.html', 'utf8');
+ const maintStart = html.indexOf('<section class="operations-section panel" id="maintenance">');
+ const maintEnd = html.indexOf('</section>', maintStart);
+ const maintHtml = html.slice(maintStart, maintEnd);
+
+ for (const id of [
+  'maintenance-status-pill', 'readiness-status-pill', 'backup-archives-count',
+  'maintenance-release-pill', 'maintenance-release-summary', 'btn-maint-check-updates',
+  'backup-action-status', 'card-storage-indexes', 'maint-db-pill',
+  'maint-lumiere-status', 'btn-maint-lumiere-stats', 'btn-maint-lumiere-rebuild',
+  'maint-zilean-status', 'btn-maint-zilean-check', 'btn-maint-zilean-logs',
+  'maint-db-output', 'cache-status-pill', 'resources-status-pill', 'search-status-pill'
+ ]) {
+  assert.match(maintHtml, new RegExp(`id="${id}"`), `Missing #${id} in #maintenance`);
+ }
+ assert.match(maintHtml, /class="maint-subcard-grid"/);
+ assert.match(maintHtml, /class="maint-subcard maint-subcard-danger/);
+ assert.match(maintHtml, /id="clean-cache"[^>]*btn-danger-action/);
+ assert.match(maintHtml, /id="btn-restart-stack"[^>]*btn-warning-action/);
+
+ const cfgStart = html.indexOf('<section class="operations-section panel" id="configuration-tools">');
+ const cfgEnd = html.indexOf('</section>', cfgStart);
+ const cfgHtml = html.slice(cfgStart, cfgEnd);
+ assert.match(cfgHtml, /class="config-tools-grid"/);
+ assert.match(cfgHtml, /id="export-profile"/);
+ assert.match(cfgHtml, /id="export-aiometa-profile"/);
+ assert.match(cfgHtml, /id="export-config"/);
+ assert.match(cfgHtml, /id="import-config"/);
+ assert.match(cfgHtml, /id="import-config-label"/);
+ assert.match(cfgHtml, /id="config-output"[^>]*config-status-pill/);
+ assert.match(cfgHtml, /AIOStreams/);
+ assert.match(cfgHtml, /AIOMetadata/);
+ assert.match(cfgHtml, /redacted/i);
+});
+
+test('maintenance release, index status, and configuration portability handlers update pills and release busy states', async () => {
+ const nodes = new Map();
+ const notices = [];
+ const makeNode = (id) => ({
+  id,
+  textContent: '',
+  innerHTML: '',
+  value: '',
+  disabled: false,
+  attrs: {},
+  handlers: {},
+  dataset: {},
+  files: [],
+  setAttribute(k, v) { this.attrs[k] = v; },
+  removeAttribute(k) { delete this.attrs[k]; },
+  addEventListener(t, h) { this.handlers[t] = h; },
+  querySelectorAll() { return []; }
+ });
+ const document = {
+  getElementById(id) {
+   if (!nodes.has(id)) nodes.set(id, makeNode(id));
+   return nodes.get(id);
+  },
+  querySelectorAll() { return []; },
+  createElement() { return { href: '', download: '', click() {} }; }
+ };
+
+ let failMode = false;
+ const api = async (path, options) => {
+  if (failMode) throw new Error('502 Bad Gateway');
+  if (path === '/api/maintenance') {
+   return {
+    release: { pinned: true, release: 'v1.2.3', imageCount: 12, status: 'Immutable image set' },
+    backup: { status: 'ok', createdAt: '2026-12-01T12:00:00Z', postgresIncluded: true },
+    readiness: { providerConfigured: true, metadataConfigured: true },
+    security: { defaultPassword: false }
+   };
+  }
+  if (path === '/api/update-plan') {
+   return { status: 'manual-review', backupFirst: true, commands: ['docker compose pull', 'docker compose up -d'] };
+  }
+  if (path === '/api/lumiere/stats') {
+   return { success: true, online: true, ready: true, phase: 'idle', docs: 42, episodes: 100, generationId: 'gen-1' };
+  }
+  if (path === '/api/zilean-stats') {
+   return { success: true, stats: { healthy: true, latency_ms: 14, engine: 'DMM Hash Search' } };
+  }
+  if (path === '/api/config-export') {
+   return { format: 'aio-local-config-v1', values: { BASE_URL: 'http://localhost:3001' } };
+  }
+  if (path === '/api/config-import') {
+   const parsed = JSON.parse(options.body);
+   return { success: true, updated: Object.keys(parsed.values || {}) };
+  }
+  return { success: true };
+ };
+
+ const fetch = async (path) => {
+  if (failMode) return { ok: false, status: 503 };
+  return {
+   ok: true,
+   status: 200,
+   async blob() { return { path }; }
+  };
+ };
+
+ const context = vm.createContext({
+  document,
+  api,
+  fetch,
+  Blob: class { constructor(parts, opts) { this.parts = parts; this.opts = opts; } },
+  URL: { createObjectURL: () => 'blob:mock', revokeObjectURL: () => {} },
+  confirm: () => true,
+  notify: (msg, isErr) => notices.push({ msg, isErr }),
+  loadSettings: async () => {},
+  lumiereStatusLabel: (s) => (s.ready ? 'Ready (idle)' : 'Not ready')
+ });
+
+ const escape = source.match(/function escapeHtml\(str\) \{[\s\S]*?\n\}/)[0];
+ const backupCode = source.slice(source.indexOf('function renderBackupArchives('), source.indexOf('async function refreshMaintenance('));
+ const maintFn = source.match(/async function refreshMaintenance\(\) \{[\s\S]*?\n\}/)[0];
+ const opsFn = source.match(/async function runOperations\(\) \{[\s\S]*?\n\}/)[0];
+ vm.runInContext(escape + '\n' + backupCode + '\n' + maintFn + '\n' + opsFn, context);
+
+ document.getElementById('refresh-maintenance').textContent = 'Refresh status ↻';
+ await vm.runInContext('refreshMaintenance()', context);
+ assert.equal(nodes.get('maintenance-status-pill').textContent, 'Ready');
+ assert.equal(nodes.get('maintenance-status-pill').dataset.state, 'ok');
+ assert.equal(nodes.get('readiness-status-pill').dataset.state, 'ok');
+ assert.equal(nodes.get('maintenance-release-pill').textContent, 'Pinned');
+ assert.match(nodes.get('maintenance-release-summary').textContent, /v1\.2\.3.*12 images/);
+ assert.equal(nodes.get('refresh-maintenance').disabled, false);
+
+ await vm.runInContext('runOperations()', context);
+
+ const updateBtn = document.getElementById('btn-maint-check-updates');
+ updateBtn.textContent = 'Check update plan 🔄';
+ await updateBtn.handlers.click({ currentTarget: updateBtn });
+ assert.equal(nodes.get('maintenance-release-pill').textContent, 'Plan ready');
+ assert.equal(nodes.get('maintenance-release-pill').dataset.state, 'ok');
+ assert.match(nodes.get('maintenance-release-summary').textContent, /docker compose pull/);
+ assert.equal(updateBtn.textContent, 'Check update plan 🔄');
+ assert.equal(updateBtn.attrs['aria-busy'], undefined);
+
+ const lumBtn = document.getElementById('btn-maint-lumiere-stats');
+ lumBtn.textContent = 'LumiereDB Stats 📊';
+ await lumBtn.handlers.click({ currentTarget: lumBtn });
+ assert.equal(nodes.get('maint-lumiere-status').textContent, 'Ready (idle)');
+ assert.equal(nodes.get('maint-lumiere-status').dataset.state, 'ok');
+ assert.match(nodes.get('maint-db-output').textContent, /Indexed titles: 42/);
+ assert.equal(lumBtn.disabled, false);
+
+ const zilBtn = document.getElementById('btn-maint-zilean-check');
+ zilBtn.textContent = 'Check Zilean Status ⚡';
+ await zilBtn.handlers.click({ currentTarget: zilBtn });
+ assert.equal(nodes.get('maint-zilean-status').textContent, 'Online (14ms)');
+ assert.equal(nodes.get('maint-zilean-status').dataset.state, 'ok');
+ assert.match(nodes.get('maint-db-output').textContent, /DMM Hash Search/);
+ assert.equal(zilBtn.disabled, false);
+
+ const exportProfileBtn = document.getElementById('export-profile');
+ exportProfileBtn.textContent = 'Download optimized profile JSON';
+ await exportProfileBtn.handlers.click({ currentTarget: exportProfileBtn });
+ assert.equal(nodes.get('config-output').dataset.state, 'ok');
+ assert.match(nodes.get('config-output').textContent, /AIOStreams profile/);
+ assert.equal(exportProfileBtn.textContent, 'Download optimized profile JSON');
+
+ const exportMetaBtn = document.getElementById('export-aiometa-profile');
+ exportMetaBtn.textContent = 'Download AIOMetadata profile JSON';
+ await exportMetaBtn.handlers.click({ currentTarget: exportMetaBtn });
+ assert.equal(nodes.get('config-output').dataset.state, 'ok');
+ assert.match(nodes.get('config-output').textContent, /AIOMetadata profile/);
+
+ const exportCfgBtn = document.getElementById('export-config');
+ exportCfgBtn.textContent = 'Export Config JSON';
+ await exportCfgBtn.handlers.click({ currentTarget: exportCfgBtn });
+ assert.equal(nodes.get('config-output').dataset.state, 'ok');
+ assert.match(nodes.get('config-output').textContent, /redacted stack config/i);
+
+ const importInput = document.getElementById('import-config');
+ importInput.value = 'fake.json';
+ await importInput.handlers.change({
+  target: {
+   files: [{ name: 'cfg.json', text: async () => JSON.stringify({ values: { BASE_URL: 'https://test.local' } }) }],
+   value: 'fake.json'
+  }
+ });
+ assert.equal(nodes.get('config-output').dataset.state, 'ok');
+ assert.match(nodes.get('config-output').textContent, /Imported 1 supported settings/);
+ assert.equal(nodes.get('import-config-label').attrs['aria-busy'], undefined);
+
+ failMode = true;
+ await zilBtn.handlers.click({ currentTarget: zilBtn });
+ assert.equal(nodes.get('maint-zilean-status').dataset.state, 'error');
+ assert.equal(zilBtn.disabled, false);
+ assert.equal(zilBtn.attrs['aria-busy'], undefined);
+
+ await exportProfileBtn.handlers.click({ currentTarget: exportProfileBtn });
+ assert.equal(nodes.get('config-output').dataset.state, 'error');
+ assert.equal(exportProfileBtn.disabled, false);
+ assert.equal(exportProfileBtn.attrs['aria-busy'], undefined);
+});
