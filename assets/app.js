@@ -710,7 +710,13 @@ async function loadSettings(options) {
   if (typeof loadExtraUsenetSources === 'function') loadExtraUsenetSources(env);
   for (const key of savedKeys) {
     const input = document.getElementById(key);
-    if (input) input.closest('label').hidden = false;
+    if (input) {
+      input.closest('label').hidden = false;
+      if (!input.value) {
+        input.placeholder = '•••••••• (Saved — leave blank to keep)';
+        input.dataset.saved = 'true';
+      }
+    }
   }
   const modeVal = env.STREAMING_MODE || (env.USENET_ENABLED === 'true' && !providers.some(([k]) => savedKeys.has(k) || env[k]) ? 'usenet' : (env.USENET_ENABLED === 'true' ? 'hybrid' : 'debrid'));
   if (typeof setStreamingMode === 'function') setStreamingMode(modeVal);
@@ -4988,4 +4994,14 @@ document.getElementById('btn-restart-service')?.addEventListener('click', async 
   } finally {
     if (btn) btn.disabled = false;
   }
+});
+
+document.getElementById('open-jellyfin-quickconnect')?.addEventListener('click', (event) => {
+  event.preventDefault();
+  const toolbar = document.getElementById('quickconnect-toolbar');
+  const help = document.getElementById('player-sign-in-help');
+  if (toolbar) toolbar.hidden = false;
+  if (help) help.hidden = false;
+  (toolbar || help)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  notify('Use Player Users below to create a player ID & link, or paste your player ID into UUID or alias in your client.');
 });
