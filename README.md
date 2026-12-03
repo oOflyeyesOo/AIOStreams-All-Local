@@ -77,23 +77,13 @@ don't want a literal password in shell history. The `aio-data` volume retains
 the generated secrets and application settings. For requirements and
 trade-offs, see the linked guide.
 
-### Proxmox VE LXC (Automated Shared-GPU Container)
+### Proxmox VE LXC (Unprivileged Container)
 
-On a **Proxmox VE 8 or 9** host (`root`), use the single-file installer from
-[DockTun](https://github.com/oOflyeyesOo/docktun) to create an **unprivileged
-(`keyctl=1,nesting=1,firewall=1`) LXC container** with Docker CE, **shared GPU
-passthrough**, OpenSSH/Fail2ban/UFW + `DOCKER-USER` hardening, and
-pre-installed DockTun + AIOStreams readiness:
+On **Proxmox VE 8 or 9**, run the standard Source Compose deployment inside an **unprivileged (`unprivileged: 1`) LXC container** rather than the `--privileged` Docker-in-Docker `aiostreams-aio` appliance image:
 
-```sh
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/docktun/main/scripts/proxmox-lxc.sh)" -- \
-  --docktun-port 8081 \
-  --aio-repo https://github.com/oOflyeyesOo/AIOStreams-All-Local.git
-```
-
-- **Shared GPU without `vfio-pci`:** Concurrently shares NVIDIA (`nvidia-container-toolkit` CDI + per-CTID pre-start hook), Intel `i915`/`xe` (`vainfo`/QSV), and AMD (`/dev/dri` + `/dev/kfd`) GPUs across multiple LXCs, with optional `--with-wolf-input` passthrough for Wolf/Purah game streaming.
-- **Networking & security:** Keeps AppArmor confined by default, uses `"userland-proxy": false` (use `127.0.0.1` instead of `localhost` for loopback reverse-proxy targets) and `"default-address-pools"`, isolates Docker ingress in UFW `DOCKER-USER` to trusted LAN subnets, runs DockTun on `--docktun-port 8081` (leaving `8080` free for StremThru/Wolf Den) with automatic `http://docktun.local` mDNS (`--no-zeroconf` to opt out), and supports `--doctor <ctid>` and `--template-hygiene`.
-- **`.env` inside `/opt/docktun/projects/aiostreams`:** Run `SETUP_UID="$(id -u)" SETUP_GID="$(id -g)" docker compose -f compose.setup.yml --profile setup run --rm env-init` before `docker compose --profile core up -d --build` (or use `cp -n .env.generated .env && chmod 0600 .env`, which pre-generates all 6 unique secret keys and preserves saved `data/`). Inside unprivileged LXCs, deploy Source Compose or `compose.manager.yml` rather than the `--privileged` Docker-in-Docker `aiostreams-aio` image. See the [Proxmox LXC guide](https://github.com/oOflyeyesOo/docktun/blob/main/docs/proxmox-lxc.md) for all flags and Nginx/GPU snippets.
+- **LXC features & Docker:** Enable `nesting=1,keyctl=1` (and `firewall=1` if using host/CT firewalling). Keep `/dev/net/tun` passed through if using tunnel/VPN integrations, and on older ZFS hosts ensure `containerd` does not stall probing `/dev/zfs` (PVE 8.1+ supports native `overlay2` inside unprivileged LXCs).
+- **Shared GPU passthrough (no `vfio-pci`):** Keep the host GPU driver on Proxmox and pass device nodes concurrently into the LXC (`dev[n]` with `video`/`render` GIDs for `/dev/dri` Intel `i915`/`xe` or AMD, or NVIDIA device nodes + `nvidia-container-toolkit` with `no-cgroups=true` / CDI).
+- **`.env` & network isolation:** Clone this repository inside the LXC, generate `.env` first (`SETUP_UID="$(id -u)" SETUP_GID="$(id -g)" docker compose -f compose.setup.yml --profile setup run --rm env-init`), and launch with `docker compose --profile core up -d --build` (or `./setup.sh start core`). Keep `INTERNAL_BIND_IP=127.0.0.1` and use `127.0.0.1` (not `localhost`) if local Nginx/Caddy proxies to `3001`/`4005` cleanly.
 
 ## Before exposing it remotely
 
