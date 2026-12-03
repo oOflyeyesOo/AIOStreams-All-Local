@@ -1156,17 +1156,73 @@
 </details>
 </details>
 <details id="player-users" class="player-users-panel">
-  <summary>Users <span class="field-help">Share your player with separate profiles</span></summary>
-  <p class="field-help">New invitations use your providers and catalogs with separate watch history. Access &amp; privacy lets you explicitly share owner history when appropriate. Invite links open only that person's profile; they do not grant portal or configuration access.</p>
+  <summary>
+    <span class="player-users-summary-main">
+      <span class="player-users-title">Users</span>
+      <span class="field-help player-users-subtitle">Share your player with separate profiles</span>
+    </span>
+    <span id="player-users-count-badge" class="player-users-count-badge" data-state="idle">Open to load</span>
+  </summary>
+  <p class="field-help player-users-intro">New invitations use your providers and catalogs with separate watch history. Access &amp; privacy lets you explicitly share owner history when appropriate. Invite links open only that person's profile; they do not grant portal or configuration access.</p>
   <form id="player-users-form" class="player-users-form">
-    <label for="player-user-name">Name</label>
-    <input id="player-user-name" maxlength="32" required autocomplete="off" placeholder="e.g. Alex">
-    <button type="submit" class="light-button">Add person</button>
-    <button type="button" id="player-users-refresh" class="text-button">Refresh</button>
+    <div class="player-users-form-field">
+      <label for="player-user-name">Name</label>
+      <input id="player-user-name" maxlength="32" required autocomplete="off" placeholder="e.g. Alex">
+    </div>
+    <div class="player-users-form-actions">
+      <button type="submit" class="light-button player-users-submit-btn">Add person</button>
+      <button type="button" id="player-users-refresh" class="text-button player-user-btn">Refresh</button>
+    </div>
   </form>
   <div id="player-users-status" role="status" aria-live="polite"></div>
+  <div id="player-users-toolbar" class="player-users-toolbar" hidden>
+    <div class="player-users-search-wrap">
+      <input id="player-users-search" type="search" autocomplete="off" placeholder="Filter users by name, ID, or PIN/history…" aria-label="Filter player users">
+      <button type="button" id="player-users-search-clear" class="text-button player-user-btn" hidden>Clear</button>
+    </div>
+    <span id="player-users-filter-count" class="field-help player-users-filter-count" aria-live="polite"></span>
+  </div>
   <div id="player-users-list"></div>
-  <p class="field-help">Links remain valid until replaced or access is removed. PIN resets and access removal can take up to 30 seconds to sign devices out. Replacing a link does not sign out devices already connected. Never send your owner manifest or admin password as an invitation.</p>
+  <div id="player-users-pairing-callout" class="player-users-pairing-callout" aria-labelledby="player-users-pairing-title">
+    <div class="player-pairing-header">
+      <div>
+        <span class="player-pairing-eyebrow">CLIENT PAIRING &amp; QUICK CONNECT</span>
+        <h3 id="player-users-pairing-title">How Player Users connect across apps</h3>
+      </div>
+      <a href="#quick-setting-jellyfin" class="player-user-btn player-user-btn--link">Configure Player ↗</a>
+    </div>
+    <div class="player-pairing-grid">
+      <div class="player-pairing-card">
+        <div class="player-pairing-card-head">
+          <strong>Invited Users</strong>
+          <span class="player-user-badge player-user-badge--type" data-kind="isolated">Web &amp; Jellyfin Apps</span>
+        </div>
+        <p class="field-help">Share the user's <strong>Invite link</strong> (<code>/jellyfin/p/…/web/</code>) + <strong>8-digit PIN</strong> for browser playback, or their <strong>Server URL</strong> + <strong>PIN</strong> in Infuse, Swiftfin, Findroid, Kodi, or the AIOStreams app.</p>
+      </div>
+      <div class="player-pairing-card">
+        <div class="player-pairing-card-head">
+          <strong>Owner · Quick Connect</strong>
+          <span class="player-user-badge player-user-badge--pin" data-state="configured">UUID or alias</span>
+        </div>
+        <p class="field-help">When pairing your own owner profile or Quick Connect device, paste your <strong>owner profile UUID</strong> into <strong>“UUID or alias”</strong> (your portal <code>admin</code> username is not your player ID).</p>
+        <div class="player-pairing-card-actions">
+          <button type="button" id="player-users-copy-owner-uuid" class="player-user-btn">Copy owner UUID ⧉</button>
+          <a href="#manifest" class="player-user-btn player-user-btn--link">Addon Hub &amp; Pair ↗</a>
+        </div>
+      </div>
+      <div class="player-pairing-card">
+        <div class="player-pairing-card-head">
+          <strong>Stremio &amp; Nuvio</strong>
+          <span class="player-user-badge player-user-badge--type" data-kind="household">manifest.json</span>
+        </div>
+        <p class="field-help"><strong>Stremio</strong> and <strong>Nuvio</strong> connect using an addon <code>manifest.json</code> link, not per-user Jellyfin PINs. Never send your owner manifest URL or stack password as a guest invitation.</p>
+        <div class="player-pairing-card-actions">
+          <a href="#manifest" class="player-user-btn player-user-btn--link">View Manifests ↗</a>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p class="field-help player-users-footer-note">Links remain valid until replaced or access is removed. PIN resets and access removal can take up to 30 seconds to sign devices out. Replacing a link does not sign out devices already connected. Never send your owner manifest or admin password as an invitation.</p>
 </details>
 <footer role="contentinfo"><span class="brand-small">AIO / LOCAL</span></footer>
 <dialog id="service-log-dialog" class="service-log-dialog" aria-labelledby="service-log-title" aria-modal="true">

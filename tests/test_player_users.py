@@ -112,3 +112,16 @@ class PlayerUsersTests(unittest.TestCase):
     def test_invalid_public_origin_is_rejected(self):
         for base in ('javascript:alert(1)','https://owner:secret@example.com','https://example.com/owner-secret','https://example.com/?secret=x'):
             with self.assertRaises(users.PlayerUsersError):users.list_users('', '', base)
+
+    def test_list_users_exposes_pin_state_server_url_and_max_users(self):
+        with patch.object(users, '_request', side_effect=self.request):
+            created = self.mutate(action='create', name='Alex')
+            self.config['jellyfin']['personas'].append({'id': 'household', 'name': 'Living Room'})
+            listing = users.list_users('uuid', 'private', 'https://watch.example')
+        self.assertEqual(listing['maxUsers'], 20)
+        by_id = {u['id']: u for u in listing['users']}
+        self.assertTrue(by_id[created['userId']]['hasPin'])
+        self.assertTrue(by_id[created['userId']]['serverUrl'].startswith('https://watch.example/jellyfin/p/'))
+        self.assertFalse(by_id[created['userId']]['serverUrl'].endswith('/web/'))
+        self.assertFalse(by_id['household']['hasPin'])
+        self.assertIsNone(by_id['household']['serverUrl'])
