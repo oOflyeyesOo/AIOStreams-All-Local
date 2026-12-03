@@ -1,0 +1,459 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const html = fs.readFileSync('index.html', 'utf8');
+const source = fs.readFileSync('assets/app.js', 'utf8');
+
+function makeElement(tagName = 'div', id = '') {
+  const el = {
+    tagName: tagName.toUpperCase(),
+    id,
+    className: '',
+    style: {},
+    dataset: {},
+    attributes: {},
+    handlers: {},
+    children: [],
+    hidden: false,
+    disabled: false,
+    _text: '',
+    href: '',
+    title: '',
+    src: '',
+    open: false,
+    get textContent() {
+      if (this.children.length > 0) {
+        return this._text + this.children.map(c => c.textContent || '').join('');
+      }
+      return this._text;
+    },
+    set textContent(v) {
+      this._text = String(v ?? '');
+      this.children = [];
+    },
+    get classList() {
+      return {
+        add: (...cls) => {
+          const set = new Set((el.className || '').split(/\s+/).filter(Boolean));
+          cls.forEach(c => set.add(c));
+          el.className = Array.from(set).join(' ');
+        },
+        remove: (...cls) => {
+          const set = new Set((el.className || '').split(/\s+/).filter(Boolean));
+          cls.forEach(c => set.delete(c));
+          el.className = Array.from(set).join(' ');
+        },
+        toggle: (c, force) => {
+          const set = new Set((el.className || '').split(/\s+/).filter(Boolean));
+          const shouldAdd = force !== undefined ? Boolean(force) : !set.has(c);
+          if (shouldAdd) set.add(c);
+          else set.delete(c);
+          el.className = Array.from(set).join(' ');
+          return shouldAdd;
+        },
+        contains: (c) => (el.className || '').split(/\s+/).includes(c),
+      };
+    },
+    setAttribute(k, v) { this.attributes[k] = String(v); },
+    getAttribute(k) { return this.attributes[k] ?? null; },
+    removeAttribute(k) { delete this.attributes[k]; },
+    addEventListener(type, fn) { this.handlers[type] = fn; },
+    removeEventListener(type) { delete this.handlers[type]; },
+    append(...nodes) {
+      for (const n of nodes) {
+        if (n && typeof n === 'object') {
+          n.parentNode = this;
+          this.children.push(n);
+        }
+      }
+    },
+    replaceChildren(...nodes) {
+      this.children = [];
+      this.append(...nodes);
+    },
+    remove() {
+      if (this.parentNode && Array.isArray(this.parentNode.children)) {
+        this.parentNode.children = this.parentNode.children.filter(c => c !== this);
+      }
+    },
+    closest(selector) {
+      if (!selector) return null;
+      const tag = selector.toUpperCase();
+      if (this.tagName === tag) return this;
+      return null;
+    },
+    querySelector(selector) {
+      const cls = selector.startsWith('.') ? selector.slice(1) : null;
+      const walk = (node) => {
+        for (const child of node.children || []) {
+          if (cls && child.classList.contains(cls)) return child;
+          const found = walk(child);
+          if (found) return found;
+        }
+        return null;
+      };
+      return walk(this);
+    },
+    querySelectorAll(selector) {
+      const results = [];
+      const cls = selector.startsWith('.') ? selector.slice(1) : null;
+      const walk = (node) => {
+        for (const child of node.children || []) {
+          if (cls && child.classList.contains(cls)) results.push(child);
+          walk(child);
+        }
+      };
+      walk(this);
+      return results;
+    },
+    click() {
+      if (typeof this.handlers.click === 'function') {
+        return this.handlers.click({
+          target: this,
+          currentTarget: this,
+          preventDefault() {},
+          stopPropagation() {},
+        });
+      }
+    },
+  };
+  return el;
+}
+
+function createServicesEnv(options = {}) {
+  const nodes = new Map();
+  const calls = [];
+  const logCalls = [];
+  const viewerCalls = [];
+  const notices = [];
+  const copied = [];
+  const timers = [];
+
+  const document = {
+    activeElement: null,
+    createElement(tag) {
+      return makeElement(tag);
+    },
+    getElementById(id) {
+      if (!nodes.has(id)) {
+        const tag = id.startsWith('filter-services-') ? 'button' : 'div';
+        nodes.set(id, makeElement(tag, id));
+      }
+      return nodes.get(id);
+    },
+    querySelectorAll() { return []; },
+  };
+
+  const integrationsData = options.integrations || [];
+  const context = vm.createContext({
+    document,
+    URL,
+    location: new URL(options.locationUrl || 'http://server:8088'),
+    window: { scrollX: 0, scrollY: 0, scrollTo() {} },
+    cachedEnv: options.cachedEnv || { ports: { aiostreams: 3001 } },
+    cachedManifestInfo: options.cachedManifestInfo || {
+      baseUrl: 'http://server:8088',
+      uuid: 'user-123',
+      jellyfinEnabled: true,
+    },
+    confirm: options.confirm || (() => true),
+    setTimeout: options.setTimeout || ((fn) => { timers.push(fn); return timers.length; }),
+    clearTimeout: () => {},
+    notify: (msg, isErr) => notices.push({ msg, isErr: Boolean(isErr) }),
+    copyToClipboard: (text, msg) => copied.push({ text, msg }),
+    showContainerLogs: (name) => logCalls.push(name),
+    showLumiereStats: () => {},
+    startLumiereRebuild: async () => true,
+    lumiereStatusLabel: () => 'Building index…',
+    playerLoginIdentity: () => 'player-1',
+    api: async (path, reqOptions) => {
+      calls.push({ path, options: reqOptions });
+      if (options.api) return options.api(path, reqOptions);
+      if (path === '/api/integrations') return { integrations: integrationsData };
+      if (path === '/api/lumiere/stats') return { success: true, online: true, phase: 'idle', ready: true, docs: 125000, episodes: 2100000 };
+      if (path === '/api/restart') return { success: true, message: 'Restart initiated.' };
+      return { success: true };
+    },
+  });
+
+  const viewerCode = source.slice(
+    source.indexOf('let activeElementBeforeFrameDialog = null;'),
+    source.indexOf('let activeElementBeforeDialog = null;')
+  );
+  const servicesCode = source.slice(
+    source.indexOf('async function refreshServices()'),
+    source.indexOf('let isPollSetupInFlight = false;')
+  );
+  vm.runInContext(viewerCode + '\n' + servicesCode, context);
+
+  if (options.trackViewer !== false) {
+    const origOpen = context.openServiceViewer;
+    context.openServiceViewer = (name, url, directUrl) => {
+      viewerCalls.push({ name, url, directUrl });
+      return origOpen(name, url, directUrl);
+    };
+  }
+  vm.runInContext('bindServiceFilterControls()', context);
+
+  return {
+    context,
+    document,
+    nodes,
+    calls,
+    logCalls,
+    viewerCalls,
+    notices,
+    copied,
+    timers,
+  };
+}
+
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
+test('index.html preserves required Services IDs and filter controls', () => {
+  for (const id of [
+    'integrations',
+    'service-grid',
+    'services-summary',
+    'services-summary-dot',
+    'services-online-pill',
+    'service-filter-bar',
+    'filter-services-all',
+    'filter-services-online',
+    'filter-services-attention',
+    'filter-count-all',
+    'filter-count-online',
+    'filter-count-attention',
+    'open-service-logs',
+    'refresh-services',
+    'service-frame-modal',
+  ]) {
+    assert.ok(html.includes(`id="${id}"`), `Expected #${id} in index.html`);
+  }
+});
+
+test('refreshServices renders status pills, role badges, normalized service keys, and inline actions', async () => {
+  const env = createServicesEnv({
+    integrations: [
+      { name: 'AIOStreams', group: 'Core', enabled: true, reachable: true, proxyUrl: '/service-proxy/aiostreams/', uiUrl: 'http://server:3001' },
+      { name: 'Byparr', group: 'Indexers', enabled: true, reachable: true, uiUrl: 'http://server:8191' },
+      { name: 'Anime Kitsu', group: 'Metadata', enabled: true, starting: true, reachable: false, uiUrl: 'http://server:7005' },
+      { name: 'SubSense', group: 'Subtitles', enabled: true, reachable: false, uiUrl: 'http://server:3100' },
+      { name: 'StremThru', group: 'Proxies', enabled: false, reachable: false },
+      { name: 'LumiereDB', group: 'Metadata', enabled: true, reachable: true, proxyUrl: '/service-proxy/lumiere-db/' },
+    ],
+  });
+
+  await vm.runInContext('refreshServices()', env.context);
+  await new Promise(setImmediate);
+
+  const grid = env.nodes.get('service-grid');
+  assert.equal(grid.children.length, 6);
+
+  const [aioCard, byparrCard, kitsuCard, subsenseCard, stremthruCard, lumiereCard] = grid.children;
+
+  // Status pills: Online, Starting, Stopped, Profile Off
+  assert.equal(aioCard.querySelector('.service-state').textContent, 'Online');
+  assert.equal(aioCard.dataset.serviceState, 'reachable');
+
+  assert.equal(kitsuCard.querySelector('.service-state').textContent, 'Starting');
+  assert.equal(kitsuCard.dataset.serviceState, 'starting');
+
+  assert.equal(subsenseCard.querySelector('.service-state').textContent, 'Stopped');
+  assert.equal(subsenseCard.dataset.serviceState, 'unreachable');
+
+  assert.equal(stremthruCard.querySelector('.service-state').textContent, 'Profile Off');
+  assert.equal(stremthruCard.dataset.serviceState, 'profile-disabled');
+
+  // Role badges
+  assert.equal(aioCard.querySelector('.service-role-badge').textContent, 'Debrid/Store');
+  assert.equal(byparrCard.querySelector('.service-role-badge').textContent, 'Indexer');
+  assert.equal(kitsuCard.querySelector('.service-role-badge').textContent, 'Metadata');
+  assert.equal(subsenseCard.querySelector('.service-role-badge').textContent, 'Media/Subtitles');
+  assert.equal(stremthruCard.querySelector('.service-role-badge').textContent, 'Tunnel/Proxy');
+
+  // Normalized service keys for Logs & Restart
+  assert.equal(byparrCard.dataset.serviceKey, 'flaresolverr');
+  assert.equal(kitsuCard.dataset.serviceKey, 'anime-kitsu');
+  assert.equal(lumiereCard.dataset.serviceKey, 'lumiere-db');
+
+  // Inline Logs action uses normalized key
+  byparrCard.querySelector('.service-log-link').click();
+  kitsuCard.querySelector('.service-log-link').click();
+  assert.deepEqual(env.logCalls, ['flaresolverr', 'anime-kitsu']);
+
+  // Open UI opens embedded viewer for embeddable URL
+  aioCard.querySelector('.service-open-btn').click();
+  assert.equal(env.viewerCalls.length, 1);
+  assert.equal(env.viewerCalls[0].name, 'AIOStreams');
+  assert.equal(env.viewerCalls[0].url, '/service-proxy/aiostreams/');
+
+  // Restart button present only on active restartable services (omitted on Byparr and Profile Off StremThru)
+  assert.ok(aioCard.querySelector('.service-restart-btn'));
+  assert.ok(kitsuCard.querySelector('.service-restart-btn'));
+  assert.ok(subsenseCard.querySelector('.service-restart-btn'));
+  assert.equal(byparrCard.querySelector('.service-restart-btn'), null);
+  assert.equal(stremthruCard.querySelector('.service-restart-btn'), null);
+
+  // Summary & counter pill & filter counts
+  assert.equal(env.nodes.get('services-summary').textContent, '3 of 5 enabled services reachable · 1 optional off');
+  assert.equal(env.nodes.get('services-online-pill').textContent, '3/5 Online');
+  assert.equal(env.nodes.get('services-online-pill').dataset.state, 'warn');
+  assert.equal(env.nodes.get('filter-count-all').textContent, '6');
+  assert.equal(env.nodes.get('filter-count-online').textContent, '3');
+  assert.equal(env.nodes.get('filter-count-attention').textContent, '2');
+});
+
+test('Open UI falls back to external link when service URL cannot be embedded', async () => {
+  const env = createServicesEnv({
+    locationUrl: 'https://portal.example.com',
+    integrations: [
+      { name: 'Prowlarr', group: 'Indexers', enabled: true, reachable: true, uiUrl: 'http://192.168.1.50:9696' },
+    ],
+  });
+
+  await vm.runInContext('refreshServices()', env.context);
+  const card = env.nodes.get('service-grid').children[0];
+  const openEl = card.querySelector('.service-open-btn');
+  assert.equal(openEl.tagName, 'A');
+  assert.equal(openEl.href, 'http://192.168.1.50:9696');
+  assert.equal(openEl.textContent, 'Open UI ↗');
+});
+
+test('filter pill bar filters cards, shows empty state when needed, and preserves selection across refresh', async () => {
+  const current = [
+    { name: 'AIOStreams', group: 'Core', enabled: true, reachable: true },
+    { name: 'Prowlarr', group: 'Indexers', enabled: true, reachable: false },
+    { name: 'Anime Kitsu', group: 'Metadata', enabled: false, reachable: false },
+  ];
+  const env = createServicesEnv({
+    api: async (path) => (path === '/api/integrations' ? { integrations: current } : { success: true }),
+  });
+
+  await vm.runInContext('refreshServices()', env.context);
+  const grid = env.nodes.get('service-grid');
+
+  // Filter: Attention / Stopped
+  env.nodes.get('filter-services-attention').click();
+  assert.equal(env.nodes.get('filter-services-attention').getAttribute('aria-pressed'), 'true');
+  assert.equal(env.nodes.get('filter-services-all').getAttribute('aria-pressed'), 'false');
+  assert.equal(grid.children[0].hidden, true);  // AIOStreams (Online)
+  assert.equal(grid.children[1].hidden, false); // Prowlarr (Stopped)
+  assert.equal(grid.children[2].hidden, true);  // Anime Kitsu (Profile Off)
+
+  // Now Prowlarr comes online -> refresh keeps Attention filter active and shows empty state
+  current[1].reachable = true;
+  await vm.runInContext('refreshServices()', env.context);
+  assert.equal(env.nodes.get('services-online-pill').textContent, '2/2 Online');
+  assert.equal(env.nodes.get('services-online-pill').dataset.state, 'ok');
+  const emptyState = grid.querySelector('.service-empty-state');
+  assert.ok(emptyState, 'Expected empty state when 0 cards match Attention filter');
+  assert.match(emptyState.textContent, /All enabled services are online/);
+
+  // Clicking "Show all services" resets back to All
+  emptyState.querySelector('.text-button').click();
+  assert.equal(env.nodes.get('filter-services-all').getAttribute('aria-pressed'), 'true');
+  assert.equal(grid.querySelector('.service-empty-state'), null);
+  assert.equal(grid.children.filter(c => !c.hidden).length, 3);
+});
+
+test('one-click Restart confirms, disables button & sets Starting pill during flight, and handles errors cleanly', async () => {
+  const pending = deferred();
+  let confirmReply = false;
+  let shouldFail = false;
+
+  const env = createServicesEnv({
+    confirm: () => confirmReply,
+    integrations: [
+      { name: 'Prowlarr', group: 'Indexers', enabled: true, reachable: true },
+    ],
+    api: async (path, reqOptions) => {
+      if (path === '/api/integrations') {
+        return { integrations: [{ name: 'Prowlarr', group: 'Indexers', enabled: true, reachable: true }] };
+      }
+      if (path === '/api/restart') {
+        await pending.promise;
+        if (shouldFail) throw new Error('Docker socket busy');
+        return { success: true, message: 'Restart initiated for prowlarr.' };
+      }
+      return { success: true };
+    },
+  });
+
+  await vm.runInContext('refreshServices()', env.context);
+  const card = env.nodes.get('service-grid').children[0];
+  const restartBtn = card.querySelector('.service-restart-btn');
+  const statusPill = card.querySelector('.service-state');
+
+  // Cancelled confirmation does not call /api/restart
+  await restartBtn.click();
+  assert.equal(env.calls.filter(c => c.path === '/api/restart').length, 0);
+  assert.equal(restartBtn.disabled, false);
+
+  // Confirmed restart disables button, sets Starting state, and guards against duplicate clicks
+  confirmReply = true;
+  const firstRun = restartBtn.click();
+  assert.equal(restartBtn.disabled, true);
+  assert.equal(restartBtn.getAttribute('aria-busy'), 'true');
+  assert.equal(restartBtn.textContent, 'Restarting…');
+  assert.equal(statusPill.textContent, 'Starting');
+  assert.equal(card.dataset.serviceState, 'starting');
+
+  // Duplicate click while in flight is ignored
+  await restartBtn.click();
+  assert.equal(env.calls.filter(c => c.path === '/api/restart').length, 1);
+
+  pending.resolve();
+  await firstRun;
+  await new Promise(setImmediate);
+  assert.equal(restartBtn.disabled, false);
+  assert.equal(restartBtn.getAttribute('aria-busy'), null);
+  assert.equal(restartBtn.textContent, 'Restart ↻');
+  const restartCall = env.calls.find(c => c.path === '/api/restart');
+  assert.deepEqual(JSON.parse(restartCall.options.body), { service: 'prowlarr' });
+  assert.equal(env.notices.at(-1).isErr, false);
+  assert.match(env.notices.at(-1).msg, /Restart initiated for prowlarr/);
+  assert.ok(env.timers.length >= 1, 'Schedules follow-up status refresh');
+
+  // Failure restores previous status pill and re-enables button
+  shouldFail = true;
+  const failPending = deferred();
+  const origApi = env.context.api;
+  env.context.api = async (path, reqOptions) => {
+    if (path === '/api/restart') {
+      await failPending.promise;
+      throw new Error('Docker socket busy');
+    }
+    return origApi(path, reqOptions);
+  };
+  const failRun = restartBtn.click();
+  assert.equal(statusPill.textContent, 'Starting');
+  failPending.resolve();
+  await failRun;
+  await new Promise(setImmediate);
+  assert.equal(restartBtn.disabled, false);
+  assert.equal(statusPill.textContent, 'Online');
+  assert.equal(card.dataset.serviceState, 'reachable');
+  assert.equal(env.notices.at(-1).isErr, true);
+  assert.match(env.notices.at(-1).msg, /Could not restart Prowlarr: Docker socket busy/);
+});
+
+test('openServiceViewer hides Stats HUD for admin dashboards and reveals it for web player', () => {
+  const env = createServicesEnv({ trackViewer: false });
+  const dialog = env.document.getElementById('service-frame-modal');
+  dialog.showModal = () => { dialog.open = true; };
+
+  vm.runInContext("openServiceViewer('Prowlarr', '/service-proxy/prowlarr/', 'http://server:9696')", env.context);
+  assert.equal(env.nodes.get('btn-toggle-stats-hud').style.display, 'none');
+  assert.equal(env.nodes.get('service-frame-title').textContent, 'Prowlarr');
+
+  dialog.open = false;
+  vm.runInContext("openServiceViewer('AIOStreams Web Player', 'http://server:3001/jellyfin/web/')", env.context);
+  assert.equal(env.nodes.get('btn-toggle-stats-hud').style.display, '');
+});

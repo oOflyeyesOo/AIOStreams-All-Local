@@ -1064,6 +1064,8 @@ function openServiceViewer(title, url, directUrl) {
 
   const playerHelper = document.getElementById('service-frame-player-helper');
   const isWebPlayer = (title && title.toLowerCase().includes('player')) || (url && url.includes('/jellyfin'));
+  const toggleHudBtn = document.getElementById('btn-toggle-stats-hud');
+  if (toggleHudBtn) toggleHudBtn.style.display = isWebPlayer ? '' : 'none';
   if (playerHelper) {
     playerHelper.style.display = isWebPlayer ? 'flex' : 'none';
     if (isWebPlayer) {
@@ -1386,43 +1388,132 @@ async function showContainerLogs(containerName) {
 
 async function refreshServices() {
   const result = await api('/api/integrations');
-  const grid = document.getElementById('service-grid'); grid.replaceChildren();
-  for (const service of result.integrations) {
-    const card = document.createElement('div'); card.className = 'service-card';
-    const icon = document.createElement('span'); icon.className = 'service-icon';
-    icon.textContent = service.name.replace(/[^A-Z0-9]/g,'').slice(0,2) || service.name.slice(0,2);
-    const content = document.createElement('div');
-    const name = document.createElement('strong'); name.textContent = service.name;
-    const group = document.createElement('small'); group.textContent = service.group;
-    const state = service.enabled === false ? 'profile-disabled' : service.reachable ? 'reachable' : 'unreachable';
-    const status = document.createElement('span'); status.className = `service-state ${state}`;
-    status.textContent = service.enabled === false ? 'Profile disabled' : service.reachable ? 'Reachable' : 'Unreachable';
-    status.title = service.enabled === false ? 'Excluded by the selected Compose profile' : service.reachable ? 'TCP endpoint accepts connections; this does not verify authorization or playback' : 'Expected service endpoint did not respond';
-    status.setAttribute('aria-label',status.title);
-    card.dataset.serviceState = state;
-    content.append(name, group);
+  const integrations = Array.isArray(result?.integrations) ? result.integrations : [];
+  const grid = document.getElementById('service-grid');
+  if (grid) grid.replaceChildren();
+  let onlineCount = 0;
+  let attentionCount = 0;
+  let disabledCount = 0;
+
+  for (const service of integrations) {
+    const serviceKey = resolveServiceKey(service);
+    const catalogEntry = getServiceCatalogEntry(service, serviceKey);
+    const statusMeta = resolveServiceStatus(service, serviceKey);
+    if (statusMeta.filterBucket === 'online') onlineCount++;
+    else if (statusMeta.filterBucket === 'attention') attentionCount++;
+    else disabledCount++;
+
+    const card = document.createElement('div');
+    card.className = 'service-card';
+    card.dataset.serviceKey = serviceKey;
+    card.dataset.serviceState = statusMeta.state;
+    card.dataset.filterBucket = statusMeta.filterBucket;
+    card.dataset.roleTone = catalogEntry.tone;
+
+    const topRow = document.createElement('div');
+    topRow.className = 'service-card-top';
+
+    const icon = document.createElement('span');
+    icon.className = 'service-icon';
+    icon.dataset.roleTone = catalogEntry.tone;
+    icon.textContent = (service.name || serviceKey).replace(/[^A-Z0-9]/g, '').slice(0, 2) || (service.name || serviceKey).slice(0, 2).toUpperCase();
+
+    const identity = document.createElement('div');
+    identity.className = 'service-card-identity';
+
+    const titleRow = document.createElement('div');
+    titleRow.className = 'service-card-title-row';
+    const name = document.createElement('strong');
+    name.textContent = service.name;
+    const roleBadge = document.createElement('span');
+    roleBadge.className = 'service-role-badge';
+    roleBadge.dataset.roleTone = catalogEntry.tone;
+    roleBadge.textContent = catalogEntry.role;
+    titleRow.append(name, roleBadge);
+
+    const desc = document.createElement('small');
+    desc.className = 'service-card-desc';
+    desc.textContent = catalogEntry.summary || service.group || 'Service';
+
+    identity.append(titleRow, desc);
+
+    const status = document.createElement('span');
+    status.className = `service-state ${statusMeta.state}`;
+    status.title = statusMeta.title;
+    status.setAttribute?.('aria-label', `${service.name}: ${statusMeta.label}. ${statusMeta.title}`);
+    setStatusPillElement(status, statusMeta);
+
+    topRow.append(icon, identity, status);
+
+    const body = document.createElement('div');
+    body.className = 'service-card-body';
+
     const actions = document.createElement('div');
     actions.className = 'service-card-actions';
+
     const embedUrl = service.proxyUrl || service.uiUrl;
-    if (embedUrl) {
+    if (embedUrl && service.enabled !== false) {
       card.classList?.add?.('service-card-interactive');
       card.addEventListener?.('click', (e) => {
         if (!e.target?.closest?.('a') && !e.target?.closest?.('button')) {
           openServiceViewer(service.name, embedUrl, service.uiUrl);
         }
       });
-      const embedBtn = document.createElement('button');
-      embedBtn.type = 'button';
-      embedBtn.className = 'service-embed-btn';
-      embedBtn.textContent = 'Manage ⧉';
-      embedBtn.title = `Open ${service.name} in embedded viewer`;
-      embedBtn.setAttribute('aria-label', `Open ${service.name} in embedded viewer`);
-      embedBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        openServiceViewer(service.name, embedUrl, service.uiUrl);
-      });
-      if (canEmbedService(embedUrl)) actions.append(embedBtn);
+      if (canEmbedService(embedUrl)) {
+        const openBtn = document.createElement('button');
+        openBtn.type = 'button';
+        openBtn.className = 'service-embed-btn service-open-btn';
+        openBtn.textContent = 'Open UI ⧉';
+        openBtn.title = `Open ${service.name} dashboard`;
+        openBtn.setAttribute?.('aria-label', `Open ${service.name} UI`);
+        openBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openServiceViewer(service.name, embedUrl, service.uiUrl);
+        });
+        actions.append(openBtn);
+      } else {
+        const openLink = document.createElement('a');
+        openLink.className = 'service-embed-btn service-open-btn';
+        openLink.href = embedUrl;
+        openLink.target = '_blank';
+        openLink.rel = 'noopener noreferrer';
+        openLink.textContent = 'Open UI ↗';
+        openLink.title = `Open ${service.name} in new tab`;
+        openLink.setAttribute?.('aria-label', `Open ${service.name} UI in new tab`);
+        openLink.addEventListener?.('click', (e) => e.stopPropagation());
+        actions.append(openLink);
+      }
     }
+
+    const logBtn = document.createElement('button');
+    logBtn.type = 'button';
+    logBtn.className = 'service-log-link';
+    logBtn.textContent = 'Logs';
+    logBtn.title = `View logs for ${service.name}`;
+    logBtn.setAttribute?.('aria-label', `View ${service.name} logs`);
+    logBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      showContainerLogs(serviceKey);
+    });
+    actions.append(logBtn);
+
+    if (RESTARTABLE_SERVICES.has(serviceKey) && service.enabled !== false) {
+      const restartBtn = document.createElement('button');
+      restartBtn.type = 'button';
+      restartBtn.className = 'service-restart-btn';
+      const isRestarting = restartingServices.has(serviceKey);
+      restartBtn.disabled = isRestarting;
+      if (isRestarting) restartBtn.setAttribute?.('aria-busy', 'true');
+      restartBtn.textContent = isRestarting ? 'Restarting…' : 'Restart ↻';
+      restartBtn.title = `Restart ${service.name} container`;
+      restartBtn.setAttribute?.('aria-label', `Restart ${service.name}`);
+      restartBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        restartServiceCard(service, serviceKey, restartBtn, card, status);
+      });
+      actions.append(restartBtn);
+    }
+
     const quickSettingTarget = {
       AIOStreams: '#quick-setting-streaming',
       AIOMetadata: '#quick-setting-metadata-preset',
@@ -1433,13 +1524,16 @@ async function refreshServices() {
       settingsLink.className = 'service-embed-btn';
       settingsLink.href = quickSettingTarget;
       settingsLink.textContent = 'Quick settings ↗';
-      settingsLink.setAttribute('aria-label', `Open ${service.name} quick settings`);
+      settingsLink.setAttribute?.('aria-label', `Open ${service.name} quick settings`);
+      settingsLink.addEventListener?.('click', (e) => e.stopPropagation());
       actions.append(settingsLink);
     }
-    if (service.host === 'aiostreams' || service.name === 'AIOStreams') {
-      const aioPort = (cachedEnv && cachedEnv.ports && cachedEnv.ports.aiostreams) || (cachedEnv && cachedEnv.PORT_AIOSTREAMS) || 3001;
+
+    if (serviceKey === 'aiostreams' || service.host === 'aiostreams' || service.name === 'AIOStreams') {
+      const aioPort = (typeof cachedEnv !== 'undefined' && cachedEnv && cachedEnv.ports && cachedEnv.ports.aiostreams) || (typeof cachedEnv !== 'undefined' && cachedEnv && cachedEnv.PORT_AIOSTREAMS) || 3001;
       const aioOrigin = service.uiUrl ? new URL(service.uiUrl, location.origin).origin : `http://${location.hostname}:${aioPort}`;
-      const playerUrl = cachedManifestInfo?.jellyfinWebPlayer || `${aioOrigin}/jellyfin/web/`;
+      const infoObj = typeof cachedManifestInfo !== 'undefined' ? cachedManifestInfo : null;
+      const playerUrl = infoObj?.jellyfinWebPlayer || `${aioOrigin}/jellyfin/web/`;
 
       const playerActionBtn = document.createElement('a');
       playerActionBtn.className = 'service-embed-btn';
@@ -1448,7 +1542,8 @@ async function refreshServices() {
       playerActionBtn.rel = 'noopener noreferrer';
       playerActionBtn.textContent = 'Player ↗';
       playerActionBtn.title = 'Open AIOStreams Web Player in new tab';
-      playerActionBtn.setAttribute('aria-label', 'Open AIOStreams Web Player in new tab');
+      playerActionBtn.setAttribute?.('aria-label', 'Open AIOStreams Web Player in new tab');
+      playerActionBtn.addEventListener?.('click', (e) => e.stopPropagation());
       actions.append(playerActionBtn);
 
       const qcBtn = document.createElement('button');
@@ -1456,19 +1551,20 @@ async function refreshServices() {
       qcBtn.className = 'service-log-link';
       qcBtn.textContent = 'Jellyfin URL ⧉';
       qcBtn.title = 'Copy Jellyfin server URL for Infuse, Swiftfin, Findroid, Kodi, or AIOStreams app';
-      qcBtn.setAttribute('aria-label', 'Copy Jellyfin server address');
+      qcBtn.setAttribute?.('aria-label', 'Copy Jellyfin server address');
       qcBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        copyToClipboard(`${cachedManifestInfo.baseUrl}/jellyfin`, 'Jellyfin server URL copied. Use in Infuse, Swiftfin, Findroid, Kodi, or AIOStreams app.', qcBtn);
+        copyToClipboard(`${infoObj?.baseUrl || aioOrigin}/jellyfin`, 'Jellyfin server URL copied. Use in Infuse, Swiftfin, Findroid, Kodi, or AIOStreams app.', qcBtn);
       });
       actions.append(qcBtn);
     }
-    if (service.host === 'lumiere-db' || service.name === 'LumiereDB') {
+
+    if (serviceKey === 'lumiere-db' || service.host === 'lumiere-db' || service.name === 'LumiereDB') {
       const statsBadge = document.createElement('div');
       statsBadge.className = 'service-meta-stats';
       statsBadge.id = 'lumiere-card-stats';
       statsBadge.textContent = 'Checking index metrics…';
-      content.append(statsBadge);
+      body.append(statsBadge);
 
       api('/api/lumiere/stats').then((res) => {
         if (res && res.success) {
@@ -1495,7 +1591,7 @@ async function refreshServices() {
       statsBtn.className = 'service-embed-btn';
       statsBtn.textContent = 'Database stats ⓘ';
       statsBtn.title = 'View detailed LumiereDB IMDb index statistics';
-      statsBtn.setAttribute('aria-label', 'View LumiereDB database statistics');
+      statsBtn.setAttribute?.('aria-label', 'View LumiereDB database statistics');
       statsBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         showLumiereStats();
@@ -1507,33 +1603,41 @@ async function refreshServices() {
       rebuildBtn.className = 'service-embed-btn';
       rebuildBtn.textContent = 'Rebuild index ↻';
       rebuildBtn.title = 'Trigger immediate IMDb dataset sync and index rebuild';
-      rebuildBtn.setAttribute('aria-label', 'Rebuild LumiereDB search index');
+      rebuildBtn.setAttribute?.('aria-label', 'Rebuild LumiereDB search index');
       rebuildBtn.addEventListener('click', async (e) => {
         e.stopPropagation();
         await startLumiereRebuild(rebuildBtn, statsBadge);
       });
       actions.append(rebuildBtn);
     }
-    const containerKey = (service.host || service.name).toLowerCase().replace(/[^a-z0-9_-]/g, '');
-    const logBtn = document.createElement('button');
-    logBtn.type = 'button';
-    logBtn.className = 'service-log-link';
-    logBtn.textContent = 'View logs';
-    logBtn.title = `View logs for ${service.name}`;
-    logBtn.setAttribute('aria-label', `View ${service.name} logs`);
-    logBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      showContainerLogs(containerKey);
-    });
-    actions.append(logBtn);
-    content.append(actions);
 
-    card.append(icon, content, status);
-    grid.append(card);
+    body.append(actions);
+    card.append(topRow, body);
+    if (grid) grid.append(card);
   }
-  const active=result.integrations.filter(item=>item.enabled!==false);
-  const reachableCount = active.filter(item=>item.reachable).length;
-  document.getElementById('services-summary').textContent = `${reachableCount} of ${active.length} enabled services reachable · ${result.integrations.length-active.length} optional off`;
+
+  const active = integrations.filter(item => item.enabled !== false);
+  const reachableCount = active.filter(item => resolveServiceStatus(item, resolveServiceKey(item)).filterBucket === 'online').length;
+  const summaryEl = document.getElementById('services-summary');
+  if (summaryEl) {
+    summaryEl.textContent = `${reachableCount} of ${active.length} enabled services reachable · ${disabledCount} optional off`;
+  }
+  const healthState = active.length === 0 ? 'warn' : (reachableCount === active.length ? 'ok' : (reachableCount > 0 ? 'warn' : 'error'));
+  const summaryDot = document.getElementById('services-summary-dot');
+  if (summaryDot?.dataset) summaryDot.dataset.state = healthState;
+  const onlinePill = document.getElementById('services-online-pill');
+  if (onlinePill) {
+    onlinePill.textContent = `${reachableCount}/${active.length} Online`;
+    if (onlinePill.dataset) onlinePill.dataset.state = healthState;
+  }
+
+  const countAll = document.getElementById('filter-count-all');
+  const countOnline = document.getElementById('filter-count-online');
+  const countAttention = document.getElementById('filter-count-attention');
+  if (countAll) countAll.textContent = String(integrations.length);
+  if (countOnline) countOnline.textContent = String(onlineCount);
+  if (countAttention) countAttention.textContent = String(attentionCount);
+  applyServiceFilter(activeServiceFilter);
 
   const topbarHealth = document.getElementById('topbar-health-text');
   const topbarDot = document.getElementById('topbar-status-dot');
@@ -1544,13 +1648,13 @@ async function refreshServices() {
     topbarDot.style.background = reachableCount === active.length ? 'var(--accent-green, #10b981)' : (reachableCount > 0 ? 'var(--accent-gold, #f59e0b)' : 'var(--accent-red, #ef4444)');
   }
 
-  const aioSvc = result.integrations.find(s => s.name === 'AIOStreams' || s.host === 'aiostreams');
-  const info = cachedManifestInfo;
+  const aioSvc = integrations.find(s => s.name === 'AIOStreams' || s.host === 'aiostreams');
+  const info = typeof cachedManifestInfo !== 'undefined' ? cachedManifestInfo : null;
   const enabled = info?.jellyfinEnabled === true && info.uuid && aioSvc && aioSvc.enabled !== false;
   const aioAction = document.getElementById('aiostreams-player-action');
   const hubPlayer = document.getElementById('hub-open-web-player');
   const topbarPlayer = document.getElementById('topbar-open-player');
-  const aioPort = (cachedEnv && cachedEnv.ports && cachedEnv.ports.aiostreams) || (cachedEnv && cachedEnv.PORT_AIOSTREAMS) || 3001;
+  const aioPort = (typeof cachedEnv !== 'undefined' && cachedEnv && cachedEnv.ports && cachedEnv.ports.aiostreams) || (typeof cachedEnv !== 'undefined' && cachedEnv && cachedEnv.PORT_AIOSTREAMS) || 3001;
   const directPlayerUrl = info?.jellyfinWebPlayer || `${location.protocol}//${location.hostname}:${aioPort}/jellyfin/web/`;
   if (aioAction) {
     aioAction.style.display = enabled ? 'block' : 'none';
@@ -1590,6 +1694,251 @@ async function refreshServices() {
     }
   }
 
+}
+
+const SERVICE_KEY_MAP = {
+  aiostreams: 'aiostreams',
+  prowlarr: 'prowlarr',
+  byparr: 'flaresolverr',
+  flaresolverr: 'flaresolverr',
+  zilean: 'zilean',
+  aiometadata: 'aiometadata',
+  animekitsu: 'anime-kitsu',
+  'anime-kitsu': 'anime-kitsu',
+  posters: 'postersplus',
+  postersplus: 'postersplus',
+  subsense: 'subsense',
+  stremiosubsense: 'subsense',
+  'stremio-subsense': 'subsense',
+  stremthru: 'stremthru',
+  lumieredb: 'lumiere-db',
+  'lumiere-db': 'lumiere-db',
+  cloudflared: 'cloudflared',
+};
+
+const RESTARTABLE_SERVICES = new Set([
+  'aiostreams', 'zilean', 'prowlarr', 'aiometadata',
+  'subsense', 'cloudflared', 'shared-postgres', 'shared-redis',
+  'stremthru', 'bento', 'anime-kitsu', 'lumiere-db',
+]);
+
+const SERVICE_CATALOG = {
+  aiostreams: { role: 'Debrid/Store', tone: 'core', summary: 'Core addon hub & stream aggregator' },
+  prowlarr: { role: 'Indexer', tone: 'indexer', summary: 'Torrent & Usenet indexer manager' },
+  flaresolverr: { role: 'Indexer', tone: 'indexer', summary: 'Challenge solver for indexers' },
+  zilean: { role: 'Indexer', tone: 'indexer', summary: 'DebridMediaManager hash indexer' },
+  aiometadata: { role: 'Metadata', tone: 'metadata', summary: 'Catalogs, lists & metadata' },
+  'anime-kitsu': { role: 'Metadata', tone: 'metadata', summary: 'Anime catalog & Kitsu IDs' },
+  postersplus: { role: 'Metadata', tone: 'metadata', summary: 'Enhanced poster & rating artwork' },
+  'lumiere-db': { role: 'Metadata', tone: 'metadata', summary: 'Local IMDb search index' },
+  subsense: { role: 'Media/Subtitles', tone: 'subtitles', summary: 'Multi-source subtitle provider' },
+  stremthru: { role: 'Tunnel/Proxy', tone: 'proxy', summary: 'Debrid store & stream proxy' },
+  cloudflared: { role: 'Tunnel/Proxy', tone: 'proxy', summary: 'Cloudflare edge tunnel' },
+};
+
+const restartingServices = new Set();
+let activeServiceFilter = 'all';
+
+function resolveServiceKey(service) {
+  const raw = String(service?.host || service?.name || '').trim().toLowerCase();
+  const compact = raw.replace(/[^a-z0-9_-]/g, '');
+  return SERVICE_KEY_MAP[raw] || SERVICE_KEY_MAP[compact] || compact || 'service';
+}
+
+function getServiceCatalogEntry(service, serviceKey) {
+  if (SERVICE_CATALOG[serviceKey]) return SERVICE_CATALOG[serviceKey];
+  const group = String(service?.group || '').toLowerCase();
+  if (group.includes('index')) return { role: 'Indexer', tone: 'indexer', summary: service?.group || 'Indexer service' };
+  if (group.includes('meta')) return { role: 'Metadata', tone: 'metadata', summary: service?.group || 'Metadata service' };
+  if (group.includes('sub') || group.includes('media')) return { role: 'Media/Subtitles', tone: 'subtitles', summary: service?.group || 'Media & subtitles' };
+  if (group.includes('prox') || group.includes('tunnel')) return { role: 'Tunnel/Proxy', tone: 'proxy', summary: service?.group || 'Tunnel & proxy' };
+  if (group.includes('debrid') || group.includes('store') || group.includes('core')) return { role: 'Debrid/Store', tone: 'core', summary: service?.group || 'Debrid & store' };
+  return { role: service?.group || 'Service', tone: 'core', summary: service?.group || 'Stack service' };
+}
+
+function resolveServiceStatus(service, serviceKey) {
+  if (service?.enabled === false) {
+    return {
+      state: 'profile-disabled',
+      label: 'Profile Off',
+      filterBucket: 'disabled',
+      title: 'Excluded by the selected Compose profile',
+    };
+  }
+  const rawStatus = String(service?.status || service?.state || '').toLowerCase();
+  if (restartingServices.has(serviceKey) || service?.starting === true || rawStatus === 'starting' || rawStatus === 'restarting') {
+    return {
+      state: 'starting',
+      label: 'Starting',
+      filterBucket: 'attention',
+      title: 'Service is starting or restarting',
+    };
+  }
+  if (service?.reachable === true || rawStatus === 'ready' || rawStatus === 'online') {
+    return {
+      state: 'reachable',
+      label: 'Online',
+      filterBucket: 'online',
+      title: 'TCP endpoint accepts connections; this does not verify authorization or playback',
+    };
+  }
+  return {
+    state: 'unreachable',
+    label: 'Stopped',
+    filterBucket: 'attention',
+    title: 'Expected service endpoint did not respond',
+  };
+}
+
+function setStatusPillElement(statusEl, statusMeta) {
+  if (!statusEl) return;
+  statusEl.className = `service-state ${statusMeta.state}`;
+  statusEl.title = statusMeta.title;
+  if (typeof statusEl.replaceChildren === 'function') {
+    const dot = document.createElement('span');
+    dot.className = 'service-state-dot';
+    dot.setAttribute?.('aria-hidden', 'true');
+    const text = document.createElement('span');
+    text.className = 'service-state-label';
+    text.textContent = statusMeta.label;
+    statusEl.replaceChildren(dot, text);
+  } else {
+    statusEl.textContent = statusMeta.label;
+  }
+}
+
+function applyServiceFilter(filter = activeServiceFilter) {
+  const normalized = ['all', 'online', 'attention'].includes(filter) ? filter : 'all';
+  activeServiceFilter = normalized;
+  const filterButtons = [
+    ['all', document.getElementById('filter-services-all')],
+    ['online', document.getElementById('filter-services-online')],
+    ['attention', document.getElementById('filter-services-attention')],
+  ];
+  for (const [key, btn] of filterButtons) {
+    if (!btn) continue;
+    const isActive = key === normalized;
+    btn.classList?.toggle?.('is-active', isActive);
+    btn.setAttribute?.('aria-pressed', isActive ? 'true' : 'false');
+  }
+  const grid = document.getElementById('service-grid');
+  if (!grid) return;
+  const children = Array.from(grid.children || []);
+  let visibleCards = 0;
+  let totalCards = 0;
+  for (const child of children) {
+    if (child.classList?.contains?.('service-empty-state')) {
+      child.remove?.();
+      continue;
+    }
+    if (!child.dataset || !child.dataset.filterBucket) continue;
+    totalCards++;
+    const bucket = child.dataset.filterBucket;
+    const show = normalized === 'all' || bucket === normalized;
+    child.hidden = !show;
+    if (child.style) child.style.display = show ? '' : 'none';
+    if (show) visibleCards++;
+  }
+  if (totalCards > 0 && visibleCards === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'service-empty-state';
+    const msg = document.createElement('p');
+    msg.textContent = normalized === 'attention'
+      ? 'All enabled services are online.'
+      : 'No services are currently online.';
+    const resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.className = 'text-button';
+    resetBtn.textContent = 'Show all services';
+    resetBtn.addEventListener('click', () => setServiceFilter('all'));
+    empty.append(msg, resetBtn);
+    grid.append(empty);
+  }
+}
+
+function setServiceFilter(filter) {
+  applyServiceFilter(filter);
+}
+
+async function restartServiceCard(service, serviceKey, button, card, statusEl) {
+  if (!RESTARTABLE_SERVICES.has(serviceKey) || service?.enabled === false) return false;
+  if (restartingServices.has(serviceKey)) return false;
+  if (typeof confirm === 'function' && !confirm(`Restart ${service.name}? Active requests to ${service.name} may pause briefly.`)) {
+    return false;
+  }
+
+  const prevStatusMeta = resolveServiceStatus(service, serviceKey);
+  const origText = button?.textContent || 'Restart ↻';
+  restartingServices.add(serviceKey);
+  if (button) {
+    button.disabled = true;
+    button.setAttribute?.('aria-busy', 'true');
+    button.textContent = 'Restarting…';
+  }
+  const startingMeta = {
+    state: 'starting',
+    label: 'Starting',
+    filterBucket: 'attention',
+    title: `Restarting ${service.name}…`,
+  };
+  if (statusEl) {
+    setStatusPillElement(statusEl, startingMeta);
+    statusEl.setAttribute?.('aria-label', `${service.name}: Starting. Restarting ${service.name}…`);
+  }
+  if (card?.dataset) {
+    card.dataset.serviceState = 'starting';
+    card.dataset.filterBucket = 'attention';
+  }
+
+  try {
+    const res = await api('/api/restart', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ service: serviceKey }),
+    });
+    if (res && res.success === false) {
+      throw new Error(res.error || res.message || `Failed to restart ${service.name}`);
+    }
+    notify(res?.message || `Restart initiated for ${service.name}.`, false);
+    if (typeof setTimeout === 'function') {
+      setTimeout(() => {
+        if (typeof refreshServices === 'function') refreshServices().catch(() => {});
+      }, 2500);
+    }
+    return true;
+  } catch (error) {
+    if (statusEl) {
+      setStatusPillElement(statusEl, prevStatusMeta);
+      statusEl.setAttribute?.('aria-label', `${service.name}: ${prevStatusMeta.label}. ${prevStatusMeta.title}`);
+    }
+    if (card?.dataset) {
+      card.dataset.serviceState = prevStatusMeta.state;
+      card.dataset.filterBucket = prevStatusMeta.filterBucket;
+    }
+    notify(`Could not restart ${service.name}: ${error.message}`, true);
+    return false;
+  } finally {
+    restartingServices.delete(serviceKey);
+    if (button) {
+      button.disabled = false;
+      button.removeAttribute?.('aria-busy');
+      button.textContent = origText;
+    }
+  }
+}
+
+function bindServiceFilterControls() {
+  for (const [filterKey, id] of [
+    ['all', 'filter-services-all'],
+    ['online', 'filter-services-online'],
+    ['attention', 'filter-services-attention'],
+  ]) {
+    const btn = document.getElementById(id);
+    if (btn && !btn.dataset?.bound) {
+      if (btn.dataset) btn.dataset.bound = '1';
+      btn.addEventListener('click', () => setServiceFilter(filterKey));
+    }
+  }
 }
 
 let isPollSetupInFlight = false;
@@ -1781,6 +2130,7 @@ document.getElementById('setup-form').addEventListener('submit',async event=>{
 });
 
 document.getElementById('refresh-services').addEventListener('click',()=>refreshServices().catch(error=>notify(error.message, true)));
+bindServiceFilterControls();
 document.getElementById('quick-settings-apply')?.addEventListener('click', () => {
   const setupButton = document.getElementById('setup-button');
   if (setupButton && !setupButton.disabled) setupButton.click();
