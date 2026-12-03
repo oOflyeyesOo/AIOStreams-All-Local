@@ -1626,3 +1626,167 @@ test('health polling follows visible navigation panel and pauses on other pages'
  assert.equal(starts,1); assert.equal(refreshes,1);
  active=false; handlers['portal:navigation'](); assert.equal(context.healthInterval,null);
 });
+
+test('setFormDirty updates inline setup-form dirty badge, sync badge, and dataset state', async () => {
+  const env = form({ configuredKeys: ['PROVIDER_KEY'] });
+  await vm.runInContext('loadSettings()', env.context);
+  assert.equal(env.nodes.get('setup-dirty-badge').hidden, true);
+  assert.equal(env.nodes.get('setup-form').dataset.dirty, 'false');
+  assert.equal(env.nodes.get('setup-sync-badge').hidden, false);
+  assert.equal(env.nodes.get('setup-sync-badge').textContent, 'Saved');
+  assert.equal(env.nodes.get('setup-sync-badge').dataset.state, 'saved');
+
+  vm.runInContext('setFormDirty(true)', env.context);
+  assert.equal(env.nodes.get('setup-dirty-badge').hidden, false);
+  assert.equal(env.nodes.get('setup-form').dataset.dirty, 'true');
+  assert.equal(env.nodes.get('setup-sync-badge').textContent, 'Unsaved changes');
+  assert.equal(env.nodes.get('setup-sync-badge').dataset.state, 'dirty');
+
+  vm.runInContext('setFormDirty(false)', env.context);
+  assert.equal(env.nodes.get('setup-dirty-badge').hidden, true);
+  assert.equal(env.nodes.get('setup-form').dataset.dirty, 'false');
+  assert.equal(env.nodes.get('setup-sync-badge').textContent, 'Saved');
+  assert.equal(env.nodes.get('setup-sync-badge').dataset.state, 'saved');
+});
+
+test('loadSettings sets saved secret pills and dataset.saved across API keys, Usenet, EasyNews, and Cloudflare', async () => {
+  const env = form({
+    configuredKeys: ['REALDEBRID_API_KEY'],
+    USENET_PASSWORD_SAVED: true,
+    EASYNEWS_PASSWORD_SAVED: true,
+    CLOUDFLARE_TUNNEL_TOKEN_SAVED: true,
+    CLOUDFLARE_API_TOKEN_SAVED: true,
+  });
+  env.context.fields.push(['REALDEBRID_API_KEY']);
+  await vm.runInContext('loadSettings()', env.context);
+
+  assert.equal(env.nodes.get('REALDEBRID_API_KEY').dataset.saved, 'true');
+  assert.equal(env.nodes.get('REALDEBRID_API_KEY-saved').textContent, 'SAVED');
+  assert.equal(env.nodes.get('REALDEBRID_API_KEY-saved').hidden, false);
+
+  for (const [inputId, badgeId] of [
+    ['usenet-pass', 'usenet-pass-saved'],
+    ['easynews-pass', 'easynews-pass-saved'],
+    ['cf-tunnel-token', 'cf-tunnel-token-saved'],
+    ['cf-api-token', 'cf-api-token-saved'],
+  ]) {
+    assert.equal(env.nodes.get(inputId).dataset.saved, 'true');
+    assert.equal(env.nodes.get(badgeId).textContent, 'SAVED');
+    assert.equal(env.nodes.get(badgeId).hidden, false);
+  }
+
+  await env.context.loadSettings({ expectedEditRevision: env.context.settingsEditRevision });
+  const envCleared = form({ configuredKeys: [] });
+  envCleared.context.fields.push(['REALDEBRID_API_KEY']);
+  await vm.runInContext('loadSettings()', envCleared.context);
+  assert.equal(envCleared.nodes.get('REALDEBRID_API_KEY').dataset.saved, undefined);
+  assert.equal(envCleared.nodes.get('REALDEBRID_API_KEY-saved').textContent, '');
+  assert.equal(envCleared.nodes.get('REALDEBRID_API_KEY-saved').hidden, true);
+  assert.equal(envCleared.nodes.get('cf-tunnel-token-saved').hidden, true);
+  assert.equal(envCleared.nodes.get('usenet-pass-saved').hidden, true);
+});
+
+test('Stack tuning Save & Restart, Restart hint, Zilean search test, and Zilean logs controls work cleanly', async () => {
+  const notices = [];
+  const logCalls = [];
+  const env = form({
+    ZILEAN_BATCH_SIZE: '5000',
+    ZILEAN_THREADS: '2',
+    ZILEAN_GC_SERVER: '0',
+    ZILEAN_SCRAPE_SCHEDULE: '0 6 * * *',
+    TZ: 'UTC',
+    configuredKeys: ['PROVIDER_KEY'],
+  });
+  await vm.runInContext('loadSettings()', env.context);
+
+  let zileanHealthy = true;
+  env.context.notify = (msg, isError = false) => notices.push({ msg, isError });
+  env.context.showContainerLogs = (name) => logCalls.push(name);
+  const baseApi = env.context.api;
+  env.context.api = async (path, options) => {
+    if (path === '/api/zilean-stats') {
+      return zileanHealthy
+        ? { success: true, stats: { healthy: true, latency_ms: 14.2, engine: 'DMM Hash Search (Active)' } }
+        : { success: true, stats: { healthy: false, error: 'Connection refused' } };
+    }
+    if (path === '/api/restart') {
+      env.calls.push({ path, payload: options?.body ? JSON.parse(options.body) : null });
+      return { success: true, message: 'Restart initiated for zilean.' };
+    }
+    return baseApi(path, options);
+  };
+
+  const tuningSlice = source.slice(
+    source.indexOf('function getStackTuningPayload()'),
+    source.lastIndexOf("document.getElementById('open-jellyfin-quickconnect')")
+  );
+  vm.runInContext(tuningSlice, env.context);
+
+  // Edit tuning field and click Restart service -> passes isError=false and shows unsaved tuning hint
+  env.document.getElementById('restart-service-select').value = 'zilean';
+  env.document.getElementById('zilean-batch-size').value = '1000';
+  await env.document.getElementById('btn-restart-service').handlers.click();
+  assert.equal(notices.at(-1).isError, false);
+  assert.match(env.document.getElementById('restart-service-status').textContent, /unsaved tuning edits/i);
+  assert.equal(env.document.getElementById('restart-service-status').dataset.state, 'warn');
+
+  // Click Save & Restart Service -> saves tuning to /api/save-env, restarts service, clears warn state
+  env.calls.length = 0;
+  env.document.getElementById('zilean-threads').value = '4';
+  env.document.getElementById('zilean-gc-server').value = '1';
+  env.document.getElementById('zilean-scrape-schedule').value = '30 5 * * *';
+  env.document.getElementById('stack-tz').value = 'America/New_York';
+  await env.document.getElementById('btn-save-and-restart-service').handlers.click();
+
+  const saveCall = env.calls.find(c => c.path === '/api/save-env');
+  const restartCall = env.calls.find(c => c.path === '/api/restart');
+  assert.ok(saveCall);
+  assert.deepEqual(saveCall.payload, {
+    ZILEAN_BATCH_SIZE: '1000',
+    ZILEAN_THREADS: '4',
+    ZILEAN_GC_SERVER: '1',
+    ZILEAN_SCRAPE_SCHEDULE: '30 5 * * *',
+    TZ: 'America/New_York',
+  });
+  assert.deepEqual(restartCall.payload, { service: 'zilean' });
+  assert.equal(notices.at(-1).isError, false);
+  assert.equal(env.document.getElementById('restart-service-status').dataset.state, 'ok');
+  assert.match(env.document.getElementById('restart-service-status').textContent, /New \.env tuning values take effect/);
+  assert.equal(env.document.getElementById('btn-save-and-restart-service').disabled, false);
+  assert.equal(env.document.getElementById('btn-restart-service').disabled, false);
+
+  // Test Zilean Search (healthy -> unhealthy)
+  const testZileanBtn = env.document.getElementById('btn-test-zilean-search');
+  await testZileanBtn.handlers.click({ currentTarget: testZileanBtn });
+  assert.equal(testZileanBtn.disabled, false);
+  assert.equal(env.document.getElementById('zilean-test-status').dataset.state, 'ok');
+  assert.match(env.document.getElementById('zilean-test-status').textContent, /14\.2ms/);
+  assert.equal(notices.at(-1).isError, false);
+
+  zileanHealthy = false;
+  await testZileanBtn.handlers.click({ currentTarget: testZileanBtn });
+  assert.equal(env.document.getElementById('zilean-test-status').dataset.state, 'error');
+  assert.match(env.document.getElementById('zilean-test-status').textContent, /Connection refused/);
+  assert.equal(notices.at(-1).isError, true);
+
+  // View Zilean Logs micro-control
+  env.document.getElementById('btn-zilean-logs').handlers.click();
+  assert.deepEqual(logCalls, ['zilean']);
+
+  // Verify index.html exposes all new Setup QoL IDs
+  const html = fs.readFileSync('index.html', 'utf8');
+  for (const id of [
+    'setup-sync-badge',
+    'setup-dirty-badge',
+    'cf-tunnel-token-saved',
+    'cf-api-token-saved',
+    'usenet-pass-saved',
+    'btn-save-and-restart-service',
+    'btn-test-zilean-search',
+    'btn-zilean-logs',
+    'zilean-diagnostics-link',
+    'zilean-test-status',
+  ]) {
+    assert.ok(html.includes(`id="${id}"`), `Expected index.html to expose #${id}`);
+  }
+});

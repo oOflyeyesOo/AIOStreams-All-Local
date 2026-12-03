@@ -122,6 +122,7 @@ function renderFields(id, values) {
     name.append(mark, document.createTextNode(label));
     const saved = document.createElement('small');
     saved.id = `${key}-saved`; saved.className = 'saved-indicator';
+    saved.hidden = true;
     title.append(name,saved);
 
     let testSavedBtn = null;
@@ -166,7 +167,8 @@ function renderFields(id, values) {
     remove.setAttribute('aria-label',`Remove saved ${label} key`);
     remove.addEventListener('click',event=>{
       event.preventDefault();
-      savedKeys.delete(key); saved.textContent = ''; remove.hidden = true;
+      savedKeys.delete(key); saved.textContent = ''; saved.hidden = true; remove.hidden = true;
+      if (input.dataset) delete input.dataset.saved;
       if (testSavedBtn) testSavedBtn.hidden = true;
       input.value = ''; input.placeholder = key.endsWith('_URL') ? 'Paste configured manifest URL' : 'Paste API key';
       if (typeof setFormDirty === 'function') setFormDirty(true);
@@ -689,8 +691,20 @@ async function loadSettings(options) {
   const usenetPriorityInput = document.getElementById('usenet-priority');
   if (usenetPriorityInput) usenetPriorityInput.value = env.USENET_PRIORITY ?? '0';
   usenetPasswordSaved=!!env.USENET_PASSWORD_SAVED;
-  document.getElementById('usenet-pass').value='';
-  document.getElementById('usenet-pass').placeholder=usenetPasswordSaved?'Saved · enter to replace':'Usenet password';
+  const usenetPassEl = document.getElementById('usenet-pass');
+  if (usenetPassEl) {
+    usenetPassEl.value = '';
+    usenetPassEl.placeholder = usenetPasswordSaved ? 'Saved · enter to replace' : 'Usenet password';
+    if (usenetPassEl.dataset) {
+      if (usenetPasswordSaved) usenetPassEl.dataset.saved = 'true';
+      else delete usenetPassEl.dataset.saved;
+    }
+  }
+  const usenetSavedEl = document.getElementById('usenet-pass-saved');
+  if (usenetSavedEl) {
+    usenetSavedEl.textContent = usenetPasswordSaved ? 'SAVED' : '';
+    usenetSavedEl.hidden = !usenetPasswordSaved;
+  }
   savedKeys.clear();
   for (const key of env.configuredKeys || []) savedKeys.add(key);
   if (env.OPENSUBTITLES_API_KEY_SAVED) savedKeys.add('OPENSUBTITLES_API_KEY');
@@ -702,9 +716,16 @@ async function loadSettings(options) {
   if (easynewsPassEl) {
     easynewsPassEl.value = '';
     easynewsPassEl.placeholder = easynewsPasswordSaved ? 'Saved · enter to replace' : 'Easynews password';
+    if (easynewsPassEl.dataset) {
+      if (easynewsPasswordSaved) easynewsPassEl.dataset.saved = 'true';
+      else delete easynewsPassEl.dataset.saved;
+    }
   }
   const easynewsSavedEl = document.getElementById('easynews-pass-saved');
-  if (easynewsSavedEl) easynewsSavedEl.textContent = easynewsPasswordSaved ? 'SAVED' : '';
+  if (easynewsSavedEl) {
+    easynewsSavedEl.textContent = easynewsPasswordSaved ? 'SAVED' : '';
+    easynewsSavedEl.hidden = !easynewsPasswordSaved;
+  }
   const easynewsRemoveEl = document.getElementById('easynews-pass-remove');
   if (easynewsRemoveEl) easynewsRemoveEl.hidden = !easynewsPasswordSaved;
   if (typeof loadExtraUsenetSources === 'function') loadExtraUsenetSources(env);
@@ -712,10 +733,6 @@ async function loadSettings(options) {
     const input = document.getElementById(key);
     if (input) {
       input.closest('label').hidden = false;
-      if (!input.value) {
-        input.placeholder = '•••••••• (Saved — leave blank to keep)';
-        input.dataset.saved = 'true';
-      }
     }
   }
   const modeVal = env.STREAMING_MODE || (env.USENET_ENABLED === 'true' && !providers.some(([k]) => savedKeys.has(k) || env[k]) ? 'usenet' : (env.USENET_ENABLED === 'true' ? 'hybrid' : 'debrid'));
@@ -737,9 +754,18 @@ async function loadSettings(options) {
   const cfTokenInput = document.getElementById('cf-tunnel-token');
   if (cfTokenInput) {
     cfTokenInput.value = '';
-    if (env.CLOUDFLARE_TUNNEL_TOKEN_SAVED) {
-      cfTokenInput.placeholder = 'Saved · enter to replace';
+    cfTokenInput.placeholder = env.CLOUDFLARE_TUNNEL_TOKEN_SAVED
+      ? 'Saved · enter to replace'
+      : 'eyJhIjoi... (paste token from Cloudflare Zero Trust)';
+    if (cfTokenInput.dataset) {
+      if (env.CLOUDFLARE_TUNNEL_TOKEN_SAVED) cfTokenInput.dataset.saved = 'true';
+      else delete cfTokenInput.dataset.saved;
     }
+  }
+  const cfTokenSavedEl = document.getElementById('cf-tunnel-token-saved');
+  if (cfTokenSavedEl) {
+    cfTokenSavedEl.textContent = env.CLOUDFLARE_TUNNEL_TOKEN_SAVED ? 'SAVED' : '';
+    cfTokenSavedEl.hidden = !env.CLOUDFLARE_TUNNEL_TOKEN_SAVED;
   }
 
   const cfZoneInput = document.getElementById('cf-zone-id');
@@ -750,9 +776,18 @@ async function loadSettings(options) {
   const cfApiInput = document.getElementById('cf-api-token');
   if (cfApiInput) {
     cfApiInput.value = '';
-    if (env.CLOUDFLARE_API_TOKEN_SAVED) {
-      cfApiInput.placeholder = 'Saved · enter to replace';
+    cfApiInput.placeholder = env.CLOUDFLARE_API_TOKEN_SAVED
+      ? 'Saved · enter to replace'
+      : 'Cloudflare API Token with Zone.DNS:Edit permissions';
+    if (cfApiInput.dataset) {
+      if (env.CLOUDFLARE_API_TOKEN_SAVED) cfApiInput.dataset.saved = 'true';
+      else delete cfApiInput.dataset.saved;
     }
+  }
+  const cfApiSavedEl = document.getElementById('cf-api-token-saved');
+  if (cfApiSavedEl) {
+    cfApiSavedEl.textContent = env.CLOUDFLARE_API_TOKEN_SAVED ? 'SAVED' : '';
+    cfApiSavedEl.hidden = !env.CLOUDFLARE_API_TOKEN_SAVED;
   }
 
   if (env.CLOUDFLARE_TUNNEL_TOKEN_SAVED && env.CLOUDFLARE_TUNNEL_METADATA && env.CLOUDFLARE_TUNNEL_METADATA.valid) {
@@ -803,9 +838,16 @@ async function loadSettings(options) {
     if (input) {
       input.value = '';
       input.placeholder = saved ? 'Saved · enter to replace' : key.endsWith('_URL') ? 'Paste configured manifest URL' : 'Paste API key';
+      if (input.dataset) {
+        if (saved) input.dataset.saved = 'true';
+        else delete input.dataset.saved;
+      }
     }
     const savedEl = document.getElementById(`${key}-saved`);
-    if (savedEl) savedEl.textContent = saved ? 'SAVED' : '';
+    if (savedEl) {
+      savedEl.textContent = saved ? 'SAVED' : '';
+      savedEl.hidden = !saved;
+    }
     const removeEl = document.getElementById(`${key}-remove`);
     if (removeEl) removeEl.hidden = !saved;
     const testEl = document.getElementById(`${key}-test`);
@@ -1904,9 +1946,13 @@ document.getElementById('easynews-pass-remove')?.addEventListener('click', event
   if (passInput) {
     passInput.value = '';
     passInput.placeholder = 'Easynews password';
+    if (passInput.dataset) delete passInput.dataset.saved;
   }
   const savedEl = document.getElementById('easynews-pass-saved');
-  if (savedEl) savedEl.textContent = '';
+  if (savedEl) {
+    savedEl.textContent = '';
+    savedEl.hidden = true;
+  }
   event.currentTarget.hidden = true;
   if (typeof setFormDirty === 'function') setFormDirty(true);
 });
@@ -2032,6 +2078,25 @@ function setFormDirty(dirty) {
   setupFormDirty = dirty;
   if (typeof renderQuickSettingsState === 'function') renderQuickSettingsState();
   renderPlaybackReadiness();
+  const setupForm = document.getElementById('setup-form');
+  if (setupForm) {
+    if (setupForm.dataset) setupForm.dataset.dirty = dirty ? 'true' : 'false';
+    setupForm.classList?.toggle?.('is-dirty', Boolean(dirty));
+  }
+  const dirtyBadge = document.getElementById('setup-dirty-badge');
+  if (dirtyBadge) {
+    dirtyBadge.hidden = !dirty;
+  }
+  const syncStatus = document.getElementById('setup-sync-status');
+  if (syncStatus) {
+    syncStatus.classList?.toggle?.('is-dirty', Boolean(dirty));
+  }
+  const syncBadge = document.getElementById('setup-sync-badge');
+  if (syncBadge) {
+    syncBadge.hidden = false;
+    if (syncBadge.dataset) syncBadge.dataset.state = dirty ? 'dirty' : 'saved';
+    syncBadge.textContent = dirty ? 'Unsaved changes' : 'Saved';
+  }
   const syncText = document.getElementById('setup-sync-text');
   const syncDot = document.getElementById('setup-sync-dot');
   const stickyBar = document.getElementById('sticky-save-bar');
@@ -2041,12 +2106,12 @@ function setFormDirty(dirty) {
   if (!syncText) return;
   if (dirty) {
     syncText.textContent = 'Unsaved changes — click "Connect my stack" to apply and sync.';
-    syncText.style.color = '#f59e0b';
-    if (syncDot) { syncDot.style.background = '#f59e0b'; syncDot.style.boxShadow = '0 0 8px #f59e0b'; }
+    if (syncText.style) syncText.style.color = '#f59e0b';
+    if (syncDot?.style) { syncDot.style.background = '#f59e0b'; syncDot.style.boxShadow = '0 0 8px #f59e0b'; }
   } else {
     syncText.textContent = 'Settings loaded. Service readiness is checked separately above.';
-    syncText.style.color = '#34d399';
-    if (syncDot) { syncDot.style.background = '#10b981'; syncDot.style.boxShadow = '0 0 8px #10b981'; }
+    if (syncText.style) syncText.style.color = '#34d399';
+    if (syncDot?.style) { syncDot.style.background = '#10b981'; syncDot.style.boxShadow = '0 0 8px #10b981'; }
   }
 }
 
@@ -2688,6 +2753,12 @@ document.getElementById('btn-save-cf-token')?.addEventListener('click', async (e
     notify('✓ Cloudflare Tunnel Token saved to configuration! 💾');
     input.value = '';
     input.placeholder = 'Saved · enter to replace';
+    if (input.dataset) input.dataset.saved = 'true';
+    const cfTokenSavedEl = document.getElementById('cf-tunnel-token-saved');
+    if (cfTokenSavedEl) {
+      cfTokenSavedEl.textContent = 'SAVED';
+      cfTokenSavedEl.hidden = false;
+    }
     if (typeof cachedEnv !== 'undefined' && cachedEnv) {
       cachedEnv.CLOUDFLARE_TUNNEL_TOKEN_SAVED = true;
     }
@@ -4974,26 +5045,156 @@ Promise.allSettled([loadSettings(),loadManifest().finally(refreshServices),pollS
 renderPlaybackReadiness();
 pollPlaybackReadiness();
 
+function getStackTuningPayload() {
+  return {
+    ZILEAN_BATCH_SIZE: document.getElementById('zilean-batch-size')?.value?.trim() || '5000',
+    ZILEAN_THREADS: document.getElementById('zilean-threads')?.value?.trim() || '2',
+    ZILEAN_GC_SERVER: document.getElementById('zilean-gc-server')?.value || '0',
+    ZILEAN_SCRAPE_SCHEDULE: document.getElementById('zilean-scrape-schedule')?.value?.trim() || '0 6 * * *',
+    TZ: document.getElementById('stack-tz')?.value?.trim() || 'UTC',
+  };
+}
+
+function hasUnsavedStackTuning() {
+  const current = getStackTuningPayload();
+  const env = typeof cachedEnv !== 'undefined' && cachedEnv ? cachedEnv : {};
+  return (
+    current.ZILEAN_BATCH_SIZE !== String(env.ZILEAN_BATCH_SIZE || '5000') ||
+    current.ZILEAN_THREADS !== String(env.ZILEAN_THREADS || '2') ||
+    current.ZILEAN_GC_SERVER !== (env.ZILEAN_GC_SERVER === '1' ? '1' : '0') ||
+    current.ZILEAN_SCRAPE_SCHEDULE !== String(env.ZILEAN_SCRAPE_SCHEDULE || '0 6 * * *') ||
+    current.TZ !== String(env.TZ || 'UTC')
+  );
+}
+
 document.getElementById('btn-restart-service')?.addEventListener('click', async () => {
   const btn = document.getElementById('btn-restart-service');
+  const saveRestartBtn = document.getElementById('btn-save-and-restart-service');
   const select = document.getElementById('restart-service-select');
   const statusEl = document.getElementById('restart-service-status');
   const service = select ? select.value : '';
+  const unsavedTuning = hasUnsavedStackTuning();
   if (btn) btn.disabled = true;
-  if (statusEl) statusEl.textContent = service ? `Restarting ${service}…` : 'Restarting stack…';
+  if (saveRestartBtn) saveRestartBtn.disabled = true;
+  if (statusEl) {
+    if (statusEl.dataset) delete statusEl.dataset.state;
+    statusEl.textContent = service ? `Restarting ${service}…` : 'Restarting stack…';
+  }
   try {
     const res = await api('/api/restart', {
       method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(service ? { service } : {}),
     });
-    if (statusEl) statusEl.textContent = res.message || 'Restart initiated.';
-    notify(res.message || 'Restart initiated.', 'success');
+    const baseMsg = res.message || (service ? `Restart initiated for ${service}.` : 'Stack restart initiated.');
+    const hintSuffix = unsavedTuning ? ' Note: unsaved tuning edits above were not written to .env — use Save & Restart Service to apply them.' : '';
+    if (statusEl) {
+      statusEl.textContent = baseMsg + hintSuffix;
+      if (statusEl.dataset) statusEl.dataset.state = unsavedTuning ? 'warn' : 'ok';
+    }
+    notify(baseMsg, false);
   } catch (err) {
-    if (statusEl) statusEl.textContent = err.message || 'Restart failed.';
-    notify(err.message || 'Restart failed.', 'error');
+    if (statusEl) {
+      statusEl.textContent = err.message || 'Restart failed.';
+      if (statusEl.dataset) statusEl.dataset.state = 'error';
+    }
+    notify(err.message || 'Restart failed.', true);
   } finally {
     if (btn) btn.disabled = false;
+    if (saveRestartBtn) saveRestartBtn.disabled = false;
   }
+});
+
+document.getElementById('btn-save-and-restart-service')?.addEventListener('click', async () => {
+  const btn = document.getElementById('btn-save-and-restart-service');
+  const restartBtn = document.getElementById('btn-restart-service');
+  const select = document.getElementById('restart-service-select');
+  const statusEl = document.getElementById('restart-service-status');
+  const service = select ? select.value : '';
+  const tuningPayload = getStackTuningPayload();
+  if (btn) btn.disabled = true;
+  if (restartBtn) restartBtn.disabled = true;
+  if (statusEl) {
+    if (statusEl.dataset) delete statusEl.dataset.state;
+    statusEl.textContent = service
+      ? `Saving tuning to .env and restarting ${service}…`
+      : 'Saving tuning to .env and restarting stack…';
+  }
+  try {
+    await api('/api/save-env', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(tuningPayload),
+    });
+    if (typeof cachedEnv !== 'undefined' && cachedEnv) {
+      Object.assign(cachedEnv, tuningPayload);
+    }
+    const res = await api('/api/restart', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(service ? { service } : {}),
+    });
+    const targetLabel = service || 'stack services';
+    const msg = res.message || `Saved tuning to .env and initiated restart for ${targetLabel}.`;
+    if (statusEl) {
+      statusEl.textContent = `${msg} New .env tuning values take effect once the container finishes restarting.`;
+      if (statusEl.dataset) statusEl.dataset.state = 'ok';
+    }
+    notify(`Saved tuning and initiated restart for ${targetLabel}.`, false);
+  } catch (err) {
+    if (statusEl) {
+      statusEl.textContent = err.message || 'Save & restart failed.';
+      if (statusEl.dataset) statusEl.dataset.state = 'error';
+    }
+    notify(err.message || 'Save & restart failed.', true);
+  } finally {
+    if (btn) btn.disabled = false;
+    if (restartBtn) restartBtn.disabled = false;
+  }
+});
+
+document.getElementById('btn-test-zilean-search')?.addEventListener('click', async (e) => {
+  const btn = e?.currentTarget || document.getElementById('btn-test-zilean-search');
+  const statusEl = document.getElementById('zilean-test-status');
+  const orig = btn ? btn.textContent : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Testing Zilean…';
+  }
+  if (statusEl) {
+    if (statusEl.dataset) delete statusEl.dataset.state;
+    statusEl.textContent = 'Querying Zilean DMM search endpoint…';
+  }
+  try {
+    const res = await api('/api/zilean-stats');
+    const stats = res && res.stats ? res.stats : (res || {});
+    const healthy = Boolean(stats.healthy);
+    const latency = stats.latency_ms !== undefined && stats.latency_ms !== null ? ` (${stats.latency_ms}ms)` : '';
+    const detail = healthy
+      ? `✓ Zilean search online${latency} — ${stats.engine || 'DMM Hash Search'}`
+      : `✗ Zilean search unavailable${stats.error ? `: ${stats.error}` : ''}`;
+    if (statusEl) {
+      statusEl.textContent = detail;
+      if (statusEl.dataset) statusEl.dataset.state = healthy ? 'ok' : 'error';
+    }
+    notify(detail, !healthy);
+  } catch (err) {
+    const msg = `✗ Zilean search check failed: ${err.message}`;
+    if (statusEl) {
+      statusEl.textContent = msg;
+      if (statusEl.dataset) statusEl.dataset.state = 'error';
+    }
+    notify(msg, true);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = orig || 'Test Zilean Search ⚡';
+    }
+  }
+});
+
+document.getElementById('btn-zilean-logs')?.addEventListener('click', () => {
+  if (typeof showContainerLogs === 'function') showContainerLogs('zilean');
 });
 
 document.getElementById('open-jellyfin-quickconnect')?.addEventListener('click', (event) => {

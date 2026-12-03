@@ -284,7 +284,7 @@
 <div class="workspace-grid">
 <section class="panel setup-panel" id="setup">
 <header class="setup-page-heading"><div class="eyebrow">YOUR STACK</div><h2>Setup</h2><p>Connect your accounts, choose your catalogs, and make this stack your own.</p></header>
-<div id="setup-sync-status" class="setup-sync-bar"><span class="sync-dot" id="setup-sync-dot"></span><span id="setup-sync-text">Checking saved settings and service readiness…</span></div>
+<div id="setup-sync-status" class="setup-sync-bar"><span class="sync-dot" id="setup-sync-dot"></span><span id="setup-sync-text">Checking saved settings and service readiness…</span><span id="setup-sync-badge" class="setup-sync-badge" hidden>Saved</span></div>
 <nav class="setup-section-nav" aria-label="Setup sections"><a href="#step-admin-network"><strong>Access &amp; addresses</strong><span>Local network or remote access</span></a><a href="#step-streaming-providers"><strong>Streaming accounts</strong><span>Debrid, Usenet &amp; indexers</span></a><a href="#step-addon-catalogs"><strong>Catalogs &amp; extras</strong><span>Metadata and integrations</span></a><p>All changes apply together when you connect your stack.</p></nav>
 <form id="setup-form">
 <!-- STEP 1: Admin & Network Access -->
@@ -404,7 +404,7 @@
 
         <div class="field-grid" style="margin-top:12px;">
           <label>
-            <span class="field-label">Cloudflare Tunnel Token <span>DIRECT INPUT</span></span>
+            <span class="field-label"><span class="field-title">Cloudflare Tunnel Token <span>DIRECT INPUT</span></span><small id="cf-tunnel-token-saved" class="saved-indicator" hidden></small></span>
             <input id="cf-tunnel-token" type="password" autocomplete="new-password" placeholder="eyJhIjoi... (paste token from Cloudflare Zero Trust)">
             <span class="field-help-inline">Choose Save token to apply this token. Leaving it blank keeps your saved token.</span>
           </label>
@@ -414,7 +414,7 @@
             <span class="field-help-inline">Only needed for automated DNS record creation via API.</span>
           </label>
           <label style="grid-column:1 / -1;">
-            <span class="field-label">Cloudflare API Token (Optional) <span>AUTO-DNS ONLY</span></span>
+            <span class="field-label"><span class="field-title">Cloudflare API Token (Optional) <span>AUTO-DNS ONLY</span></span><small id="cf-api-token-saved" class="saved-indicator" hidden></small></span>
             <input id="cf-api-token" type="password" autocomplete="new-password" placeholder="Cloudflare API Token with Zone.DNS:Edit permissions">
             <span class="field-help-inline">Leave blank if creating the CNAME record manually using the 1-click target above.</span>
           </label>
@@ -511,7 +511,7 @@
         <label><span class="field-label">Server hostname <span>NNTP HOST</span></span><input id="usenet-host" placeholder="news.provider.com" autocomplete="off"></label>
         <label><span class="field-label">Port <span>PORT</span></span><input id="usenet-port" type="number" min="1" max="65535" value="563"></label>
         <label><span class="field-label">Username <span>USER</span></span><input id="usenet-user" autocomplete="off"></label>
-        <label><span class="field-label">Password <span>PASSWORD</span></span><input id="usenet-pass" type="password" autocomplete="off" placeholder="Usenet password"></label>
+        <label><span class="field-label"><span class="field-title">Password <span>PASSWORD</span></span><small id="usenet-pass-saved" class="saved-indicator" hidden></small></span><input id="usenet-pass" type="password" autocomplete="off" placeholder="Usenet password"></label>
         <label><span class="field-label">Connections <span>MAX</span></span><input id="usenet-connections" type="number" min="1" max="1000" value="10"></label><label><span class="field-label">Priority <span>LOWER FIRST</span></span><input id="usenet-priority" type="number" min="0" max="999" value="0" required></label>
         <label class="optional-service" style="display:flex;align-items:center;gap:6px;margin-top:24px"><input id="usenet-tls" type="checkbox" checked> Use TLS encryption (Port 563)</label>
       </div>
@@ -577,7 +577,7 @@
     <p>Optional EasyNews credentials for direct Usenet web search &amp; streaming in AIOStreams.</p>
     <div class="field-grid">
       <label><span class="field-label">EasyNews Username <span>EASYNEWS_USER</span></span><input id="easynews-user" name="EASYNEWS_USER" type="text" autocomplete="off" placeholder="Easynews username"></label>
-      <label><span class="field-label"><span class="field-title">EasyNews Password <span>EASYNEWS_PASSWORD</span></span><small id="easynews-pass-saved" class="saved-indicator"></small><button type="button" id="easynews-pass-remove" class="clear-key" hidden aria-label="Clear saved EasyNews password">×</button></span><input id="easynews-pass" name="EASYNEWS_PASSWORD" type="password" autocomplete="new-password" placeholder="Easynews password"></label>
+      <label><span class="field-label"><span class="field-title">EasyNews Password <span>EASYNEWS_PASSWORD</span></span><small id="easynews-pass-saved" class="saved-indicator" hidden></small><button type="button" id="easynews-pass-remove" class="clear-key" hidden aria-label="Clear saved EasyNews password">×</button></span><input id="easynews-pass" name="EASYNEWS_PASSWORD" type="password" autocomplete="new-password" placeholder="Easynews password"></label>
     </div>
   </div>
 </div>
@@ -648,34 +648,49 @@
     </div>
 
     <div class="optional-setup" id="stack-tuning-panel">
-      <h3>Stack tuning &amp; service controls</h3>
-      <p>Adjust Compose/<code>.env</code> tuning values and restart individual services without leaving Settings. Save your changes below, then restart the affected service.</p>
-      <div class="step-settings-grid" style="margin-top:12px;">
-        <label><span class="field-label">Zilean batch size (<code>ZILEAN_BATCH_SIZE</code>)</span><input id="zilean-batch-size" type="number" min="100" max="20000" step="100" value="5000"></label>
-        <label><span class="field-label">Zilean CPU threads (<code>ZILEAN_THREADS</code>)</span><input id="zilean-threads" type="number" min="1" max="16" step="1" value="2"></label>
-        <label><span class="field-label">Zilean .NET GC mode (<code>ZILEAN_GC_SERVER</code>)</span>
+      <div class="tuning-panel-header">
+        <div>
+          <h3>Stack tuning &amp; service controls</h3>
+          <p>Tune Zilean runtime/schedule settings and restart services directly from Settings. Saving <code>.env</code> values requires a container restart (or <strong>Connect my stack</strong>) before running services pick them up.</p>
+        </div>
+        <span class="op-badge">COMPOSE &amp; RUNTIME</span>
+      </div>
+      <div class="step-settings-grid tuning-fields-grid">
+        <label><span class="field-label">Zilean batch size <span>ZILEAN_BATCH_SIZE</span></span><input id="zilean-batch-size" type="number" min="100" max="20000" step="100" value="5000"><span class="field-help-inline">Items per DB batch (100–20000). Higher reduces IMDb index rebuilds.</span></label>
+        <label><span class="field-label">Zilean CPU threads <span>ZILEAN_THREADS</span></span><input id="zilean-threads" type="number" min="1" max="16" step="1" value="2"><span class="field-help-inline">Concurrent .NET processor threads (1–16).</span></label>
+        <label><span class="field-label">Zilean .NET GC mode <span>ZILEAN_GC_SERVER</span></span>
           <select id="zilean-gc-server">
             <option value="0">0 — Workstation GC (lower RAM, tighter search latency)</option>
             <option value="1">1 — Server GC (higher throughput)</option>
           </select>
         </label>
-        <label><span class="field-label">Zilean scrape schedule (<code>ZILEAN_SCRAPE_SCHEDULE</code>)</span><input id="zilean-scrape-schedule" type="text" placeholder="0 6 * * *" value="0 6 * * *" autocomplete="off"></label>
-        <label><span class="field-label">Stack timezone (<code>TZ</code>)</span><input id="stack-tz" type="text" placeholder="UTC" value="UTC" autocomplete="off"></label>
+        <label><span class="field-label">Zilean scrape schedule <span>ZILEAN_SCRAPE_SCHEDULE</span></span><input id="zilean-scrape-schedule" type="text" placeholder="0 6 * * *" value="0 6 * * *" autocomplete="off"><span class="field-help-inline">5-field cron expression in stack timezone (default <code>0 6 * * *</code>).</span></label>
+        <label><span class="field-label">Stack timezone <span>TZ</span></span><input id="stack-tz" type="text" placeholder="UTC" value="UTC" autocomplete="off"><span class="field-help-inline">IANA timezone (e.g. <code>UTC</code>, <code>America/New_York</code>).</span></label>
       </div>
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:14px;">
-        <select id="restart-service-select" aria-label="Service to restart" style="min-width:180px;">
-          <option value="">All stack services</option>
-          <option value="aiostreams">aiostreams</option>
-          <option value="zilean">zilean</option>
-          <option value="prowlarr">prowlarr</option>
-          <option value="aiometadata">aiometadata</option>
-          <option value="subsense">subsense</option>
-          <option value="cloudflared">cloudflared</option>
-          <option value="shared-postgres">shared-postgres</option>
-          <option value="shared-redis">shared-redis</option>
-        </select>
-        <button type="button" id="btn-restart-service" class="light-button" style="margin:0;padding:10px 14px;white-space:nowrap;">Restart service ↻</button>
-        <span id="restart-service-status" class="field-help" style="margin:0;"></span>
+      <div class="tuning-zilean-check-bar">
+        <button type="button" id="btn-test-zilean-search" class="mini-action-btn">Test Zilean Search ⚡</button>
+        <button type="button" id="btn-zilean-logs" class="mini-action-btn">View Zilean Logs</button>
+        <a id="zilean-diagnostics-link" href="#zilean-cache-card" class="mini-action-btn" style="text-decoration:none;">Zilean Health &amp; Diagnostics ↗</a>
+        <span id="zilean-test-status" class="tuning-inline-status" role="status" aria-live="polite"></span>
+      </div>
+      <div class="tuning-service-controls">
+        <div class="tuning-service-row">
+          <select id="restart-service-select" aria-label="Service to restart">
+            <option value="">All stack services</option>
+            <option value="aiostreams">aiostreams</option>
+            <option value="zilean">zilean</option>
+            <option value="prowlarr">prowlarr</option>
+            <option value="aiometadata">aiometadata</option>
+            <option value="subsense">subsense</option>
+            <option value="cloudflared">cloudflared</option>
+            <option value="shared-postgres">shared-postgres</option>
+            <option value="shared-redis">shared-redis</option>
+          </select>
+          <button type="button" id="btn-save-and-restart-service" class="light-button tuning-save-restart-btn">Save &amp; Restart Service ⚡</button>
+          <button type="button" id="btn-restart-service" class="light-button">Restart service ↻</button>
+        </div>
+        <p id="restart-service-hint" class="field-help tuning-restart-hint">Use <strong>Save &amp; Restart Service</strong> to write the tuning values above to <code>.env</code> and immediately restart the selected service.</p>
+        <span id="restart-service-status" class="field-help tuning-restart-status" role="status" aria-live="polite"></span>
       </div>
     </div>
 
@@ -705,9 +720,17 @@
     </div>
   </details>
 </div>
-<div class="save-note"><span>⌁</span> Keys stay on your server. They are sent to the providers and local services you configure.</div>
-<button class="primary-button" id="setup-button" type="submit"><span>Connect my stack</span><span>↗</span></button>
-<p class="under-button">Your services, configured together. Setup details stay available below.</p>
+<div class="setup-save-footer">
+  <div class="save-note">
+    <span>⌁</span>
+    <span>Keys stay on your server. They are sent to the providers and local services you configure.</span>
+    <span id="setup-dirty-badge" class="setup-dirty-badge" role="status" aria-live="polite" hidden>Unsaved changes</span>
+  </div>
+  <div class="setup-submit-actions">
+    <button class="primary-button" id="setup-button" type="submit"><span>Connect my stack</span><span>↗</span></button>
+  </div>
+  <p class="under-button">Your services, configured together. Setup details stay available below.</p>
+</div>
 </form>
 </section>
 
