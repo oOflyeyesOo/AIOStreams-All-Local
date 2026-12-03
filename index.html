@@ -31,7 +31,10 @@
 </header>
 <section id="startup-readiness" class="startup-readiness waiting" aria-labelledby="startup-title">
   <div class="stack-status" role="status">
-    <h1 id="startup-title">Checking your stack</h1>
+    <div class="stack-status-heading">
+      <h1 id="startup-title">Checking your stack</h1>
+      <span id="startup-status-pill" class="readiness-status-pill" data-state="waiting"><span class="readiness-status-dot" aria-hidden="true"></span><span id="startup-status-label">Checking</span></span>
+    </div>
     <p id="startup-message">Checking services and setup progress.</p>
   </div>
   <div class="stack-actions" id="stack-next-actions">
@@ -48,7 +51,7 @@
           <option value="series">Series</option>
           <option value="anime">Anime</option>
         </select>
-        <input id="playback-test-id" type="text" aria-label="Playback test content ID" placeholder="IMDb ID (default tt1375666)" spellcheck="false">
+        <input id="playback-test-id" type="text" aria-label="Playback test content ID" placeholder="IMDb ID (default tt1375666)" title="Optional IMDb ID to test (defaults to tt1375666)" spellcheck="false">
       </div>
       <button type="button" id="btn-test-playback" disabled aria-describedby="startup-message" class="primary-button test-playback-btn"><span>Test my setup</span><span>▶</span></button>
       <div id="deployment-players" class="player-showcase-bar">
@@ -80,11 +83,16 @@
               <span class="hub-badge badge-streams">STREAMING CORE</span>
             </div>
           </div>
+          <span id="hub-status-aiostreams" class="status-pill" data-state="pending">Pending setup</span>
         </div>
         <p class="hub-card-desc">Unified multi-provider stream aggregator with custom sorting, format filters, and deduplication.</p>
         <div class="manifest-preview">
           <div class="code-label"><span>aiostreams · manifest.json</span><span class="code-dot">● ● ●</span></div>
           <code id="manifest-url">Your AIOStreams manifest will appear here after setup.</code>
+        </div>
+        <div class="manifest-client-hint">
+          <span>Use in <strong>Stremio</strong>, <strong>Nuvio</strong>, or compatible addon players.</span>
+          <span id="manifest-copy-feedback" class="manifest-copy-feedback" role="status" aria-live="polite"></span>
         </div>
         <div class="hub-card-actions">
           <button type="button" id="copy-manifest" class="primary-button hub-btn-copy" disabled><span>Copy manifest</span> <span>⧉</span></button>
@@ -106,11 +114,16 @@
               <span class="hub-badge badge-metadata">RICH CATALOGS &amp; POSTERS</span>
             </div>
           </div>
+          <span id="hub-status-aiometadata" class="status-pill" data-state="pending">Pending setup</span>
         </div>
         <p class="hub-card-desc">Posters+, LumiereDB, and cross-platform scrobble sync for Trakt, Simkl, AniList, and MAL.</p>
         <div class="manifest-preview">
           <div class="code-label"><span>aiometadata · manifest.json</span><span class="code-dot">● ● ●</span></div>
           <code id="aiometa-manifest-url">Your AIOMetadata manifest will appear here after setup.</code>
+        </div>
+        <div class="manifest-client-hint">
+          <span>Add to <strong>Stremio</strong> or <strong>Nuvio</strong> for Posters+ &amp; rich catalogs.</span>
+          <span id="aiometa-copy-feedback" class="manifest-copy-feedback" role="status" aria-live="polite"></span>
         </div>
         <div class="hub-card-actions">
           <button type="button" id="copy-aiometa-manifest" class="light-button hub-btn-copy" disabled><span>Copy manifest</span> <span>⧉</span></button>
@@ -130,6 +143,7 @@
               <span class="hub-badge badge-shares">JELLYFIN &amp; WEBDAV</span>
             </div>
           </div>
+          <span id="hub-status-mediaserver" class="status-pill" data-state="pending">Pending setup</span>
         </div>
         <p class="hub-card-desc">Jellyfin server &amp; WebDAV virtual share for external players &amp; TVs.</p>
 
@@ -210,7 +224,13 @@
           <div id="quick-control-torrentio"></div>
         </div>
         <div class="quick-setting-row" id="quick-setting-zilean">
-          <div><strong>Zilean DMM</strong><p>Search local results independently from background imports.</p></div>
+          <div>
+            <div class="quick-setting-title-row">
+              <strong>Zilean DMM</strong>
+              <span id="quick-zilean-scraping-pill" class="quick-status-pill" data-state="active">Scraping active</span>
+            </div>
+            <p>Search local results independently from background imports.</p>
+          </div>
           <div class="quick-setting-controls"><div id="quick-control-dmm"></div><div id="quick-control-zilean-pause"></div></div>
         </div>
         <div class="quick-setting-row" id="quick-setting-remuxdb">
@@ -238,41 +258,45 @@
       </div>
     </footer>
   </section>
-  <details class="startup-checklist"><summary>Service checks</summary><pre id="startup-checks">Checking services…</pre></details>
+  <details class="startup-checklist"><summary><span>Service checks</span><span id="startup-checks-badge" class="checks-summary-badge" data-state="waiting">Checking…</span></summary><pre id="startup-checks">Checking services…</pre></details>
 <section class="progress-panel panel" id="progress-panel" hidden><div><h3 id="progress-title">Setup progress</h3><p id="progress-description">Setup output will appear here when you connect your stack.</p><div class="progress-actions" id="progress-actions" style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;"><button type="button" id="btn-toggle-setup-logs" class="mini-action-btn" hidden>View setup output ▾</button><button type="button" id="btn-inspect-container-logs" class="mini-action-btn">Inspect container logs ↓</button></div></div><details id="setup-details" class="setup-details-accordion" hidden><summary>Setup details</summary><pre id="setup-logs"></pre></details></section>
 <div id="playback-test-card" class="playback-test-card" style="display:none;">
-  <div class="op-card-header">
-    <h4>Live Playback Verification</h4>
-    <span id="playback-test-status">Testing…</span>
+  <div class="op-card-header playback-test-header">
+    <div>
+      <h4>Live Playback Verification</h4>
+      <p class="playback-test-subtitle">End-to-end credential, stream resolution, media read, and player preview check.</p>
+    </div>
+    <span id="playback-test-status" class="playback-status-pill" data-state="running">Testing…</span>
   </div>
   <div id="playback-test-steps">
-    <div class="test-step" id="step-auth">
+    <div class="test-step" id="step-auth" data-step-state="pending">
       <span class="step-icon" id="icon-step-auth">○</span>
       <span class="step-label">1. Provider Credentials:</span>
       <span class="step-desc" id="desc-step-auth">Pending</span>
     </div>
-    <div class="test-step" id="step-resolution">
+    <div class="test-step" id="step-resolution" data-step-state="pending">
       <span class="step-icon" id="icon-step-resolution">○</span>
       <span class="step-label">2. Stream Discovery:</span>
       <span class="step-desc" id="desc-step-resolution">Pending</span>
     </div>
-    <div class="test-step" id="step-media">
+    <div class="test-step" id="step-media" data-step-state="pending">
       <span class="step-icon" id="icon-step-media">○</span>
       <span class="step-label">3. Media Range Read:</span>
       <span class="step-desc" id="desc-step-media">Pending</span>
     </div>
-    <div class="test-step" id="step-playback">
+    <div class="test-step" id="step-playback" data-step-state="pending">
       <span class="step-icon" id="icon-step-playback">○</span>
       <span class="step-label">4. Player Playback:</span>
       <span class="step-desc" id="desc-step-playback">Awaiting stream resolution</span>
     </div>
   </div>
+  <p id="playback-preview-empty" class="playback-preview-empty" hidden>Stream checks passed. No inline browser preview URL was returned for this item; test in your player or inspect the steps above.</p>
   <div id="playback-video-container" style="display:none;">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-      <span style="font-size:14px;font-weight:600;color:var(--green);">▶ Stream preview</span>
-      <div style="display:flex;align-items:center;gap:8px;">
-        <a id="btn-launch-embedded-player" class="player-copy-btn" href="#" target="_blank" rel="noopener noreferrer" style="font-size:12px;padding:3px 8px;color:#38bdf8;border-color:#38bdf8;text-decoration:none;display:inline-flex;align-items:center;">Launch Web Player ↗</a>
-        <a id="playback-direct-stream-link" class="subtle-link" href="#" target="_blank" rel="noopener noreferrer" style="margin:0;">Open stream directly ↗</a>
+    <div class="playback-video-header">
+      <span class="playback-video-title">▶ Stream preview</span>
+      <div class="playback-video-actions">
+        <a id="btn-launch-embedded-player" class="player-copy-btn" href="#" target="_blank" rel="noopener noreferrer">Launch Web Player ↗</a>
+        <a id="playback-direct-stream-link" class="subtle-link" href="#" target="_blank" rel="noopener noreferrer">Open stream directly ↗</a>
       </div>
     </div>
     <video id="playback-video-preview" controls preload="none"></video>

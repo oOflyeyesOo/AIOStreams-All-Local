@@ -1626,3 +1626,127 @@ test('health polling follows visible navigation panel and pauses on other pages'
  assert.equal(starts,1); assert.equal(refreshes,1);
  active=false; handlers['portal:navigation'](); assert.equal(context.healthInterval,null);
 });
+
+test('Overview quick settings Zilean scraping pill reflects active, paused, and disabled states', () => {
+  const env = form({});
+  env.context.cachedEnv = { ZILEAN_SCRAPE_SCHEDULE: '0 4 * * *', TZ: 'America/Chicago' };
+  const fnZilean = source.slice(source.indexOf('function renderZileanScrapingStatus()'), source.indexOf('function renderQuickSettingsState()'));
+  vm.runInContext(fnZilean, env.context);
+
+  const dmm = env.document.getElementById('enable-dmm');
+  const pause = env.document.getElementById('zilean-pause-scraping');
+  const pill = env.document.getElementById('quick-zilean-scraping-pill');
+
+  dmm.checked = true;
+  pause.checked = false;
+  vm.runInContext('renderZileanScrapingStatus()', env.context);
+  assert.equal(pill.dataset.state, 'active');
+  assert.equal(pill.textContent, 'Scraping active');
+  assert.match(pill.title, /0 4 \* \* \* America\/Chicago/);
+
+  pause.checked = true;
+  vm.runInContext('renderZileanScrapingStatus()', env.context);
+  assert.equal(pill.dataset.state, 'paused');
+  assert.equal(pill.textContent, 'Scraping paused');
+
+  dmm.checked = false;
+  vm.runInContext('renderZileanScrapingStatus()', env.context);
+  assert.equal(pill.dataset.state, 'off');
+  assert.equal(pill.textContent, 'Search off');
+});
+
+test('Overview readiness pill and service checks badge reflect check counts and state', async () => {
+  const env = readinessUI();
+  vm.runInContext('currentManifest = "https://test.invalid/manifest.json"', env.context);
+  env.context.api = async () => ({
+    ready: false,
+    state: 'starting',
+    message: 'Waiting for services',
+    checks: [
+      { name: 'aiostreams', status: 'ready' },
+      { name: 'zilean', status: 'waiting' },
+      { name: 'jellyfin', status: 'off' }
+    ]
+  });
+  await vm.runInContext('refreshPlaybackReadiness()', env.context);
+  assert.equal(env.nodes.get('startup-status-pill').dataset.state, 'waiting');
+  assert.equal(env.nodes.get('startup-status-label').textContent, 'Starting');
+  assert.equal(env.nodes.get('startup-checks-badge').textContent, '1/3 ready · 1 pending');
+  assert.equal(env.nodes.get('startup-checks-badge').dataset.state, 'waiting');
+
+  env.context.api = async () => ({
+    ready: true,
+    message: 'Ready',
+    checks: [
+      { name: 'aiostreams', status: 'ready' },
+      { name: 'zilean', status: 'ready' }
+    ]
+  });
+  await vm.runInContext('refreshPlaybackReadiness()', env.context);
+  assert.equal(env.nodes.get('startup-status-pill').dataset.state, 'ready');
+  assert.equal(env.nodes.get('startup-status-label').textContent, 'Ready');
+  assert.equal(env.nodes.get('startup-checks-badge').textContent, '2/2 ready');
+  assert.equal(env.nodes.get('startup-checks-badge').dataset.state, 'ready');
+});
+
+test('Overview playback test sets step states and shows empty-preview hint when no stream_url is returned', async () => {
+  const env = form({});
+  env.context.api = async (path) => {
+    if (path === '/api/test-playback') {
+      return {
+        success: true,
+        status: 'ok',
+        steps_dict: {
+          auth: { status: 'pass', detail: 'Auth ok' },
+          stream_resolution: { status: 'pass', detail: 'Found stream' },
+          media_read: { status: 'pass', detail: 'Read 1MB' }
+        }
+      };
+    }
+    return { success: true };
+  };
+  const fnPlayback = source.match(/async function runPlaybackTest\(\) \{[\s\S]*?\n\}/)[0];
+  env.context.notify = () => {};
+  vm.runInContext(fnPlayback, env.context);
+  await vm.runInContext('runPlaybackTest()', env.context);
+  assert.equal(env.nodes.get('playback-test-status').dataset.state, 'pass');
+  assert.equal(env.nodes.get('step-auth').dataset.stepState, 'pass');
+  assert.equal(env.nodes.get('step-resolution').dataset.stepState, 'pass');
+  assert.equal(env.nodes.get('step-media').dataset.stepState, 'pass');
+  assert.equal(env.nodes.get('step-playback').dataset.stepState, 'pass');
+  assert.equal(env.nodes.get('playback-preview-empty').hidden, false);
+  assert.equal(env.nodes.get('playback-video-container').style.display, 'none');
+});
+
+test('Overview hub status pills and copy feedback elements exist and update cleanly in loadManifest', async () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  for (const id of ['startup-status-pill', 'startup-status-label', 'startup-checks-badge', 'hub-status-aiostreams', 'hub-status-aiometadata', 'hub-status-mediaserver', 'manifest-copy-feedback', 'aiometa-copy-feedback', 'quick-zilean-scraping-pill', 'playback-preview-empty']) {
+    assert.match(html, new RegExp(`id="${id}"`));
+  }
+  const env = form({});
+  env.context.cachedEnv = { ports: { aiostreams: 3001 } };
+  env.context.currentManifest = '';
+  env.context.currentAiometaManifest = '';
+  env.context.renderMetadataPresetStatus = () => {};
+  const installNode = env.document.getElementById('install-stremio');
+  installNode.classList = { remove() {} };
+  const installMetaNode = env.document.getElementById('install-aiometa-stremio');
+  installMetaNode.classList = { remove() {} };
+  const trackingNode = env.document.getElementById('connect-tracking');
+  trackingNode.classList = { remove() {} };
+  const setupTrackingNode = env.document.getElementById('setup-connect-tracking');
+  setupTrackingNode.classList = { remove() {} };
+  env.context.api = async () => ({
+    baseUrl: 'http://server:3001',
+    directManifest: 'http://server:3001/manifest.json',
+    aiometadataManifest: 'http://server:4005/manifest.json',
+    jellyfinEnabled: false
+  });
+  const manifestCode = source.slice(source.indexOf('function setHubCardStatus('), source.indexOf('let activeElementBeforeFrameDialog ='));
+  vm.runInContext(manifestCode, env.context);
+  await vm.runInContext('loadManifest()', env.context);
+  assert.equal(env.nodes.get('hub-status-aiostreams').dataset.state, 'ready');
+  assert.equal(env.nodes.get('hub-status-aiometadata').dataset.state, 'ready');
+  assert.equal(env.nodes.get('hub-status-mediaserver').dataset.state, 'partial');
+  assert.equal(env.nodes.get('hub-status-mediaserver').textContent, 'WebDAV only');
+});

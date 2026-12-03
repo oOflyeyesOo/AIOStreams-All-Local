@@ -813,7 +813,15 @@ async function loadSettings(options) {
   }
   if (typeof setFormDirty === 'function') setFormDirty(false);
   if (typeof renderQuickSettingsState === 'function') renderQuickSettingsState();
+  if (typeof renderZileanScrapingStatus === 'function') renderZileanScrapingStatus();
   return true;
+}
+
+function setHubCardStatus(id, state, label) {
+  const badge = document.getElementById(id);
+  if (!badge) return;
+  if (badge.dataset) badge.dataset.state = state;
+  badge.textContent = label;
 }
 
 let cachedManifestInfo = null;
@@ -827,9 +835,15 @@ async function loadManifest() {
   const aioBase = info.baseUrl || `${location.protocol}//${location.hostname}:${aioPort}`;
   const serverUrl = info.jellyfinServer || `${aioBase}/jellyfin`;
   const jfDisplay = document.getElementById('jellyfin-server-url-display');
-  if (jfDisplay) jfDisplay.textContent = serverUrl;
+  if (jfDisplay) {
+    jfDisplay.textContent = serverUrl;
+    if (jfDisplay.dataset) jfDisplay.dataset.populated = info.directManifest || info.jellyfinServer ? 'true' : 'false';
+  }
   const webdavDisplay = document.getElementById('webdav-url');
-  if (webdavDisplay) webdavDisplay.textContent = `${aioBase}/webdav`;
+  if (webdavDisplay) {
+    webdavDisplay.textContent = `${aioBase}/webdav`;
+    if (webdavDisplay.dataset) webdavDisplay.dataset.populated = info.directManifest ? 'true' : 'false';
+  }
   const customization = document.getElementById('addon-customization');
   const cfgAio = document.getElementById('configure-aiostreams');
   const dashAio = document.getElementById('aiostreams-dashboard');
@@ -843,7 +857,12 @@ async function loadManifest() {
   }
   if (info.directManifest) {
     currentManifest = info.aliasManifest || info.directManifest;
-    document.getElementById('manifest-url').textContent = currentManifest;
+    const manifestEl = document.getElementById('manifest-url');
+    if (manifestEl) {
+      manifestEl.textContent = currentManifest;
+      if (manifestEl.dataset) manifestEl.dataset.populated = 'true';
+    }
+    setHubCardStatus('hub-status-aiostreams', 'ready', 'Ready');
     const copyBtn = document.getElementById('copy-manifest');
     if (copyBtn) copyBtn.disabled = false;
     const install = document.getElementById('install-stremio');
@@ -882,6 +901,15 @@ async function loadManifest() {
     if (qcLink && (!qcLink.href || qcLink.href.endsWith('#'))) {
       qcLink.href = `${aioBase}/jellyfin/quickconnect`;
     }
+  } else {
+    setHubCardStatus('hub-status-aiostreams', 'pending', 'Pending setup');
+  }
+  if (info.jellyfinEnabled === false) {
+    setHubCardStatus('hub-status-mediaserver', info.directManifest ? 'partial' : 'off', info.directManifest ? 'WebDAV only' : 'Jellyfin off');
+  } else if (info.directManifest || info.jellyfinServer) {
+    setHubCardStatus('hub-status-mediaserver', 'ready', 'Ready');
+  } else {
+    setHubCardStatus('hub-status-mediaserver', 'pending', 'Pending setup');
   }
   if (info.aiometadataProfileUuid) {
     const uuidSpan = document.getElementById('aiom-active-uuid');
@@ -895,6 +923,7 @@ async function loadManifest() {
   }
   if (info.aiometadataManifest) {
     currentAiometaManifest = info.aiometadataManifest;
+    setHubCardStatus('hub-status-aiometadata', 'ready', 'Ready');
     const tracking = document.getElementById('connect-tracking');
     const setupTracking = document.getElementById('setup-connect-tracking');
     if (info.aiometadataConfigure) {
@@ -909,7 +938,10 @@ async function loadManifest() {
       }
     }
     const aiomCode = document.getElementById('aiometa-manifest-url');
-    if (aiomCode) aiomCode.textContent = currentAiometaManifest;
+    if (aiomCode) {
+      aiomCode.textContent = currentAiometaManifest;
+      if (aiomCode.dataset) aiomCode.dataset.populated = 'true';
+    }
     const copyAiom = document.getElementById('copy-aiometa-manifest');
     if (copyAiom) copyAiom.disabled = false;
     const installAiom = document.getElementById('install-aiometa-stremio');
@@ -917,6 +949,8 @@ async function loadManifest() {
       installAiom.href = currentAiometaManifest.replace(/^https?:/, 'stremio:');
       installAiom.classList.remove('disabled');
     }
+  } else {
+    setHubCardStatus('hub-status-aiometadata', 'pending', 'Pending setup');
   }
 }
 
@@ -1740,6 +1774,11 @@ async function copyToClipboard(text, successMsg, triggerBtn) {
     if (triggerBtn.classList && typeof triggerBtn.classList.add === 'function') {
       triggerBtn.classList.add('copied-active');
     }
+    const card = triggerBtn.closest?.('.addon-hub-card');
+    const preview = triggerBtn.closest?.('.hub-compact-share-item')?.querySelector?.('.manifest-preview') || card?.querySelector?.('.manifest-preview');
+    const feedback = card?.querySelector?.('.manifest-copy-feedback');
+    if (preview?.dataset) preview.dataset.copied = 'true';
+    if (feedback) feedback.textContent = 'Copied to clipboard ✓';
     if (typeof setTimeout !== 'undefined') {
       setTimeout(() => {
         if (triggerBtn._origContent !== null) {
@@ -1749,6 +1788,8 @@ async function copyToClipboard(text, successMsg, triggerBtn) {
         if (triggerBtn.classList && typeof triggerBtn.classList.remove === 'function') {
           triggerBtn.classList.remove('copied-active');
         }
+        if (preview?.dataset) delete preview.dataset.copied;
+        if (feedback) feedback.textContent = '';
       }, 2000);
     }
   }
@@ -1892,8 +1933,14 @@ if (setupFormEl) {
 }
 const quickSettings = document.getElementById('quick-settings');
 if (quickSettings) {
-  quickSettings.addEventListener('input', () => { if (typeof setFormDirty === 'function') setFormDirty(true); });
-  quickSettings.addEventListener('change', () => { if (typeof setFormDirty === 'function') setFormDirty(true); });
+  quickSettings.addEventListener('input', () => {
+    if (typeof setFormDirty === 'function') setFormDirty(true);
+    if (typeof renderZileanScrapingStatus === 'function') renderZileanScrapingStatus();
+  });
+  quickSettings.addEventListener('change', () => {
+    if (typeof setFormDirty === 'function') setFormDirty(true);
+    if (typeof renderZileanScrapingStatus === 'function') renderZileanScrapingStatus();
+  });
 }
 
 document.getElementById('easynews-pass-remove')?.addEventListener('click', event => {
@@ -2050,9 +2097,34 @@ function setFormDirty(dirty) {
   }
 }
 
+function renderZileanScrapingStatus() {
+  const pill = document.getElementById('quick-zilean-scraping-pill');
+  if (!pill) return;
+  const dmmToggle = document.getElementById('enable-dmm');
+  const pauseToggle = document.getElementById('zilean-pause-scraping');
+  const dmmEnabled = dmmToggle ? Boolean(dmmToggle.checked) : true;
+  const scrapingPaused = pauseToggle ? Boolean(pauseToggle.checked) : false;
+  const schedule = (typeof cachedEnv !== 'undefined' && cachedEnv?.ZILEAN_SCRAPE_SCHEDULE) || '0 6 * * *';
+  const tz = (typeof cachedEnv !== 'undefined' && cachedEnv?.TZ) || 'UTC';
+  if (!dmmEnabled) {
+    if (pill.dataset) pill.dataset.state = 'off';
+    pill.textContent = 'Search off';
+    pill.title = 'Zilean DMM search is disabled.';
+  } else if (scrapingPaused) {
+    if (pill.dataset) pill.dataset.state = 'paused';
+    pill.textContent = 'Scraping paused';
+    pill.title = 'Local Zilean DMM search stays active; background DMM scraping is paused.';
+  } else {
+    if (pill.dataset) pill.dataset.state = 'active';
+    pill.textContent = 'Scraping active';
+    pill.title = `Background DMM scraping enabled (${schedule} ${tz}).`;
+  }
+}
+
 function renderQuickSettingsState() {
   const status = document.getElementById('quick-settings-state');
   const apply = document.getElementById('quick-settings-apply');
+  if (typeof renderZileanScrapingStatus === 'function') renderZileanScrapingStatus();
   if (!status) return;
   const state = setupFormDirty ? 'draft' : lastJobStatus === 'running' ? 'running' : lastJobStatus === 'failed' ? 'failed' : lastJobStatus === 'complete' ? 'applied' : 'saved';
   const labels = {
@@ -2067,6 +2139,7 @@ function renderQuickSettingsState() {
   if (apply) {
     apply.disabled = setupSaveInFlight || lastJobStatus === 'running';
     apply.setAttribute('aria-busy', lastJobStatus === 'running' ? 'true' : 'false');
+    if (apply.dataset) apply.dataset.dirty = setupFormDirty ? 'true' : 'false';
     apply.title = setupFormDirty ? 'Validate and apply the unsaved settings' : 'Validate settings and apply them to the stack';
   }
 }
@@ -3224,6 +3297,16 @@ function renderPlaybackReadiness() {
 
   const banner = document.getElementById('startup-readiness');
   if (banner) banner.className = `startup-readiness ${state}`;
+  const statusPill = document.getElementById('startup-status-pill');
+  const statusLabel = document.getElementById('startup-status-label');
+  const pillLabels = {
+    failed: 'Attention',
+    ready: 'Ready',
+    setup: setupFormDirty ? 'Unsaved edits' : 'Needs setup',
+    waiting: running ? 'Starting' : 'Checking'
+  };
+  if (statusPill?.dataset) statusPill.dataset.state = state;
+  if (statusLabel && statusLabel.textContent !== pillLabels[state]) statusLabel.textContent = pillLabels[state];
   const titleEl = document.getElementById('startup-title');
   const messageEl = document.getElementById('startup-message');
   if (titleEl && titleEl.textContent !== title) titleEl.textContent = title;
@@ -3236,7 +3319,20 @@ function renderPlaybackReadiness() {
   if (copy) copy.disabled = !ready || !currentManifest;
   const list = document.getElementById('startup-checks');
   const labels = { ready: '✓ Ready', off: '– Disabled', optional: '– Optional, unavailable', waiting: '… Waiting / unavailable' };
-  if (list) list.textContent = (playbackReadiness?.checks || []).map(check => `${check.name}: ${labels[check.status] || labels.waiting}`).join('\n') || 'No service results yet.';
+  const checks = playbackReadiness?.checks || [];
+  if (list) list.textContent = checks.map(check => `${check.name}: ${labels[check.status] || labels.waiting}`).join('\n') || 'No service results yet.';
+  const checksBadge = document.getElementById('startup-checks-badge');
+  if (checksBadge) {
+    if (!checks.length) {
+      checksBadge.textContent = 'Checking…';
+      if (checksBadge.dataset) checksBadge.dataset.state = 'waiting';
+    } else {
+      const readyCount = checks.filter(c => c.status === 'ready').length;
+      const pendingCount = checks.filter(c => c.status === 'waiting').length;
+      checksBadge.textContent = pendingCount ? `${readyCount}/${checks.length} ready · ${pendingCount} pending` : `${readyCount}/${checks.length} ready`;
+      if (checksBadge.dataset) checksBadge.dataset.state = pendingCount ? 'waiting' : 'ready';
+    }
+  }
 }
 
 document.getElementById('open-stack-settings')?.addEventListener('click', () => {
@@ -3292,37 +3388,48 @@ async function runPlaybackTest() {
   }
   const card = document.getElementById('playback-test-card');
   const statusEl = document.getElementById('playback-test-status');
+  const stepAuth = document.getElementById('step-auth');
   const iconAuth = document.getElementById('icon-step-auth');
   const descAuth = document.getElementById('desc-step-auth');
+  const stepRes = document.getElementById('step-resolution');
   const iconRes = document.getElementById('icon-step-resolution');
   const descRes = document.getElementById('desc-step-resolution');
+  const stepMedia = document.getElementById('step-media');
   const iconMedia = document.getElementById('icon-step-media');
   const descMedia = document.getElementById('desc-step-media');
+  const stepPlayback = document.getElementById('step-playback');
   const iconPlayback = document.getElementById('icon-step-playback');
   const descPlayback = document.getElementById('desc-step-playback');
   const troubleshootEl = document.getElementById('playback-troubleshoot');
   const testBtns = [document.getElementById('btn-test-playback')].filter(Boolean);
   const videoContainer = document.getElementById('playback-video-container');
   const videoPreview = document.getElementById('playback-video-preview');
+  const previewEmpty = document.getElementById('playback-preview-empty');
   const streamLink = document.getElementById('playback-direct-stream-link');
 
   if (card && card.style) card.style.display = 'block';
   if (videoContainer && videoContainer.style) videoContainer.style.display = 'none';
+  if (previewEmpty) previewEmpty.hidden = true;
   if (videoPreview) {
     try { videoPreview.pause(); videoPreview.removeAttribute('src'); videoPreview.load(); } catch (_) {}
   }
   if (statusEl) {
     statusEl.textContent = 'Testing media flow…';
+    if (statusEl.dataset) statusEl.dataset.state = 'running';
     if (statusEl.style) statusEl.style.color = '#38bdf8';
   }
   if (troubleshootEl && troubleshootEl.style) troubleshootEl.style.display = 'none';
 
+  if (stepAuth?.dataset) stepAuth.dataset.stepState = 'running';
   if (iconAuth) { iconAuth.textContent = '⏳'; if (iconAuth.style) iconAuth.style.color = '#38bdf8'; }
   if (descAuth) descAuth.textContent = 'Checking provider / server credentials…';
+  if (stepRes?.dataset) stepRes.dataset.stepState = 'pending';
   if (iconRes) { iconRes.textContent = '○'; if (iconRes.style) iconRes.style.color = '#8fa1a8'; }
   if (descRes) descRes.textContent = 'Waiting…';
+  if (stepMedia?.dataset) stepMedia.dataset.stepState = 'pending';
   if (iconMedia) { iconMedia.textContent = '○'; if (iconMedia.style) iconMedia.style.color = '#8fa1a8'; }
   if (descMedia) descMedia.textContent = 'Waiting…';
+  if (stepPlayback?.dataset) stepPlayback.dataset.stepState = 'pending';
   if (iconPlayback) { iconPlayback.textContent = '○'; if (iconPlayback.style) iconPlayback.style.color = '#8fa1a8'; }
   if (descPlayback) descPlayback.textContent = 'Waiting…';
 
@@ -3361,6 +3468,7 @@ async function runPlaybackTest() {
     if (authStep) {
       const isPass = checkPass(authStep);
       const isWarn = checkWarn(authStep);
+      if (stepAuth?.dataset) stepAuth.dataset.stepState = isPass ? 'pass' : (isWarn ? 'warn' : 'fail');
       if (iconAuth) {
         iconAuth.textContent = isPass ? '✓' : (isWarn ? '⚠' : '✗');
         if (iconAuth.style) iconAuth.style.color = isPass ? '#34d399' : (isWarn ? '#fbbf24' : '#f87171');
@@ -3370,6 +3478,7 @@ async function runPlaybackTest() {
     if (streamStep) {
       const isPass = checkPass(streamStep);
       const isWarn = checkWarn(streamStep);
+      if (stepRes?.dataset) stepRes.dataset.stepState = isPass ? 'pass' : (isWarn ? 'warn' : 'fail');
       if (iconRes) {
         iconRes.textContent = isPass ? '✓' : (isWarn ? '⚠' : '✗');
         if (iconRes.style) iconRes.style.color = isPass ? '#34d399' : (isWarn ? '#fbbf24' : '#f87171');
@@ -3379,6 +3488,7 @@ async function runPlaybackTest() {
     if (mediaStep) {
       const isPass = checkPass(mediaStep);
       const isWarn = checkWarn(mediaStep);
+      if (stepMedia?.dataset) stepMedia.dataset.stepState = isPass ? 'pass' : (isWarn ? 'warn' : 'fail');
       if (iconMedia) {
         iconMedia.textContent = isPass ? '✓' : (isWarn ? '⚠' : '✗');
         if (iconMedia.style) iconMedia.style.color = isPass ? '#34d399' : (isWarn ? '#fbbf24' : '#f87171');
@@ -3390,8 +3500,10 @@ async function runPlaybackTest() {
     if (testPassed) {
       if (statusEl) {
         statusEl.textContent = '✓ Media read verified';
+        if (statusEl.dataset) statusEl.dataset.state = 'pass';
         if (statusEl.style) statusEl.style.color = '#34d399';
       }
+      if (stepPlayback?.dataset) stepPlayback.dataset.stepState = 'running';
       if (iconPlayback) {
         iconPlayback.textContent = '▶';
         if (iconPlayback.style) iconPlayback.style.color = '#38bdf8';
@@ -3399,28 +3511,42 @@ async function runPlaybackTest() {
       if (descPlayback) descPlayback.textContent = 'Press Play in the preview to verify browser playback.';
 
       if (res.stream_url && typeof res.stream_url === 'string' && /^https?:\/\//i.test(res.stream_url) && videoContainer && videoContainer.style) {
+        if (previewEmpty) previewEmpty.hidden = true;
         videoContainer.style.display = 'block';
         if (videoPreview) {
           videoPreview.src = res.stream_url;
           videoPreview.onplaying = () => {
-            if (statusEl) statusEl.textContent = '✓ Browser playback started';
+            if (statusEl) {
+              statusEl.textContent = '✓ Browser playback started';
+              if (statusEl.dataset) statusEl.dataset.state = 'pass';
+            }
+            if (stepPlayback?.dataset) stepPlayback.dataset.stepState = 'pass';
             if (iconPlayback) { iconPlayback.textContent = '✓'; if (iconPlayback.style) iconPlayback.style.color = '#34d399'; }
             if (descPlayback) descPlayback.textContent = 'Confirmed browser video playback.';
           };
           videoPreview.onerror = () => {
+            if (stepPlayback?.dataset) stepPlayback.dataset.stepState = 'warn';
             if (iconPlayback) { iconPlayback.textContent = '⚠'; if (iconPlayback.style) iconPlayback.style.color = '#fbbf24'; }
             if (descPlayback) descPlayback.textContent = 'The browser could not play the preview. Try the direct link in your player.';
           };
         }
         if (streamLink) streamLink.href = res.stream_url;
+      } else {
+        if (previewEmpty) previewEmpty.hidden = false;
+        if (stepPlayback?.dataset) stepPlayback.dataset.stepState = 'pass';
+        if (iconPlayback) { iconPlayback.textContent = '✓'; if (iconPlayback.style) iconPlayback.style.color = '#34d399'; }
+        if (descPlayback) descPlayback.textContent = 'Stream verified; test playback in your external player.';
       }
       notify('Streams found and media read verified. Start the preview to check browser playback.');
     } else {
       if (videoContainer && videoContainer.style) videoContainer.style.display = 'none';
+      if (previewEmpty) previewEmpty.hidden = true;
       if (statusEl) {
         statusEl.textContent = res.status === 'warning' ? '⚠ Playback Warning' : '✗ Setup check failed';
+        if (statusEl.dataset) statusEl.dataset.state = res.status === 'warning' ? 'warn' : 'fail';
         if (statusEl.style) statusEl.style.color = res.status === 'warning' ? '#fbbf24' : '#f87171';
       }
+      if (stepPlayback?.dataset) stepPlayback.dataset.stepState = 'skipped';
       if (iconPlayback) {
         iconPlayback.textContent = '✗';
         if (iconPlayback.style) iconPlayback.style.color = '#8fa1a8';
@@ -3435,10 +3561,13 @@ async function runPlaybackTest() {
     }
 
   } catch (err) {
+    if (previewEmpty) previewEmpty.hidden = true;
     if (statusEl) {
       statusEl.textContent = '✗ Check Interrupted';
+      if (statusEl.dataset) statusEl.dataset.state = 'fail';
       if (statusEl.style) statusEl.style.color = '#f87171';
     }
+    if (stepAuth?.dataset) stepAuth.dataset.stepState = 'fail';
     if (descAuth) descAuth.textContent = `Error: ${err.message}`;
     if (troubleshootEl) {
       troubleshootEl.textContent = `💡 Check if portal server and AIOStreams are reachable: ${err.message}`;
