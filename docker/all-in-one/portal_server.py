@@ -58,6 +58,42 @@ AUTH_FAILURE_WINDOW = 60
 AUTH_FAILURE_LIMIT = 10
 
 
+def validate_zilean_and_tz_updates(updates):
+    """Validate Zilean tuning and timezone environment updates in place."""
+    if "ZILEAN_SCRAPE_SCHEDULE" in updates:
+        sched = updates["ZILEAN_SCRAPE_SCHEDULE"].strip()
+        if sched:
+            fields = sched.split()
+            if len(fields) != 5 or any(not re.fullmatch(r"[0-9*,/-]+", f) for f in fields):
+                raise ValueError("ZILEAN_SCRAPE_SCHEDULE must be a 5-field cron expression")
+    if "ZILEAN_BATCH_SIZE" in updates and updates["ZILEAN_BATCH_SIZE"].strip():
+        try:
+            batch = int(updates["ZILEAN_BATCH_SIZE"].strip())
+        except ValueError as exc:
+            raise ValueError("ZILEAN_BATCH_SIZE must be between 100 and 20000") from exc
+        if batch < 100 or batch > 20000:
+            raise ValueError("ZILEAN_BATCH_SIZE must be between 100 and 20000")
+        updates["ZILEAN_BATCH_SIZE"] = str(batch)
+    if "ZILEAN_THREADS" in updates and updates["ZILEAN_THREADS"].strip():
+        try:
+            threads = int(updates["ZILEAN_THREADS"].strip())
+        except ValueError as exc:
+            raise ValueError("ZILEAN_THREADS must be between 1 and 16") from exc
+        if threads < 1 or threads > 16:
+            raise ValueError("ZILEAN_THREADS must be between 1 and 16")
+        updates["ZILEAN_THREADS"] = str(threads)
+    if "ZILEAN_GC_SERVER" in updates and updates["ZILEAN_GC_SERVER"].strip():
+        gc_val = updates["ZILEAN_GC_SERVER"].strip()
+        if gc_val not in ("0", "1"):
+            raise ValueError("ZILEAN_GC_SERVER must be 0 or 1")
+        updates["ZILEAN_GC_SERVER"] = gc_val
+    if "TZ" in updates and updates["TZ"].strip():
+        tz_val = updates["TZ"].strip()
+        if not re.fullmatch(r"[A-Za-z0-9_/+.-]{1,64}", tz_val):
+            raise ValueError("Invalid TZ timezone")
+        updates["TZ"] = tz_val
+
+
 def control_request(method, path):
     class Connection(http.client.HTTPConnection):
         def connect(self):
@@ -2795,32 +2831,7 @@ button:hover {{ background: #0369a1; }}
                         if value not in ('true', 'false', '1', '0'):
                             raise ValueError('Invalid Zilean state')
                         updates[key] = 'true' if value in ('true', '1') else 'false'
-                if 'ZILEAN_SCRAPE_SCHEDULE' in updates:
-                    sched = updates['ZILEAN_SCRAPE_SCHEDULE'].strip()
-                    if sched:
-                        fields = sched.split()
-                        if len(fields) != 5 or any(not re.fullmatch(r"[0-9*,/-]+", f) for f in fields):
-                            raise ValueError('ZILEAN_SCRAPE_SCHEDULE must be a 5-field cron expression')
-                if 'ZILEAN_BATCH_SIZE' in updates and updates['ZILEAN_BATCH_SIZE'].strip():
-                    batch = int(updates['ZILEAN_BATCH_SIZE'].strip())
-                    if batch < 100 or batch > 20000:
-                        raise ValueError('ZILEAN_BATCH_SIZE must be between 100 and 20000')
-                    updates['ZILEAN_BATCH_SIZE'] = str(batch)
-                if 'ZILEAN_THREADS' in updates and updates['ZILEAN_THREADS'].strip():
-                    threads = int(updates['ZILEAN_THREADS'].strip())
-                    if threads < 1 or threads > 16:
-                        raise ValueError('ZILEAN_THREADS must be between 1 and 16')
-                    updates['ZILEAN_THREADS'] = str(threads)
-                if 'ZILEAN_GC_SERVER' in updates and updates['ZILEAN_GC_SERVER'].strip():
-                    gc_val = updates['ZILEAN_GC_SERVER'].strip()
-                    if gc_val not in ('0', '1'):
-                        raise ValueError('ZILEAN_GC_SERVER must be 0 or 1')
-                    updates['ZILEAN_GC_SERVER'] = gc_val
-                if 'TZ' in updates and updates['TZ'].strip():
-                    tz_val = updates['TZ'].strip()
-                    if not re.fullmatch(r"[A-Za-z0-9_/+.-]{1,64}", tz_val):
-                        raise ValueError('Invalid TZ timezone')
-                    updates['TZ'] = tz_val
+                validate_zilean_and_tz_updates(updates)
                 save_env_updates(updates)
                 self.json_response({"success": True, "updated": sorted(updates)})
             except (json.JSONDecodeError, TypeError, OSError, ValueError):
@@ -3478,12 +3489,7 @@ button:hover {{ background: #0369a1; }}
             for key in ('ENABLE_DMM', 'ZILEAN_ENABLE_SCRAPING'):
                 if key in keys_to_update:
                     keys_to_update[key] = 'true' if keys_to_update[key].lower() in ('true', '1') else 'false'
-            if 'ZILEAN_SCRAPE_SCHEDULE' in keys_to_update:
-                sched = keys_to_update['ZILEAN_SCRAPE_SCHEDULE'].strip()
-                if sched:
-                    fields = sched.split()
-                    if len(fields) != 5 or any(not re.fullmatch(r"[0-9*,/-]+", f) for f in fields):
-                        raise ValueError('ZILEAN_SCRAPE_SCHEDULE must be a 5-field cron expression')
+            validate_zilean_and_tz_updates(keys_to_update)
             port_keys = ('PORT_PORTAL', 'PORT_AIOSTREAMS', 'PORT_AIOMETADATA', 'PORT_SUBSENSE', 'USENET_PORT')
             for pkey in port_keys:
                 if pkey in keys_to_update and keys_to_update[pkey]:

@@ -2834,6 +2834,42 @@ class PortalTests(unittest.TestCase):
                 self.assertEqual(status, 200)
                 self.assertEqual(json.loads(body)['ZILEAN_ENABLE_SCRAPING'], expected)
 
+    def test_save_env_validates_zilean_tuning_and_tz(self):
+        status, _, _ = self.request(
+            '/api/save-env', 'POST',
+            {
+                'ZILEAN_BATCH_SIZE': '1000',
+                'ZILEAN_THREADS': '4',
+                'ZILEAN_GC_SERVER': '0',
+                'ZILEAN_SCRAPE_SCHEDULE': '30 6 * * *',
+                'TZ': 'America/New_York',
+            },
+            auth=True, headers={'Content-Type': 'application/json'}
+        )
+        self.assertEqual(status, 200)
+        status, body, _ = self.request('/api/env', auth=True)
+        self.assertEqual(status, 200)
+        saved = json.loads(body)
+        self.assertEqual(saved['ZILEAN_BATCH_SIZE'], '1000')
+        self.assertEqual(saved['ZILEAN_THREADS'], '4')
+        self.assertEqual(saved['ZILEAN_GC_SERVER'], '0')
+        self.assertEqual(saved['TZ'], 'America/New_York')
+
+        for bad_payload in (
+            {'ZILEAN_BATCH_SIZE': '50'},
+            {'ZILEAN_BATCH_SIZE': 'not-a-number'},
+            {'ZILEAN_THREADS': '0'},
+            {'ZILEAN_THREADS': '32'},
+            {'ZILEAN_GC_SERVER': '2'},
+            {'TZ': 'Invalid Timezone!'},
+        ):
+            with self.subTest(bad_payload=bad_payload):
+                status, _, _ = self.request(
+                    '/api/save-env', 'POST', bad_payload,
+                    auth=True, headers={'Content-Type': 'application/json'}
+                )
+                self.assertEqual(status, 400)
+
 
 if __name__ == "__main__":
     unittest.main()
