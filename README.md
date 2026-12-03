@@ -77,6 +77,24 @@ don't want a literal password in shell history. The `aio-data` volume retains
 the generated secrets and application settings. For requirements and
 trade-offs, see the linked guide.
 
+### Proxmox VE LXC (Automated Shared-GPU Container)
+
+On a **Proxmox VE 8 or 9** host (`root`), use the single-file installer from
+[DockTun](https://github.com/oOflyeyesOo/docktun) to create an **unprivileged
+(`keyctl=1,nesting=1,firewall=1`) LXC container** with Docker CE, **shared GPU
+passthrough**, OpenSSH/Fail2ban/UFW + `DOCKER-USER` hardening, and
+pre-installed DockTun + AIOStreams readiness:
+
+```sh
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/docktun/main/scripts/proxmox-lxc.sh)" -- \
+  --docktun-port 8081 \
+  --aio-repo https://github.com/oOflyeyesOo/AIOStreams-All-Local.git
+```
+
+- **Shared GPU without `vfio-pci`:** Concurrently shares NVIDIA (`nvidia-container-toolkit` CDI + per-CTID pre-start hook), Intel `i915`/`xe` (`vainfo`/QSV), and AMD (`/dev/dri` + `/dev/kfd`) GPUs across multiple LXCs, with optional `--with-wolf-input` passthrough for Wolf/Purah game streaming.
+- **Networking & security:** Keeps AppArmor confined by default, uses `"userland-proxy": false` (use `127.0.0.1` instead of `localhost` for loopback reverse-proxy targets) and `"default-address-pools"`, isolates Docker ingress in UFW `DOCKER-USER` to trusted LAN subnets, runs DockTun on `--docktun-port 8081` (leaving `8080` free for StremThru/Wolf Den) with automatic `http://docktun.local` mDNS (`--no-zeroconf` to opt out), and supports `--doctor <ctid>` and `--template-hygiene`.
+- **`.env` inside `/opt/docktun/projects/aiostreams`:** Run `SETUP_UID="$(id -u)" SETUP_GID="$(id -g)" docker compose -f compose.setup.yml --profile setup run --rm env-init` before `docker compose --profile core up -d --build` (or use `cp -n .env.generated .env && chmod 0600 .env`, which pre-generates all 6 unique secret keys and preserves saved `data/`). Inside unprivileged LXCs, deploy Source Compose or `compose.manager.yml` rather than the `--privileged` Docker-in-Docker `aiostreams-aio` image. See the [Proxmox LXC guide](https://github.com/oOflyeyesOo/docktun/blob/main/docs/proxmox-lxc.md) for all flags and Nginx/GPU snippets.
+
 ## Before exposing it remotely
 
 The three primary user-facing host ports are portal `8088`, AIOStreams `3001`,
