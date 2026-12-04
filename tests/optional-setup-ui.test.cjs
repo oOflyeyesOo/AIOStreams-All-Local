@@ -1841,8 +1841,7 @@ test('Stack tuning Save & Restart, Restart hint, Zilean search test, and Zilean 
   };
 
   const tuningSlice = source.slice(
-    source.indexOf('function getStackTuningPayload()'),
-    source.lastIndexOf("document.getElementById('open-jellyfin-quickconnect')")
+    source.indexOf('function getStackTuningPayload()')
   );
   vm.runInContext(tuningSlice, env.context);
 

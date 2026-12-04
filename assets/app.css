@@ -3356,25 +3356,8 @@ footer {
   border-color: rgba(245, 158, 11, 0.7) !important;
   box-shadow: 0 0 16px rgba(245, 158, 11, 0.18);
 }
-.quickconnect-bar {
-  margin-top: 10px;
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  align-items: center;
-  padding: 8px 12px;
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-}
-#quickconnect-toolbar[hidden], #install-aiostreams-web[hidden] { display:none; }
+#install-aiostreams-web[hidden] { display:none; }
 .service-frame-help { padding:8px 16px; margin:0; font-size:14px; line-height:1.45; color:#b8c5c9; }
-.quickconnect-label {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--text-muted);
-  letter-spacing: 0.04em;
-}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

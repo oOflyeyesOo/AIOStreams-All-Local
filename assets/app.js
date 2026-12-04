@@ -939,10 +939,6 @@ async function loadManifest() {
     if (topbarCopy) {
       topbarCopy.style.display = currentManifest ? 'inline-flex' : 'none';
     }
-    const qcLink = document.getElementById('open-jellyfin-quickconnect');
-    if (qcLink && (!qcLink.href || qcLink.href.endsWith('#'))) {
-      qcLink.href = `${aioBase}/jellyfin/quickconnect`;
-    }
   } else {
     setHubCardStatus('hub-status-aiostreams', 'pending', 'Pending setup');
   }
@@ -1714,12 +1710,8 @@ async function refreshServices() {
   if (launchEmbedded) {
     launchEmbedded.href = directPlayerUrl;
   }
-  const toolbar = document.getElementById('quickconnect-toolbar');
-  if (toolbar) toolbar.hidden = !enabled;
   const signInHelp = document.getElementById('player-sign-in-help');
   if (signInHelp) signInHelp.hidden = !enabled;
-  const qcLink = document.getElementById('open-jellyfin-quickconnect');
-  if (qcLink && enabled) qcLink.href = info.jellyfinQuickConnect || `${info.baseUrl || ''}/jellyfin/quickconnect`;
   const hosted = document.getElementById('install-aiostreams-web');
   if (hosted) {
     hosted.hidden = !enabled || !info.baseUrl.startsWith('https://');
@@ -6309,14 +6301,4 @@ document.getElementById('btn-test-zilean-search')?.addEventListener('click', asy
 
 document.getElementById('btn-zilean-logs')?.addEventListener('click', () => {
   if (typeof showContainerLogs === 'function') showContainerLogs('zilean');
-});
-
-document.getElementById('open-jellyfin-quickconnect')?.addEventListener('click', (event) => {
-  event.preventDefault();
-  const toolbar = document.getElementById('quickconnect-toolbar');
-  const help = document.getElementById('player-sign-in-help');
-  if (toolbar) toolbar.hidden = false;
-  if (help) help.hidden = false;
-  (toolbar || help)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  notify('Use Player Users below to create a player ID & link, or paste your player ID into UUID or alias in your client.');
 });
