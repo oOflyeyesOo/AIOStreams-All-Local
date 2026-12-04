@@ -1017,6 +1017,8 @@ def setup_aiometadata_tamtaro():
         src_id = str(catalog.get("source", catalog.get("id", ""))).lower()
         if not mdblist_key and "mdblist" in src_id:
             catalog["enabled"] = False
+        if not tvdb_key and src_id.startswith("tvdb"):
+            catalog["enabled"] = False
         if not simkl_key and "simkl" in src_id and "personal" in src_id:
             catalog["enabled"] = False
 
@@ -1063,6 +1065,27 @@ def setup_aiometadata_tamtaro():
         kind_cfg["logo"] = art_source
         kind_cfg["background"] = art_source
         kind_cfg["poster"] = "custom"
+
+    # TVDB is optional; without TVDB_API_KEY, AIOMetadata logs thousands of missing-key errors
+    # per hour on series/anime lookups, so fall back to TMDB/MAL unless TVDB is configured.
+    if not str(api_keys.get("tvdb") or "").strip():
+        meta_providers = config.get("providers")
+        if isinstance(meta_providers, dict):
+            if str(meta_providers.get("series") or "").lower() == "tvdb":
+                meta_providers["series"] = "tmdb"
+            if str(meta_providers.get("anime") or "").lower() == "tvdb":
+                meta_providers["anime"] = "mal"
+        search_cfg = config.get("search")
+        if isinstance(search_cfg, dict):
+            search_providers = search_cfg.get("providers")
+            if isinstance(search_providers, dict) and str(search_providers.get("series") or "").lower() == "tvdb.search":
+                search_providers["series"] = "tmdb.search"
+            engine_enabled = search_cfg.get("engineEnabled")
+            if isinstance(engine_enabled, dict):
+                if "tvdb.search" in engine_enabled:
+                    engine_enabled["tvdb.search"] = False
+                if "tvdb.collections.search" in engine_enabled:
+                    engine_enabled["tvdb.collections.search"] = False
 
     config["castCount"] = 15
     config["animeEpisodeDates"] = "earliest"

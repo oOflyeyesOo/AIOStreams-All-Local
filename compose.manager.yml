@@ -74,6 +74,7 @@ services:
         max-size: 10m
         max-file: '3'
         compress: 'true'
+    mem_limit: ${PORTAL_MEM_LIMIT:-256m}
     ports:
     - ${PORT_PORTAL:-8088}:8088
     volumes:
@@ -720,6 +721,7 @@ services:
         max-size: 10m
         max-file: '3'
         compress: 'true'
+    mem_limit: ${JIKAN_API_MEM_LIMIT:-384m}
     ports:
     - ${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_JIKAN_API:-8001}:8080
     healthcheck:

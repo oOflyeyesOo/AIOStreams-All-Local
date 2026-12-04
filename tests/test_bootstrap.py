@@ -167,8 +167,9 @@ class BootstrapTests(unittest.TestCase):
 
     def test_metadata_bootstrap_works_without_optional_artwork_and_ai_keys(self):
         response = {"success": True, "userUUID": "fixture"}
-        env = {"AIOMETADATA_PROFILE_UUID": "", "TMDB_API_KEY": "fixture-tmdb", "FANART_API_KEY": "", "GEMINI_API_KEY": ""}
+        env = {"AIOMETADATA_PROFILE_UUID": "", "TMDB_API_KEY": "fixture-tmdb", "TVDB_API_KEY": "", "FANART_API_KEY": "", "GEMINI_API_KEY": ""}
         with patch.dict(bootstrap.os.environ, env), \
+             patch.object(bootstrap, "TVDB_API_KEY", ""), \
              patch.object(bootstrap, "FANART_API_KEY", ""), patch.object(bootstrap, "GEMINI_API_KEY", ""), \
              patch.object(bootstrap, "make_request", return_value=response) as request, patch.object(bootstrap, "update_env_file"):
             bootstrap.setup_aiometadata_tamtaro()
@@ -176,7 +177,24 @@ class BootstrapTests(unittest.TestCase):
         for kind in ("movie", "series", "anime"):
             self.assertEqual(config["artProviders"][kind]["logo"], "tmdb")
             self.assertEqual(config["artProviders"][kind]["background"], "tmdb")
+        self.assertEqual(config["providers"]["series"], "tmdb")
+        self.assertEqual(config["providers"]["anime"], "mal")
+        self.assertEqual(config["search"]["providers"]["series"], "tmdb.search")
+        self.assertFalse(config["search"]["engineEnabled"]["tvdb.search"])
+        self.assertFalse(config["search"]["engineEnabled"]["tvdb.collections.search"])
         self.assertFalse(config["search"]["ai_enabled"])
+
+    def test_metadata_bootstrap_keeps_tvdb_when_key_configured(self):
+        response = {"success": True, "userUUID": "fixture"}
+        env = {"AIOMETADATA_PROFILE_UUID": "", "TMDB_API_KEY": "fixture-tmdb", "TVDB_API_KEY": "fixture-tvdb"}
+        with patch.dict(bootstrap.os.environ, env), \
+             patch.object(bootstrap, "TVDB_API_KEY", "fixture-tvdb"), \
+             patch.object(bootstrap, "make_request", return_value=response) as request, patch.object(bootstrap, "update_env_file"):
+            bootstrap.setup_aiometadata_tamtaro()
+        config = request.call_args.kwargs["data"]["config"]
+        self.assertEqual(config["providers"]["series"], "tvdb")
+        self.assertEqual(config["search"]["providers"]["series"], "tvdb.search")
+        self.assertTrue(config["search"]["engineEnabled"]["tvdb.search"])
 
     def test_metadata_save_error_names_missing_key_without_echoing_response(self):
         response = {"error": 400, "message": '{"missingKeys":["tmdb","private-data"],"error":"private-data"}'}
