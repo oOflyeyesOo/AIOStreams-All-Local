@@ -223,90 +223,25 @@ function Invoke-CLIWizard {
     Write-Header "Interactive Console Configuration Wizard"
     Ensure-Directories
 
-    $existingEnv = @{}
-    $envSource = if (Test-Path (Join-Path $ScriptDir ".env")) { Join-Path $ScriptDir ".env" } else { Join-Path $ScriptDir ".env.example" }
-    if (Test-Path $envSource) {
-        Get-Content $envSource | ForEach-Object {
-            $t = $_.Trim()
-            if ($t -and -not $t.StartsWith("#") -and $t -match '^([A-Za-z0-9_]+)=(.*)$') {
-                $existingEnv[$matches[1]] = $matches[2].Trim().Trim('"').Trim("'")
-            }
-        }
+    Write-Host "Press Enter to keep each saved value (or its template default)."
+    $baseUrlInput = Read-Host "AIOStreams Public Domain / Base URL"
+    $tmdbInput = Read-Host "TMDB v3 API Key"
+    $tvdbInput = Read-Host "TheTVDB v4 API Key"
+    $rdInput = Read-Host "Real-Debrid API Token"
+
+    $previousUid = $env:SETUP_UID
+    $previousGid = $env:SETUP_GID
+    try {
+        $env:SETUP_UID = "0"
+        $env:SETUP_GID = "0"
+        # Stdin keeps credentials out of process arguments and container metadata.
+        @($baseUrlInput, $tmdbInput, $tvdbInput, $rdInput) -join "`n" |
+            docker compose -f compose.setup.yml --profile setup run --rm -T env-init python3 tools/wizard_env.py
+        if ($LASTEXITCODE -ne 0) { throw "The wizard environment update failed." }
+    } finally {
+        $env:SETUP_UID = $previousUid
+        $env:SETUP_GID = $previousGid
     }
-
-    $currentBaseUrl = if ($existingEnv.ContainsKey("BASE_URL") -and $existingEnv["BASE_URL"]) { $existingEnv["BASE_URL"] } else { "https://aio.yourdomain.com" }
-    $currentTmdb = if ($existingEnv.ContainsKey("TMDB_API_KEY")) { $existingEnv["TMDB_API_KEY"] } else { "" }
-    $currentRd = if ($existingEnv.ContainsKey("REALDEBRID_API_KEY")) { $existingEnv["REALDEBRID_API_KEY"] } else { "" }
-    $currentTvdb = if ($existingEnv.ContainsKey("TVDB_API_KEY")) { $existingEnv["TVDB_API_KEY"] } else { "" }
-
-    Write-Host "Enter your external credentials (press Enter to accept default):`n"
-    $baseUrlInput = Read-Host "AIOStreams Public Domain / Base URL [$currentBaseUrl]"
-    if (-not [string]::IsNullOrWhiteSpace($baseUrlInput)) { $currentBaseUrl = $baseUrlInput }
-
-    $tmdbInput = Read-Host "TMDB v3 API Key [$currentTmdb]"
-    if (-not [string]::IsNullOrWhiteSpace($tmdbInput)) { $currentTmdb = $tmdbInput }
-
-    $tvdbInput = Read-Host "TheTVDB v4 API Key [$currentTvdb]"
-    if (-not [string]::IsNullOrWhiteSpace($tvdbInput)) { $currentTvdb = $tvdbInput }
-
-    $rdInput = Read-Host "Real-Debrid API Token [$currentRd]"
-    if (-not [string]::IsNullOrWhiteSpace($rdInput)) { $currentRd = $rdInput }
-
-    $secretKey = if ($existingEnv.ContainsKey("SECRET_KEY")) { $existingEnv["SECRET_KEY"] } else { "" }
-    $pgPass = if ($existingEnv.ContainsKey("POSTGRES_PASSWORD")) { $existingEnv["POSTGRES_PASSWORD"] } else { "" }
-    $prowlarrKey = if ($existingEnv.ContainsKey("PROWLARR_API_KEY")) { $existingEnv["PROWLARR_API_KEY"] } else { "" }
-    $stremthruAuth = if ($existingEnv.ContainsKey("STREMTHRU_AUTH")) { $existingEnv["STREMTHRU_AUTH"] } else { "" }
-    $addonPassword = if ($existingEnv.ContainsKey("ADDON_PASSWORD")) { $existingEnv["ADDON_PASSWORD"] } else { "" }
-    $postersKey = if ($existingEnv.ContainsKey("POSTERSPLUS_ACCESS_KEY")) { $existingEnv["POSTERSPLUS_ACCESS_KEY"] } else { "" }
-
-    $pmKey = if ($existingEnv.ContainsKey("PREMIUMIZE_API_KEY")) { $existingEnv["PREMIUMIZE_API_KEY"] } else { "" }
-    $adKey = if ($existingEnv.ContainsKey("ALLDEBRID_API_KEY")) { $existingEnv["ALLDEBRID_API_KEY"] } else { "" }
-    $tbKey = if ($existingEnv.ContainsKey("TORBOX_API_KEY")) { $existingEnv["TORBOX_API_KEY"] } else { "" }
-    $dlKey = if ($existingEnv.ContainsKey("DEBRIDLINK_API_KEY")) { $existingEnv["DEBRIDLINK_API_KEY"] } else { "" }
-    $faKey = if ($existingEnv.ContainsKey("FANART_API_KEY")) { $existingEnv["FANART_API_KEY"] } else { "" }
-    $rpKey = if ($existingEnv.ContainsKey("RPDB_API_KEY")) { $existingEnv["RPDB_API_KEY"] } else { "" }
-    $mdKey = if ($existingEnv.ContainsKey("MDBLIST_API_KEY")) { $existingEnv["MDBLIST_API_KEY"] } else { "" }
-    $geKey = if ($existingEnv.ContainsKey("GEMINI_API_KEY")) { $existingEnv["GEMINI_API_KEY"] } else { "" }
-
-    # Write .env
-    $envContent = @"
-# ==============================================================================
-#                      ALL-IN-ONE LOCAL STREMIO BACKEND (.env)
-# ==============================================================================
-BASE_URL=$currentBaseUrl
-TMDB_API_KEY=$currentTmdb
-REALDEBRID_API_KEY=$currentRd
-PREMIUMIZE_API_KEY=$pmKey
-ALLDEBRID_API_KEY=$adKey
-TORBOX_API_KEY=$tbKey
-DEBRIDLINK_API_KEY=$dlKey
-TVDB_API_KEY=$currentTvdb
-FANART_API_KEY=$faKey
-RPDB_API_KEY=$rpKey
-MDBLIST_API_KEY=$mdKey
-GEMINI_API_KEY=$geKey
-ADDON_PASSWORD=$addonPassword
-
-SECRET_KEY=$secretKey
-POSTGRES_PASSWORD=$pgPass
-PROWLARR_API_KEY=$prowlarrKey
-POSTERSPLUS_ACCESS_KEY=$postersKey
-STREMTHRU_AUTH=$stremthruAuth
-
-# ==============================================================================
-# COMMUNITY TEMPLATES & STREAM EXPRESSION LANGUAGE (SEL) AUTO-SYNC
-# ==============================================================================
-TEMPLATE_URLS=["https://raw.githubusercontent.com/Tam-Taro/SEL-Filtering-and-Sorting/refs/heads/main/Tamtaro-All-Templates-for-AIOStreams.json","https://raw.githubusercontent.com/Vidhin05/Releases-Regex/refs/heads/main/all-templates.json"]
-TEMPLATE_REFRESH_INTERVAL=3600
-WHITELISTED_SYNC_REFRESH_INTERVAL=3600
-FEATURED_TEMPLATE_IDS=tamtaro.complete,Vidhin05.regex-template,Vidhin05.english-template
-SEL_SYNC_ACCESS=all
-WHITELISTED_REGEX_PATTERNS_URLS=["https://raw.githubusercontent.com/Vidhin05/Releases-Regex/main/English/regexes.json","https://raw.githubusercontent.com/Vidhin05/Releases-Regex/main/German/regexes.json"]
-WHITELISTED_SEL_URLS=["https://raw.githubusercontent.com/Tam-Taro/SEL-Filtering-and-Sorting/refs/heads/main/AIOStreams-SyncedURLs/Tamtaro-synced-ESEs-extended.json","https://raw.githubusercontent.com/Tam-Taro/SEL-Filtering-and-Sorting/refs/heads/main/AIOStreams-SyncedURLs/Tamtaro-synced-ESEs-standard.json","https://raw.githubusercontent.com/Tam-Taro/SEL-Filtering-and-Sorting/refs/heads/main/AIOStreams-SyncedURLs/Tamtaro-synced-ISEs.json","https://raw.githubusercontent.com/Tam-Taro/SEL-Filtering-and-Sorting/refs/heads/main/AIOStreams-SyncedURLs/Tamtaro-synced-PSEs.json","https://raw.githubusercontent.com/Vidhin05/Releases-Regex/main/English/expressions.json","https://raw.githubusercontent.com/Vidhin05/Releases-Regex/main/German/expressions.json","https://raw.githubusercontent.com/Vidhin05/Releases-Regex/main/English/legacy-expressions.json"]
-"@
-    Set-Content -Path (Join-Path $ScriptDir ".env") -Value $envContent -Encoding utf8
-    Write-Success ".env generated and saved."
-    Initialize-Environment
 
     # Write 01-init-dbs.sql
     $sqlContent = @"

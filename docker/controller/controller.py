@@ -16,6 +16,29 @@ COMPOSE_FILE = os.environ.get('AIO_COMPOSE_FILE', 'docker-compose.yml')
 SOCKET = '/runtime/control.sock'
 LOCK = threading.Lock()
 JOB = {'status': 'idle', 'step': 'Ready to configure', 'logs': deque(maxlen=80), 'exit_code': None}
+RESTART_SERVICES = {'aiostreams', 'zilean', 'prowlarr', 'aiometadata', 'subsense',
+                    'cloudflared', 'shared-postgres', 'shared-redis', 'stremthru',
+                    'bento', 'anime-kitsu', 'lumiere-db', 'postersplus', 'flaresolverr', 'jikan-api'}
+
+
+def restart_service(service):
+    """Restart one existing service in this controller's own Compose project."""
+    try:
+        if service not in RESTART_SERVICES:
+            raise ValueError('Unsupported service')
+        if COMPOSE_FILE not in ('docker-compose.yml', 'compose.manager.yml'):
+            raise ValueError('Unsupported Compose definition')
+        own = command_json(['docker', 'inspect', os.environ['HOSTNAME']])[0]
+        project, _ = project_identity(own)
+        log_command(['docker', 'compose', '-p', project, '--project-directory', str(ROOT),
+                     '-f', str(ROOT / COMPOSE_FILE), 'restart', '--no-deps', service],
+                    f'Restarting {service}', timeout=120)
+        with LOCK:
+            JOB.update(status='complete', step=f'Restarted {service}', exit_code=0)
+    except Exception as error:
+        with LOCK:
+            JOB['logs'].append(redact(str(error)))
+            JOB.update(status='failed', step='Restart needs attention', exit_code=1)
 
 
 def host_path(path, host_root):
@@ -195,7 +218,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.respond(200, snapshot)
 
     def do_POST(self):
-        if self.path != '/apply':
+        service = self.path.removeprefix('/restart/') if self.path.startswith('/restart/') else None
+        if self.path != '/apply' and service not in RESTART_SERVICES:
             self.respond(404, {'error': 'Unknown action'})
             return
         with LOCK:
@@ -203,8 +227,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.respond(409, {'success': False, 'message': 'Setup is already running.'})
                 return
             JOB.update(status='running', step='Applying configuration', exit_code=None, logs=deque(maxlen=80))
-        threading.Thread(target=apply, daemon=True).start()
-        self.respond(202, {'success': True})
+        target = restart_service if service else apply
+        threading.Thread(target=target, args=(service,) if service else (), daemon=True).start()
+        self.respond(202, {'success': True, 'message': f'Restart queued for {service}.' if service else 'Configuration apply queued.'})
 
 
 UnixStreamServer = getattr(socketserver, 'UnixStreamServer', socketserver.TCPServer)

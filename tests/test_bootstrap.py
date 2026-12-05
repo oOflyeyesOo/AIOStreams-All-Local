@@ -196,6 +196,84 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(config["search"]["providers"]["series"], "tvdb.search")
         self.assertTrue(config["search"]["engineEnabled"]["tvdb.search"])
 
+    def test_metadata_tvdb_catalogs_use_effective_config_key(self):
+        for key, enabled in (("fixture-template-tvdb", True), ("   ", False), ("", False)):
+            with self.subTest(key_present=bool(key.strip())), tempfile.TemporaryDirectory() as temp_dir:
+                template = Path(temp_dir) / "metadata.json"
+                template.write_text(json.dumps({
+                    "apiKeys": {"tvdb": key},
+                    "providers": {"series": "tvdb"},
+                    "catalogs": [
+                        {"id": "tvdb.genres", "source": "tvdb", "enabled": True},
+                        {"id": "tvdb.collections", "source": "", "enabled": True},
+                        {"id": "tmdb.popular", "source": "tmdb", "enabled": True},
+                    ],
+                }), encoding="utf-8")
+                with patch.dict(bootstrap.os.environ, {"AIOMETADATA_PROFILE_UUID": "", "TVDB_API_KEY": ""}), \
+                     patch.object(bootstrap, "TVDB_API_KEY", ""), \
+                     patch.object(bootstrap, "resolve_aiometadata_template_path", return_value=str(template)), \
+                     patch.object(bootstrap, "make_request", return_value={"success": True, "userUUID": "fixture"}) as request, \
+                     patch.object(bootstrap, "update_env_file"):
+                    bootstrap.setup_aiometadata_tamtaro()
+                config = request.call_args.kwargs["data"]["config"]
+                self.assertEqual([c["enabled"] for c in config["catalogs"]], [enabled, enabled, True])
+                self.assertEqual(config["providers"]["series"], "tvdb" if enabled else "tmdb")
+
+    def test_metadata_repeat_setup_preserves_saved_tvdb_key_and_env_override(self):
+        for env_key in ("", "fixture-new-tvdb"):
+            with self.subTest(env_override=bool(env_key)):
+                existing = {
+                    "apiKeys": {"tvdb": "fixture-saved-tvdb"},
+                    "providers": {"series": "tvdb", "anime": "tvdb"},
+                    "search": {"providers": {"series": "tvdb.search"}, "engineEnabled": {"tvdb.search": True}},
+                }
+                responses = [{"success": True, "config": existing}, {"success": True, "userUUID": "existing"}]
+                with patch.dict(bootstrap.os.environ, {"AIOMETADATA_PROFILE_UUID": "existing", "TVDB_API_KEY": env_key, "AIOMETADATA_TEMPLATE": ""}), \
+                     patch.object(bootstrap, "TVDB_API_KEY", ""), \
+                     patch.object(bootstrap, "make_request", side_effect=responses) as request, \
+                     patch.object(bootstrap, "update_env_file"):
+                    bootstrap.setup_aiometadata_tamtaro()
+                config = request.call_args.kwargs["data"]["config"]
+                self.assertEqual(config["apiKeys"]["tvdb"], env_key or "fixture-saved-tvdb")
+                self.assertEqual(config["providers"]["series"], "tvdb")
+                self.assertTrue(config["search"]["engineEnabled"]["tvdb.search"])
+                self.assertTrue(any(c.get("enabled") for c in config["catalogs"] if c.get("source") == "tvdb"))
+
+    def test_metadata_sparse_saved_profile_disables_implicit_tvdb_defaults(self):
+        for search in (None, {}, {"providers": {}, "engineEnabled": {"tmdb.search": True}}):
+            with self.subTest(search=search):
+                existing = {"apiKeys": {}, "search": search}
+                responses = [{"success": True, "config": existing}, {"success": True, "userUUID": "existing"}]
+                with patch.dict(bootstrap.os.environ, {"AIOMETADATA_PROFILE_UUID": "existing", "TVDB_API_KEY": "", "AIOMETADATA_TEMPLATE": ""}), \
+                     patch.object(bootstrap, "TVDB_API_KEY", ""), \
+                     patch.object(bootstrap, "make_request", side_effect=responses) as request, \
+                     patch.object(bootstrap, "update_env_file"):
+                    bootstrap.setup_aiometadata_tamtaro()
+                config = request.call_args.kwargs["data"]["config"]
+                self.assertEqual(config["providers"]["series"], "tmdb")
+                self.assertEqual(config["search"]["providers"]["series"], "tmdb.search")
+                self.assertFalse(config["search"]["engineEnabled"]["tvdb.search"])
+                self.assertFalse(config["search"]["engineEnabled"]["tvdb.collections.search"])
+                if search and "tmdb.search" in search.get("engineEnabled", {}):
+                    self.assertTrue(config["search"]["engineEnabled"]["tmdb.search"])
+
+    def test_all_metadata_templates_disable_tvdb_routes_without_key(self):
+        templates = Path(__file__).resolve().parents[1] / "templates/aiometadata-configs"
+        for template in templates.glob("*.json"):
+            with self.subTest(template=template.name), \
+                 patch.dict(bootstrap.os.environ, {"AIOMETADATA_PROFILE_UUID": "", "TVDB_API_KEY": ""}), \
+                 patch.object(bootstrap, "TVDB_API_KEY", ""), \
+                 patch.object(bootstrap, "resolve_aiometadata_template_path", return_value=str(template)), \
+                 patch.object(bootstrap, "make_request", return_value={"success": True, "userUUID": "fixture"}) as request, \
+                 patch.object(bootstrap, "update_env_file"):
+                bootstrap.setup_aiometadata_tamtaro()
+                config = request.call_args.kwargs["data"]["config"]
+                self.assertNotIn("tvdb", config["providers"].values())
+                self.assertNotIn("tvdb.search", config["search"]["providers"].values())
+                self.assertFalse(config["search"]["engineEnabled"]["tvdb.search"])
+                self.assertFalse(config["search"]["engineEnabled"]["tvdb.collections.search"])
+                self.assertFalse(any(c.get("enabled") for c in config["catalogs"] if c.get("source") == "tvdb"))
+
     def test_metadata_save_error_names_missing_key_without_echoing_response(self):
         response = {"error": 400, "message": '{"missingKeys":["tmdb","private-data"],"error":"private-data"}'}
         with patch.dict(bootstrap.os.environ, {"AIOMETADATA_PROFILE_UUID": ""}), \

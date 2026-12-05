@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 
 spec = importlib.util.spec_from_file_location('controller', Path(__file__).resolve().parents[1] / 'docker/controller/controller.py')
 controller = importlib.util.module_from_spec(spec)
@@ -11,6 +11,56 @@ spec.loader.exec_module(controller)
 
 
 class ControllerTests(unittest.TestCase):
+    def test_restart_endpoint_queues_only_allowed_target_and_rejects_busy_job(self):
+        handler = Mock(path='/restart/zilean')
+        with patch.dict(controller.JOB, {'status': 'idle'}), patch.object(controller.threading, 'Thread') as thread:
+            controller.Handler.do_POST(handler)
+            thread.assert_called_once_with(target=controller.restart_service, args=('zilean',), daemon=True)
+            handler.respond.assert_called_once_with(202, {'success': True, 'message': 'Restart queued for zilean.'})
+            handler.respond.reset_mock()
+            thread.reset_mock()
+            controller.Handler.do_POST(handler)
+            self.assertEqual(handler.respond.call_args.args[0], 409)
+            thread.assert_not_called()
+
+    def test_restart_endpoint_rejects_non_allowlisted_paths(self):
+        with patch.object(controller.threading, 'Thread') as thread:
+            for path in ('/restart/controller', '/restart/../../portal', '/restart/--all'):
+                handler = Mock(path=path)
+                controller.Handler.do_POST(handler)
+                self.assertEqual(handler.respond.call_args.args[0], 404)
+            thread.assert_not_called()
+
+    def test_targeted_restart_stays_in_own_project_without_bootstrap(self):
+        own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-fixture'}},
+               'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
+        with patch.dict(controller.os.environ, {'HOSTNAME': 'fixture'}), \
+             patch.object(controller, 'command_json', return_value=[own]), \
+             patch.object(controller, 'log_command') as logged:
+            controller.restart_service('zilean')
+        self.assertEqual(controller.JOB['status'], 'complete')
+        logged.assert_called_once()
+        args = logged.call_args.args[0]
+        self.assertEqual(args[-3:], ['restart', '--no-deps', 'zilean'])
+        self.assertEqual(args[args.index('-p') + 1], 'aio-fixture')
+
+    def test_restart_rejects_arbitrary_service_and_reports_failure(self):
+        with patch.object(controller, 'command_json') as inspected, patch.object(controller, 'log_command') as logged:
+            controller.restart_service('--all')
+        inspected.assert_not_called()
+        logged.assert_not_called()
+        self.assertEqual(controller.JOB['status'], 'failed')
+
+    def test_restart_command_failure_is_visible(self):
+        own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-fixture'}},
+               'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
+        with patch.dict(controller.os.environ, {'HOSTNAME': 'fixture'}), \
+             patch.object(controller, 'command_json', return_value=[own]), \
+             patch.object(controller, 'log_command', side_effect=RuntimeError('Restart failed')):
+            controller.restart_service('zilean')
+        self.assertEqual(controller.JOB['status'], 'failed')
+        self.assertEqual(controller.JOB['exit_code'], 1)
+
     def test_missing_profile_starts_core_without_optional_anime(self):
         own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
                'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}

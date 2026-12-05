@@ -1435,6 +1435,7 @@ async function refreshServices() {
     else disabledCount++;
 
     const card = document.createElement('div');
+    serviceCardSnapshots.set(card, service);
     card.className = 'service-card';
     card.dataset.serviceKey = serviceKey;
     card.dataset.serviceState = statusMeta.state;
@@ -1764,6 +1765,7 @@ const SERVICE_CATALOG = {
 };
 
 const restartingServices = new Set();
+const serviceCardSnapshots = new WeakMap();
 let activeServiceFilter = 'all';
 
 function resolveServiceKey(service) {
@@ -1894,8 +1896,8 @@ async function restartServiceCard(service, serviceKey, button, card, statusEl) {
     return false;
   }
 
-  const prevStatusMeta = resolveServiceStatus(service, serviceKey);
   const origText = button?.textContent || 'Restart ↻';
+  let restartFailed = false;
   restartingServices.add(serviceKey);
   if (button) {
     button.disabled = true;
@@ -1916,6 +1918,7 @@ async function restartServiceCard(service, serviceKey, button, card, statusEl) {
     card.dataset.serviceState = 'starting';
     card.dataset.filterBucket = 'attention';
   }
+  applyServiceFilter();
 
   try {
     const res = await api('/api/restart', {
@@ -1934,18 +1937,33 @@ async function restartServiceCard(service, serviceKey, button, card, statusEl) {
     }
     return true;
   } catch (error) {
-    if (statusEl) {
-      setStatusPillElement(statusEl, prevStatusMeta);
-      statusEl.setAttribute?.('aria-label', `${service.name}: ${prevStatusMeta.label}. ${prevStatusMeta.title}`);
-    }
-    if (card?.dataset) {
-      card.dataset.serviceState = prevStatusMeta.state;
-      card.dataset.filterBucket = prevStatusMeta.filterBucket;
-    }
+    restartFailed = true;
     notify(`Could not restart ${service.name}: ${error.message}`, true);
     return false;
   } finally {
     restartingServices.delete(serviceKey);
+    // A status refresh may have replaced the original card during the request.
+    const currentCards = Array.from(document.getElementById('service-grid')?.children || [])
+      .filter(item => item.dataset?.serviceKey === serviceKey);
+    for (const currentCard of new Set([card, ...currentCards])) {
+      if (!currentCard) continue;
+      const currentButton = currentCard.querySelector('.service-restart-btn');
+      if (currentButton) {
+        currentButton.disabled = false;
+        currentButton.removeAttribute?.('aria-busy');
+        currentButton.textContent = 'Restart ↻';
+      }
+      if (restartFailed) {
+        const snapshot = serviceCardSnapshots.get(currentCard) || service;
+        const restored = resolveServiceStatus(snapshot, serviceKey);
+        const pill = currentCard.querySelector('.service-state');
+        setStatusPillElement(pill, restored);
+        pill?.setAttribute?.('aria-label', `${snapshot.name}: ${restored.label}. ${restored.title}`);
+        currentCard.dataset.serviceState = restored.state;
+        currentCard.dataset.filterBucket = restored.filterBucket;
+      }
+    }
+    applyServiceFilter();
     if (button) {
       button.disabled = false;
       button.removeAttribute?.('aria-busy');
@@ -6192,6 +6210,7 @@ document.getElementById('btn-restart-service')?.addEventListener('click', async 
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(service ? { service } : {}),
     });
+    if (res?.success === false) throw new Error(res.error || res.message || 'Restart failed.');
     const baseMsg = res.message || (service ? `Restart initiated for ${service}.` : 'Stack restart initiated.');
     const hintSuffix = unsavedTuning ? ' Note: unsaved tuning edits above were not written to .env — use Save & Restart Service to apply them.' : '';
     if (statusEl) {
@@ -6223,30 +6242,32 @@ document.getElementById('btn-save-and-restart-service')?.addEventListener('click
   if (statusEl) {
     if (statusEl.dataset) delete statusEl.dataset.state;
     statusEl.textContent = service
-      ? `Saving tuning to .env and restarting ${service}…`
-      : 'Saving tuning to .env and restarting stack…';
+      ? `Saving tuning to .env and queuing configuration for ${service}…`
+      : 'Saving tuning to .env and queuing stack configuration…';
   }
   try {
-    await api('/api/save-env', {
+    const saved = await api('/api/save-env', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(tuningPayload),
     });
+    if (saved?.success === false) throw new Error(saved.error || saved.message || 'Could not save tuning.');
     if (typeof cachedEnv !== 'undefined' && cachedEnv) {
       Object.assign(cachedEnv, tuningPayload);
     }
     const res = await api('/api/restart', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(service ? { service } : {}),
+      body: JSON.stringify(service ? { service, apply: true } : { apply: true }),
     });
+    if (res?.success === false) throw new Error(res.error || res.message || 'Could not queue configuration.');
     const targetLabel = service || 'stack services';
-    const msg = res.message || `Saved tuning to .env and initiated restart for ${targetLabel}.`;
+    const msg = res.message || `Saved tuning to .env and queued configuration for ${targetLabel}.`;
     if (statusEl) {
-      statusEl.textContent = `${msg} New .env tuning values take effect once the container finishes restarting.`;
+      statusEl.textContent = `${msg} Check setup progress and service readiness before using the stack.`;
       if (statusEl.dataset) statusEl.dataset.state = 'ok';
     }
-    notify(`Saved tuning and initiated restart for ${targetLabel}.`, false);
+    notify(`Saved tuning and queued configuration for ${targetLabel}.`, false);
   } catch (err) {
     if (statusEl) {
       statusEl.textContent = err.message || 'Save & restart failed.';

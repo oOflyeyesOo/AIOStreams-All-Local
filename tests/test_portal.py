@@ -19,6 +19,33 @@ spec.loader.exec_module(portal)
 
 
 class PortalTests(unittest.TestCase):
+    def test_selected_restart_and_apply_use_distinct_controller_actions(self):
+        with patch.dict(portal.os.environ, {'COMPOSE_CONTROL_SOCKET': '/fixture/socket'}), \
+             patch.object(portal, 'control_request', return_value=(202, {'success': True})) as control:
+            self.assertEqual(self.request('/api/restart', 'POST', {'service': 'zilean'}, auth=True)[0], 202)
+            control.assert_called_with('POST', '/restart/zilean')
+            self.assertEqual(self.request('/api/restart', 'POST', {'service': 'zilean', 'apply': True}, auth=True)[0], 202)
+            control.assert_called_with('POST', '/apply')
+            control.return_value = (409, {'success': False})
+            self.assertEqual(self.request('/api/restart', 'POST', {'service': 'zilean'}, auth=True)[0], 409)
+
+    def test_restart_rejects_unknown_service_and_invalid_apply_type(self):
+        with patch.object(portal.subprocess, 'Popen') as start, patch.object(portal, 'control_request') as control:
+            for payload in ({'service': '--all'}, {'apply': 'false'}, []):
+                self.assertEqual(self.request('/api/restart', 'POST', payload, auth=True)[0], 400)
+        start.assert_not_called()
+        control.assert_not_called()
+
+    def test_apply_without_controller_never_reports_a_restart_as_applied(self):
+        with patch.dict(portal.os.environ, {'COMPOSE_CONTROL_SOCKET': ''}), \
+             patch.object(portal.subprocess, 'Popen') as start, \
+             patch.object(portal, 'control_request') as control:
+            status, body, _ = self.request('/api/restart', 'POST', {'service': 'zilean', 'apply': True}, auth=True)
+        self.assertEqual(status, 503)
+        self.assertFalse(json.loads(body)['success'])
+        start.assert_not_called()
+        control.assert_not_called()
+
     def test_public_addresses_preserve_lan_and_explicit_ports(self):
         for value in ('http://nas:3000', 'http://192.168.1.50:3001', 'http://[fd00::1]:3001', 'https://watch.example.org'):
             with self.subTest(value=value):

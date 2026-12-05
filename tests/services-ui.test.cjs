@@ -216,6 +216,39 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
+test('restart completion releases replacement cards and failure restores latest status and filter', async () => {
+  for (const fails of [false, true]) {
+    const pending = deferred();
+    const service = { name: 'Prowlarr', enabled: true, reachable: true };
+    const env = createServicesEnv({ api: async path => {
+      if (path === '/api/integrations') return { integrations: [{ ...service }] };
+      if (path === '/api/restart') return pending.promise;
+      return { success: true };
+    } });
+    await vm.runInContext('refreshServices()', env.context);
+    env.nodes.get('filter-services-online').click();
+    const original = env.nodes.get('service-grid').children[0];
+    original.querySelector('.service-restart-btn').click();
+    assert.equal(original.hidden, true, 'Starting service no longer matches Online');
+    service.reachable = false;
+    await vm.runInContext('refreshServices()', env.context);
+    const replacement = env.nodes.get('service-grid').children[0];
+    assert.notEqual(replacement, original);
+    assert.equal(replacement.querySelector('.service-restart-btn').disabled, true);
+    if (fails) pending.reject(new Error('Restart rejected'));
+    else pending.resolve({ success: true });
+    await new Promise(setImmediate);
+    const button = replacement.querySelector('.service-restart-btn');
+    assert.equal(button.disabled, false);
+    assert.equal(button.getAttribute('aria-busy'), null);
+    assert.equal(button.textContent, 'Restart ↻');
+    assert.equal(replacement.querySelector('.service-state').textContent, fails ? 'Stopped' : 'Starting');
+    assert.equal(replacement.hidden, true);
+    env.nodes.get('filter-services-attention').click();
+    assert.equal(replacement.hidden, false);
+  }
+});
+
 test('index.html preserves required Services IDs and filter controls', () => {
   for (const id of [
     'integrations',

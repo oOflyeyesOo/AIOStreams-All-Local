@@ -1,5 +1,6 @@
 """Shared generation rules for private deployment secrets."""
 from pathlib import Path
+import re
 import secrets
 
 
@@ -12,6 +13,33 @@ INTERNAL_SECRET_DEFAULTS = {
 }
 
 ADDON_PASSWORD_DEFAULTS = {'admin'}
+ACTIVE_SETTING = re.compile(r'^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=\s*(.*)$')
+SECRET_KEYS = set(INTERNAL_SECRET_DEFAULTS) | {'ADDON_PASSWORD'}
+
+
+def normalized_value(value):
+    """Inspect dotenv literals without rewriting saved quoting or interpolation."""
+    if not isinstance(value, str):
+        return ''
+    value = value.strip()
+    if value.startswith(('"', "'")):
+        quote = value[0]
+        end = re.search(r'(?<!\\)' + re.escape(quote), value[1:])
+        if end:
+            return value[1:end.start() + 1]
+    return re.split(r'\s+#', value, maxsplit=1)[0].rstrip()
+
+
+def parse_settings(lines):
+    values = {}
+    for line in lines:
+        match = ACTIVE_SETTING.match(line)
+        if match:
+            key, value = match.groups()
+            if key in SECRET_KEYS and key in values:
+                raise ValueError(f'.env contains duplicate {key} entries; resolve them before setup')
+            values[key] = value
+    return values
 
 
 def has_saved_stack_data(data_root):
@@ -33,7 +61,7 @@ def secrets_to_preserve(data_root, values, include_addon_password=False):
     preserved = set()
     for key, unsafe_values in defaults.items():
         value = values.get(key)
-        normalized = value.strip().strip("\"'") if isinstance(value, str) else ''
+        normalized = normalized_value(value)
         if not normalized or normalized in unsafe_values:
             preserved.add(key)
     return preserved
@@ -50,7 +78,7 @@ def missing_secrets(values, include_addon_password=False, preserve_keys=()):
         if key in preserve_keys:
             continue
         value = values.get(key)
-        normalized = value.strip().strip("\"'") if isinstance(value, str) else ''
+        normalized = normalized_value(value)
         if not normalized or normalized in unsafe_values:
             generated[key] = secrets.token_hex(32)
     return generated

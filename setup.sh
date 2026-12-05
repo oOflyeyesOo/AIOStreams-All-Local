@@ -156,97 +156,16 @@ cli_wizard() {
     write_header "Interactive CLI Configuration Wizard"
     ensure_directories
 
-    local cur_base="https://aio.yourdomain.com"
-    local cur_tmdb=""
-    local cur_rd=""
-    local cur_tvdb=""
-    local cur_pm=""
-    local cur_ad=""
-    local cur_tb=""
-    local cur_dl=""
-    local cur_fa=""
-    local cur_rp=""
-    local cur_md=""
-    local cur_ge=""
-    local cur_pass=""
-    local cur_sec=""
-    local cur_pg=""
-    local cur_prowl=""
-    local cur_strem=""
-    local cur_posters=""
+    echo "Press Enter to keep each saved value (or its template default)."
+    local inp_base inp_tmdb inp_tvdb inp_rd
+    read -r -p "AIOStreams Public Domain / Base URL: " inp_base
+    read -r -s -p "TMDB v3 API Key: " inp_tmdb; echo
+    read -r -s -p "TheTVDB v4 API Key: " inp_tvdb; echo
+    read -r -s -p "Real-Debrid API Token: " inp_rd; echo
 
-    if [ -f .env ]; then
-        cur_base=$(grep -E '^BASE_URL=' .env | cut -d '=' -f2- || echo "$cur_base")
-        cur_tmdb=$(grep -E '^TMDB_API_KEY=' .env | cut -d '=' -f2- || echo "")
-        cur_rd=$(grep -E '^REALDEBRID_API_KEY=' .env | cut -d '=' -f2- || echo "")
-        cur_tvdb=$(grep -E '^TVDB_API_KEY=' .env | cut -d '=' -f2- || echo "")
-        cur_pm=$(grep -E '^PREMIUMIZE_API_KEY=' .env | cut -d '=' -f2- || echo "")
-        cur_ad=$(grep -E '^ALLDEBRID_API_KEY=' .env | cut -d '=' -f2- || echo "")
-        cur_tb=$(grep -E '^TORBOX_API_KEY=' .env | cut -d '=' -f2- || echo "")
-        cur_dl=$(grep -E '^DEBRIDLINK_API_KEY=' .env | cut -d '=' -f2- || echo "")
-        cur_fa=$(grep -E '^FANART_API_KEY=' .env | cut -d '=' -f2- || echo "")
-        cur_rp=$(grep -E '^RPDB_API_KEY=' .env | cut -d '=' -f2- || echo "")
-        cur_md=$(grep -E '^MDBLIST_API_KEY=' .env | cut -d '=' -f2- || echo "")
-        cur_ge=$(grep -E '^GEMINI_API_KEY=' .env | cut -d '=' -f2- || echo "")
-        cur_posters=$(grep -E '^POSTERSPLUS_ACCESS_KEY=' .env | cut -d '=' -f2- || echo "")
-        cur_pass=$(grep -E '^ADDON_PASSWORD=' .env | cut -d '=' -f2- || echo "")
-        cur_sec=$(grep -E '^SECRET_KEY=' .env | cut -d '=' -f2- || echo "")
-        cur_pg=$(grep -E '^POSTGRES_PASSWORD=' .env | cut -d '=' -f2- || echo "")
-        cur_prowl=$(grep -E '^PROWLARR_API_KEY=' .env | cut -d '=' -f2- || echo "")
-        cur_strem=$(grep -E '^STREMTHRU_AUTH=' .env | cut -d '=' -f2- || echo "")
-    fi
-
-    read -p "AIOStreams Public Domain / Base URL [$cur_base]: " inp_base
-    [ -n "$inp_base" ] && cur_base="$inp_base"
-
-    read -p "TMDB v3 API Key [$cur_tmdb]: " inp_tmdb
-    [ -n "$inp_tmdb" ] && cur_tmdb="$inp_tmdb"
-
-    read -p "TheTVDB v4 API Key [$cur_tvdb]: " inp_tvdb
-    [ -n "$inp_tvdb" ] && cur_tvdb="$inp_tvdb"
-
-    read -p "Real-Debrid API Token [$cur_rd]: " inp_rd
-    [ -n "$inp_rd" ] && cur_rd="$inp_rd"
-
-    # Retain or generate random secrets
-    cat <<EOF > .env
-# ==============================================================================
-#                      ALL-IN-ONE LOCAL STREMIO BACKEND (.env)
-# ==============================================================================
-BASE_URL=${cur_base}
-TMDB_API_KEY=${cur_tmdb}
-REALDEBRID_API_KEY=${cur_rd}
-PREMIUMIZE_API_KEY=${cur_pm}
-ALLDEBRID_API_KEY=${cur_ad}
-TORBOX_API_KEY=${cur_tb}
-DEBRIDLINK_API_KEY=${cur_dl}
-TVDB_API_KEY=${cur_tvdb}
-FANART_API_KEY=${cur_fa}
-RPDB_API_KEY=${cur_rp}
-MDBLIST_API_KEY=${cur_md}
-GEMINI_API_KEY=${cur_ge}
-ADDON_PASSWORD=${cur_pass}
-
-SECRET_KEY=${cur_sec}
-POSTGRES_PASSWORD=${cur_pg}
-PROWLARR_API_KEY=${cur_prowl}
-POSTERSPLUS_ACCESS_KEY=${cur_posters}
-STREMTHRU_AUTH=${cur_strem}
-
-# ==============================================================================
-# COMMUNITY TEMPLATES & STREAM EXPRESSION LANGUAGE (SEL) AUTO-SYNC
-# ==============================================================================
-TEMPLATE_URLS=["https://raw.githubusercontent.com/Tam-Taro/SEL-Filtering-and-Sorting/refs/heads/main/Tamtaro-All-Templates-for-AIOStreams.json","https://raw.githubusercontent.com/Vidhin05/Releases-Regex/refs/heads/main/all-templates.json"]
-TEMPLATE_REFRESH_INTERVAL=3600
-WHITELISTED_SYNC_REFRESH_INTERVAL=3600
-FEATURED_TEMPLATE_IDS=tamtaro.complete,Vidhin05.regex-template,Vidhin05.english-template
-SEL_SYNC_ACCESS=all
-WHITELISTED_REGEX_PATTERNS_URLS=["https://raw.githubusercontent.com/Vidhin05/Releases-Regex/main/English/regexes.json","https://raw.githubusercontent.com/Vidhin05/Releases-Regex/main/German/regexes.json"]
-WHITELISTED_SEL_URLS=["https://raw.githubusercontent.com/Tam-Taro/SEL-Filtering-and-Sorting/refs/heads/main/AIOStreams-SyncedURLs/Tamtaro-synced-ESEs-extended.json","https://raw.githubusercontent.com/Tam-Taro/SEL-Filtering-and-Sorting/refs/heads/main/AIOStreams-SyncedURLs/Tamtaro-synced-ESEs-standard.json","https://raw.githubusercontent.com/Tam-Taro/SEL-Filtering-and-Sorting/refs/heads/main/AIOStreams-SyncedURLs/Tamtaro-synced-ISEs.json","https://raw.githubusercontent.com/Tam-Taro/SEL-Filtering-and-Sorting/refs/heads/main/AIOStreams-SyncedURLs/Tamtaro-synced-PSEs.json","https://raw.githubusercontent.com/Vidhin05/Releases-Regex/main/English/expressions.json","https://raw.githubusercontent.com/Vidhin05/Releases-Regex/main/German/expressions.json","https://raw.githubusercontent.com/Vidhin05/Releases-Regex/main/English/legacy-expressions.json"]
-EOF
-
-    echo -e "${GREEN}[✓] .env written.${NC}"
-    initialize_environment
+    printf '%s\n' "$inp_base" "$inp_tmdb" "$inp_tvdb" "$inp_rd" |
+        SETUP_UID="$(id -u)" SETUP_GID="$(id -g)" \
+        docker compose -f compose.setup.yml --profile setup run --rm -T env-init python3 tools/wizard_env.py
 
     mkdir -p init/postgres
     cat <<EOF > init/postgres/01-init-dbs.sql

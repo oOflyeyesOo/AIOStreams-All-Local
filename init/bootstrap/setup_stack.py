@@ -983,9 +983,12 @@ def setup_aiometadata_tamtaro():
         existing_cfg = loaded["config"]
         existing_keys = existing_cfg.get("apiKeys", {}) if isinstance(existing_cfg, dict) else {}
         if isinstance(existing_keys, dict):
+            template_keys = config.setdefault("apiKeys", {})
             for k, v in existing_keys.items():
-                if "Token" in k or "token" in k or "Account" in k or "oauth" in k:
-                    config.setdefault("apiKeys", {})[k] = v
+                # Exported templates contain blank key placeholders. They must
+                # not erase keys configured directly in the saved profile.
+                if "Token" in k or "token" in k or "Account" in k or "oauth" in k or not str(template_keys.get(k) or "").strip():
+                    template_keys[k] = v
         for field in ("tokens", "accounts", "oauth", "linkedAccounts"):
             if field in existing_cfg:
                 config[field] = existing_cfg[field]
@@ -1016,8 +1019,6 @@ def setup_aiometadata_tamtaro():
             continue
         src_id = str(catalog.get("source", catalog.get("id", ""))).lower()
         if not mdblist_key and "mdblist" in src_id:
-            catalog["enabled"] = False
-        if not tvdb_key and src_id.startswith("tvdb"):
             catalog["enabled"] = False
         if not simkl_key and "simkl" in src_id and "personal" in src_id:
             catalog["enabled"] = False
@@ -1069,23 +1070,35 @@ def setup_aiometadata_tamtaro():
     # TVDB is optional; without TVDB_API_KEY, AIOMetadata logs thousands of missing-key errors
     # per hour on series/anime lookups, so fall back to TMDB/MAL unless TVDB is configured.
     if not str(api_keys.get("tvdb") or "").strip():
+        # Use the effective key, including one supplied by the selected config,
+        # consistently for catalogs, metadata and search.
+        for catalog in (config.get("catalogs", []) if isinstance(config.get("catalogs"), list) else ()):
+            if isinstance(catalog, dict):
+                src_id = str(catalog.get("source") or catalog.get("id") or "").lower()
+                if src_id.startswith("tvdb"):
+                    catalog["enabled"] = False
         meta_providers = config.get("providers")
-        if isinstance(meta_providers, dict):
-            if str(meta_providers.get("series") or "").lower() == "tvdb":
-                meta_providers["series"] = "tmdb"
-            if str(meta_providers.get("anime") or "").lower() == "tvdb":
-                meta_providers["anime"] = "mal"
+        if not isinstance(meta_providers, dict):
+            meta_providers = config["providers"] = {}
+        # AIOMetadata defaults an absent series provider to TVDB.
+        if str(meta_providers.get("series") or "tvdb").lower() == "tvdb":
+            meta_providers["series"] = "tmdb"
+        if str(meta_providers.get("anime") or "").lower() == "tvdb":
+            meta_providers["anime"] = "mal"
         search_cfg = config.get("search")
-        if isinstance(search_cfg, dict):
-            search_providers = search_cfg.get("providers")
-            if isinstance(search_providers, dict) and str(search_providers.get("series") or "").lower() == "tvdb.search":
-                search_providers["series"] = "tmdb.search"
-            engine_enabled = search_cfg.get("engineEnabled")
-            if isinstance(engine_enabled, dict):
-                if "tvdb.search" in engine_enabled:
-                    engine_enabled["tvdb.search"] = False
-                if "tvdb.collections.search" in engine_enabled:
-                    engine_enabled["tvdb.collections.search"] = False
+        if not isinstance(search_cfg, dict):
+            search_cfg = config["search"] = {}
+        search_providers = search_cfg.get("providers")
+        if not isinstance(search_providers, dict):
+            search_providers = search_cfg["providers"] = {}
+        if str(search_providers.get("series") or "tvdb.search").lower() == "tvdb.search":
+            search_providers["series"] = "tmdb.search"
+        engine_enabled = search_cfg.get("engineEnabled")
+        if not isinstance(engine_enabled, dict):
+            engine_enabled = search_cfg["engineEnabled"] = {}
+        # Missing flags enable these engines in AIOMetadata's manifest builder.
+        engine_enabled["tvdb.search"] = False
+        engine_enabled["tvdb.collections.search"] = False
 
     config["castCount"] = 15
     config["animeEpisodeDates"] = "earliest"

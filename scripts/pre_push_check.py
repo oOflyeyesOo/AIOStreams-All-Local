@@ -51,8 +51,7 @@ def main():
     if shutil.which("node"):
         if not run_gate("Browser & UI Tests", [
             "node", "--test",
-            "tests/maintenance-ui.test.cjs",
-            "tests/optional-setup-ui.test.cjs"
+            *[str(path.relative_to(root)) for path in sorted((root / 'tests').glob('*.test.cjs'))]
         ]):
             return 1
 

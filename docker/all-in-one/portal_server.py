@@ -3554,30 +3554,43 @@ button:hover {{ background: #0369a1; }}
     def handle_api_restart(self):
         try:
             service = None
+            apply_settings = False
             length = int(self.headers.get("Content-Length") or 0)
+            if length < 0 or length > 4096:
+                self.json_response({"success": False, "error": "Invalid restart request size"}, 400)
+                return
             if length > 0:
                 raw = self.rfile.read(min(length, 4096))
                 if raw.strip():
                     body = json.loads(raw.decode("utf-8"))
+                    if not isinstance(body, dict) or ('apply' in body and not isinstance(body['apply'], bool)):
+                        self.json_response({"success": False, "error": "Invalid restart request"}, 400)
+                        return
+                    apply_settings = body.get('apply', False)
                     if isinstance(body, dict) and body.get("service"):
                         candidate = str(body["service"]).strip()
                         allowed_services = {
                             "aiostreams", "zilean", "prowlarr", "aiometadata",
                             "subsense", "cloudflared", "shared-postgres", "shared-redis",
                             "stremthru", "bento", "anime-kitsu", "lumiere-db",
+                            "postersplus", "flaresolverr", "jikan-api",
                         }
                         if candidate not in allowed_services:
                             self.json_response({"success": False, "error": f"Unknown or unsupported service: {candidate}"}, 400)
                             return
                         service = candidate
             if os.environ.get("COMPOSE_CONTROL_SOCKET"):
-                status, resp = control_request("POST", "/apply")
-                self.send_response(200 if status in (200, 202, 409) else 503)
+                path = '/restart/' + service if service and not apply_settings else '/apply'
+                status, resp = control_request("POST", path)
+                self.send_response(status if status in (200, 202, 409) else 503)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
                 self.wfile.write(json.dumps(resp).encode("utf-8"))
                 return
-            cmd = ["docker", "compose", "restart", service] if service else ["docker", "compose", "restart"]
+            if apply_settings:
+                self.json_response({'success': False, 'error': 'Applying saved settings requires the Compose controller. Recreate the affected services with Docker Compose.'}, 503)
+                return
+            cmd = ["docker", "compose", "restart", "--no-deps", service] if service else ["docker", "compose", "restart"]
             subprocess.Popen(cmd, cwd=WEB_ROOT)
             msg = f"Restart initiated for {service}." if service else "Stack restart initiated."
             self.send_response(200)

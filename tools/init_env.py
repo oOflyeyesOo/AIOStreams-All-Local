@@ -1,41 +1,60 @@
 """Create or safely complete a private .env from the repository template."""
 from pathlib import Path
 import os
-import re
 import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools.env_secrets import missing_secrets, secrets_to_preserve
+from tools.env_secrets import (
+    ACTIVE_SETTING, has_saved_stack_data, missing_secrets, parse_settings,
+    secrets_to_preserve,
+)
 
 
-ACTIVE_SETTING = re.compile(r'^\s*([A-Z][A-Z0-9_]*)\s*=\s*(.*)$')
-SECRET_KEYS = {
-    'ADDON_PASSWORD', 'SECRET_KEY', 'POSTGRES_PASSWORD', 'PROWLARR_API_KEY',
-    'POSTERSPLUS_ACCESS_KEY', 'STREMTHRU_AUTH',
-}
+WIZARD_KEYS = ('BASE_URL', 'TMDB_API_KEY', 'TVDB_API_KEY', 'REALDEBRID_API_KEY')
 
 
-def initialize(root):
+def inline_comment(value):
+    quote, escaped = None, False
+    for index, char in enumerate(value):
+        if escaped:
+            escaped = False
+        elif char == '\\':
+            escaped = True
+        elif quote:
+            if char == quote:
+                quote = None
+        elif char in "\"'":
+            quote = char
+        elif char == '#' and index and value[index - 1].isspace():
+            start = index
+            while start and value[start - 1].isspace():
+                start -= 1
+            return value[start:]
+    return ''
+
+
+def initialize(root, updates=None):
+    updates = dict(updates or {})
+    for key, value in updates.items():
+        if key not in WIZARD_KEYS:
+            raise ValueError('Unsupported wizard setting')
+        if not isinstance(value, str) or any(ord(c) < 32 or ord(c) == 127 or c.isspace() or c in '$\'"#\\' for c in value):
+            raise ValueError(f'{key} contains unsupported configuration characters')
+    # Empty answers mean keep the saved value, including its original quoting.
+    updates = {key: value for key, value in updates.items() if value}
     root = Path(root)
     target = root / '.env'
     if target.is_symlink():
         raise ValueError('.env is a symlink; refusing to replace its target')
+    if not target.exists() and has_saved_stack_data(root / 'data'):
+        raise ValueError('Saved stack data exists but .env is missing; restore .env from backup before setup')
 
     source = target if target.exists() else root / '.env.example'
     if not source.is_file():
         raise FileNotFoundError('Neither .env nor .env.example exists')
     lines = source.read_text(encoding='utf-8-sig').splitlines()
-    values = {}
-    for line in lines:
-        if line.lstrip().startswith('#'):
-            continue
-        match = ACTIVE_SETTING.match(line)
-        if match:
-            key, value = match.groups()
-            if key in SECRET_KEYS and key in values:
-                raise ValueError(f'.env contains duplicate {key} entries; resolve them before setup')
-            values[key] = value.strip().strip("\"'")
+    values = parse_settings(lines)
 
     preserve_keys = secrets_to_preserve(
         root / 'data',
@@ -53,12 +72,12 @@ def initialize(root):
         include_addon_password=True,
         preserve_keys=preserve_keys,
     )
-    if not generated:
-        if target.exists():
-            os.chmod(target, 0o600)
+    replacements = {**generated, **updates}
+    if not replacements and target.exists():
+        os.chmod(target, 0o600)
         return False
 
-    for key in generated:
+    for key, value in replacements.items():
         indices = [
             index for index, line in enumerate(lines)
             if not line.lstrip().startswith('#')
@@ -66,9 +85,13 @@ def initialize(root):
             and match.group(1) == key
         ]
         if indices:
-            lines[indices[-1]] = f'{key}={generated[key]}'
+            for index in indices:
+                # Keep comments alongside an edited setting, including quoted old values.
+                old = ACTIVE_SETTING.match(lines[index]).group(2)
+                suffix = inline_comment(old)
+                lines[index] = f'{key}={value}{suffix}'
         else:
-            lines.append(f'{key}={generated[key]}')
+            lines.append(f'{key}={value}')
 
     descriptor, temporary = tempfile.mkstemp(prefix='.env-', dir=root)
     try:

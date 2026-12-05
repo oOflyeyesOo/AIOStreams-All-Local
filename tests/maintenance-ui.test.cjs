@@ -4,6 +4,51 @@ const fs = require('fs');
 const vm = require('vm');
 const source=fs.readFileSync('assets/app.js','utf8');
 
+function tuningRestartEnvironment(responses, service = 'zilean') {
+ const nodes = new Map();
+ const calls = [], notices = [];
+ const document = { getElementById(id) {
+   if (!nodes.has(id)) nodes.set(id, { value: service, dataset: {}, disabled: false, handlers: {},
+     addEventListener(type, fn) { this.handlers[type] = fn; } });
+   return nodes.get(id);
+ } };
+ const context = vm.createContext({ document, cachedEnv: {}, getStackTuningPayload: () => ({ ZILEAN_BATCH_SIZE: '7000' }),
+   hasUnsavedStackTuning: () => true, notify: (...args) => notices.push(args),
+   api: async (path, options) => { calls.push({ path, body: JSON.parse(options.body) }); return responses[path]; } });
+ vm.runInContext(source.slice(source.indexOf("document.getElementById('btn-restart-service')?.addEventListener"),
+   source.indexOf("document.getElementById('btn-test-zilean-search')?.addEventListener")), context);
+ return { nodes, calls, notices, context };
+}
+
+test('Save & restart requests configuration application for selected service or stack', async () => {
+ for (const service of ['zilean', '']) {
+   const env = tuningRestartEnvironment({ '/api/save-env': { success: true }, '/api/restart': { success: true } }, service);
+   await env.nodes.get('btn-save-and-restart-service').handlers.click();
+   assert.deepEqual(env.calls.map(call => call.path), ['/api/save-env', '/api/restart']);
+   assert.deepEqual(env.calls[1].body, service ? { service, apply: true } : { apply: true });
+   assert.match(env.nodes.get('restart-service-status').textContent, /queued configuration/);
+   assert.doesNotMatch(env.nodes.get('restart-service-status').textContent, /take effect once.*restarting/);
+   assert.equal(env.nodes.get('btn-save-and-restart-service').disabled, false);
+ }
+});
+
+test('tuning restart reports API rejection and never applies after rejected save', async () => {
+ for (const rejected of ['/api/save-env', '/api/restart']) {
+   const responses = { '/api/save-env': { success: true }, '/api/restart': { success: true } };
+   responses[rejected] = { success: false, error: 'Controller unavailable' };
+   const env = tuningRestartEnvironment(responses);
+   await env.nodes.get('btn-save-and-restart-service').handlers.click();
+   assert.equal(env.calls.length, rejected === '/api/save-env' ? 1 : 2);
+   assert.equal(env.nodes.get('restart-service-status').dataset.state, 'error');
+   assert.equal(env.notices.at(-1)[1], true);
+   assert.equal(env.nodes.get('btn-restart-service').disabled, false);
+ }
+ const env = tuningRestartEnvironment({ '/api/restart': { success: false, error: 'Restart denied' } });
+ await env.nodes.get('btn-restart-service').handlers.click();
+ assert.equal(env.nodes.get('restart-service-status').dataset.state, 'error');
+ assert.equal(env.notices.at(-1)[1], true);
+});
+
 function lumiereEnvironment(response) {
  const nodes = new Map();
  const document = {getElementById(id) {if (!nodes.has(id)) nodes.set(id, {innerHTML:'', value:'query', open:false}); return nodes.get(id);}};

@@ -1,5 +1,39 @@
 # Polish roadmap — November 22, 2026
 
+## Deeper metadata and setup verification — December 4, 2026
+
+- Confirmed AIOMetadata 3.7.0's compiled TVDB adapter logs an error on every missing-key lookup: 20 fixture calls returned 20 empty results, invoked the error logger 20 times, and made zero HTTP attempts. Consola coalesced these into seven rendered messages. The fixture used an isolated read-only container with networking disabled, real adapter/logger code, and stubbed dependencies; this is not a full-server soak test or a reproduction of the reported production log rate.
+- Fixed remaining missing-key routes: explicitly disable implicit TVDB search/collection engines and select TMDB for omitted series providers. Verified all three shipped presets and sparse saved profiles.
+- Preserve saved API keys when a template contains blank placeholders. Explicit replacement keys still override saved values.
+- A disposable live check authenticated to TVDB in 1,134 ms and fetched one series metadata response in 100 ms. Credentials/token stayed in the short-lived process; no credential file or live installation was used.
+- Completed the setup-wizard preservation item below: Bash and PowerShell now send only entered fields through stdin to the atomic environment writer, preserving unrelated settings, secrets and comments. Blank answers retain saved values.
+- Added controller endpoint tests for allowed targets, busy-job rejection and invalid paths.
+
+Validation: 481 Linux Python tests completed successfully (two skipped); Bash and PowerShell syntax checks, setup Compose validation, manager freshness and portal structure checks passed. The preceding 114 JavaScript tests and desktop/mobile browser checks remain applicable; no frontend changes were made in this follow-up. Production AIOMetadata log volume and end-to-end fallback metadata remain to be verified after deployment. Not merged or published.
+
+## Integration audit — December 3, 2026
+
+Reviewed Gemini/Copilot changes through `afe02ae` on `codex/integration-audit-20261203`.
+
+Completed in this development slice:
+
+- Scope a service-card restart to the selected service and the controller's own Compose project. Preserve busy/failure responses; applying saved environment settings is a separate operation and may recreate other changed services.
+- Recover visible service cards when a status refresh replaces a card during a restart, and preserve active filters. Report configuration application as queued, not completed.
+- Preserve effective TVDB keys from saved/template configuration when deciding catalog availability; treat whitespace-only keys as absent.
+- Preserve dotenv credentials with export/whitespace/BOM syntax, reject ambiguous duplicate secrets, and refuse to initialize saved data without its configuration. Complete templates now create the missing `.env` file.
+- Discover all JavaScript unit suites in the standard local and Compose gates, including Services and Diagnostics.
+
+Validation: Linux Python suite ran 469 tests successfully (two skipped); after two additional restart failure-path regressions, all 162 targeted portal/controller tests passed (one platform skip). JavaScript suites passed 114/114. Desktop/mobile navigation and full-app Setup browser checks passed. Controller image build, manager freshness, portal structure (zero findings), inventory, and source/manager/appliance Compose configuration passed. Fixture tests do not establish live provider playback or a production appliance upgrade.
+
+Next priorities:
+
+1. Completed December 4: replace setup-wizard whole-file `.env` writes with a preserving merge, so advanced settings survive rerunning the wizard.
+2. Show controller job completion/failure directly beside service operations; distinguish a queued restart from verified readiness.
+3. Add semantic cron/timezone validation before applying Zilean scheduling changes.
+4. Resume isolated NNTP article delivery and backup/priority failover tests; keep authenticated discovery separate from sustained playback results.
+
+Not merged or published; live installation and provider credentials were not used in this audit.
+
 ## Setup usability and appliance cache repair — December 1, 2026
 
 1. Replace the oversized remote-access tutorial with compact routing controls, keeping local setup equally accessible and preserving input IDs/state.

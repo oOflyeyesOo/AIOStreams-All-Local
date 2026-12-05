@@ -1,8 +1,10 @@
 """Tests for the Docker Compose .env preflight initializer."""
 import os
+import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from tools.env_secrets import INTERNAL_SECRET_DEFAULTS
 from tools.init_env import initialize
@@ -12,6 +14,74 @@ SECRET_KEYS = set(INTERNAL_SECRET_DEFAULTS) | {'ADDON_PASSWORD'}
 
 
 class EnvironmentSetupTests(unittest.TestCase):
+    def test_complete_template_is_copied_even_when_no_secret_is_generated(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            template = ''.join(f'{key}=fixture-{key}\n' for key in sorted(SECRET_KEYS))
+            (root / '.env.example').write_text(template)
+            self.assertTrue(initialize(root))
+            self.assertEqual((root / '.env').read_text(), template)
+            self.assertFalse(initialize(root))
+
+    def test_missing_env_with_saved_data_requires_restore(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'data').mkdir()
+            (root / 'data' / 'state').write_text('fixture')
+            (root / '.env.example').write_text('ADDON_PASSWORD=\n')
+            with self.assertRaisesRegex(ValueError, 'restore .env'):
+                initialize(root)
+            self.assertFalse((root / '.env').exists())
+
+    def test_dotenv_syntax_preserves_real_secrets_and_replaces_commented_defaults(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / '.env').write_text(
+                '\ufeffexport SECRET_KEY = "fixture-secret" # keep\n'
+                "ADDON_PASSWORD = 'admin' # replace\n"
+                'POSTGRES_PASSWORD=postgres # replace\n', encoding='utf-8')
+            initialize(root)
+            text = (root / '.env').read_text()
+            self.assertIn('export SECRET_KEY = "fixture-secret" # keep', text)
+            self.assertNotIn("'admin'", text)
+            self.assertNotIn('=postgres #', text)
+            self.assertFalse(initialize(root))
+
+    def test_appliance_rejects_quoted_defaults_and_duplicate_secrets(self):
+        script = Path(__file__).resolve().parents[1] / 'docker/all-in-one/prepare_env.py'
+        spec = importlib.util.spec_from_file_location('fixture_prepare_env', script)
+        appliance = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(appliance)
+        for contents, error in [
+            ("ADDON_PASSWORD='admin' # default\n", 'unique ADDON_PASSWORD'),
+            ('ADDON_PASSWORD=fixture\nSECRET_KEY=one\nexport SECRET_KEY=two\n', 'duplicate SECRET_KEY'),
+        ]:
+            with self.subTest(error=error), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / '.env.example').write_text('ADDON_PASSWORD=\n')
+                (root / '.env').write_text(contents)
+                with self.assertRaisesRegex(ValueError, error):
+                    appliance.prepare(root, root / 'data', {})
+                self.assertEqual((root / '.env').read_text(), contents)
+
+    def test_appliance_preserves_spaced_exported_secret_on_first_prepare(self):
+        script = Path(__file__).resolve().parents[1] / 'docker/all-in-one/prepare_env.py'
+        spec = importlib.util.spec_from_file_location('fixture_prepare_env', script)
+        appliance = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(appliance)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / '.env.example').write_text('ADDON_PASSWORD=\nSECRET_KEY=\n')
+            (root / '.env').write_text(
+                '\ufeffADDON_PASSWORD=fixture-password\n'
+                'export SECRET_KEY = "fixture-existing-secret" # keep\n', encoding='utf-8')
+            # Link creation requires privileges on Windows; exercise the real writer.
+            with patch.object(Path, 'symlink_to'):
+                appliance.prepare(root, root / 'data', {})
+            saved = (root / 'data' / '.env').read_text()
+            self.assertIn('export SECRET_KEY = "fixture-existing-secret" # keep', saved)
+            self.assertNotIn('\nSECRET_KEY=', saved)
+
     def test_first_run_generates_secrets_and_is_idempotent(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

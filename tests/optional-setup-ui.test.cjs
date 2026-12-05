@@ -1871,10 +1871,10 @@ test('Stack tuning Save & Restart, Restart hint, Zilean search test, and Zilean 
     ZILEAN_SCRAPE_SCHEDULE: '30 5 * * *',
     TZ: 'America/New_York',
   });
-  assert.deepEqual(restartCall.payload, { service: 'zilean' });
+  assert.deepEqual(restartCall.payload, { service: 'zilean', apply: true });
   assert.equal(notices.at(-1).isError, false);
   assert.equal(env.document.getElementById('restart-service-status').dataset.state, 'ok');
-  assert.match(env.document.getElementById('restart-service-status').textContent, /New \.env tuning values take effect/);
+  assert.match(env.document.getElementById('restart-service-status').textContent, /Check setup progress and service readiness/);
   assert.equal(env.document.getElementById('btn-save-and-restart-service').disabled, false);
   assert.equal(env.document.getElementById('btn-restart-service').disabled, false);
 
