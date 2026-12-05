@@ -1913,3 +1913,47 @@ test('Stack tuning Save & Restart, Restart hint, Zilean search test, and Zilean 
     assert.ok(html.includes(`id="${id}"`), `Expected index.html to expose #${id}`);
   }
 });
+
+test('Anime Support toggle updates COMPOSE_PROFILES, AIOMetadata template, native sources, and status badges', async () => {
+  const env = form({ COMPOSE_PROFILES: 'core,tunnel', ENABLE_ANIME_SOURCES: 'false', configuredKeys: ['PROVIDER_KEY'] });
+  await vm.runInContext('loadSettings()', env.context);
+  assert.equal(env.nodes.get('enable-anime-support').checked, false);
+  assert.equal(env.nodes.get('quick-enable-anime').checked, false);
+  assert.equal(env.nodes.get('anime-status-pill').dataset.state, 'off');
+
+  // Turning Anime Support ON adds anime to core,tunnel -> core,anime,tunnel, switches template, and enables sources
+  vm.runInContext('applyAnimeExperienceToggle(true)', env.context);
+  assert.equal(env.nodes.get('compose-profiles').value, 'core,anime,tunnel');
+  assert.equal(env.nodes.get('aiometadata-template').value, 'tamtaro-aiometadata-with-anime.json');
+  assert.equal(env.nodes.get('enable-anime-sources').checked, true);
+  assert.equal(env.nodes.get('enable-anime-support').checked, true);
+  assert.equal(env.nodes.get('quick-enable-anime').checked, true);
+  assert.equal(env.nodes.get('anime-status-pill').dataset.state, 'ready');
+  assert.equal(env.nodes.get('anime-profile-badge').dataset.state, 'on');
+  assert.equal(env.nodes.get('anime-catalog-badge').dataset.state, 'on');
+  assert.equal(env.nodes.get('anime-sources-badge').dataset.state, 'on');
+
+  // Turning Anime Support OFF restores core,tunnel without anime and switches template back to standard
+  vm.runInContext('applyAnimeExperienceToggle(false)', env.context);
+  assert.equal(env.nodes.get('compose-profiles').value, 'core,tunnel');
+  assert.equal(env.nodes.get('aiometadata-template').value, 'tamtaro-aiometadata-without-anime.json');
+  assert.equal(env.nodes.get('enable-anime-sources').checked, false);
+  assert.equal(env.nodes.get('enable-anime-support').checked, false);
+  assert.equal(env.nodes.get('quick-enable-anime').checked, false);
+  assert.equal(env.nodes.get('anime-status-pill').dataset.state, 'off');
+
+  const html = fs.readFileSync('index.html', 'utf8');
+  for (const id of [
+    'anime-section-card',
+    'enable-anime-support',
+    'quick-enable-anime',
+    'quick-anime-pill',
+    'anime-status-pill',
+    'anime-profile-badge',
+    'anime-catalog-badge',
+    'anime-sources-badge',
+    'anime-profile-sync-note',
+  ]) {
+    assert.ok(html.includes(`id="${id}"`), `Expected index.html to expose #${id}`);
+  }
+});

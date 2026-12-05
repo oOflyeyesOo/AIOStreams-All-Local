@@ -636,6 +636,105 @@ function normalizeComposeProfilesValue(raw) {
   return unique.length ? unique.join(',') : 'core';
 }
 
+function isAnimeProfileActive(raw) {
+  const parts = normalizeComposeProfilesValue(raw).split(',');
+  return parts.includes('anime') || parts.includes('all');
+}
+
+function updateComposeProfilesForAnime(raw, enabled) {
+  const parts = normalizeComposeProfilesValue(raw).split(',').filter(Boolean);
+  if (enabled) {
+    if (parts.includes('all') || parts.includes('anime')) return parts.join(',');
+    const coreIndex = parts.indexOf('core');
+    if (coreIndex >= 0) parts.splice(coreIndex + 1, 0, 'anime');
+    else parts.unshift('core', 'anime');
+    return parts.join(',');
+  }
+  const filtered = parts.filter(p => p !== 'anime' && p !== 'all');
+  if (!filtered.includes('core')) filtered.unshift('core');
+  return filtered.join(',');
+}
+
+function syncAnimeControlsState() {
+  const profilesSelect = document.getElementById('compose-profiles');
+  const templateSelect = document.getElementById('aiometadata-template');
+  const sourcesToggle = document.getElementById('enable-anime-sources');
+  const masterToggle = document.getElementById('enable-anime-support');
+  const quickToggle = document.getElementById('quick-enable-anime');
+  const card = document.getElementById('anime-section-card');
+  const statusPill = document.getElementById('anime-status-pill');
+  const quickPill = document.getElementById('quick-anime-pill');
+  const profileBadge = document.getElementById('anime-profile-badge');
+  const catalogBadge = document.getElementById('anime-catalog-badge');
+  const sourcesBadge = document.getElementById('anime-sources-badge');
+  const syncNote = document.getElementById('anime-profile-sync-note');
+
+  const profileVal = profilesSelect ? normalizeComposeProfilesValue(profilesSelect.value) : 'core';
+  const profileOn = isAnimeProfileActive(profileVal);
+  const sourcesOn = Boolean(sourcesToggle?.checked);
+  const templateVal = templateSelect?.value || '';
+  const catalogAnimeOn = templateVal.includes('with-anime');
+  const enabled = profileOn || sourcesOn;
+
+  if (masterToggle) masterToggle.checked = enabled;
+  if (quickToggle) quickToggle.checked = enabled;
+  if (card?.dataset) card.dataset.animeEnabled = enabled ? 'true' : 'false';
+
+  if (statusPill) {
+    statusPill.textContent = enabled
+      ? (profileOn ? 'Enabled · +~800 MiB RAM' : 'Partial · Catalogs/Sources only')
+      : 'Off · Saves ~800 MiB RAM';
+    if (statusPill.dataset) statusPill.dataset.state = enabled ? (profileOn ? 'ready' : 'partial') : 'off';
+  }
+  if (quickPill) {
+    quickPill.textContent = enabled ? (profileOn ? 'Enabled' : 'Partial') : 'Off';
+    if (quickPill.dataset) quickPill.dataset.state = enabled ? (profileOn ? 'ready' : 'partial') : 'off';
+  }
+  if (profileBadge) {
+    profileBadge.textContent = profileOn ? 'Active' : 'Core only';
+    if (profileBadge.dataset) profileBadge.dataset.state = profileOn ? 'on' : 'off';
+  }
+  if (catalogBadge) {
+    catalogBadge.textContent = catalogAnimeOn ? 'With Anime' : 'Standard';
+    if (catalogBadge.dataset) catalogBadge.dataset.state = catalogAnimeOn ? 'on' : 'off';
+  }
+  if (sourcesBadge) {
+    sourcesBadge.textContent = sourcesOn ? 'Enabled' : 'Off';
+    if (sourcesBadge.dataset) sourcesBadge.dataset.state = sourcesOn ? 'on' : 'off';
+  }
+  if (syncNote) {
+    const savedProfile = normalizeComposeProfilesValue(cachedEnv?.COMPOSE_PROFILES || 'core');
+    syncNote.hidden = !cachedEnv || savedProfile === profileVal;
+  }
+}
+
+function applyAnimeExperienceToggle(enabled) {
+  const on = Boolean(enabled);
+  const profilesSelect = document.getElementById('compose-profiles');
+  if (profilesSelect) {
+    const nextProfile = updateComposeProfilesForAnime(profilesSelect.value || 'core', on);
+    if (profilesSelect.options && typeof document.createElement === 'function' && !Array.from(profilesSelect.options).some(opt => opt.value === nextProfile)) {
+      const opt = document.createElement('option');
+      opt.value = nextProfile;
+      opt.textContent = `Custom (${nextProfile})`;
+      profilesSelect.appendChild(opt);
+    }
+    profilesSelect.value = nextProfile;
+  }
+  const templateSelect = document.getElementById('aiometadata-template');
+  if (templateSelect) {
+    templateSelect.value = on ? 'tamtaro-aiometadata-with-anime.json' : 'tamtaro-aiometadata-without-anime.json';
+    if (typeof updateTemplateDisplay === 'function') updateTemplateDisplay();
+  if (typeof syncAnimeControlsState === 'function') syncAnimeControlsState();
+  }
+  const sourcesToggle = document.getElementById('enable-anime-sources');
+  if (sourcesToggle) sourcesToggle.checked = on;
+
+  syncAnimeControlsState();
+  if (typeof setFormDirty === 'function') setFormDirty(true);
+  if (typeof renderQuickSettingsState === 'function') renderQuickSettingsState();
+}
+
 async function loadSettings(options) {
   const {expectedEditRevision = settingsEditRevision, ...requestOptions} = options || {};
   if (expectedEditRevision !== settingsEditRevision) return false;
@@ -831,6 +930,7 @@ async function loadSettings(options) {
     webhookInput.value = env.DISCORD_WEBHOOK_URL;
   }
   if (typeof updateTemplateDisplay === 'function') updateTemplateDisplay();
+  if (typeof syncAnimeControlsState === 'function') syncAnimeControlsState();
 
   for (const [key] of fields) {
     const saved = savedKeys.has(key);
@@ -6323,3 +6423,15 @@ document.getElementById('btn-test-zilean-search')?.addEventListener('click', asy
 document.getElementById('btn-zilean-logs')?.addEventListener('click', () => {
   if (typeof showContainerLogs === 'function') showContainerLogs('zilean');
 });
+
+document.getElementById('enable-anime-support')?.addEventListener('change', event => {
+  applyAnimeExperienceToggle(Boolean(event.currentTarget?.checked));
+});
+document.getElementById('quick-enable-anime')?.addEventListener('change', event => {
+  applyAnimeExperienceToggle(Boolean(event.currentTarget?.checked));
+});
+for (const animeDepId of ['compose-profiles', 'enable-anime-sources', 'aiometadata-template']) {
+  document.getElementById(animeDepId)?.addEventListener('change', () => {
+    syncAnimeControlsState();
+  });
+}
