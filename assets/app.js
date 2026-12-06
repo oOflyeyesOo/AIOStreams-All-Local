@@ -3278,23 +3278,11 @@ if (proxyUrlEl) {
 
 document.getElementById('btn-scan-cf-connectors')?.addEventListener('click', async (e) => {
   const btn = e?.currentTarget || document.getElementById('btn-scan-cf-connectors');
-  const orig = btn ? btn.textContent : '';
-  if (btn) {
-    btn.disabled = true;
-    btn.setAttribute?.('aria-busy', 'true');
-    btn.textContent = 'Scanning…';
-  }
-  try {
+  await withBusy(btn, 'Scanning…', async () => {
     const ok = await refreshCloudflareStatus();
     if (ok) notify('Scanned Docker host for Cloudflare connectors ↻');
     else notify('Could not scan Docker host for Cloudflare connectors.', true);
-  } finally {
-    if (btn) {
-      btn.disabled = false;
-      btn.removeAttribute?.('aria-busy');
-      btn.textContent = orig;
-    }
-  }
+  });
 });
 
 document.getElementById('cf-tunnel-token')?.addEventListener('input', () => {
@@ -3325,7 +3313,6 @@ document.getElementById('cf-origin-preset')?.addEventListener('change', (e) => {
 
 document.getElementById('btn-save-cf-token')?.addEventListener('click', async (e) => {
   const btn = e?.currentTarget || document.getElementById('btn-save-cf-token');
-  const orig = btn ? btn.textContent : '';
   const input = document.getElementById('cf-tunnel-token');
   let token = input ? input.value.trim() : '';
   if (!token) {
@@ -3354,54 +3341,44 @@ document.getElementById('btn-save-cf-token')?.addEventListener('click', async (e
     notify('⚠️ Notice: You entered a Tunnel UUID. Cloudflared needs the full base64 token starting with eyJh... to authenticate the container.', true);
   }
 
-  if (btn) {
-    btn.disabled = true;
-    btn.setAttribute?.('aria-busy', 'true');
-    btn.textContent = 'Saving…';
-  }
-  try {
-    await api('/api/save-env', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ CLOUDFLARE_TUNNEL_TOKEN: token })
-    });
-    notify('✓ Cloudflare Tunnel Token saved to configuration! 💾');
-    input.value = '';
-    input.placeholder = 'Saved · enter to replace';
-    if (input.dataset) input.dataset.saved = 'true';
-    const cfTokenSavedEl = document.getElementById('cf-tunnel-token-saved');
-    if (cfTokenSavedEl) {
-      cfTokenSavedEl.textContent = 'SAVED';
-      cfTokenSavedEl.hidden = false;
+  await withBusy(btn, 'Saving…', async () => {
+    try {
+      await api('/api/save-env', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ CLOUDFLARE_TUNNEL_TOKEN: token })
+      });
+      notify('✓ Cloudflare Tunnel Token saved to configuration! 💾');
+      input.value = '';
+      input.placeholder = 'Saved · enter to replace';
+      if (input.dataset) input.dataset.saved = 'true';
+      const cfTokenSavedEl = document.getElementById('cf-tunnel-token-saved');
+      if (cfTokenSavedEl) {
+        cfTokenSavedEl.textContent = 'SAVED';
+        cfTokenSavedEl.hidden = false;
+      }
+      if (typeof cachedEnv !== 'undefined' && cachedEnv) {
+        cachedEnv.CLOUDFLARE_TUNNEL_TOKEN_SAVED = true;
+      }
+      // Automatically trigger local tunnel start if it is a run token
+      if (!parsed || parsed.is_run_token !== false) {
+        try {
+          await api('/api/cloudflare/tunnel', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'start' })
+          });
+        } catch (_) {}
+      }
+      await refreshCloudflareStatus();
+    } catch (err) {
+      notify(`Failed to save tunnel token: ${err.message}`, true);
     }
-    if (typeof cachedEnv !== 'undefined' && cachedEnv) {
-      cachedEnv.CLOUDFLARE_TUNNEL_TOKEN_SAVED = true;
-    }
-    // Automatically trigger local tunnel start if it is a run token
-    if (!parsed || parsed.is_run_token !== false) {
-      try {
-        await api('/api/cloudflare/tunnel', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'start' })
-        });
-      } catch (_) {}
-    }
-    await refreshCloudflareStatus();
-  } catch (err) {
-    notify(`Failed to save tunnel token: ${err.message}`, true);
-  } finally {
-    if (btn) {
-      btn.disabled = false;
-      btn.removeAttribute?.('aria-busy');
-      btn.textContent = orig;
-    }
-  }
+  });
 });
 
 document.getElementById('btn-start-cf-tunnel')?.addEventListener('click', async (e) => {
   const btn = e.currentTarget;
-  const orig = btn.textContent;
   const tokenInput = document.getElementById('cf-tunnel-token');
   let tokenVal = tokenInput ? tokenInput.value.trim() : '';
 
@@ -3412,75 +3389,64 @@ document.getElementById('btn-start-cf-tunnel')?.addEventListener('click', async 
     return;
   }
 
-  btn.disabled = true;
-  btn.setAttribute?.('aria-busy', 'true');
-  btn.textContent = 'Starting…';
-  try {
-    if (tokenVal) {
-      const tokenMatch = tokenVal.match(/(?:--token(?:\s+|=)|(?:^|\s)[A-Za-z_]*TOKEN=)(["']?)([A-Za-z0-9_.\-+/=]+)\1/i);
-      if (tokenMatch) {
-        tokenVal = tokenMatch[2];
-      } else {
-        tokenVal = tokenVal.replace(/^["']|["']$/g, '').trim();
-        const words = tokenVal.split(/\s+/);
-        if (words.length > 1) {
-          const longest = words.reduce((a, b) => b.length > a.length ? b : a, '');
-          if (longest.length >= 20) tokenVal = longest;
+  await withBusy(btn, 'Starting…', async () => {
+    try {
+      if (tokenVal) {
+        const tokenMatch = tokenVal.match(/(?:--token(?:\s+|=)|(?:^|\s)[A-Za-z_]*TOKEN=)(["']?)([A-Za-z0-9_.\-+/=]+)\1/i);
+        if (tokenMatch) {
+          tokenVal = tokenMatch[2];
+        } else {
+          tokenVal = tokenVal.replace(/^["']|["']$/g, '').trim();
+          const words = tokenVal.split(/\s+/);
+          if (words.length > 1) {
+            const longest = words.reduce((a, b) => b.length > a.length ? b : a, '');
+            if (longest.length >= 20) tokenVal = longest;
+          }
         }
+        try {
+          await api('/api/save-env', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ CLOUDFLARE_TUNNEL_TOKEN: tokenVal })
+          });
+          tokenInput.value = '';
+          tokenInput.placeholder = 'Saved · enter to replace';
+          if (typeof cachedEnv !== 'undefined' && cachedEnv) {
+            cachedEnv.CLOUDFLARE_TUNNEL_TOKEN_SAVED = true;
+          }
+        } catch (_) {}
       }
-      try {
-        await api('/api/save-env', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ CLOUDFLARE_TUNNEL_TOKEN: tokenVal })
-        });
-        tokenInput.value = '';
-        tokenInput.placeholder = 'Saved · enter to replace';
-        if (typeof cachedEnv !== 'undefined' && cachedEnv) {
-          cachedEnv.CLOUDFLARE_TUNNEL_TOKEN_SAVED = true;
-        }
-      } catch (_) {}
-    }
 
-    const startPayload = { action: 'start' };
-    if (tokenVal) startPayload.token = tokenVal;
-    const res = await api('/api/cloudflare/tunnel', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(startPayload)
-    });
-    notify(res?.success ? '✓ Local Cloudflare tunnel container (aio-tunnel) is active and running!' : `Tunnel start failed: ${res?.error || 'Unknown error'}`, !res?.success);
-    await refreshCloudflareStatus();
-  } catch (err) {
-    notify(`Could not start tunnel: ${err.message}`, true);
-  } finally {
-    btn.disabled = false;
-    btn.removeAttribute?.('aria-busy');
-    btn.textContent = orig;
-  }
+      const startPayload = { action: 'start' };
+      if (tokenVal) startPayload.token = tokenVal;
+      const res = await api('/api/cloudflare/tunnel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(startPayload)
+      });
+      notify(res?.success ? '✓ Local Cloudflare tunnel container (aio-tunnel) is active and running!' : `Tunnel start failed: ${res?.error || 'Unknown error'}`, !res?.success);
+      await refreshCloudflareStatus();
+    } catch (err) {
+      notify(`Could not start tunnel: ${err.message}`, true);
+    }
+  });
 });
 
 async function runCloudflareTunnelAction(action, btn, pendingLabel, successMsg) {
   if (!btn) return;
-  const orig = btn.textContent;
-  btn.disabled = true;
-  btn.setAttribute?.('aria-busy', 'true');
-  btn.textContent = pendingLabel;
-  try {
-    const res = await api('/api/cloudflare/tunnel', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action })
-    });
-    notify(res?.success ? successMsg : `Tunnel ${action} failed: ${res?.error || 'Unknown error'}`, !res?.success);
-    await refreshCloudflareStatus();
-  } catch (err) {
-    notify(`Could not ${action} tunnel: ${err.message}`, true);
-  } finally {
-    btn.disabled = false;
-    btn.removeAttribute?.('aria-busy');
-    btn.textContent = orig;
-  }
+  return withBusy(btn, pendingLabel, async () => {
+    try {
+      const res = await api('/api/cloudflare/tunnel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action })
+      });
+      notify(res?.success ? successMsg : `Tunnel ${action} failed: ${res?.error || 'Unknown error'}`, !res?.success);
+      await refreshCloudflareStatus();
+    } catch (err) {
+      notify(`Could not ${action} tunnel: ${err.message}`, true);
+    }
+  });
 }
 
 document.getElementById('btn-stop-cf-tunnel')?.addEventListener('click', e => {
@@ -3503,7 +3469,6 @@ document.getElementById('btn-copy-cf-cname')?.addEventListener('click', (e) => {
 
 document.getElementById('btn-push-cf-dns')?.addEventListener('click', async (e) => {
   const btn = e.currentTarget;
-  const orig = btn.textContent;
   const apiTokenInput = document.getElementById('cf-api-token');
   const zoneIdInput = document.getElementById('cf-zone-id');
   const tunnelTokenInput = document.getElementById('cf-tunnel-token');
@@ -3590,13 +3555,11 @@ document.getElementById('btn-push-cf-dns')?.addEventListener('click', async (e) 
   const originInput = document.getElementById('cf-origin-target');
   const serviceUrl = (originInput && originInput.value ? originInput.value.trim() : '') || (cachedCloudflareStatus?.recommended_origin || '');
 
-  btn.disabled = true;
-  btn.setAttribute?.('aria-busy', 'true');
-  btn.textContent = 'Pushing DNS…';
-  if (resultBox) {
-    resultBox.style.display = 'block';
-    resultBox.innerHTML = '<em>Connecting to Cloudflare API…</em>';
-  }
+  await withBusy(btn, 'Pushing DNS…', async () => {
+    if (resultBox) {
+      resultBox.style.display = 'block';
+      resultBox.innerHTML = '<em>Connecting to Cloudflare API…</em>';
+    }
 
   try {
     const payload = {
@@ -3680,45 +3643,39 @@ document.getElementById('btn-push-cf-dns')?.addEventListener('click', async (e) 
         if (syncBaseBtn && typeof syncBaseBtn.addEventListener === 'function') {
           syncBaseBtn.addEventListener('click', async (syncEvt) => {
             const targetBtn = syncEvt?.currentTarget || syncBaseBtn;
-            const origSyncLabel = targetBtn.textContent;
             const targetBaseUrl = targetBtn.dataset?.recommendedBaseUrl
               || targetBtn.getAttribute?.('data-recommended-base-url')
               || res.recommended_base_url;
             const mismatchBox = resultBox.querySelector?.('#cf-base-url-mismatch-box');
             const mismatchStatus = resultBox.querySelector?.('#cf-base-url-mismatch-status');
             if (!targetBaseUrl) return;
-            targetBtn.disabled = true;
-            targetBtn.setAttribute?.('aria-busy', 'true');
-            targetBtn.textContent = 'Syncing BASE_URL…';
-            if (mismatchStatus) mismatchStatus.textContent = 'Saving BASE_URL…';
-            try {
-              const saveRes = await api('/api/save-env', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ BASE_URL: targetBaseUrl })
-              });
-              if (saveRes && saveRes.success === false) {
-                throw new Error(saveRes.error || 'Failed to save BASE_URL');
+            await withBusy(targetBtn, 'Syncing BASE_URL…', async () => {
+              if (mismatchStatus) mismatchStatus.textContent = 'Saving BASE_URL…';
+              try {
+                const saveRes = await api('/api/save-env', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ BASE_URL: targetBaseUrl })
+                });
+                if (saveRes && saveRes.success === false) {
+                  throw new Error(saveRes.error || 'Failed to save BASE_URL');
+                }
+                if (baseUrlInput) baseUrlInput.value = targetBaseUrl;
+                if (proxyUrlInput) proxyUrlInput.value = targetBaseUrl;
+                if (typeof cachedEnv !== 'undefined' && cachedEnv) cachedEnv.BASE_URL = targetBaseUrl;
+                if (typeof updateGuidePlayerPreview === 'function') updateGuidePlayerPreview();
+                if (mismatchBox) {
+                  mismatchBox.className = 'cf-base-url-sync-ok';
+                  mismatchBox.innerHTML = `✓ Saved <code>BASE_URL</code> as <code>${escapeHtml(targetBaseUrl)}</code>. Click <strong>Connect my stack</strong> if containers need to reload the updated environment.`;
+                }
+                notify(`✓ Synced BASE_URL to ${targetBaseUrl}`);
+              } catch (syncErr) {
+                if (mismatchStatus) {
+                  mismatchStatus.innerHTML = `<span style="color:#fecaca;">✗ ${escapeHtml(syncErr.message)}</span>`;
+                }
+                notify(`Failed to sync BASE_URL: ${syncErr.message}`, true);
               }
-              if (baseUrlInput) baseUrlInput.value = targetBaseUrl;
-              if (proxyUrlInput) proxyUrlInput.value = targetBaseUrl;
-              if (typeof cachedEnv !== 'undefined' && cachedEnv) cachedEnv.BASE_URL = targetBaseUrl;
-              if (typeof updateGuidePlayerPreview === 'function') updateGuidePlayerPreview();
-              if (mismatchBox) {
-                mismatchBox.className = 'cf-base-url-sync-ok';
-                mismatchBox.innerHTML = `✓ Saved <code>BASE_URL</code> as <code>${escapeHtml(targetBaseUrl)}</code>. Click <strong>Connect my stack</strong> if containers need to reload the updated environment.`;
-              }
-              notify(`✓ Synced BASE_URL to ${targetBaseUrl}`);
-            } catch (syncErr) {
-              if (mismatchStatus) {
-                mismatchStatus.innerHTML = `<span style="color:#fecaca;">✗ ${escapeHtml(syncErr.message)}</span>`;
-              }
-              notify(`Failed to sync BASE_URL: ${syncErr.message}`, true);
-            } finally {
-              targetBtn.disabled = false;
-              targetBtn.removeAttribute?.('aria-busy');
-              targetBtn.textContent = origSyncLabel;
-            }
+            });
           });
         }
       }
@@ -3731,11 +3688,8 @@ document.getElementById('btn-push-cf-dns')?.addEventListener('click', async (e) 
       resultBox.style.display = 'block';
       resultBox.innerHTML = `<span style="color:#f87171;font-weight:700;">✗ ${escapeHtml(err.message)}</span>`;
     }
-  } finally {
-    btn.disabled = false;
-    btn.removeAttribute?.('aria-busy');
-    btn.textContent = orig;
   }
+  });
 });
 
 function renderReachabilityResults(res, resultsEl, summaryEl, statusDotEl) {
