@@ -2122,10 +2122,15 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
     config["enableSeadex"] = True
 
     # Activate AIOStreams upstream features
-    # Warm search results only. An empty selector prevents automatic stream pings
-    # and debrid downloads after the background search has completed.
-    config["precacheNextEpisode"] = os.environ.get('AIO_PRECACHE_NEXT_EPISODE','true').strip().lower() == 'true'
-    config["precacheSelector"] = "[]"
+    # Pre-cache the next episode with the upstream default selector:
+    # open uncached results, but only when no cached result exists
+    # (at most 2 opened, once per episode per day). The previous empty
+    # selector ("[]") fetched the next episode's results but never
+    # opened any of them, so the portal toggle never started a
+    # download. precacheCondition / alwaysPrecache are not current
+    # upstream keys, so they stay removed.
+    config["precacheNextEpisode"] = os.environ.get('AIO_PRECACHE_NEXT_EPISODE','false').strip().lower() == 'true'
+    config["precacheSelector"] = "count(cached(streams)) == 0 ? uncached(streams) : []"
     config.pop('precacheCondition',None)
     config.pop('alwaysPrecache',None)
     has_debrid_active = any(s.get('enabled') and s.get('id') not in ('aiostreams', 'easynews') for s in services)
@@ -2218,6 +2223,18 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
                 config[feature]['enabled']=False
         if isinstance(config.get('bitrate'),dict):
             config['bitrate']['useMetadataRuntime']=False
+
+    # Route the saved RPDB key to AIOStreams poster service so catalogs
+    # use rated posters instead of defaults. Only when a key is present;
+    # never write an empty key. usePosterRedirectApi keeps poster lookups
+    # lazy (links point at AIOStreams, resolved when shown) instead of
+    # resolving every poster while the catalog is built.
+    rpdb_key = (os.environ.get("RPDB_API_KEY") or RPDB_API_KEY or "").strip()
+    if rpdb_key:
+        config["posterService"] = "rpdb"
+        config["rpdbApiKey"] = rpdb_key
+        config["usePosterRedirectApi"] = True
+
     # Probe 2 candidates concurrently on stream failover for rapid fallback recovery
     if isinstance(config.get('failover'),dict):
         config['failover']['parallel']=2

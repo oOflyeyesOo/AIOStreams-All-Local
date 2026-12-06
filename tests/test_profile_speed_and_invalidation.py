@@ -3,7 +3,8 @@
 Verifies:
 1. Changing providers/settings produces updated manifest configurations immediately.
 2. Search Broker applies cooldown on upstream failure and recovers when healthy.
-3. Next-episode prefetch warms searches only and respects an explicit opt-out.
+3. Next-episode prefetch is off by default (matching the portal checkbox),
+   uses the upstream default selector when on, and respects an explicit opt-out.
 """
 from concurrent.futures import ThreadPoolExecutor
 import copy
@@ -15,6 +16,13 @@ from unittest.mock import patch
 
 from tools.search_broker import SearchCache, IndexerFilter
 import init.bootstrap.setup_stack as bootstrap
+
+
+# Upstream default precache selector (aiostreams.org/configuration/options):
+# open uncached results, but only when no cached result exists.
+UPSTREAM_DEFAULT_PRECACHE_SELECTOR = (
+    "count(cached(streams)) == 0 ? uncached(streams) : []"
+)
 
 
 class ProfileSpeedAndInvalidationTests(unittest.TestCase):
@@ -35,13 +43,25 @@ class ProfileSpeedAndInvalidationTests(unittest.TestCase):
              patch.object(bootstrap, "make_request", return_value={}):
             return bootstrap.build_default_config(probe_services=False)
 
-    def test_precache_default_warms_searches_without_stream_pings(self):
+    def test_precache_default_is_off_matching_portal_checkbox(self):
+        # The build default matches the portal checkbox (unchecked when
+        # AIO_PRECACHE_NEXT_EPISODE is unset); a fresh install that never
+        # saves via the portal behaves the way the UI shows.
         config = self.prefetch_config()
-        self.assertTrue(config["precacheNextEpisode"])
-        self.assertEqual(config["precacheSelector"], "[]")
+        self.assertFalse(config["precacheNextEpisode"])
+        self.assertEqual(
+            config["precacheSelector"], UPSTREAM_DEFAULT_PRECACHE_SELECTOR
+        )
         self.assertFalse(config["failover"]["precacheFailover"])
         self.assertNotIn("alwaysPrecache", config)
         self.assertNotIn("precacheCondition", config)
+
+    def test_precache_enabled_uses_upstream_default_selector(self):
+        config = self.prefetch_config("true")
+        self.assertTrue(config["precacheNextEpisode"])
+        self.assertEqual(
+            config["precacheSelector"], UPSTREAM_DEFAULT_PRECACHE_SELECTOR
+        )
 
     def test_precache_respects_saved_opt_out(self):
         self.assertFalse(self.prefetch_config("false")["precacheNextEpisode"])

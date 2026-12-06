@@ -405,6 +405,27 @@ class BootstrapTests(unittest.TestCase):
         self.assertTrue(configured['titleMatching']['enabled'])
         self.assertTrue(configured['yearMatching']['enabled'])
 
+    def test_rpdb_key_routes_to_aiostreams_poster_service(self):
+        with patch.object(bootstrap,'TMDB_API_KEY','fixture-metadata-key'),patch.object(bootstrap,'RPDB_API_KEY','fixture-rpdb-key'),patch.object(bootstrap,'load_env_file'),patch.dict(bootstrap.os.environ,{'TMDB_API_KEY':'fixture-metadata-key','RPDB_API_KEY':'fixture-rpdb-key'}):
+            config=bootstrap.build_default_config(probe_services=False)
+        self.assertEqual(config.get('posterService'),'rpdb')
+        self.assertEqual(config.get('rpdbApiKey'),'fixture-rpdb-key')
+        self.assertTrue(config.get('usePosterRedirectApi'))
+
+    def test_no_rpdb_key_writes_no_poster_keys(self):
+        with patch.object(bootstrap,'TMDB_API_KEY','fixture-metadata-key'),patch.object(bootstrap,'RPDB_API_KEY',''),patch.object(bootstrap,'load_env_file'),patch.dict(bootstrap.os.environ,{'TMDB_API_KEY':'fixture-metadata-key','RPDB_API_KEY':''}):
+            config=bootstrap.build_default_config(probe_services=False)
+        self.assertNotIn('posterService',config)
+        self.assertNotIn('rpdbApiKey',config)
+        self.assertNotIn('usePosterRedirectApi',config)
+
+    def test_dynamic_addon_fetching_enabled_from_template(self):
+        with patch.object(bootstrap,'TMDB_API_KEY','fixture-metadata-key'),patch.object(bootstrap,'load_env_file'),patch.dict(bootstrap.os.environ,{'TMDB_API_KEY':'fixture-metadata-key'}):
+            config=bootstrap.build_default_config(probe_services=False)
+        fetching=config.get('dynamicAddonFetching',{})
+        self.assertTrue(fetching.get('enabled'))
+        self.assertIn('totalTimeTaken > 7000',fetching.get('condition',''))
+
     def test_torrentio_uses_one_native_preset_with_explicit_custom_override(self):
         with patch.object(bootstrap,'PREMIUMIZE_API_KEY','fixture-provider-key'),patch.dict(bootstrap.os.environ,{'ENABLE_TORRENTIO':'true','TORRENTIO_URL':''}):
             config=bootstrap.build_default_config(probe_services=False)

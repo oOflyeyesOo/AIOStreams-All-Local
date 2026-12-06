@@ -726,7 +726,7 @@ def check_streaming_and_cloudflare_health(
             True,
             None,
             f"AIOSTREAMS_MEM_LIMIT={raw_mem} is too small for native Usenet NNTP/yEnc buffering (~305 MiB idle baseline)",
-            "Set AIOSTREAMS_MEM_LIMIT=1024m (or higher) and USENET_PERFORMANCE_PROFILE=conservative.",
+            "Set AIOSTREAMS_MEM_LIMIT=1024m (or higher).",
         ))
     else:
         checks.append(_make_check(

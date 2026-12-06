@@ -109,7 +109,6 @@ class TestComposePortConsistency(unittest.TestCase):
             self.assertIn("125000", env_map["AIO_HEADERS_TIMEOUT_MS"], label)
             self.assertIn(":-0", env_map["AIO_REQUEST_TIMEOUT_MS"], label)
             self.assertIn("loopback,linklocal,uniquelocal", env_map["TRUSTED_IPS"], label)
-            self.assertIn("conservative", env_map["USENET_PERFORMANCE_PROFILE"], label)
 
 
 class TestReachabilityModule(unittest.TestCase):

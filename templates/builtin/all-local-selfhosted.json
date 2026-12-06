@@ -5,7 +5,7 @@
     "description": "Unified self-hosted local scraper & debrid super-addon powered by Tamtaro SEL sorting, Vidhin regexes, Seadex, Posters+, and local containers (Prowlarr, Zilean, AIOMetadata, SubSense, StremThru Store).",
     "source": "community",
     "author": "AIOStreams-All-Local",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "category": "Self-Hosted",
     "serviceRequired": true,
     "services": [
@@ -386,6 +386,10 @@
       "includeExternalFailover": true,
       "precacheFailover": false,
       "parallel": 2
+    },
+    "dynamicAddonFetching": {
+      "enabled": true,
+      "condition": "(count(cached(resolution(language(quality(totalStreams, 'Bluray REMUX', 'Bluray', 'WEB-DL', 'WEBRip') 'English') '2160p'))) >= 3 and (count(cached(resolution(totalStreams, '2160p'))) >= 5 or (count(cached(resolution(totalStreams, '2160p'))) > 0 and count(cached(resolution(totalStreams, '1080p'))) >= 5)) and count(cached(quality(totalStreams, 'Bluray REMUX', 'Bluray', 'WEB-DL', 'WEBRip'))) >= 5 and count(cached(language(totalStreams,'English'))) >= 2) or totalTimeTaken > 7000"
     }
   },
   "presets": [],
