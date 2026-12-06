@@ -3039,24 +3039,32 @@ class PortalTests(unittest.TestCase):
         self.assertIn("AIOStreams is unavailable", payload["error"])
 
     def test_status_reports_aiostreams_version(self):
+        # The /api/status <-> version wiring is tested with the version
+        # function stubbed. Probing the real function here flaked in CI
+        # (2 failures in 4 runs, '' instead of '2.39.0') while passing
+        # locally every time: the probe runs through the server thread
+        # against the module-level 60s cache behind a process-wide
+        # urlopen mock. The probe itself is covered by the
+        # test_aiostreams_version_* tests below, which call it directly.
         self._reset_version_cache()
         mock_resp = self._status_response(
             b'{"success": true, "data": {"version": "2.39.0", "channel": "stable", "tag": "latest"}}')
         with patch.object(portal.subprocess, "run", side_effect=OSError()), \
-                patch.object(portal.urllib.request, "urlopen", return_value=mock_resp):
+                patch.object(portal.urllib.request, "urlopen", return_value=mock_resp), \
+                patch.object(portal, "get_aiostreams_version", return_value="2.39.0"):
             status, body, _ = self.request("/api/status", auth=True)
-        self.assertEqual(status, 200)
-        data = json.loads(body)
-        self.assertEqual(data.get("aiostreams_version"), "2.39.0")
-        self.assertEqual(data.get("env", {}).get("AIOSTREAMS_VERSION"), "2.39.0")
-        status, body, _ = self.request("/api/env", auth=True)
+            self.assertEqual(status, 200)
+            data = json.loads(body)
+            self.assertEqual(data.get("aiostreams_version"), "2.39.0")
+            self.assertEqual(data.get("env", {}).get("AIOSTREAMS_VERSION"), "2.39.0")
+            status, body, _ = self.request("/api/env", auth=True)
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body).get("AIOSTREAMS_VERSION"), "2.39.0")
 
     def test_status_version_empty_when_aiostreams_is_unreachable(self):
         self._reset_version_cache()
         with patch.object(portal.subprocess, "run", side_effect=OSError()), \
-                patch.object(portal.urllib.request, "urlopen", side_effect=OSError()):
+                patch.object(portal, "get_aiostreams_version", return_value=""):
             status, body, _ = self.request("/api/status", auth=True)
         self.assertEqual(status, 200)
         data = json.loads(body)
@@ -3065,12 +3073,48 @@ class PortalTests(unittest.TestCase):
 
     def test_status_version_empty_when_response_has_no_version(self):
         self._reset_version_cache()
-        mock_resp = self._status_response(b'{"success": true, "data": {}}')
         with patch.object(portal.subprocess, "run", side_effect=OSError()), \
-                patch.object(portal.urllib.request, "urlopen", return_value=mock_resp):
+                patch.object(portal, "get_aiostreams_version", return_value=""):
             status, body, _ = self.request("/api/status", auth=True)
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body).get("aiostreams_version"), "")
+
+    def test_aiostreams_version_reads_data_version_and_caches(self):
+        self._reset_version_cache()
+        mock_resp = self._status_response(
+            b'{"success": true, "data": {"version": "2.39.0", "channel": "stable", "tag": "latest"}}')
+        with patch.object(portal.urllib.request, "urlopen", return_value=mock_resp) as open_mock:
+            self.assertEqual(portal.get_aiostreams_version(), "2.39.0")
+            # Cached: the probe runs once per max_age window.
+            self.assertEqual(portal.get_aiostreams_version(), "2.39.0")
+            self.assertEqual(open_mock.call_count, 1)
+
+    def test_aiostreams_version_falls_back_to_top_level_version(self):
+        self._reset_version_cache()
+        mock_resp = self._status_response(b'{"success": true, "version": "2.38.1"}')
+        with patch.object(portal.urllib.request, "urlopen", return_value=mock_resp):
+            self.assertEqual(portal.get_aiostreams_version(), "2.38.1")
+
+    def test_aiostreams_version_empty_when_unreachable(self):
+        self._reset_version_cache()
+        with patch.object(portal.urllib.request, "urlopen", side_effect=OSError()):
+            self.assertEqual(portal.get_aiostreams_version(), "")
+
+    def test_aiostreams_version_empty_when_response_has_no_version(self):
+        self._reset_version_cache()
+        mock_resp = self._status_response(b'{"success": true, "data": {}}')
+        with patch.object(portal.urllib.request, "urlopen", return_value=mock_resp):
+            self.assertEqual(portal.get_aiostreams_version(), "")
+
+    def test_aiostreams_version_reprobes_after_cache_expiry(self):
+        self._reset_version_cache()
+        mock_resp = self._status_response(
+            b'{"success": true, "data": {"version": "2.39.0"}}')
+        with patch.object(portal.urllib.request, "urlopen", return_value=mock_resp) as open_mock:
+            self.assertEqual(portal.get_aiostreams_version(), "2.39.0")
+            portal._AIOSTREAMS_VERSION_CACHE.update(timestamp=0.0)
+            self.assertEqual(portal.get_aiostreams_version(), "2.39.0")
+            self.assertEqual(open_mock.call_count, 2)
 
 
 if __name__ == "__main__":
