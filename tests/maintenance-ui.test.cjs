@@ -3,6 +3,13 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const vm = require('vm');
 const source=fs.readFileSync('assets/app.js','utf8');
+// Shared UI helpers (setPill / setBusy / withBusy / setTestStep*) that
+// extracted functions such as runOperations depend on.
+const sharedHelpers=source.slice(source.indexOf('function setPill('),source.indexOf('let usenetPasswordSaved'));
+// Provider field tables (providers / metadata / trackingKeys / extras /
+// optionalSecrets / fields) — handleImportConfig, defined inside
+// runOperations, derives its import key list from `fields`.
+const fieldTables=source.slice(source.indexOf('const providers'),source.indexOf('function escapeHtml'));
 
 function tuningRestartEnvironment(responses, service = 'zilean') {
  const nodes = new Map();
@@ -119,7 +126,7 @@ function environment(api,confirm=()=>false) {
  const document={getElementById(id){if(!nodes.has(id))nodes.set(id,{textContent:'',disabled:false,handlers:{},addEventListener(type,handler){this.handlers[type]=handler;}});return nodes.get(id);}};
  const context=vm.createContext({document,api,confirm,notify:()=>{}});
  const functions=['refreshMaintenance','runOperations'].map(name=>source.match(new RegExp('async function '+name+'\\(\\) \\{[\\s\\S]*?\\n\\}'))[0]).join('\n');
- vm.runInContext(functions,context);
+ vm.runInContext(sharedHelpers+'\n'+fieldTables+'\n'+functions,context);
  return {context,nodes,document};
 }
 
@@ -357,7 +364,7 @@ test('backup, cache preview, and stack restart handlers release busy states on 5
  const escape = source.match(/function escapeHtml\(str\) \{[\s\S]*?\n\}/)[0];
  const backupCode = source.slice(source.indexOf('function renderBackupArchives('), source.indexOf('async function refreshMaintenance('));
  const opsFn = source.match(/async function runOperations\(\) \{[\s\S]*?\n\}/)[0];
- vm.runInContext(escape + '\n' + backupCode + '\n' + opsFn, context);
+ vm.runInContext(escape + '\n' + sharedHelpers + '\n' + fieldTables + '\n' + backupCode + '\n' + opsFn, context);
  await vm.runInContext('runOperations()', context);
 
  // Invalid mtime never shows "Invalid Date" and aria-label escapes XSS payload
@@ -585,7 +592,7 @@ test('maintenance release, index status, and configuration portability handlers 
  const backupCode = source.slice(source.indexOf('function renderBackupArchives('), source.indexOf('async function refreshMaintenance('));
  const maintFn = source.match(/async function refreshMaintenance\(\) \{[\s\S]*?\n\}/)[0];
  const opsFn = source.match(/async function runOperations\(\) \{[\s\S]*?\n\}/)[0];
- vm.runInContext(escape + '\n' + backupCode + '\n' + maintFn + '\n' + opsFn, context);
+ vm.runInContext(escape + '\n' + sharedHelpers + '\n' + fieldTables + '\n' + backupCode + '\n' + maintFn + '\n' + opsFn, context);
 
  document.getElementById('refresh-maintenance').textContent = 'Refresh status ↻';
  await vm.runInContext('refreshMaintenance()', context);

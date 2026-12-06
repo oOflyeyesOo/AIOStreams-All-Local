@@ -80,6 +80,39 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(len(starts), 1)
         self.assertEqual(starts[0][starts[0].index('--wait-timeout') + 2:], ['aiostreams', 'zilean'])
 
+    def test_read_env_values_first_wins_and_missing_file_is_empty(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / '.env').write_text('COMPOSE_PROFILES=core\nCOMPOSE_PROFILES=anime\n')
+            with patch.object(controller, 'ROOT', root):
+                self.assertEqual(controller.read_env_values(), {'COMPOSE_PROFILES': 'core'})
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(controller, 'ROOT', Path(directory)):
+                self.assertEqual(controller.read_env_values(), {})
+
+    def test_redact_replaces_parsed_secret_values_including_quoted_ones(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / '.env').write_text(
+                'REALDEBRID_API_KEY="secret-debrid-key"\n'
+                'ADDON_PASSWORD=admin\n'
+                '#OLD_KEY=commented-secret-value\n'
+                'BASE_URL=http://localhost:3001\n'
+            )
+            with patch.object(controller, 'ROOT', root):
+                # The quoted secret is redacted by its unquoted value, which
+                # is what programs actually log; the old raw-value scan
+                # looked for '"secret-debrid-key"' and missed it.
+                redacted = controller.redact('using key secret-debrid-key here')
+                self.assertNotIn('secret-debrid-key', redacted)
+                self.assertIn('[REDACTED]', redacted)
+                # Short values and non-secret keys are left alone.
+                self.assertIn('admin', controller.redact('password is admin'))
+                self.assertIn('http://localhost:3001', controller.redact('at http://localhost:3001'))
+                # A commented-out value is not an active secret.
+                self.assertIn('commented-secret-value',
+                              controller.redact('old commented-secret-value'))
+
     def test_rewrite_only_host_sources(self):
         config = {'services': {'controller': {'volumes': [
             {'type': 'bind', 'source': '/workspace', 'target': '/workspace'},

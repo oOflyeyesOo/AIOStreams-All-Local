@@ -14,7 +14,7 @@
   --panel-sunken: #0b0f14;
   --panel-border: rgba(255, 255, 255, 0.08);
   --panel-border-hover: rgba(255, 255, 255, 0.16);
-  --line: rgba(255, 255, 255, 0.08);
+  --line: var(--panel-border);
   --line-subtle: rgba(255, 255, 255, 0.04);
 
   /* Typography Colors */
@@ -39,8 +39,9 @@
   --green-bg: rgba(16, 185, 129, 0.12);
   --green-glow: rgba(16, 185, 129, 0.35);
 
-  --amber: #f59e0b;
-  --amber-bg: rgba(245, 158, 11, 0.12);
+  /* Aliases of the accent-gold tokens above — one literal source. */
+  --amber: var(--accent-gold);
+  --amber-bg: var(--accent-gold-bg);
 
   --red: #f43f5e;
   --red-bg: rgba(244, 63, 94, 0.12);
@@ -99,8 +100,12 @@
   --easing-default: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+/* Merged from the two :focus-visible rules that used to sit ~75 lines
+   apart: the outline comes from the second, the ring shadow from the
+   first. Both applied before (different properties), so both stay. */
 :focus-visible {
-  outline: none;
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 3px;
   box-shadow: var(--focus-ring);
 }
 
@@ -173,11 +178,6 @@ button:disabled {
   cursor: not-allowed;
   opacity: 0.45 !important;
   pointer-events: none;
-}
-
-:focus-visible {
-  outline: 2px solid var(--accent-cyan);
-  outline-offset: 3px;
 }
 
 /* Layout Container */

@@ -332,6 +332,9 @@ _ENV_CACHE = {"data": {}, "mtime": 0.0, "source": ""}
 
 
 def read_saved_env():
+    # Local import follows this file's convention for tools/* helpers and
+    # keeps the module importable without tools on sys.path at load time.
+    from tools.env_secrets import parse_env_text
     source = ENV_PATH if os.path.isfile(ENV_PATH) else ENV_EXAMPLE_PATH
     if not os.path.isfile(source):
         return {}
@@ -341,13 +344,8 @@ def read_saved_env():
         mtime = 0.0
     if _ENV_CACHE["source"] == source and _ENV_CACHE["mtime"] == mtime and _ENV_CACHE["data"]:
         return dict(_ENV_CACHE["data"])
-    values = {}
     with open(source, "r", encoding="utf-8", errors="ignore") as handle:
-        for line in handle:
-            line = line.strip()
-            if line and not line.startswith("#") and "=" in line:
-                key, value = line.split("=", 1)
-                values[key.strip()] = value.strip().strip("\"'")
+        values = parse_env_text(handle)
     _ENV_CACHE.update(data=dict(values), mtime=mtime, source=source)
     return values
 

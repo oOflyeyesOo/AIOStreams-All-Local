@@ -303,20 +303,14 @@ function Show-StremioLinks {
     Write-Host "  • Appliance Hub (Landing Page): http://localhost:8088"
     Write-Host "  • AIOStreams Portal:     http://localhost:3001"
     Write-Host "  • AIOStreams Web Player: http://localhost:3001/jellyfin/web/"
-    Write-Host "  • Debrid Cloud Search:   http://localhost:3011"
     Write-Host "  • AIOMetadata:           http://localhost:4005"
     Write-Host "  • SubSense Subtitles:    http://localhost:3100"
     Write-Host "  • Anime Kitsu:           http://localhost:7005"
     Write-Host "  • Prowlarr Indexers:     http://localhost:9696"
     Write-Host "  • Zilean Hash Cache:     http://localhost:8181"
     Write-Host "  • StremThru Proxy UI:    http://localhost:8080"
-    Write-Host "  • Hidden Cinemeta:       https://hidden-cinemeta.vercel.app/"
 
-    Write-Host "`nCinemeta Removal (Optional external utility):" -ForegroundColor Yellow
-    Write-Host "  1. Visit Hidden Cinemeta: https://hidden-cinemeta.vercel.app/"
-    Write-Host "     (Hosted Fallback: https://hidden-cinemeta.vercel.app/ | Source: https://github.com/Skarian/hidden-cinemeta)"
-    Write-Host "  2. Input your Stremio AuthKey to hide Cinemeta's cloud catalogs."
-    Write-Host "  3. AIOMetadata (:4005) serves as your primary local rich metadata & catalog provider."
+    Write-Host "  AIOMetadata (:4005) serves as your primary local rich metadata & catalog provider."
     Write-Host ""
 }
 

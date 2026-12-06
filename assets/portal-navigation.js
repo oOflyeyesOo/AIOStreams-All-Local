@@ -113,7 +113,7 @@
         ['readiness', 'Readiness', ['readiness-output', 'refresh-search-status']]
       ]
     };
-    for (const [id, definitions] of Object.entries(tasks)) {
+    for (const [id, taskDefinitions] of Object.entries(tasks)) {
       const section = doc.getElementById(id);
       const grid = section?.querySelector('.operations-grid');
       if (!section || !grid) continue;
@@ -122,7 +122,7 @@
       nav.setAttribute('aria-label', id === 'operations' ? 'Diagnostic tasks' : 'Maintenance tasks');
       section.insertBefore(nav, grid);
       const groups = [];
-      for (const [key, title, controls] of definitions) {
+      for (const [key, title, controls] of taskDefinitions) {
         const cards = controls.map(control => doc.getElementById(control)?.closest('.op-card')).filter(Boolean);
         if (!cards.length) continue;
         const panel = doc.createElement('div');

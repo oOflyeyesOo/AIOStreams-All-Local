@@ -33,6 +33,8 @@ for parent in (*Path(__file__).resolve().parents, Path('/app')):
         sys.path.insert(0, str(parent))
         break
 from tools.usenet_config import newznab_indexers, newznab_endpoint, credential, extra_sources, server_priority
+from tools.env_secrets import parse_env_line
+from init.service_inventory import SERVICE_PORT_MAP
 
 def load_env_file():
     if os.environ.get("AIO_SKIP_ENV_FILE") == "true":
@@ -46,13 +48,12 @@ def load_env_file():
             try:
                 with open(candidate, "r", encoding="utf-8", errors="ignore") as f:
                     for line in f:
-                        line = line.strip()
-                        if line and not line.startswith("#") and "=" in line:
-                            k, v = line.split("=", 1)
-                            k = k.strip()
-                            v = v.strip().strip('"').strip("'")
-                            if k and (k not in os.environ or not os.environ[k]):
-                                os.environ[k] = v
+                        parsed = parse_env_line(line)
+                        if parsed is None:
+                            continue
+                        k, v = parsed
+                        if k not in os.environ or not os.environ[k]:
+                            os.environ[k] = v
             except Exception:
                 pass
             break
@@ -131,21 +132,6 @@ def resolve_path(relative_path, default_path):
         if os.path.exists(candidate):
             return candidate
     return default_path
-
-SERVICE_PORT_MAP = {
-    "postersplus": (8000, 9039, "PORT_POSTERSPLUS"),
-    "aiometadata": (4005, 4005, "PORT_AIOMETADATA"),
-    "aiostreams": (3000, 3001, "PORT_AIOSTREAMS"),
-    "prowlarr": (9696, 9696, "PORT_PROWLARR"),
-    "flaresolverr": (8191, 8191, "PORT_FLARESOLVERR"),
-    "zilean": (8181, 8181, "PORT_ZILEAN"),
-    "stremthru": (8080, 8080, "PORT_STREMTHRU"),
-    "subsense": (3100, 3100, "PORT_SUBSENSE"),
-    "stremio-subsense": (3100, 3100, "PORT_SUBSENSE"),
-    "anime-kitsu": (7000, 7005, "PORT_ANIME_KITSU"),
-    "lumiere-db": (8000, 8000, "PORT_LUMIERE_DB"),
-    "jikan-api": (8080, 8001, "PORT_JIKAN_API"),
-}
 
 def is_dns_error(exc):
     """Check if exception is a DNS / getaddrinfo resolution failure."""

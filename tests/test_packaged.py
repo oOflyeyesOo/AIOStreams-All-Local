@@ -94,6 +94,16 @@ class PackagedPortalTests(unittest.TestCase):
             }
             self.assertEqual('prowlarr' in active, expects_prowlarr, profiles)
 
+    def test_shared_env_parser_is_copied_into_controller_and_bootstrap_images(self):
+        # controller.py and setup_stack.py import tools.env_secrets, so the
+        # images that run them must carry the module. The packaged
+        # bootstrap image once missed it and would have failed at import.
+        packaged_dockerfile = (ROOT / 'docker/packaged/Dockerfile').read_text(encoding='utf-8')
+        self.assertIn('COPY tools/env_secrets.py /tools/env_secrets.py', packaged_dockerfile)
+        self.assertIn('COPY tools/env_secrets.py /init/tools/env_secrets.py', packaged_dockerfile)
+        controller_dockerfile = (ROOT / 'docker/controller/Dockerfile').read_text(encoding='utf-8')
+        self.assertIn('COPY tools/env_secrets.py /tools/env_secrets.py', controller_dockerfile)
+
     def test_profile_selection_survives_reseed_and_accepts_manager_override(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

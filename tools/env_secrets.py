@@ -42,6 +42,51 @@ def parse_settings(lines):
     return values
 
 
+def parse_env_line(line):
+    """Parse one ``.env`` line into ``(key, value)`` or ``None``.
+
+    The line rule shared by the bootstrap loader
+    (``init/bootstrap/setup_stack.py``) and the portal reader
+    (``docker/all-in-one/portal_server.py``): blank lines and ``#``
+    comments are skipped, the key is split on the first ``=``, and the
+    value has surrounding whitespace and quote characters stripped.
+    Inline comments are kept, so values may contain ``#``.
+
+    Two deliberate alignments over what those readers did inline:
+    an optional leading ``export `` is removed from the key (both
+    readers previously kept it as part of the key, so ``export FOO=bar``
+    never loaded), and quote stripping follows the portal's single
+    strip of both quote characters — the bootstrap stripped ``"`` then
+    ``'`` in two passes, which disagreed only for nested mixed quotes
+    such as ``'"abc"'`` (bootstrap kept ``"abc"``, portal gave ``abc``).
+    """
+    if not isinstance(line, str):
+        return None
+    stripped = line.strip()
+    if not stripped or stripped.startswith('#') or '=' not in stripped:
+        return None
+    key, value = stripped.split('=', 1)
+    key = key.strip()
+    key = re.sub(r'^export(?:\s+|$)', '', key)
+    if not key:
+        return None
+    return key, value.strip().strip('"\'')
+
+
+def parse_env_text(lines):
+    """Parse ``.env`` lines into a dict with :func:`parse_env_line`.
+
+    Last occurrence wins, matching the portal reader's previous
+    behaviour when a key appeared twice.
+    """
+    values = {}
+    for line in lines:
+        parsed = parse_env_line(line)
+        if parsed is not None:
+            values[parsed[0]] = parsed[1]
+    return values
+
+
 def has_saved_stack_data(data_root):
     root = Path(data_root)
     if not root.is_dir():

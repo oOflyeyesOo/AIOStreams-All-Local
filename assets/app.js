@@ -39,7 +39,64 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
 }
-fields.push(...optionalSecrets);
+
+// Shared UI helpers — single source of truth for status pills and
+// button busy state. Previously each handler (and runOperations, below)
+// kept its own copy, so some forgot aria-busy or failed to restore
+// the button label on error.
+function setPill(id, text, state) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = text;
+  if (el.dataset) el.dataset.state = state;
+}
+function setBusy(btn, busy, busyLabel) {
+  if (!btn) return;
+  if (busy) {
+    if (btn._origText === undefined) btn._origText = btn.textContent;
+    btn.disabled = true;
+    btn.setAttribute?.('aria-busy', 'true');
+    if (busyLabel) btn.textContent = busyLabel;
+  } else {
+    btn.disabled = false;
+    btn.removeAttribute?.('aria-busy');
+    if (btn._origText !== undefined) {
+      btn.textContent = btn._origText;
+      delete btn._origText;
+    }
+  }
+}
+async function withBusy(btn, busyLabel, fn) {
+  if (!btn) return fn();
+  setBusy(btn, true, busyLabel);
+  try {
+    return await fn();
+  } finally {
+    setBusy(btn, false);
+  }
+}
+// One playback-test step: state + icon + colour + description, in one place.
+// Colours/icons are the exact values the three result blocks used before.
+function setTestStep(stepEl, iconEl, descEl, state, icon, color, text) {
+  if (stepEl?.dataset) stepEl.dataset.stepState = state;
+  if (iconEl) {
+    iconEl.textContent = icon;
+    if (iconEl.style) iconEl.style.color = color;
+  }
+  if (descEl) descEl.textContent = text;
+}
+function setTestStepResult(stepEl, iconEl, descEl, step) {
+  if (!step) return;
+  const isPass = step.status === 'pass' || step.status === 'ok';
+  const isWarn = step.status === 'warning' || step.status === 'attention';
+  setTestStep(
+    stepEl, iconEl, descEl,
+    isPass ? 'pass' : (isWarn ? 'warn' : 'fail'),
+    isPass ? '✓' : (isWarn ? '⚠' : '✗'),
+    isPass ? '#34d399' : (isWarn ? '#fbbf24' : '#f87171'),
+    step.detail || step.status
+  );
+}
 let usenetPasswordSaved=false;
 let currentManifest = '';
 let currentAiometaManifest = '';
@@ -136,27 +193,24 @@ function renderFields(id, values) {
       testSavedBtn.title = `Test saved ${label} key without re-entering it`;
       testSavedBtn.addEventListener('click', async event => {
         event.preventDefault();
-        testSavedBtn.disabled = true;
-        testSavedBtn.textContent = '…';
-        try {
-          const prov = getProviderCode(key);
-          const res = await api('/api/validate-provider', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({ provider: prov, key: 'saved' })
-          });
-          const isValid = res.status === 'valid' || res.status === 'ok';
-          notify(isValid ? `✓ ${label} key is valid: ${res.detail}` : `✗ ${label}: ${res.detail}`, !isValid);
-          if (saved) {
-            saved.textContent = isValid ? 'SAVED (VALID)' : 'SAVED (INVALID)';
-            saved.style.color = isValid ? '#34d399' : '#f87171';
+        await withBusy(testSavedBtn, '…', async () => {
+          try {
+            const prov = getProviderCode(key);
+            const res = await api('/api/validate-provider', {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify({ provider: prov, key: 'saved' })
+            });
+            const isValid = res.status === 'valid' || res.status === 'ok';
+            notify(isValid ? `✓ ${label} key is valid: ${res.detail}` : `✗ ${label}: ${res.detail}`, !isValid);
+            if (saved) {
+              saved.textContent = isValid ? 'SAVED (VALID)' : 'SAVED (INVALID)';
+              saved.style.color = isValid ? '#34d399' : '#f87171';
+            }
+          } catch (err) {
+            notify(`Validation error: ${err.message}`, true);
           }
-        } catch (err) {
-          notify(`Validation error: ${err.message}`, true);
-        } finally {
-          testSavedBtn.disabled = false;
-          testSavedBtn.textContent = 'Test Saved Key';
-        }
+        });
       });
       title.append(testSavedBtn);
     }
@@ -1358,6 +1412,7 @@ async function handleLumiereSandboxSearch(e) {
   }
 }
 window.handleLumiereSandboxSearch = handleLumiereSandboxSearch;
+document.getElementById('lumiere-sandbox-form')?.addEventListener?.('submit', handleLumiereSandboxSearch);
 
 let lumiereRebuildPending = false;
 
@@ -2420,47 +2475,38 @@ function copyPlayerCred(which, trigger) {
 }
 window.copyPlayerCred = copyPlayerCred;
 document.getElementById('copy-jellyfin-username')?.addEventListener('click', e => copyPlayerCred('user', e.currentTarget));
+document.getElementById('copy-player-helper-user')?.addEventListener?.('click', e => copyPlayerCred('user', e.currentTarget));
 
 document.getElementById('test-saved-usenet-btn')?.addEventListener('click', async (e) => {
-  const btn = e.currentTarget;
-  btn.disabled = true;
-  const orig = btn.textContent;
-  btn.textContent = 'Testing…';
-  try {
-    const res = await api('/api/validate-provider', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ provider: 'usenet' })
-    });
-    const isValid = res.status === 'valid' || res.status === 'ok';
-    notify(isValid ? `✓ Usenet NNTP valid: ${res.detail}` : `✗ Usenet: ${res.detail}`, !isValid);
-  } catch (err) {
-    notify(`Usenet test failed: ${err.message}`, true);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = orig;
-  }
+  await withBusy(e.currentTarget, 'Testing…', async () => {
+    try {
+      const res = await api('/api/validate-provider', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: 'usenet' })
+      });
+      const isValid = res.status === 'valid' || res.status === 'ok';
+      notify(isValid ? `✓ Usenet NNTP valid: ${res.detail}` : `✗ Usenet: ${res.detail}`, !isValid);
+    } catch (err) {
+      notify(`Usenet test failed: ${err.message}`, true);
+    }
+  });
 });
 
 document.getElementById('test-saved-nzb-btn')?.addEventListener('click', async (e) => {
-  const btn = e.currentTarget;
-  btn.disabled = true;
-  const orig = btn.textContent;
-  btn.textContent = 'Testing…';
-  try {
-    const res = await api('/api/test-provider', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ provider: 'nzb' })
-    });
-    const isValid = res.status === 'valid' || res.status === 'ok';
-    notify(isValid ? `✓ NZB indexer valid: ${res.detail}` : `✗ NZB indexer: ${res.detail}`, !isValid);
-  } catch (err) {
-    notify(`NZB indexer test failed: ${err.message}`, true);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = orig;
-  }
+  await withBusy(e.currentTarget, 'Testing…', async () => {
+    try {
+      const res = await api('/api/test-provider', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: 'nzb' })
+      });
+      const isValid = res.status === 'valid' || res.status === 'ok';
+      notify(isValid ? `✓ NZB indexer valid: ${res.detail}` : `✗ NZB indexer: ${res.detail}`, !isValid);
+    } catch (err) {
+      notify(`NZB indexer test failed: ${err.message}`, true);
+    }
+  });
 });
 
 const setupFormEl = document.getElementById('setup-form');
@@ -4017,18 +4063,10 @@ async function runPlaybackTest() {
   }
   if (troubleshootEl && troubleshootEl.style) troubleshootEl.style.display = 'none';
 
-  if (stepAuth?.dataset) stepAuth.dataset.stepState = 'running';
-  if (iconAuth) { iconAuth.textContent = '⏳'; if (iconAuth.style) iconAuth.style.color = '#38bdf8'; }
-  if (descAuth) descAuth.textContent = 'Checking provider / server credentials…';
-  if (stepRes?.dataset) stepRes.dataset.stepState = 'pending';
-  if (iconRes) { iconRes.textContent = '○'; if (iconRes.style) iconRes.style.color = '#8fa1a8'; }
-  if (descRes) descRes.textContent = 'Waiting…';
-  if (stepMedia?.dataset) stepMedia.dataset.stepState = 'pending';
-  if (iconMedia) { iconMedia.textContent = '○'; if (iconMedia.style) iconMedia.style.color = '#8fa1a8'; }
-  if (descMedia) descMedia.textContent = 'Waiting…';
-  if (stepPlayback?.dataset) stepPlayback.dataset.stepState = 'pending';
-  if (iconPlayback) { iconPlayback.textContent = '○'; if (iconPlayback.style) iconPlayback.style.color = '#8fa1a8'; }
-  if (descPlayback) descPlayback.textContent = 'Waiting…';
+  setTestStep(stepAuth, iconAuth, descAuth, 'running', '⏳', '#38bdf8', 'Checking provider / server credentials…');
+  setTestStep(stepRes, iconRes, descRes, 'pending', '○', '#8fa1a8', 'Waiting…');
+  setTestStep(stepMedia, iconMedia, descMedia, 'pending', '○', '#8fa1a8', 'Waiting…');
+  setTestStep(stepPlayback, iconPlayback, descPlayback, 'pending', '○', '#8fa1a8', 'Waiting…');
 
   testBtns.forEach(btn => { if (btn) btn.disabled = true; });
   const mode = document.getElementById('streaming-mode')?.value || 'debrid';
@@ -4059,39 +4097,9 @@ async function runPlaybackTest() {
       mediaStep = res.steps.media_read;
     }
 
-    const checkPass = step => step && (step.status === 'pass' || step.status === 'ok');
-    const checkWarn = step => step && (step.status === 'warning' || step.status === 'attention');
-
-    if (authStep) {
-      const isPass = checkPass(authStep);
-      const isWarn = checkWarn(authStep);
-      if (stepAuth?.dataset) stepAuth.dataset.stepState = isPass ? 'pass' : (isWarn ? 'warn' : 'fail');
-      if (iconAuth) {
-        iconAuth.textContent = isPass ? '✓' : (isWarn ? '⚠' : '✗');
-        if (iconAuth.style) iconAuth.style.color = isPass ? '#34d399' : (isWarn ? '#fbbf24' : '#f87171');
-      }
-      if (descAuth) descAuth.textContent = authStep.detail || authStep.status;
-    }
-    if (streamStep) {
-      const isPass = checkPass(streamStep);
-      const isWarn = checkWarn(streamStep);
-      if (stepRes?.dataset) stepRes.dataset.stepState = isPass ? 'pass' : (isWarn ? 'warn' : 'fail');
-      if (iconRes) {
-        iconRes.textContent = isPass ? '✓' : (isWarn ? '⚠' : '✗');
-        if (iconRes.style) iconRes.style.color = isPass ? '#34d399' : (isWarn ? '#fbbf24' : '#f87171');
-      }
-      if (descRes) descRes.textContent = streamStep.detail || streamStep.status;
-    }
-    if (mediaStep) {
-      const isPass = checkPass(mediaStep);
-      const isWarn = checkWarn(mediaStep);
-      if (stepMedia?.dataset) stepMedia.dataset.stepState = isPass ? 'pass' : (isWarn ? 'warn' : 'fail');
-      if (iconMedia) {
-        iconMedia.textContent = isPass ? '✓' : (isWarn ? '⚠' : '✗');
-        if (iconMedia.style) iconMedia.style.color = isPass ? '#34d399' : (isWarn ? '#fbbf24' : '#f87171');
-      }
-      if (descMedia) descMedia.textContent = mediaStep.detail || mediaStep.status;
-    }
+    setTestStepResult(stepAuth, iconAuth, descAuth, authStep);
+    setTestStepResult(stepRes, iconRes, descRes, streamStep);
+    setTestStepResult(stepMedia, iconMedia, descMedia, mediaStep);
 
     const testPassed = res.status === 'ok' || res.success === true || res.overall_success === true;
     if (testPassed) {
@@ -4418,28 +4426,8 @@ async function refreshMaintenance() {
 }
 
 async function runOperations() {
-  const setPill = (id, text, state) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.textContent = text;
-    if (el.dataset) el.dataset.state = state;
-  };
-  const setBusy = (btn, busy, busyLabel) => {
-    if (!btn) return;
-    if (busy) {
-      if (btn._origText === undefined) btn._origText = btn.textContent;
-      btn.disabled = true;
-      btn.setAttribute?.('aria-busy', 'true');
-      if (busyLabel) btn.textContent = busyLabel;
-    } else {
-      btn.disabled = false;
-      btn.removeAttribute?.('aria-busy');
-      if (btn._origText !== undefined) {
-        btn.textContent = btn._origText;
-        delete btn._origText;
-      }
-    }
-  };
+  // setPill / setBusy are the shared helpers defined near the top of
+  // this file; runOperations used to keep its own local copies.
   const output = id => document.getElementById(id);
 
   document.getElementById('refresh-maintenance')?.addEventListener('click', () => refreshMaintenance().catch(error => notify(error.message, true)));
@@ -4906,13 +4894,17 @@ async function runOperations() {
     try {
       const data = JSON.parse(await file.text());
       const values = data.values && typeof data.values === 'object' ? data.values : data;
-      for (const key of [
-        'BASE_URL','AIOMETADATA_HOST','AIOMETADATA_TEMPLATE','COMPOSE_PROFILES',
-        'TMDB_API_KEY','TVDB_API_KEY','FANART_API_KEY','MDBLIST_API_KEY','GEMINI_API_KEY','RPDB_API_KEY',
-        'REALDEBRID_API_KEY','TORBOX_API_KEY','PREMIUMIZE_API_KEY','ALLDEBRID_API_KEY','DEBRIDLINK_API_KEY','EASYDEBRID_API_KEY',
-        'TRAKT_CLIENT_ID','TRAKT_CLIENT_SECRET','SIMKL_CLIENT_ID','SIMKL_CLIENT_SECRET','ANILIST_CLIENT_ID','ANILIST_CLIENT_SECRET',
-        'SUBDL_API_KEY','SUBSOURCE_API_KEY','WYZIE_API_KEY','OPENSUBTITLES_API_KEY','NZB_INDEXER_API_KEY','NZB_INDEXER_URL'
-      ]) {
+      // Derived from `fields` (top of this file) so a provider added to the
+      // setup form is importable automatically. The old hardcoded list
+      // silently dropped OFFCLOUD_API_KEY and SEEDR_API_KEY even though
+      // exports can contain them. NZB_INDEXER_URL is not a setup field
+      // (it is a hidden input), so it stays as an explicit extra.
+      const importKeys = [
+        'BASE_URL', 'AIOMETADATA_HOST', 'AIOMETADATA_TEMPLATE', 'COMPOSE_PROFILES',
+        ...fields.map(([key]) => key),
+        'NZB_INDEXER_URL',
+      ];
+      for (const key of importKeys) {
         if (typeof data[key] === 'string') values[key] = data[key];
       }
       const result = await api('/api/config-import', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({format:'aio-local-config-v1', values})});

@@ -136,20 +136,14 @@ show_links() {
     echo -e "  • Appliance Hub (Landing Page): http://localhost:8088"
     echo -e "  • AIOStreams Portal:     http://localhost:3001"
     echo -e "  • AIOStreams Web Player: http://localhost:3001/jellyfin/web/"
-    echo -e "  • Debrid Cloud Search:   http://localhost:3011"
     echo -e "  • AIOMetadata:           http://localhost:4005"
     echo -e "  • SubSense Subtitles:    http://localhost:3100"
     echo -e "  • Anime Kitsu:           http://localhost:7005"
     echo -e "  • Prowlarr Indexers:     http://localhost:9696"
     echo -e "  • Zilean Hash Cache:     http://localhost:8181"
-    echo -e "  • StremThru Proxy UI:    http://localhost:8080"
-    echo -e "  • Hidden Cinemeta:       https://hidden-cinemeta.vercel.app/\n"
+    echo -e "  • StremThru Proxy UI:    http://localhost:8080\n"
 
-    echo -e "${YELLOW}Cinemeta Removal (Optional external utility):${NC}"
-    echo -e "  1. Visit Hidden Cinemeta: https://hidden-cinemeta.vercel.app/"
-    echo -e "     (Hosted Fallback: https://hidden-cinemeta.vercel.app/ | Source: https://github.com/Skarian/hidden-cinemeta)"
-    echo -e "  2. Input your Stremio AuthKey to hide Cinemeta's cloud catalogs."
-    echo -e "  3. AIOMetadata (:4005) serves as your primary local rich metadata & catalog provider.\n"
+    echo -e "  AIOMetadata (:4005) serves as your primary local rich metadata & catalog provider.\n"
 }
 
 cli_wizard() {
