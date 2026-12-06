@@ -1,0 +1,143 @@
+import io
+import os
+os.environ["AIO_SKIP_ENV_FILE"] = "true"
+import contextlib
+import importlib.util
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location(
+    "bootstrap", Path(__file__).resolve().parents[1] / "init/bootstrap/setup_stack.py")
+bootstrap = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(bootstrap)
+
+ANIME_PRESET_TYPES = ("anime-tosho-new", "tsukihime", "neko-bt")
+
+
+def enabled_anime_presets(config):
+    return {p["type"] for p in config.get("presets", [])
+            if p.get("type") in ANIME_PRESET_TYPES and p.get("enabled")}
+
+
+class RepushConfigTests(unittest.TestCase):
+    def setUp(self):
+        probe = patch.object(bootstrap, "is_url_reachable", return_value=True)
+        probe.start()
+        self.addCleanup(probe.stop)
+        requests = patch.object(bootstrap, "make_request", return_value={})
+        requests.start()
+        self.addCleanup(requests.stop)
+
+    def _full_setup_mocks(self):
+        return (
+            patch.object(bootstrap, "wait_for_aiostreams", return_value=True),
+            patch.object(bootstrap, "setup_aiostreams_default_user",
+                         return_value={"uuid": "fixture-uuid", "encrypted_password": "fixture-enc"}),
+            patch.object(bootstrap, "wait_for_prowlarr", return_value=True),
+            patch.object(bootstrap, "setup_prowlarr_auth"),
+            patch.object(bootstrap, "setup_prowlarr_flaresolverr", return_value=None),
+            patch.object(bootstrap, "setup_prowlarr_indexers"),
+            patch.object(bootstrap, "tune_prowlarr_indexers"),
+            patch.object(bootstrap, "setup_usenet_indexer"),
+            patch.object(bootstrap, "sync_aiostreams_native_usenet"),
+            patch.object(bootstrap, "setup_optional_metadata", return_value=None),
+            patch.object(bootstrap, "run_stream_diagnostics"),
+        )
+
+    def test_push_config_only_runs_only_the_push(self):
+        mocks = self._full_setup_mocks()
+        with contextlib.ExitStack() as stack:
+            patched = [stack.enter_context(m) for m in mocks]
+            (wait_aiostreams, configure, wait_prowlarr, _auth, _flaresolverr,
+             _indexers, _tune, _usenet_indexer, usenet_sync, metadata, diagnostics) = patched
+            self.assertEqual(bootstrap.main(["--push-config-only"]), 0)
+            configure.assert_called_once_with()
+            wait_aiostreams.assert_called_once()
+            wait_prowlarr.assert_not_called()
+            usenet_sync.assert_not_called()
+            metadata.assert_not_called()
+            diagnostics.assert_not_called()
+
+    def test_push_config_only_refuses_when_aiostreams_is_down(self):
+        with patch.object(bootstrap, "wait_for_aiostreams", return_value=False), \
+                patch.object(bootstrap, "setup_aiostreams_default_user") as configure:
+            self.assertEqual(bootstrap.main(["--push-config-only"]), 1)
+            configure.assert_not_called()
+
+    def test_push_config_only_fails_when_profile_is_not_provisioned(self):
+        with patch.object(bootstrap, "wait_for_aiostreams", return_value=True), \
+                patch.object(bootstrap, "setup_aiostreams_default_user", return_value={}) as configure:
+            self.assertEqual(bootstrap.main(["--push-config-only"]), 1)
+            configure.assert_called_once_with()
+
+    def test_main_without_flag_runs_full_setup(self):
+        # Negative control: the flag is what selects the push-only path.
+        mocks = self._full_setup_mocks()
+        with contextlib.ExitStack() as stack:
+            patched = [stack.enter_context(m) for m in mocks]
+            (wait_aiostreams, configure, wait_prowlarr, _auth, _flaresolverr,
+             _indexers, _tune, _usenet_indexer, usenet_sync, metadata, diagnostics) = patched
+            self.assertIsNone(bootstrap.main([]))
+            configure.assert_called_once()
+            wait_prowlarr.assert_called_once()
+            usenet_sync.assert_called_once()
+            metadata.assert_called_once()
+            diagnostics.assert_called_once()
+
+    def _build(self, mode, template, anime, realdebrid=False):
+        env = {"STREAMING_MODE": mode, "AIOMETADATA_TEMPLATE": template,
+               "ENABLE_ANIME_SOURCES": anime}
+        with contextlib.redirect_stdout(io.StringIO()):
+            with patch.dict(os.environ, env, clear=False):
+                with patch.object(bootstrap, "REALDEBRID_API_KEY", "fixture" if realdebrid else ""):
+                    return bootstrap.build_default_config(probe_services=False)
+
+    def test_sources_debrid_only_builds_debrid_with_usenet_failover(self):
+        config = self._build("debrid", "tamtaro-aiometadata-with-anime.json", "false", realdebrid=True)
+        self.assertEqual(config["failover"]["contentTypes"], ["debrid", "usenet"])
+        self.assertEqual(config["cacheAndPlay"]["streamTypes"], ["torrent", "usenet"])
+        self.assertIn("dynamicAddonFetching", config)
+
+    def test_sources_usenet_only_builds_usenet_only(self):
+        config = self._build("usenet", "usenet-only.json", "false", realdebrid=True)
+        self.assertEqual(config["failover"]["contentTypes"], ["usenet"])
+        self.assertEqual(config["cacheAndPlay"]["streamTypes"], ["usenet"])
+        self.assertNotIn("dynamicAddonFetching", config)
+
+    def test_sources_hybrid_builds_debrid_with_usenet_failover(self):
+        config = self._build("hybrid", "tamtaro-aiometadata-with-anime.json", "false", realdebrid=True)
+        self.assertEqual(config["failover"]["contentTypes"], ["debrid", "usenet"])
+        self.assertIn("dynamicAddonFetching", config)
+
+    def test_anime_toggle_enables_anime_presets_in_usenet_only(self):
+        off = self._build("usenet", "usenet-only.json", "false", realdebrid=True)
+        on = self._build("usenet", "usenet-only.json", "true", realdebrid=True)
+        self.assertEqual(enabled_anime_presets(off), set())
+        self.assertEqual(enabled_anime_presets(on), set(ANIME_PRESET_TYPES))
+
+    def test_anime_toggle_has_no_effect_without_debrid_services(self):
+        # The anime scrapers are debrid-backed: with no debrid key saved
+        # there is nothing for them to fetch through, so they stay off.
+        config = self._build("usenet", "usenet-only.json", "true", realdebrid=False)
+        self.assertEqual(enabled_anime_presets(config), set())
+
+    def test_anime_off_cannot_disable_presets_with_tamtaro_template(self):
+        # KNOWN LIMITATION, pinned so it cannot change silently: with either
+        # tamtaro template, build_default_config forces the anime presets on
+        # whenever debrid services exist, because its anime flag checks
+        # "'anime' in AIOMETADATA_TEMPLATE" and both tamtaro filenames
+        # contain "anime" ("with-anime" and "without-anime" alike). The
+        # ENABLE_ANIME_SOURCES toggle only takes effect with the grabberhawk
+        # template or in Usenet-only mode. Fixing the check is a builder
+        # change for Ryan to decide, not part of the profile picker.
+        config = self._build("debrid", "tamtaro-aiometadata-with-anime.json", "false", realdebrid=True)
+        self.assertEqual(enabled_anime_presets(config), set(ANIME_PRESET_TYPES))
+        config = self._build("debrid", "tamtaro-aiometadata-without-anime.json", "false", realdebrid=True)
+        self.assertEqual(enabled_anime_presets(config), set(ANIME_PRESET_TYPES))
+        config = self._build("debrid", "grabberhawk-aiometadata-config.json", "false", realdebrid=True)
+        self.assertEqual(enabled_anime_presets(config), set())
+
+
+if __name__ == "__main__":
+    unittest.main()

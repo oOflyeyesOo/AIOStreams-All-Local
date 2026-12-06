@@ -1445,6 +1445,41 @@ def dispatch_webhook_notification(webhook_url, title, message, url=None):
         return False, "Unable to deliver notification to Discord"
 
 _STATUS_PROBE_CACHE = {"docker_ready": False, "aggregator_ready": False, "timestamp": 0.0}
+_AIOSTREAMS_VERSION_CACHE = {"version": "", "timestamp": 0.0}
+
+
+def get_aiostreams_version(max_age=60.0):
+    """Return the AIOStreams version from its unauthenticated /api/v1/status.
+
+    Cached for max_age seconds (a version only changes when the image is
+    updated). Returns "" when AIOStreams is unreachable or reports no
+    version, so callers show nothing rather than an error.
+    """
+    now = time.monotonic()
+    if (now - _AIOSTREAMS_VERSION_CACHE["timestamp"]) < max_age:
+        return _AIOSTREAMS_VERSION_CACHE["version"]
+    version = ""
+    aio_url = os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/")
+    endpoints = [aio_url + "/api/v1/status"]
+    fallback = get_service_fallback_url(endpoints[0])
+    if fallback and fallback not in endpoints:
+        endpoints.append(fallback)
+    for endpoint in endpoints:
+        try:
+            with urllib.request.urlopen(endpoint, timeout=1) as resp:
+                if resp.status != 200:
+                    continue
+                data = json.loads(resp.read().decode("utf-8", "ignore"))
+                if isinstance(data, dict):
+                    inner = data.get("data")
+                    raw = (inner.get("version") if isinstance(inner, dict) else None) or data.get("version")
+                    if isinstance(raw, str) and raw.strip():
+                        version = raw.strip()
+                        break
+        except Exception:
+            continue
+    _AIOSTREAMS_VERSION_CACHE.update(version=version, timestamp=now)
+    return version
 
 
 PORTAL_API_GET_PATHS = {
@@ -1464,7 +1499,7 @@ PORTAL_API_GET_PATHS = {
 }
 
 PORTAL_API_POST_PATHS = {
-    "/api/webhook-test", "/api/setup", "/api/aiometadata/apply-template",
+    "/api/webhook-test", "/api/setup", "/api/repush-config", "/api/aiometadata/apply-template",
     "/api/validate-provider", "/api/test-provider", "/api/smoke-test", "/api/test-playback",
     "/api/config-import", "/api/save-env", "/api/quick-setup",
     "/api/settings", "/api/env", "/api/save", "/api/restart",
@@ -2663,6 +2698,9 @@ button:hover {{ background: #0369a1; }}
             except (OSError, ValueError, RuntimeError):
                 self.json_response({"error": "Compose controller is unavailable. Check its container health."}, 503)
             return
+        if path == "/api/repush-config":
+            self.handle_api_repush_config()
+            return
         if path == "/api/aiometadata/apply-template":
             try:
                 payload = self.read_json_body()
@@ -3053,8 +3091,11 @@ button:hover {{ background: #0369a1; }}
                 except Exception:
                     cf_meta = {}
 
+            aiostreams_version = get_aiostreams_version()
+
             resp_env = {
                 **public_settings(env_vars),
+                "AIOSTREAMS_VERSION": aiostreams_version,
                 "STREAMING_MODE": mode_val,
                 "ENABLE_TORRENTIO": env_vars.get("ENABLE_TORRENTIO", "true"),
                 "TORRENTIO_URL": env_vars.get("TORRENTIO_URL", ""),
@@ -3112,12 +3153,86 @@ button:hover {{ background: #0369a1; }}
                 "docker_ready": docker_ready,
                 "aggregator_ready": aggregator_ready,
                 "version": APP_VERSION,
+                "aiostreams_version": aiostreams_version,
                 "ports": ports,
                 "env": resp_env
             }
             self.json_response(resp_env if env_only else resp)
         except Exception:
             self.json_response({"error": "Internal server error occurred while retrieving status."}, 500)
+
+    def handle_api_repush_config(self):
+        """Rebuild the AIOStreams default config and push it, without a full setup run.
+
+        The optional JSON body may carry STREAMING_MODE, AIOMETADATA_TEMPLATE
+        and/or ENABLE_ANIME_SOURCES; when present they are saved to .env first
+        so the pushed config uses them (this is how the source-profile picker
+        and the anime-sources toggle apply a change). With no body the current
+        saved settings are re-pushed as-is.
+        """
+        try:
+            body = self.read_json_body()
+        except ValueError as e:
+            self.json_response({"success": False, "error": str(e)}, 400)
+            return
+        updates = {}
+        if "STREAMING_MODE" in body:
+            mode = body.get("STREAMING_MODE")
+            if mode not in ("debrid", "usenet", "hybrid"):
+                self.json_response({"success": False, "error": "Invalid streaming mode; must be debrid, usenet, or hybrid"}, 400)
+                return
+            updates["STREAMING_MODE"] = mode
+        if "AIOMETADATA_TEMPLATE" in body:
+            template = body.get("AIOMETADATA_TEMPLATE")
+            if (not isinstance(template, str) or not template or ".." in template or "/" in template
+                    or "\\" in template or not re.fullmatch(r"[A-Za-z0-9_.-]+", template)):
+                self.json_response({"success": False, "error": "Invalid template filename"}, 400)
+                return
+            updates["AIOMETADATA_TEMPLATE"] = template
+        if "ENABLE_ANIME_SOURCES" in body:
+            anime = body.get("ENABLE_ANIME_SOURCES")
+            if str(anime).lower() not in ("true", "false"):
+                self.json_response({"success": False, "error": "Anime sources must be enabled or disabled"}, 400)
+                return
+            updates["ENABLE_ANIME_SOURCES"] = "true" if str(anime).lower() == "true" else "false"
+        with SETUP_LOCK:
+            if SETUP_JOB["status"] == "running":
+                self.json_response({"success": False, "error": "Setup is already running."}, 409)
+                return
+        if updates:
+            try:
+                save_env_updates(updates)
+            except ValueError as e:
+                self.json_response({"success": False, "error": str(e)}, 400)
+                return
+        script = os.path.join(WEB_ROOT, "init", "bootstrap", "setup_stack.py")
+        if not os.path.isfile(script):
+            script = os.path.join(os.path.dirname(__file__), "..", "..", "init", "bootstrap", "setup_stack.py")
+        if not os.path.isfile(script):
+            self.json_response({"success": False, "error": "Profile builder is unavailable"}, 503)
+            return
+        # setup_stack only fills .env values that are missing from its
+        # environment, so pass the just-saved keys explicitly: the portal
+        # process may still carry the previous values in its own env.
+        child_env = dict(os.environ)
+        child_env.update(updates)
+        try:
+            result = subprocess.run(
+                [sys.executable, "-u", script, "--push-config-only"],
+                cwd=WEB_ROOT, env=child_env, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, text=True, timeout=180)
+        except subprocess.TimeoutExpired:
+            self.json_response({"success": False, "error": "Re-push timed out after 180s."}, 504)
+            return
+        except OSError:
+            self.json_response({"success": False, "error": "Could not start the re-push."}, 503)
+            return
+        if result.returncode != 0:
+            tail = "\n".join([line for line in (result.stdout or "").splitlines() if line.strip()][-3:])
+            detail = f" Re-push output: {tail}" if tail else ""
+            self.json_response({"success": False, "error": f"Re-push failed (exit {result.returncode}).{detail}"}, 500)
+            return
+        self.json_response({"success": True, "message": "AIOStreams configuration re-pushed."})
 
     def handle_api_player_users(self, mutate=False):
         from tools.player_users import list_users, mutate_user, PlayerUsersError

@@ -533,6 +533,18 @@
     </div>
     <input type="hidden" id="streaming-mode" name="STREAMING_MODE" value="debrid">
   </div>
+
+  <div class="source-profile-section">
+    <label class="field-label" for="source-profile">Sources <span>PROFILE</span></label>
+    <select id="source-profile">
+      <option value="debrid">Debrid only</option>
+      <option value="usenet">Usenet only</option>
+      <option value="hybrid">Debrid + Usenet</option>
+    </select>
+    <p class="field-help">Switching sources reconfigures AIOStreams with the matching profile now — you will be asked to confirm first.</p>
+    <label class="optional-service"><input id="profile-anime-sources" type="checkbox"> Enable anime sources</label>
+    <p class="field-help">Anime Tosho, nekoBT &amp; TsukiHime as an add-on to the sources above. Applies immediately; turn it off again to remove them.</p>
+  </div>
   <p class="quick-setting-location"><a href="#quick-setting-streaming">Choose streaming mode in Overview quick settings ↗</a></p>
 
   <div id="debrid-provider-container">

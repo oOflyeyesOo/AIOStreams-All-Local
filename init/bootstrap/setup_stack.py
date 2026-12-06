@@ -2636,7 +2636,10 @@ CORE_SMOKE_CASES = (
 # ==============================================================================
 # MAIN WORKFLOW
 # ==============================================================================
-def main():
+def main(argv=None):
+    args = list(sys.argv[1:] if argv is None else argv)
+    push_config_only = "--push-config-only" in args
+
     ensure_aiometadata_host()
 
     print("==================================================", flush=True)
@@ -2647,6 +2650,22 @@ def main():
     if not wait_for_aiostreams():
         print("[Setup] ERROR: AIOStreams is unavailable. No profile changes were attempted. Run stack-bootstrap on the same Compose network as aiostreams.", flush=True)
         return 1
+
+    if push_config_only:
+        # Portal "Re-push config" action (and the base-profile picker): rebuild
+        # the default config from the current environment and push it to
+        # AIOStreams, reusing setup_aiostreams_default_user() so existing
+        # player users are preserved. No other setup step runs.
+        try:
+            config_info = setup_aiostreams_default_user()
+        except Exception as e:
+            print(f"[AIOStreams Setup] Error: {e}", flush=True)
+            return 1
+        if not config_info or not config_info.get("uuid") or not config_info.get("encrypted_password"):
+            print("[Setup] ERROR: AIOStreams profile was not provisioned. Fix the error and rerun stack-bootstrap.", flush=True)
+            return 1
+        print("[AIOStreams Setup] ✓ Configuration re-pushed to AIOStreams.", flush=True)
+        return 0
 
     # 1. Prowlarr
     if wait_for_prowlarr():
