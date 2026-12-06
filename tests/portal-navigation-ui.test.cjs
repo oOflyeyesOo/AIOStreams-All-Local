@@ -17,8 +17,11 @@ const { createNavigation } = require('../assets/portal-navigation.js');
 // Baseline: the six pages and the sections each one owns, in definition
 // order. If a section is dropped from a page (or from index.html) this list
 // catches it. Verified against index.html and portal-navigation.js.
+// Overview owns the Quick Settings *wrapper* (#quick-settings-group, the
+// tool-group <details>); the #quick-settings section lives inside it, so
+// the wrapper is what the page membership shows.
 const EXPECTED_PAGES = [
-  ['overview', 'Overview', ['startup-readiness', 'ready-actions', 'manifest', 'quick-settings', 'playback-test-card']],
+  ['overview', 'Overview', ['startup-readiness', 'ready-actions', 'manifest', 'quick-settings-group', 'playback-test-card']],
   ['setup', 'Setup', ['setup']],
   ['users', 'Users', ['player-users']],
   ['services', 'Services', ['integrations']],
@@ -276,10 +279,12 @@ function el(doc, tag, id, className) {
 }
 
 // Fixture mirroring the real index.html structure: main > topbar,
-// startup-readiness (containing ready-actions, manifest, quick-settings),
-// playback-test-card, progress-panel, .workspace-grid (setup with its step
-// details and quick-setting sources, integrations, advanced-tools holding
-// telemetry, operations, maintenance, configuration-tools, player-users).
+// startup-readiness (containing the service-checks checklist under the
+// status block, ready-actions, manifest, and the collapsible Quick
+// Settings wrapper holding quick-settings), playback-test-card,
+// progress-panel, .workspace-grid (setup with its step details and
+// quick-setting sources, integrations, advanced-tools holding telemetry,
+// operations, maintenance, configuration-tools, player-users).
 function navigationEnv() {
   const document = new MockDocument();
   const win = new MockWindow();
@@ -309,13 +314,28 @@ function navigationEnv() {
   const message = el(document, 'p', 'startup-message');
   message.textContent = 'Some services are still starting.';
   readiness.appendChild(message);
+  // The hero's setup checklist card sits directly under the status block,
+  // ahead of the addon hub (mirrors index.html).
+  const checklist = el(document, 'details', '', 'startup-checklist');
+  const checklistBadge = el(document, 'span', 'startup-checks-badge', 'checks-summary-badge');
+  checklistBadge.textContent = 'Checking…';
+  checklist.appendChild(checklistBadge);
+  const checklistPre = el(document, 'pre', 'startup-checks');
+  checklistPre.textContent = 'Checking services…';
+  checklist.appendChild(checklistPre);
+  readiness.appendChild(checklist);
   const readyActions = el(document, 'div', 'ready-actions', 'ready-banner-bar');
   readyActions.hidden = true;
   readiness.appendChild(readyActions);
   const manifest = el(document, 'section', 'manifest', 'manifest-panel addon-hub-hero');
   readiness.appendChild(manifest);
+  // Quick Settings is collapsible but open by default: a tool-group
+  // <details> wraps the section (mirrors index.html).
+  const quickSettingsGroup = el(document, 'details', 'quick-settings-group', 'tool-group');
+  quickSettingsGroup.open = true;
+  readiness.appendChild(quickSettingsGroup);
   const quickSettings = el(document, 'section', 'quick-settings', 'quick-settings-panel panel');
-  readiness.appendChild(quickSettings);
+  quickSettingsGroup.appendChild(quickSettings);
   const quickTargets = {};
   for (const target of ['quick-setting-streaming', 'quick-setting-metadata-preset', 'quick-control-torrentio', 'quick-control-dmm', 'quick-control-zilean-pause', 'quick-control-remuxdb', 'quick-control-jellyfin', 'quick-control-precache']) {
     quickTargets[target] = el(document, 'div', target);
@@ -406,8 +426,8 @@ function navigationEnv() {
   return {
     document, window: win,
     nodes: {
-      main, topbarLinks, readiness, title, message, readyActions, manifest,
-      quickSettings, quickTargets, playbackCard, progress, grid, setup,
+      main, topbarLinks, readiness, title, message, checklist, readyActions, manifest,
+      quickSettingsGroup, quickSettings, quickTargets, playbackCard, progress, grid, setup,
       modeSection, modeInput, templateBox, templateSelect, labels,
       integrations, advancedTools, telemetry, operations, operationsGrid,
       operationsCards, maintenance, maintenanceGrid, maintenanceCards,
@@ -470,6 +490,70 @@ test('createNavigation builds six pages with the expected sections', () => {
   const summary = env.document.getElementById('portal-status-summary');
   assert.ok(summary, 'status summary aside missing');
   assert.equal(summary.hidden, true, 'status summary must be hidden on the Overview page');
+});
+
+test('Overview hero is a status checklist card with Quick Settings open by default', () => {
+  // Source structure in index.html: the hero keeps its status ids, the
+  // service-checks checklist sits directly under the status block (ahead
+  // of the addon hub), and Quick Settings is a collapsible tool-group
+  // wrapper that starts open.
+  for (const id of ['startup-title', 'startup-message', 'startup-status-pill', 'startup-status-label',
+    'startup-checks', 'startup-checks-badge', 'quick-settings-group']) {
+    assert.ok(html.includes(`id="${id}"`), `Missing expected Overview id="${id}" in index.html`);
+  }
+  const order = (first, second) => {
+    assert.ok(html.indexOf(first) !== -1 && html.indexOf(second) !== -1,
+      `Missing ${first} or ${second} in index.html`);
+    assert.ok(html.indexOf(first) < html.indexOf(second), `Expected ${first} before ${second} in index.html`);
+  };
+  order('id="startup-readiness"', 'class="startup-checklist"');
+  order('class="startup-checklist"', 'id="stack-next-actions"');
+  order('class="startup-checklist"', 'id="manifest"');
+  order('id="manifest"', 'id="quick-settings-group"');
+  order('id="quick-settings-group"', 'id="quick-settings"');
+  order('id="quick-settings"', 'id="playback-test-card"');
+  // The wrapper starts open: dropping `open` must fail this test.
+  assert.ok(html.includes('<details class="tool-group" id="quick-settings-group" open>'),
+    'Quick Settings wrapper must be a tool-group <details> that starts open');
+  // The addon hub stays prominent and outside the collapsible: the
+  // manifest cards and both playback paths come before the wrapper.
+  for (const id of ['hub-card-aiostreams', 'hub-card-aiometadata', 'hub-card-mediaserver',
+    'copy-manifest', 'hub-open-web-player', 'aiostreams-player-action']) {
+    assert.ok(html.includes(`id="${id}"`), `Missing expected addon-hub id="${id}" in index.html`);
+    assert.ok(html.indexOf(`id="${id}"`) < html.indexOf('id="quick-settings-group"'),
+      `#${id} must sit ahead of the collapsible Quick Settings`);
+  }
+
+  const env = navigationEnv();
+  const nav = createNavigation(env.document, env.window);
+  const pages = pagesByName(env);
+
+  // The Overview page owns the wrapper (not the bare section), and the
+  // section lives inside it, open by default.
+  const moved = pages.overview.children.filter(c => c.id).map(c => c.id);
+  assert.deepEqual(moved, ['startup-readiness', 'ready-actions', 'manifest', 'quick-settings-group', 'playback-test-card'],
+    'Overview page membership mismatch');
+  assert.equal(env.nodes.quickSettingsGroup.open, true, 'Quick Settings must start open');
+  assert.equal(env.nodes.quickSettings.parentElement, env.nodes.quickSettingsGroup,
+    '#quick-settings must live inside its tool-group wrapper');
+  assert.equal(env.nodes.quickSettingsGroup.parentElement, pages.overview,
+    'the Quick Settings wrapper must live on the Overview page');
+  // The checklist stays in the hero, directly under the status block: after
+  // navigation the hero keeps only title, message and checklist.
+  assert.deepEqual(env.nodes.readiness.children.map(c => c.id || c.className),
+    ['startup-title', 'startup-message', 'startup-checklist'],
+    'hero must keep title, message and checklist');
+  assert.equal(env.nodes.checklist.parentElement, env.nodes.readiness,
+    'the service-checks checklist must stay inside the hero');
+
+  // Navigation re-opens a collapsed Quick Settings (showTarget opens
+  // ancestor <details>), so shortcuts into it never land on a closed panel.
+  env.nodes.quickSettingsGroup.open = false;
+  assert.equal(nav.showTarget('#quick-settings'), true);
+  assert.equal(env.nodes.quickSettingsGroup.open, true, 'showTarget must reopen a collapsed Quick Settings');
+  env.nodes.quickSettingsGroup.open = false;
+  assert.equal(nav.showTarget('#quick-control-torrentio'), true);
+  assert.equal(env.nodes.quickSettingsGroup.open, true, 'navigating to a quick-setting control must reopen the panel');
 });
 
 test('grouped pages get subnav panels with the right labels', () => {

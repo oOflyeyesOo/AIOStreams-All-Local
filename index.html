@@ -37,6 +37,7 @@
     </div>
     <p id="startup-message">Checking services and setup progress.</p>
   </div>
+  <details class="startup-checklist"><summary><span>Service checks</span><span id="startup-checks-badge" class="checks-summary-badge" data-state="waiting">Checking…</span></summary><pre id="startup-checks">Checking services…</pre></details>
   <div class="stack-actions" id="stack-next-actions">
     <a class="text-button" id="open-stack-manifest" href="#manifest">Addon hub</a>
     <a class="text-button" id="open-stack-settings" href="#setup">Stack settings</a>
@@ -192,6 +193,7 @@
       </div>
     </div>
   </section>
+  <details class="tool-group" id="quick-settings-group" open><summary>Quick settings</summary>
   <section id="quick-settings" class="quick-settings-panel panel" aria-labelledby="quick-settings-title">
     <header class="quick-settings-header">
       <div>
@@ -265,7 +267,7 @@
       </div>
     </footer>
   </section>
-  <details class="startup-checklist"><summary><span>Service checks</span><span id="startup-checks-badge" class="checks-summary-badge" data-state="waiting">Checking…</span></summary><pre id="startup-checks">Checking services…</pre></details>
+  </details>
 <section class="progress-panel panel" id="progress-panel" hidden><div><h3 id="progress-title">Setup progress</h3><p id="progress-description">Setup output will appear here when you connect your stack.</p><div class="progress-actions u-progress-actions" id="progress-actions"><button type="button" id="btn-toggle-setup-logs" class="mini-action-btn" hidden>View setup output ▾</button><button type="button" id="btn-inspect-container-logs" class="mini-action-btn">Inspect container logs ↓</button></div></div><details id="setup-details" class="setup-details-accordion" hidden><summary>Setup details</summary><pre id="setup-logs"></pre></details></section>
 <div id="playback-test-card" class="playback-test-card u-hidden">
   <div class="op-card-header playback-test-header">

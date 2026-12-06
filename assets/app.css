@@ -3687,6 +3687,7 @@ main { max-width: 1600px; }
 #startup-readiness .stack-status p { margin: 4px 0 0; font-size: 13.5px; }
 #startup-readiness #ready-actions,
 #startup-readiness #manifest,
+#startup-readiness > #quick-settings-group,
 #startup-readiness > .startup-checklist,
 #startup-readiness > #progress-panel,
 #startup-readiness > #playback-test-card { grid-column: 1 / -1; min-width: 0; }
