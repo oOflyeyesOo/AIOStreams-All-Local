@@ -1486,7 +1486,7 @@
   <p class="service-frame-help">If this page stays blank or refuses to load, choose Pop Out or Direct Port.</p>
   <div id="service-frame-player-helper" class="service-frame-player-banner" style="display:none;">
     <span class="player-helper-title">🎬 AIOStreams Web Player Login:</span>
-    <span class="player-helper-cred">Player ID: <strong id="player-helper-user">Finish setup first</strong> <button type="button" class="player-copy-btn" onclick="copyPlayerCred('user')">Copy</button></span>
+    <span class="player-helper-cred">Player ID: <strong id="player-helper-user">Finish setup first</strong> <button type="button" id="copy-player-helper-user" class="player-copy-btn">Copy</button></span>
     <span class="player-helper-cred">Use your applied profile password. The portal username “admin” is not a player ID.</span>
   </div>
   <div class="service-frame-body">
@@ -1522,7 +1522,7 @@
       <span style="font-weight:600;font-size:0.85rem;">⚡ Live Title Search Sandbox</span>
       <span style="font-size:0.75rem;color:var(--text-muted);">Real-time Pebble LSM queries</span>
     </div>
-    <form id="lumiere-sandbox-form" onsubmit="handleLumiereSandboxSearch(event)" style="display:flex;gap:0.5rem;margin-top:0.4rem;">
+    <form id="lumiere-sandbox-form" style="display:flex;gap:0.5rem;margin-top:0.4rem;">
       <input type="text" id="lumiere-test-input" placeholder="Test title search (e.g. Inception, Breaking Bad)…" class="field-input" style="flex:1;padding:0.4rem 0.6rem;font-size:0.82rem;" />
       <button type="submit" id="btn-lumiere-test-search" class="btn btn-secondary" style="padding:0.4rem 0.8rem;font-size:0.82rem;white-space:nowrap;">Search ⚡</button>
     </form>

@@ -3,6 +3,9 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const source=fs.readFileSync('assets/app.js','utf8');
+// Shared UI helpers (setPill / setBusy / withBusy / setTestStep*) that
+// extracted functions such as runPlaybackTest and runOperations depend on.
+const sharedHelpers=source.slice(source.indexOf('function setPill('),source.indexOf('let usenetPasswordSaved'));
 
 test('preset rejection displays the safe service reason without retrying the write',async()=>{
   let calls=0;
@@ -46,6 +49,7 @@ function form(saved){
   const load=source.match(/async function loadSettings\(options\) \{[\s\S]*?\n\}/)[0];
   const submit=source.slice(source.indexOf("document.getElementById('setup-form').addEventListener('submit'"),source.indexOf("document.getElementById('refresh-services').addEventListener"));
   vm.runInContext(source.match(/function escapeHtml\(str\) \{[\s\S]*?\n\}/)[0],context);
+  vm.runInContext(sharedHelpers,context);
   const state=source.slice(source.indexOf('let settingsEditRevision ='),source.indexOf('async function loadSettings('));
   const dirty=source.match(/function setFormDirty\(dirty\) \{[\s\S]*?\n\}/)[0];
   vm.runInContext(validation+'\n'+state+'\n'+dirty+'\n'+load+'\n'+submit,context);
@@ -239,7 +243,7 @@ test('unsupported saved keys like OPENSUBTITLES_API_KEY keep -test hidden while 
   });
   const validation=source.slice(source.indexOf('const SUPPORTED_VALIDATION_PROVIDERS ='),source.indexOf('function renderFields('));
   const renderFn=source.slice(source.indexOf('function renderFields('),source.indexOf("renderFields('provider-fields'"));
-  vm.runInContext(validation+'\n'+renderFn,renderCtx);
+  vm.runInContext(sharedHelpers+'\n'+validation+'\n'+renderFn,renderCtx);
   renderCtx.renderFields('test-fields',[['REALDEBRID_API_KEY','Real-Debrid','R'],['OPENSUBTITLES_API_KEY','OpenSubtitles subtitles','OS']]);
   assert.equal(createdIds.includes('REALDEBRID_API_KEY-test'),true);
   assert.equal(createdIds.includes('OPENSUBTITLES_API_KEY-test'),false);

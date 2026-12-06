@@ -5,6 +5,9 @@ const vm = require('node:vm');
 
 const html = fs.readFileSync('index.html', 'utf8');
 const source = fs.readFileSync('assets/app.js', 'utf8');
+// Shared UI helpers (setPill / setBusy / withBusy / setTestStep*) that
+// extracted functions such as runOperations depend on.
+const sharedHelpers = source.slice(source.indexOf('function setPill('), source.indexOf('let usenetPasswordSaved'));
 
 function makeElement(tagName = 'div', id = '') {
   const el = {
@@ -144,7 +147,7 @@ function createDiagnosticsEnv(options = {}) {
     clearInterval: () => {},
   });
 
-  vm.runInContext(escapeFn + '\n' + telemetrySlice + '\n' + reachabilitySlice + '\n' + opsFn, context);
+  vm.runInContext(escapeFn + '\n' + sharedHelpers + '\n' + telemetrySlice + '\n' + reachabilitySlice + '\n' + opsFn, context);
   return { context, nodes, document, notices, copied, getOrCreate };
 }
 
