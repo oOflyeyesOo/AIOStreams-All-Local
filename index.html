@@ -22,8 +22,8 @@
     <a href="#maintenance" class="topbar-nav-link">Tools</a>
   </nav>
   <div class="topbar-actions">
-    <a id="topbar-open-player" class="btn-primary topbar-action-btn" href="#" target="_blank" rel="noopener noreferrer" style="display:none;">Open Player ↗</a>
-    <button type="button" id="topbar-copy-manifest" class="btn-secondary topbar-action-btn" style="display:none;" title="Copy primary manifest URL">Copy Manifest ⧉</button>
+    <a id="topbar-open-player" class="btn-primary topbar-action-btn u-hidden" href="#" target="_blank" rel="noopener noreferrer">Open Player ↗</a>
+    <button type="button" id="topbar-copy-manifest" class="btn-secondary topbar-action-btn u-hidden" title="Copy primary manifest URL">Copy Manifest ⧉</button>
     <span class="host-badge" id="topbar-health-badge"><span class="status-dot" id="topbar-status-dot"></span> <span id="topbar-health-text">LOCAL</span></span>
     <span class="host-badge latency-badge" id="topbar-latency-badge" title="Live fleet ping latency"><span class="latency-dot"></span> <span id="topbar-latency-text">-- ms</span></span>
     <button type="button" id="btn-shortcuts-help" class="icon-button topbar-shortcut-btn" title="Keyboard Shortcuts (?)">⌨</button>
@@ -188,7 +188,7 @@
         <a id="download-aiometa-json" class="light-button hub-tool-btn" href="/templates/aiometadata-configs/tamtaro-aiometadata-with-anime.json" download="tamtaro-aiometadata-with-anime.json"><span>Download AIOMetadata anime config JSON</span> <span>↓</span></a>
         <a class="light-button hub-tool-btn" href="/api/backup" download><span>Download backup archive</span> <span>⤓</span></a>
         <button type="button" id="quick-export-config" class="light-button hub-tool-btn" title="Export stack configuration JSON"><span>Export Config JSON</span> <span>⤓</span></button>
-        <label class="light-button hub-tool-btn" for="quick-import-config" style="cursor:pointer;" title="Import stack configuration JSON"><span>Import Config JSON</span> <span>⤒</span><input id="quick-import-config" type="file" accept="application/json" hidden></label>
+        <label class="light-button hub-tool-btn" for="quick-import-config" title="Import stack configuration JSON"><span>Import Config JSON</span> <span>⤒</span><input id="quick-import-config" type="file" accept="application/json" hidden></label>
       </div>
     </div>
   </section>
@@ -266,8 +266,8 @@
     </footer>
   </section>
   <details class="startup-checklist"><summary><span>Service checks</span><span id="startup-checks-badge" class="checks-summary-badge" data-state="waiting">Checking…</span></summary><pre id="startup-checks">Checking services…</pre></details>
-<section class="progress-panel panel" id="progress-panel" hidden><div><h3 id="progress-title">Setup progress</h3><p id="progress-description">Setup output will appear here when you connect your stack.</p><div class="progress-actions" id="progress-actions" style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;"><button type="button" id="btn-toggle-setup-logs" class="mini-action-btn" hidden>View setup output ▾</button><button type="button" id="btn-inspect-container-logs" class="mini-action-btn">Inspect container logs ↓</button></div></div><details id="setup-details" class="setup-details-accordion" hidden><summary>Setup details</summary><pre id="setup-logs"></pre></details></section>
-<div id="playback-test-card" class="playback-test-card" style="display:none;">
+<section class="progress-panel panel" id="progress-panel" hidden><div><h3 id="progress-title">Setup progress</h3><p id="progress-description">Setup output will appear here when you connect your stack.</p><div class="progress-actions u-progress-actions" id="progress-actions"><button type="button" id="btn-toggle-setup-logs" class="mini-action-btn" hidden>View setup output ▾</button><button type="button" id="btn-inspect-container-logs" class="mini-action-btn">Inspect container logs ↓</button></div></div><details id="setup-details" class="setup-details-accordion" hidden><summary>Setup details</summary><pre id="setup-logs"></pre></details></section>
+<div id="playback-test-card" class="playback-test-card u-hidden">
   <div class="op-card-header playback-test-header">
     <div>
       <h4>Live Playback Verification</h4>
@@ -298,7 +298,7 @@
     </div>
   </div>
   <p id="playback-preview-empty" class="playback-preview-empty" hidden>Stream checks passed. No inline browser preview URL was returned for this item; test in your player or inspect the steps above.</p>
-  <div id="playback-video-container" style="display:none;">
+  <div class="u-hidden" id="playback-video-container">
     <div class="playback-video-header">
       <span class="playback-video-title">▶ Stream preview</span>
       <div class="playback-video-actions">
@@ -308,7 +308,7 @@
     </div>
     <video id="playback-video-preview" controls preload="none"></video>
   </div>
-  <div id="playback-troubleshoot" style="display:none;"></div>
+  <div class="u-hidden" id="playback-troubleshoot"></div>
 </div>
 </section>
 
@@ -319,6 +319,7 @@
 <nav class="setup-section-nav" aria-label="Setup sections"><a href="#step-admin-network"><strong>Access &amp; addresses</strong><span>Local network or remote access</span></a><a href="#step-streaming-providers"><strong>Streaming accounts</strong><span>Debrid, Usenet &amp; indexers</span></a><a href="#step-addon-catalogs"><strong>Catalogs &amp; extras</strong><span>Metadata and integrations</span></a><p>All changes apply together when you connect your stack.</p></nav>
 <form id="setup-form">
 <!-- STEP 1: Admin & Network Access -->
+<details class="tool-group" open><summary>Step 1 · Access &amp; addresses</summary>
 <div class="setup-step-card" id="step-admin-network">
   <div class="setup-step-header">
     <div class="setup-step-badge"><span class="step-num">1</span></div>
@@ -339,9 +340,9 @@
       <label class="field-label">Access Scope <span>NETWORK ACCESS</span></label>
       <div class="mode-selector-pills" role="radiogroup" aria-label="Access Scope">
         <button type="button" class="mode-pill active" id="scope-local" data-scope="local" role="radio" aria-checked="true"><span class="mode-pill-icon">🏠</span><span class="mode-pill-title">Local Access</span><span class="mode-pill-desc">LAN / Home Network (No Domain Needed)</span></button>
-        <button type="button" class="mode-pill" id="scope-remote" data-scope="remote" role="radio" aria-checked="false"><span class="mode-pill-icon">🌐</span><span class="mode-pill-title">Remote Access<span id="cf-host-badge" class="cf-detected-badge" style="display:none;">☁️ Connector Found</span></span><span class="mode-pill-desc">Cloudflare Tunnel / Reverse Proxy</span></button>
+        <button type="button" class="mode-pill" id="scope-remote" data-scope="remote" role="radio" aria-checked="false"><span class="mode-pill-icon">🌐</span><span class="mode-pill-title">Remote Access<span id="cf-host-badge" class="cf-detected-badge u-hidden">☁️ Connector Found</span></span><span class="mode-pill-desc">Cloudflare Tunnel / Reverse Proxy</span></button>
       </div>
-      <div id="cf-detected-hint" style="display:none;margin-top:8px;font-size:12px;color:var(--accent-cyan);line-height:1.4;"></div>
+      <div class="cf-detected-hint" id="cf-detected-hint"></div>
     </div>
   </div>
 
@@ -361,7 +362,7 @@
     </div>
   </div>
 
-  <div class="optional-setup" style="margin-top:14px;">
+  <div class="optional-setup u-mt-14">
     <label class="field-label" for="compose-profiles">Service Profile <span>COMPOSE_PROFILES</span></label>
     <select id="compose-profiles" name="COMPOSE_PROFILES" aria-label="Docker Compose service profiles">
       <option value="core" selected>Core Stack (Recommended — Streams, Indexers, Metadata)</option>
@@ -403,6 +404,7 @@
 
       <!-- Cloudflare Zero-Trust & Host Connector Hub (Active when format === 'cloudflare') -->
       <div id="cloudflare-automation-panel" class="cf-dns-hub">
+      <details class="tool-group" open><summary>Cloudflare Tunnel &amp; DNS</summary>
         <div class="cf-hub-banner-title">
           <div class="cf-connector-header">
             <span class="cf-connector-title">Cloudflare connection</span>
@@ -413,15 +415,15 @@
           </p>
         </div>
 
-        <div id="cf-connectors-banner" class="cf-connector-banner" style="display:none;">
+        <div id="cf-connectors-banner" class="cf-connector-banner u-hidden">
           <div id="cf-connectors-body"></div>
         </div>
 
         <!-- Zero-Token 1-Click CNAME Card -->
-        <div id="cf-cname-guide-card" class="cf-cname-copy-box" style="display:none;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:8px;">
-            <strong style="color:#38bdf8;font-size:12px;">Manual DNS record</strong>
-            <a href="https://dash.cloudflare.com" target="_blank" rel="noopener noreferrer" class="mini-action-btn" style="text-decoration:none;font-size:11px;">Open Cloudflare DNS ↗</a>
+        <div id="cf-cname-guide-card" class="cf-cname-copy-box u-hidden">
+          <div class="u-row-between-mb-6">
+            <strong class="u-cyan-12">Manual DNS record</strong>
+            <a href="https://dash.cloudflare.com" target="_blank" rel="noopener noreferrer" class="mini-action-btn u-link-11">Open Cloudflare DNS ↗</a>
           </div>
           <p style="font-size:11.5px;color:var(--text-muted);margin:0 0 8px 0;">Without an API token, add this record in Cloudflare under <strong>DNS &rarr; Records &rarr; Add record</strong>:</p>
           <div class="cf-cname-row">
@@ -429,11 +431,11 @@
             <span>Name: <code id="cf-cname-subdomain">watch</code></span>
             <span>Target: <code id="cf-cname-target">&lt;tunnel_id&gt;.cfargotunnel.com</code></span>
             <span>Proxy: <code style="color:#fbbf24;">Proxied (Orange Cloud)</code></span>
-            <button type="button" id="btn-copy-cf-cname" class="mini-action-btn" style="margin-left:auto;">Copy target</button>
+            <button type="button" id="btn-copy-cf-cname" class="mini-action-btn u-ml-auto">Copy target</button>
           </div>
         </div>
 
-        <div class="field-grid" style="margin-top:12px;">
+        <div class="field-grid u-mt-12">
           <label>
             <span class="field-label"><span class="field-title">Cloudflare Tunnel Token <span>DIRECT INPUT</span></span><small id="cf-tunnel-token-saved" class="saved-indicator" hidden></small></span>
             <input id="cf-tunnel-token" type="password" autocomplete="new-password" placeholder="eyJhIjoi... (paste token from Cloudflare Zero Trust)">
@@ -444,12 +446,12 @@
             <input id="cf-zone-id" type="text" autocomplete="off" placeholder="Found on domain Overview page in Cloudflare">
             <span class="field-help-inline">Only needed for automated DNS record creation via API.</span>
           </label>
-          <label style="grid-column:1 / -1;">
+          <label class="u-grid-full">
             <span class="field-label"><span class="field-title">Cloudflare API Token (Optional) <span>AUTO-DNS ONLY</span></span><small id="cf-api-token-saved" class="saved-indicator" hidden></small></span>
             <input id="cf-api-token" type="password" autocomplete="new-password" placeholder="Cloudflare API Token with Zone.DNS:Edit permissions">
             <span class="field-help-inline">Leave blank if creating the CNAME record manually using the 1-click target above.</span>
           </label>
-          <label style="grid-column:1 / -1;">
+          <label class="u-grid-full">
             <span class="field-label">Cloudflare Origin Target <span>INGRESS SERVICE URL</span></span>
             <div class="cf-origin-controls">
               <select id="cf-origin-preset" aria-label="Preset Cloudflare origin target">
@@ -463,32 +465,33 @@
             </div>
             <datalist id="cf-origin-candidates"></datalist>
             <span class="field-help-inline">Use Auto unless your tunnel connector runs outside this stack. The suggested address depends on where the connector runs.</span>
-            <div id="cf-origin-warning" class="cf-origin-warning" style="display:none;" role="status" aria-live="polite"></div>
+            <div id="cf-origin-warning" class="cf-origin-warning u-hidden" role="status" aria-live="polite"></div>
           </label>
         </div>
 
-        <div id="cf-token-meta-preview" style="display:none;margin-top:8px;">
+        <div class="u-hidden-mt-8" id="cf-token-meta-preview">
           <span class="cf-dns-meta-badge" id="cf-token-meta-text"></span>
         </div>
 
-        <div class="integrated-proxy-actions" style="margin-top:14px;margin-bottom:0;flex-wrap:wrap;">
+        <div class="integrated-proxy-actions proxy-actions-header">
           <button type="button" id="btn-save-cf-token" class="light-button" aria-label="Save Cloudflare tunnel token">Save token</button>
           <button type="button" id="btn-start-cf-tunnel" class="light-button" aria-label="Start local Cloudflare tunnel">Start</button>
           <button type="button" id="btn-stop-cf-tunnel" class="light-button" aria-label="Stop local Cloudflare tunnel">Stop</button>
           <button type="button" id="btn-restart-cf-tunnel" class="light-button" aria-label="Restart local Cloudflare tunnel">Restart</button>
-          <button type="button" id="btn-push-cf-dns" class="light-button" style="border-color:rgba(56,189,248,0.4);color:#38bdf8;" aria-label="Push DNS and ingress rules to Cloudflare">Update DNS</button>
+          <button type="button" id="btn-push-cf-dns" class="light-button u-cyan-outline-text" aria-label="Push DNS and ingress rules to Cloudflare">Update DNS</button>
           <button type="button" id="btn-test-cf-reachability" class="light-button" aria-label="Test Cloudflare origin, streaming, and public URL reachability">Test connection</button>
         </div>
 
-        <div id="cf-dns-result" style="display:none;margin-top:10px;padding:8px 12px;border-radius:var(--radius-xs);font-size:12px;background:rgba(255,255,255,0.03);border:1px solid var(--line);" role="status" aria-live="polite"></div>
-        <div id="cf-reachability-results" class="reachability-results-panel reachability-results" style="display:none;" aria-live="polite"></div>
+        <div class="cf-dns-result-box" id="cf-dns-result" role="status" aria-live="polite"></div>
+        <div id="cf-reachability-results" class="reachability-results-panel reachability-results u-hidden" aria-live="polite"></div>
+      </details>
       </div>
 
       <!-- External Reverse Proxy Snippet Panel -->
       <div class="proxy-snippet-container" id="proxy-snippet-container">
         <div class="proxy-snippet-toolbar">
           <span class="proxy-snippet-title">Configuration Snippet</span>
-          <div class="integrated-proxy-actions" style="margin-bottom:0;">
+          <div class="integrated-proxy-actions u-mb-0">
             <button id="generate-proxy" class="light-button" type="button">Generate snippet ↗</button>
             <button id="copy-proxy-config" class="light-button" type="button">Copy Config 📋</button>
           </div>
@@ -503,8 +506,10 @@
     <p class="field-help remote-access-note">A tunnel does not require router port forwarding. Keep service dashboards private; public access depends on the routes you configure.</p>
   </div>
 </div>
+</details>
 
 <!-- STEP 2: Streaming accounts -->
+<details class="tool-group" open><summary>Step 2 · Streaming accounts</summary>
 <div class="setup-step-card" id="step-streaming-providers">
   <div class="setup-step-header">
     <div class="setup-step-badge"><span class="step-num">2</span></div>
@@ -526,15 +531,15 @@
   <p class="quick-setting-location"><a href="#quick-setting-streaming">Choose streaming mode in Overview quick settings ↗</a></p>
 
   <div id="debrid-provider-container">
-    <div class="section-divider"><span>Primary Debrid Account <strong style="color:var(--accent-gold);font-size:12px;margin-left:6px;font-weight:700;">(1 KEY NEEDED TO START)</strong></span><span class="optional">HIGH-SPEED CLOUD CACHE</span></div>
+    <div class="section-divider"><span>Primary Debrid Account <strong>(1 KEY NEEDED TO START)</strong></span><span class="optional u-gold-strong">HIGH-SPEED CLOUD CACHE</span></div>
     <div id="provider-fields" class="field-grid"></div>
   </div>
 
-  <div id="usenet-primary-container" style="display:none">
-    <div class="section-divider"><span>Primary Usenet Account <strong style="color:var(--accent-gold);font-size:12px;margin-left:6px;font-weight:700;">(1 SERVER NEEDED TO START)</strong></span></div>
+  <div class="u-hidden" id="usenet-primary-container">
+    <div class="section-divider"><span>Primary Usenet Account <strong class="u-gold-strong">(1 SERVER NEEDED TO START)</strong></span></div>
     <div class="usenet-primary-card">
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
-        <label class="optional-service" style="margin:0;"><input id="enable-usenet" type="checkbox" checked> Enable Usenet on-demand streaming</label>
+      <div class="u-row-between-mb-12">
+        <label class="optional-service u-m-0"><input id="enable-usenet" type="checkbox" checked> Enable Usenet on-demand streaming</label>
         <button type="button" id="test-saved-usenet-btn" class="mini-action-btn">Test saved primary server</button>
       </div>
       <h3>Primary Usenet server</h3>
@@ -563,16 +568,16 @@
           <button type="button" class="text-button" data-remove-source>Remove server</button>
         </fieldset>
       </template>
-      <div style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-          <h3 style="margin:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      <div class="u-divider-top">
+        <div class="u-row-between-mb-8">
+          <h3 class="u-flex-title-row">
             <span>NZB indexers</span>
             <span class="op-badge">SEARCH SOURCES</span>
           </h3>
-          <button type="button" id="test-saved-nzb-btn" class="mini-action-btn" style="display:none;" hidden>Test saved primary indexer</button>
+          <button type="button" id="test-saved-nzb-btn" class="mini-action-btn u-hidden" hidden>Test saved primary indexer</button>
         </div>
         <p class="field-help" style="margin-top:2px;margin-bottom:10px">Add one or more NZB indexers. Each searches through AIOStreams; your Usenet servers handle playback.</p>
-        <div style="display:none;" hidden>
+        <div class="u-hidden" hidden>
           <input id="nzb-indexer-url" type="hidden">
           <div id="usenet-indexer-key-fields"></div>
         </div>
@@ -580,11 +585,11 @@
         <button type="button" id="add-nzb-indexer" class="text-button">+ Add NZB indexer</button>
         <template id="nzb-indexer-row">
           <fieldset class="usenet-source-row nzb-indexer-card">
-            <legend data-indexer-legend style="display:none;">NZB Indexer</legend>
+            <legend class="u-hidden" data-indexer-legend>NZB Indexer</legend>
             <div class="indexer-card-header">
-              <div style="display:flex;align-items:center;gap:8px;">
+              <div class="u-flex-row-8">
                 <span class="indexer-name-badge" data-indexer-name>NZB Indexer</span>
-                <span class="indexer-status-badge op-badge" data-indexer-status style="display:none;"></span>
+                <span class="indexer-status-badge op-badge u-hidden" data-indexer-status></span>
               </div>
               <div class="row-actions">
                 <button type="button" class="mini-action-btn" data-test-indexer>Test indexer</button>
@@ -595,7 +600,7 @@
               <label>Newznab base address <input data-source-field="url" type="url" placeholder="https://drunkenslug.com or https://api.althub.co.za" required></label>
               <label>API key <input data-source-field="apiKey" type="password" autocomplete="new-password" placeholder="API key or Saved · enter to replace" required></label>
             </div>
-            <div class="indexer-status-detail" data-indexer-feedback style="display:none;"></div>
+            <div class="indexer-status-detail u-hidden" data-indexer-feedback></div>
           </fieldset>
         </template>
       </div>
@@ -603,7 +608,7 @@
     </div>
   </div>
 
-  <div class="optional-setup" id="easynews-setup" style="margin-top:14px;">
+  <div class="optional-setup u-mt-14" id="easynews-setup">
     <h3>EasyNews Direct Streaming · optional</h3>
     <p>Optional EasyNews credentials for direct Usenet web search &amp; streaming in AIOStreams.</p>
     <div class="field-grid">
@@ -612,8 +617,10 @@
     </div>
   </div>
 </div>
+</details>
 
 <!-- STEP 3: Addon Enhancements & Catalogs -->
+<details class="tool-group" open><summary>Step 3 · Catalogs &amp; extras</summary>
 <div class="setup-step-card" id="step-addon-catalogs">
   <div class="setup-step-header">
     <div class="setup-step-badge"><span class="step-num">3</span></div>
@@ -640,10 +647,10 @@
     </select>
     <p class="field-help" id="template-description">Includes 20+ Anime catalogs (Jikan MAL airing schedule, upcoming, seasons, studios, top rankings) mapped to TVDB/IMDb with Posters+ rating badges.</p>
     <div class="template-profile-pill">
-      <span style="color:var(--text-muted);display:flex;align-items:center;gap:6px;"><span>Profile identity:</span> <strong id="aiom-profile-badge" style="color:var(--accent-cyan);">UUID <span id="aiom-active-uuid">loading…</span></strong></span>
-      <div style="display:flex;gap:6px;align-items:center;">
-        <button type="button" id="btn-sync-aiometadata" class="mini-action-btn" style="color:var(--accent-cyan);" title="Push selected template configuration into AIOMetadata">Apply Preset ⚡</button>
-        <a id="quick-configure-aiometa" class="mini-action-btn" href="#" target="_blank" rel="noopener noreferrer" style="color:var(--accent-gold);">Open Profile ↗</a>
+      <span><span>Profile identity:</span> <strong class="u-text-cyan u-muted-flex-6" id="aiom-profile-badge">UUID <span id="aiom-active-uuid">loading…</span></strong></span>
+      <div class="u-flex-gap-6">
+        <button type="button" id="btn-sync-aiometadata" class="mini-action-btn u-text-cyan" title="Push selected template configuration into AIOMetadata">Apply Preset ⚡</button>
+        <a id="quick-configure-aiometa" class="mini-action-btn u-text-gold" href="#" target="_blank" rel="noopener noreferrer">Open Profile ↗</a>
       </div>
     </div>
   </div>
@@ -700,26 +707,26 @@
     <div class="optional-setup"><h3>Public &amp; Community Databases — optional</h3>
       <label class="optional-service"><input id="enable-torrentio" type="checkbox" checked> Enable Torrentio (Public Index Database)</label>
       <div class="credential-sharing-notice notice-callout notice-callout-warning">
-        <strong style="color:var(--accent-gold);">Credential Sharing Notice:</strong> Torrentio operates as an external hosted index. When enabled in Debrid mode, your provider API key is passed to Torrentio so it can resolve and unrestrict cached cloud streams. If you prefer your debrid keys never leave your server, uncheck Torrentio to route search queries exclusively through your local scrapers (MediaFusion, Jackett, Prowlarr, TorBox/Real-Debrid direct).
+        <strong class="u-text-gold">Credential Sharing Notice:</strong> Torrentio operates as an external hosted index. When enabled in Debrid mode, your provider API key is passed to Torrentio so it can resolve and unrestrict cached cloud streams. If you prefer your debrid keys never leave your server, uncheck Torrentio to route search queries exclusively through your local scrapers (MediaFusion, Jackett, Prowlarr, TorBox/Real-Debrid direct).
       </div>
       <div id="overlap-warning-banner" class="overlap-warning-banner notice-callout notice-callout-info">
-        <strong style="color:var(--accent-cyan);">💡 Scraper Overlap &amp; Deduplication:</strong> Both Torrentio and local indexers (Prowlarr) query public torrent indexers (1337x, EZTV, YTS). AIOStreams automatically deduplicates identical info-hashes so you will not see duplicated stream rows in Stremio. However, enabling both issues concurrent queries across the web.
+        <strong class="u-text-cyan">💡 Scraper Overlap &amp; Deduplication:</strong> Both Torrentio and local indexers (Prowlarr) query public torrent indexers (1337x, EZTV, YTS). AIOStreams automatically deduplicates identical info-hashes so you will not see duplicated stream rows in Stremio. However, enabling both issues concurrent queries across the web.
       </div>
       <p>Calls out to the public Torrentio index database (<code>https://torrentio.strem.fun</code>) over the internet to access millions of pre-indexed torrent releases in ~30ms without requiring a multi-year local crawler. <strong>Privacy protection:</strong> All video streams are proxied through this server's IP address so your client IP is shielded and multiple devices won't trigger debrid provider bans.</p>
-      <div class="field-grid" style="margin-top:10px;">
+      <div class="field-grid u-mt-10">
         <label><span class="field-label">Custom Torrentio endpoint (optional)</span><input id="torrentio-url" placeholder="https://torrentio.strem.fun (default)" autocomplete="off"></label>
       </div>
 
-      <div style="margin-top:16px;">
+      <div class="u-mt-16">
         <label class="optional-service"><input id="enable-dmm" type="checkbox" checked> Use Zilean search (DMM releases)</label>
         <p>Search releases stored in your local Zilean database. Background updates collect new releases from community Debrid Media Manager lists.</p>
-        <div style="margin-top:10px;padding-left:24px;">
+        <div class="u-mt-10-pl-24">
           <label class="optional-service"><input id="zilean-pause-scraping" type="checkbox"> Pause Zilean background updates; keep searches available</label>
           <p>After you apply settings, stops automatic imports while searches use releases already collected. Keep DMM enabled above to use these results. New releases will not be collected until updates resume; a fresh database needs an initial import.</p>
         </div>
       </div>
 
-      <div style="margin-top:16px;">
+      <div class="u-mt-16">
         <label class="optional-service"><input id="enable-remuxdb" type="checkbox" checked> Enable RemuxDB (MediaInfo &amp; Codec Probes)</label>
         <p>Calls out to the public RemuxDB database over the internet to source accurate container probe data (TrueHD 7.1 Atmos, DTS-HD MA, and Dolby Vision / HDR10+ profiles), enabling high-precision ranking and filtering for 4K Remux releases.</p>
       </div>
@@ -748,7 +755,7 @@
       <div class="tuning-zilean-check-bar">
         <button type="button" id="btn-test-zilean-search" class="mini-action-btn">Test Zilean Search ⚡</button>
         <button type="button" id="btn-zilean-logs" class="mini-action-btn">View Zilean Logs</button>
-        <a id="zilean-diagnostics-link" href="#zilean-cache-card" class="mini-action-btn" style="text-decoration:none;">Zilean Health &amp; Diagnostics ↗</a>
+        <a id="zilean-diagnostics-link" href="#zilean-cache-card" class="mini-action-btn">Zilean Health &amp; Diagnostics ↗</a>
         <span id="zilean-test-status" class="tuning-inline-status" role="status" aria-live="polite"></span>
       </div>
       <div class="tuning-service-controls">
@@ -772,16 +779,17 @@
       </div>
     </div>
 
-    <div class="optional-setup"><h3>Watch tracking &amp; scrobbling (Trakt · Simkl · AniList · MAL) · optional</h3><p>AIOMetadata automatically syncs your watch history, progress, and personal lists in real time across Trakt, Simkl, AniList, and MyAnimeList. 1-click OAuth sign-in is built-in; you can also specify your own custom developer app keys below if preferred.</p><div style="margin:12px 0 16px"><a id="setup-connect-tracking" class="light-button disabled" href="#" target="_blank" rel="noopener noreferrer"><span>Sign in &amp; link tracking accounts in AIOMetadata</span><span>↗</span></a></div><div id="tracking-fields" class="field-grid"></div><div style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px"><label class="field-label" for="discord-webhook-url">Simulcast airing alert webhook (Discord / Apprise) <span>OPTIONAL</span></label><div style="display:flex;gap:8px;margin-top:6px"><input id="discord-webhook-url" name="DISCORD_WEBHOOK_URL" type="url" placeholder="https://discord.com/api/webhooks/..." style="flex:1" autocomplete="off"><button type="button" id="test-webhook-btn" class="mini-action-btn" style="white-space:nowrap">Test Webhook ↗</button></div><p class="field-help">Dispatches instant notifications the moment new seasonal anime episodes air with verified debrid streams.</p></div></div>
+    <div class="optional-setup"><h3>Watch tracking &amp; scrobbling (Trakt · Simkl · AniList · MAL) · optional</h3><p>AIOMetadata automatically syncs your watch history, progress, and personal lists in real time across Trakt, Simkl, AniList, and MyAnimeList. 1-click OAuth sign-in is built-in; you can also specify your own custom developer app keys below if preferred.</p><div class="u-m-12-0-16"><a id="setup-connect-tracking" class="light-button disabled" href="#" target="_blank" rel="noopener noreferrer"><span>Sign in &amp; link tracking accounts in AIOMetadata</span><span>↗</span></a></div><div id="tracking-fields" class="field-grid"></div><div><label class="field-label u-divider-top" for="discord-webhook-url">Simulcast airing alert webhook (Discord / Apprise) <span>OPTIONAL</span></label><div><input class="u-flex-1 u-flex-gap-8-mt-6" id="discord-webhook-url" name="DISCORD_WEBHOOK_URL" type="url" placeholder="https://discord.com/api/webhooks/..." autocomplete="off"><button type="button" id="test-webhook-btn" class="mini-action-btn u-nowrap">Test Webhook ↗</button></div><p class="field-help">Dispatches instant notifications the moment new seasonal anime episodes air with verified debrid streams.</p></div></div>
     <div class="optional-setup"><h3>Subtitles &amp; extra accounts · optional</h3><p>Configure OpenSubtitles, SubDL, SubSource, or Wyzie for subtitle fetching, or off-cloud storage providers.</p><div id="extra-fields" class="field-grid"></div></div>
     <div class="optional-setup" style="border-bottom:none"><h3>Playback, media server &amp; caching · optional</h3>
       <label class="optional-service"><input id="aio-precache-next-episode" type="checkbox"> Pre-cache next episode streams in AIOStreams (<code>AIO_PRECACHE_NEXT_EPISODE</code>)</label>
       <p>Prefetches the next episode stream in the background for instant binge-watching transitions (increases background provider API calls).</p>
-      <label class="optional-service" style="margin-top:10px;"><input id="jellyfin-enabled" type="checkbox" checked> Enable embedded Jellyfin server &amp; Web Player bridge (<code>JELLYFIN_ENABLED</code>)</label>
+      <label class="optional-service"><input id="jellyfin-enabled" type="checkbox" checked> Enable embedded Jellyfin server &amp; Web Player bridge (<code>JELLYFIN_ENABLED</code>)</label>
       <p>Exposes the built-in Jellyfin-compatible server endpoint for external TV apps and the embedded Web Player.</p>
     </div>
   </details>
 </div>
+</details>
 <div class="setup-save-footer">
   <div class="save-note">
     <span>⌁</span>
@@ -800,7 +808,7 @@
 <section id="integrations" class="integrations-section"><div class="integrations-heading"><div><div class="eyebrow">SERVICE FLEET &amp; DASHBOARDS</div><h2>Manage services</h2></div><div class="service-toolbar"><button type="button" id="open-service-logs" class="text-button">View logs</button><button type="button" id="refresh-services" class="text-button">Refresh status ↻</button></div></div><p class="section-description">Open a service UI to customize it, inspect live logs, or restart individual services. Service dashboards open through the portal; their individual ports do not need to be exposed.</p><div class="service-summary-bar"><div class="service-summary"><span class="status-dot" id="services-summary-dot" aria-hidden="true"></span><span id="services-summary">Checking your local services…</span><span id="services-online-pill" class="services-online-pill" data-state="checking">-- / -- Online</span></div><div id="service-filter-bar" class="service-filter-bar" role="group" aria-label="Filter services by status"><button type="button" id="filter-services-all" class="service-filter-pill is-active" data-service-filter="all" aria-pressed="true">All <span class="service-filter-count" id="filter-count-all">0</span></button><button type="button" id="filter-services-online" class="service-filter-pill" data-service-filter="online" aria-pressed="false">Online <span class="service-filter-count" id="filter-count-online">0</span></button><button type="button" id="filter-services-attention" class="service-filter-pill" data-service-filter="attention" aria-pressed="false">Attention / Stopped <span class="service-filter-count" id="filter-count-attention">0</span></button></div></div><div id="service-grid" class="service-grid"></div></section>
 <details class="panel advanced-tools" id="advanced-tools"><summary>System Diagnostics, Backups &amp; Maintenance (Optional)</summary>
 <details class="tool-group"><summary>Health and telemetry</summary>
-<section class="operations-section panel" id="telemetry"><div class="integrations-heading"><div><div class="eyebrow">LIVE TELEMETRY &amp; SELF-HEALING</div><h2>Stack Health &amp; Watchdog.</h2></div><div class="telemetry-controls"><span id="health-last-updated" class="telemetry-updated-badge" data-state="idle" title="Last telemetry update">Updated: --</span><select id="auto-refresh-select" class="subtle-select" aria-label="Telemetry auto-refresh interval"><option value="0">Auto-refresh: Off</option><option value="5000">Auto-refresh: 5s</option><option value="10000" selected>Auto-refresh: 10s</option><option value="30000">Auto-refresh: 30s</option></select><button type="button" id="refresh-health" class="light-button">Refresh Health ↻</button><button type="button" id="run-watchdog-probe" class="light-button">Run Probe 🛡️</button></div></div><p class="section-description">Real-time resource telemetry across your active containers, self-healing endpoint watchdog status, and automated backup rotation.</p><div class="telemetry-grid"><div class="telemetry-card"><div class="stat-label">Active Containers</div><div class="stat-val text-green" id="health-fleet-count">-- / --</div><div class="stat-sub" id="health-fleet-status">All containers monitored</div></div><div class="telemetry-card"><div class="stat-label">Stack Memory</div><div class="stat-val" id="health-mem-used">-- GB</div><div class="stat-sub" id="health-mem-host">of -- GB Host (--%)</div><div class="stat-bar"><div class="stat-fill" id="health-mem-fill" style="width: 0%" data-level="ok"></div></div></div><div class="telemetry-card"><div class="stat-label">Stack CPU Load</div><div class="stat-val text-blue" id="health-cpu-load">--%</div><div class="stat-sub" id="health-cpu-sub">Across active containers</div><div class="stat-bar"><div class="stat-fill" id="health-cpu-fill" style="width: 0%" data-level="ok"></div></div></div><div class="telemetry-card"><div class="stat-label">Watchdog &amp; Backups</div><div class="stat-val text-green" id="health-watchdog-state">-- / -- Online</div><div class="stat-sub" id="health-backup-summary">Checking storage…</div></div><div class="telemetry-card" id="zilean-cache-card"><div class="telemetry-card-head"><div class="stat-label">Zilean DMM Cache</div><span id="zilean-scraping-badge" class="telemetry-status-pill" data-state="active">Scraping active</span></div><div class="stat-val text-green" id="zilean-dmm-availability">Checking…</div><div class="stat-sub" id="zilean-torrent-hash-count">Cached Hashes: --</div><div class="stat-sub" id="zilean-last-sync-status">Last Sync: Checking…</div><div class="stat-sub telemetry-schedule-hint" id="zilean-schedule-hint">Schedule: 0 6 * * * (UTC)</div></div></div><details id="fleet-details" class="fleet-details">
+<section class="operations-section panel" id="telemetry"><div class="integrations-heading"><div><div class="eyebrow">LIVE TELEMETRY &amp; SELF-HEALING</div><h2>Stack Health &amp; Watchdog.</h2></div><div class="telemetry-controls"><span id="health-last-updated" class="telemetry-updated-badge" data-state="idle" title="Last telemetry update">Updated: --</span><select id="auto-refresh-select" class="subtle-select" aria-label="Telemetry auto-refresh interval"><option value="0">Auto-refresh: Off</option><option value="5000">Auto-refresh: 5s</option><option value="10000" selected>Auto-refresh: 10s</option><option value="30000">Auto-refresh: 30s</option></select><button type="button" id="refresh-health" class="light-button">Refresh Health ↻</button><button type="button" id="run-watchdog-probe" class="light-button">Run Probe 🛡️</button></div></div><p class="section-description">Real-time resource telemetry across your active containers, self-healing endpoint watchdog status, and automated backup rotation.</p><div class="telemetry-grid"><div class="telemetry-card"><div class="stat-label">Active Containers</div><div class="stat-val text-green" id="health-fleet-count">-- / --</div><div class="stat-sub" id="health-fleet-status">All containers monitored</div></div><div class="telemetry-card"><div class="stat-label">Stack Memory</div><div class="stat-val" id="health-mem-used">-- GB</div><div class="stat-sub" id="health-mem-host">of -- GB Host (--%)</div><div class="stat-bar"><div class="stat-fill u-width-0" id="health-mem-fill" data-level="ok"></div></div></div><div class="telemetry-card"><div class="stat-label">Stack CPU Load</div><div class="stat-val text-blue" id="health-cpu-load">--%</div><div class="stat-sub" id="health-cpu-sub">Across active containers</div><div class="stat-bar"><div class="stat-fill u-width-0" id="health-cpu-fill" data-level="ok"></div></div></div><div class="telemetry-card"><div class="stat-label">Watchdog &amp; Backups</div><div class="stat-val text-green" id="health-watchdog-state">-- / -- Online</div><div class="stat-sub" id="health-backup-summary">Checking storage…</div></div><div class="telemetry-card" id="zilean-cache-card"><div class="telemetry-card-head"><div class="stat-label">Zilean DMM Cache</div><span id="zilean-scraping-badge" class="telemetry-status-pill" data-state="active">Scraping active</span></div><div class="stat-val text-green" id="zilean-dmm-availability">Checking…</div><div class="stat-sub" id="zilean-torrent-hash-count">Cached Hashes: --</div><div class="stat-sub" id="zilean-last-sync-status">Last Sync: Checking…</div><div class="stat-sub telemetry-schedule-hint" id="zilean-schedule-hint">Schedule: 0 6 * * * (UTC)</div></div></div><details id="fleet-details" class="fleet-details">
 <summary>
   <span>Per-container fleet metrics (CPU, RAM, Net I/O) ▾</span>
   <span class="fleet-summary-hint">Click to expand</span>
@@ -862,7 +870,7 @@
         <p id="maintenance-release-summary" class="maint-subcard-summary">Checking pinned release metadata…</p>
         <div class="maint-subcard-actions">
           <button type="button" id="btn-maint-check-updates" class="mini-action-btn">Check update plan 🔄</button>
-          <a href="#show-update-plan" class="mini-action-btn" style="text-decoration:none;">Open Updates tab ↗</a>
+          <a href="#show-update-plan" class="mini-action-btn">Open Updates tab ↗</a>
         </div>
       </div>
 
@@ -875,7 +883,7 @@
           <span id="backup-action-status" class="tools-status-pill" data-state="idle" aria-live="polite">Ready</span>
         </div>
         <div class="maint-subcard-actions">
-          <a class="light-button" href="/api/backup" download style="text-decoration:none;">Download fresh backup ⤓</a>
+          <a class="light-button" href="/api/backup" download>Download fresh backup ⤓</a>
           <button type="button" id="btn-refresh-backups" class="light-button">Refresh archives ↻</button>
         </div>
         <div class="backup-retention-bar">
@@ -1007,7 +1015,7 @@
     <div class="op-card-actions op-actions-split">
       <button type="button" id="btn-export-encrypted-bundle" class="light-button">Export Encrypted Bundle 🔒</button>
       <button type="button" id="btn-import-encrypted-bundle" class="light-button btn-warning-outline">Import Bundle 🔓</button>
-      <input type="file" id="bundle-file-input" accept=".json" style="display:none;">
+      <input class="u-hidden" type="file" id="bundle-file-input" accept=".json">
     </div>
     <div class="op-console">
       <div class="op-console-header"><span>bundle · aes-256-gcm</span><span class="code-dot">● ● ●</span></div>
@@ -1071,8 +1079,8 @@
           <span id="cache-status-pill" class="tools-status-pill" data-state="idle" aria-live="polite">Idle</span>
         </div>
         <p class="op-card-desc">Preview temporary files and their size before clearing them. Saved profiles, credentials and databases are kept.</p>
-        <label class="optional-service" style="margin:0;font-size:13px;"><input type="checkbox" id="clean-cache-posters" aria-label="Include Posters+ Image Cache"> Include Posters+ Image Cache</label>
-        <div class="op-card-actions op-actions-split" style="flex-wrap:wrap;">
+        <label class="optional-service u-m-0-fs-13"><input type="checkbox" id="clean-cache-posters" aria-label="Include Posters+ Image Cache"> Include Posters+ Image Cache</label>
+        <div class="op-card-actions op-actions-split">
           <button type="button" id="preview-cache" class="light-button" aria-label="Preview recoverable temporary cache">Preview Cache 🔍</button>
           <button type="button" id="clean-cache" class="light-button btn-danger-action" aria-label="Clear temporary cache">Clear temporary cache 🧹</button>
         </div>
@@ -1307,7 +1315,7 @@
       <pre id="update-output" aria-live="polite">Backup is recommended before updates.</pre>
     </div>
     <div class="op-safety-callout">
-      <div class="op-safety-title"><strong style="color:#f59e0b;">Rollback Recovery:</strong> If an upgrade encounters issues:</div>
+      <div class="op-safety-title"><strong class="u-text-amber">Rollback Recovery:</strong> If an upgrade encounters issues:</div>
       <code>docker compose exec portal python3 /app/tools/release_manager.py rollback --project aio --state backups/upgrade-state.json</code>
     </div>
   </div>
@@ -1484,7 +1492,7 @@
     </div>
   </div>
   <p class="service-frame-help">If this page stays blank or refuses to load, choose Pop Out or Direct Port.</p>
-  <div id="service-frame-player-helper" class="service-frame-player-banner" style="display:none;">
+  <div id="service-frame-player-helper" class="service-frame-player-banner u-hidden">
     <span class="player-helper-title">🎬 AIOStreams Web Player Login:</span>
     <span class="player-helper-cred">Player ID: <strong id="player-helper-user">Finish setup first</strong> <button type="button" id="copy-player-helper-user" class="player-copy-btn">Copy</button></span>
     <span class="player-helper-cred">Use your applied profile password. The portal username “admin” is not a player ID.</span>
@@ -1519,12 +1527,12 @@
   </div>
   <div class="lumiere-search-sandbox">
     <div class="lumiere-sandbox-head">
-      <span style="font-weight:600;font-size:0.85rem;">⚡ Live Title Search Sandbox</span>
-      <span style="font-size:0.75rem;color:var(--text-muted);">Real-time Pebble LSM queries</span>
+      <span class="u-strong-sm">⚡ Live Title Search Sandbox</span>
+      <span class="u-muted-xs">Real-time Pebble LSM queries</span>
     </div>
-    <form id="lumiere-sandbox-form" style="display:flex;gap:0.5rem;margin-top:0.4rem;">
+    <form class="u-flex-form-row" id="lumiere-sandbox-form">
       <input type="text" id="lumiere-test-input" placeholder="Test title search (e.g. Inception, Breaking Bad)…" class="field-input" style="flex:1;padding:0.4rem 0.6rem;font-size:0.82rem;" />
-      <button type="submit" id="btn-lumiere-test-search" class="btn btn-secondary" style="padding:0.4rem 0.8rem;font-size:0.82rem;white-space:nowrap;">Search ⚡</button>
+      <button type="submit" id="btn-lumiere-test-search" class="btn btn-secondary u-btn-compact">Search ⚡</button>
     </form>
     <div id="lumiere-test-results" class="lumiere-test-results"></div>
   </div>
@@ -1534,18 +1542,18 @@
     <h2 id="shortcuts-modal-title">⌨️ Keyboard Navigation Shortcuts</h2>
     <form method="dialog"><button type="button" id="close-shortcuts-modal" class="text-button log-dialog-close-btn" aria-label="Close shortcuts dialog">Close ✕</button></form>
   </div>
-  <div class="shortcuts-grid" style="display:grid;grid-template-columns:auto 1fr;gap:0.75rem 1.25rem;padding:1.25rem;font-size:0.9rem;">
-    <div><kbd style="background:#1e293b;border:1px solid #334155;border-radius:4px;padding:2px 8px;font-family:monospace;font-weight:600;">?</kbd></div><div>Show / hide this shortcuts cheat-sheet</div>
-    <div><kbd style="background:#1e293b;border:1px solid #334155;border-radius:4px;padding:2px 8px;font-family:monospace;font-weight:600;">Esc</kbd></div><div>Close active viewer, log modal or overlay</div>
-    <div><kbd style="background:#1e293b;border:1px solid #334155;border-radius:4px;padding:2px 8px;font-family:monospace;font-weight:600;">F</kbd></div><div>Toggle fullscreen on active viewer</div>
-    <div><kbd style="background:#1e293b;border:1px solid #334155;border-radius:4px;padding:2px 8px;font-family:monospace;font-weight:600;">G</kbd></div><div>Toggle "Stats for Geeks" diagnostics HUD</div>
-    <div><kbd style="background:#1e293b;border:1px solid #334155;border-radius:4px;padding:2px 8px;font-family:monospace;font-weight:600;">R</kbd></div><div>Refresh stack health and watchdog telemetry</div>
-    <div><kbd style="background:#1e293b;border:1px solid #334155;border-radius:4px;padding:2px 8px;font-family:monospace;font-weight:600;">1</kbd></div><div>Jump to Addon Hub (#manifest)</div>
-    <div><kbd style="background:#1e293b;border:1px solid #334155;border-radius:4px;padding:2px 8px;font-family:monospace;font-weight:600;">2</kbd></div><div>Jump to Stack Settings (#setup)</div>
-    <div><kbd style="background:#1e293b;border:1px solid #334155;border-radius:4px;padding:2px 8px;font-family:monospace;font-weight:600;">3</kbd></div><div>Jump to Services &amp; Shares (#integrations)</div>
-    <div><kbd style="background:#1e293b;border:1px solid #334155;border-radius:4px;padding:2px 8px;font-family:monospace;font-weight:600;">4</kbd></div><div>Jump to Health &amp; Telemetry (#telemetry)</div>
-    <div><kbd style="background:#1e293b;border:1px solid #334155;border-radius:4px;padding:2px 8px;font-family:monospace;font-weight:600;">5</kbd></div><div>Jump to Diagnostics &amp; Benchmarks (#operations)</div>
-    <div><kbd style="background:#1e293b;border:1px solid #334155;border-radius:4px;padding:2px 8px;font-family:monospace;font-weight:600;">6</kbd></div><div>Jump to Maintenance &amp; Backups (#maintenance)</div>
+  <div class="shortcuts-grid u-shortcuts-grid">
+    <div><kbd>?</kbd></div><div>Show / hide this shortcuts cheat-sheet</div>
+    <div><kbd>Esc</kbd></div><div>Close active viewer, log modal or overlay</div>
+    <div><kbd>F</kbd></div><div>Toggle fullscreen on active viewer</div>
+    <div><kbd>G</kbd></div><div>Toggle "Stats for Geeks" diagnostics HUD</div>
+    <div><kbd>R</kbd></div><div>Refresh stack health and watchdog telemetry</div>
+    <div><kbd>1</kbd></div><div>Jump to Addon Hub (#manifest)</div>
+    <div><kbd>2</kbd></div><div>Jump to Stack Settings (#setup)</div>
+    <div><kbd>3</kbd></div><div>Jump to Services &amp; Shares (#integrations)</div>
+    <div><kbd>4</kbd></div><div>Jump to Health &amp; Telemetry (#telemetry)</div>
+    <div><kbd>5</kbd></div><div>Jump to Diagnostics &amp; Benchmarks (#operations)</div>
+    <div><kbd>6</kbd></div><div>Jump to Maintenance &amp; Backups (#maintenance)</div>
   </div>
 </dialog>
 </main>

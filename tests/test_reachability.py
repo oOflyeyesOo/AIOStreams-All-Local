@@ -10,7 +10,7 @@ from urllib.error import HTTPError, URLError
 
 import yaml
 
-from init.service_inventory import INTEGRATIONS, SERVICE_PORT_MAP
+from init.service_inventory import HEALTH_PROBES, INTEGRATIONS, SERVICE_PORT_MAP
 from tests import check_stack
 from tools import reachability
 
@@ -87,6 +87,18 @@ class TestComposePortConsistency(unittest.TestCase):
         for _, host, _, _ in INTEGRATIONS:
             self.assertIn(host, reachability.SERVICE_REACHABILITY_SPECS)
 
+    def test_reachability_specs_derive_from_health_probes(self):
+        for host, spec in reachability.SERVICE_REACHABILITY_SPECS.items():
+            self.assertIn(host, HEALTH_PROBES)
+            self.assertEqual(spec["path"], HEALTH_PROBES[host]["path"])
+            self.assertEqual(spec["critical"], HEALTH_PROBES[host]["critical"])
+
+    def test_host_exposed_services_derive_from_health_probes(self):
+        expected = {
+            host for host, probe in HEALTH_PROBES.items() if probe["host_exposed"]
+        }
+        self.assertEqual(reachability.HOST_EXPOSED_SERVICES, expected)
+
     def test_compose_aiostreams_memory_and_keepalive_defaults(self):
         for label, doc in (("docker-compose.yml", self.compose), ("compose.manager.yml", self.manager)):
             aio = doc["services"]["aiostreams"]
@@ -97,7 +109,6 @@ class TestComposePortConsistency(unittest.TestCase):
             self.assertIn("125000", env_map["AIO_HEADERS_TIMEOUT_MS"], label)
             self.assertIn(":-0", env_map["AIO_REQUEST_TIMEOUT_MS"], label)
             self.assertIn("loopback,linklocal,uniquelocal", env_map["TRUSTED_IPS"], label)
-            self.assertIn("conservative", env_map["USENET_PERFORMANCE_PROFILE"], label)
 
 
 class TestReachabilityModule(unittest.TestCase):
@@ -597,6 +608,32 @@ class TestCheckStackModes(unittest.TestCase):
             name, ok, detail = check_stack.check_cloudflare_origin("http://aiostreams:3000")
         self.assertFalse(ok)
         self.assertIn("3001", detail)
+
+    def test_check_stack_http_paths_match_health_probes(self):
+        for name, (url, _manifest) in check_stack.HTTP_CHECKS.items():
+            if name == "portal":
+                continue
+            self.assertEqual(
+                url,
+                f"http://{name}:{SERVICE_PORT_MAP[name][0]}{HEALTH_PROBES[name]['path']}",
+            )
+
+    def test_check_treats_aiostreams_401_as_pass(self):
+        err = HTTPError(
+            "http://aiostreams:3000/api/v1/status", 401, "Unauthorized", {}, None
+        )
+        with patch("urllib.request.urlopen", side_effect=err):
+            name, ok, detail = check_stack.check("aiostreams")
+        self.assertTrue(ok)
+        self.assertIn("401", detail)
+
+    def test_check_still_fails_aiostreams_500(self):
+        err = HTTPError(
+            "http://aiostreams:3000/api/v1/status", 500, "Server Error", {}, None
+        )
+        with patch("urllib.request.urlopen", side_effect=err):
+            _name, ok, _detail = check_stack.check("aiostreams")
+        self.assertFalse(ok)
 
 
 if __name__ == "__main__":

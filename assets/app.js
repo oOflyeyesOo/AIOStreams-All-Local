@@ -802,30 +802,28 @@ async function loadSettings(options) {
   if (typeof window !== 'undefined') window.cachedEnv = env;
   const schedSelect = document.getElementById('backup-schedule-select');
   if (schedSelect && env.BACKUP_SCHEDULE) schedSelect.value = env.BACKUP_SCHEDULE;
-  const torrentioToggle = document.getElementById('enable-torrentio');
-  if (torrentioToggle) torrentioToggle.checked = env.ENABLE_TORRENTIO !== 'false';
-  const torrentioUrlInput = document.getElementById('torrentio-url');
-  if (torrentioUrlInput) torrentioUrlInput.value = env.TORRENTIO_URL || '';
-  const dmmToggle = document.getElementById('enable-dmm');
-  if (dmmToggle) dmmToggle.checked = !['false', '0'].includes(String(env.ENABLE_DMM ?? 'true').toLowerCase());
-  const zileanPauseToggle = document.getElementById('zilean-pause-scraping');
-  if (zileanPauseToggle) zileanPauseToggle.checked = ['false', '0'].includes(String(env.ZILEAN_ENABLE_SCRAPING || env.ENABLE_DMM || 'true').toLowerCase());
-  const zileanBatchInput = document.getElementById('zilean-batch-size');
-  if (zileanBatchInput) zileanBatchInput.value = env.ZILEAN_BATCH_SIZE || '5000';
-  const zileanThreadsInput = document.getElementById('zilean-threads');
-  if (zileanThreadsInput) zileanThreadsInput.value = env.ZILEAN_THREADS || '2';
-  const zileanGcSelect = document.getElementById('zilean-gc-server');
-  if (zileanGcSelect) zileanGcSelect.value = env.ZILEAN_GC_SERVER === '1' ? '1' : '0';
-  const zileanScheduleInput = document.getElementById('zilean-scrape-schedule');
-  if (zileanScheduleInput) zileanScheduleInput.value = env.ZILEAN_SCRAPE_SCHEDULE || '0 6 * * *';
-  const stackTzInput = document.getElementById('stack-tz');
-  if (stackTzInput) stackTzInput.value = env.TZ || 'UTC';
-  const remuxdbToggle = document.getElementById('enable-remuxdb');
-  if (remuxdbToggle) remuxdbToggle.checked = env.ENABLE_REMUXDB !== 'false';
-  const precacheToggle = document.getElementById('aio-precache-next-episode');
-  if (precacheToggle) precacheToggle.checked = env.AIO_PRECACHE_NEXT_EPISODE === 'true';
-  const jellyfinToggle = document.getElementById('jellyfin-enabled');
-  if (jellyfinToggle) jellyfinToggle.checked = env.JELLYFIN_ENABLED !== 'false';
+  // Simple settings: [element id, property, value from env]. One loop
+  // replaces the repeated getElementById + null-guard + assign blocks.
+  // The table lives inside loadSettings so the vm suites that extract
+  // this function carry it along.
+  const settingBindings = [
+    ['enable-torrentio', 'checked', env => env.ENABLE_TORRENTIO !== 'false'],
+    ['torrentio-url', 'value', env => env.TORRENTIO_URL || ''],
+    ['enable-dmm', 'checked', env => !['false', '0'].includes(String(env.ENABLE_DMM ?? 'true').toLowerCase())],
+    ['zilean-pause-scraping', 'checked', env => ['false', '0'].includes(String(env.ZILEAN_ENABLE_SCRAPING || env.ENABLE_DMM || 'true').toLowerCase())],
+    ['zilean-batch-size', 'value', env => env.ZILEAN_BATCH_SIZE || '5000'],
+    ['zilean-threads', 'value', env => env.ZILEAN_THREADS || '2'],
+    ['zilean-gc-server', 'value', env => env.ZILEAN_GC_SERVER === '1' ? '1' : '0'],
+    ['zilean-scrape-schedule', 'value', env => env.ZILEAN_SCRAPE_SCHEDULE || '0 6 * * *'],
+    ['stack-tz', 'value', env => env.TZ || 'UTC'],
+    ['enable-remuxdb', 'checked', env => env.ENABLE_REMUXDB !== 'false'],
+    ['aio-precache-next-episode', 'checked', env => env.AIO_PRECACHE_NEXT_EPISODE === 'true'],
+    ['jellyfin-enabled', 'checked', env => env.JELLYFIN_ENABLED !== 'false'],
+  ];
+  for (const [id, prop, get] of settingBindings) {
+    const el = document.getElementById(id);
+    if (el) el[prop] = get(env);
+  }
   const profilesSelect = document.getElementById('compose-profiles');
   if (profilesSelect) {
     const normalizedProfiles = normalizeComposeProfilesValue(env.COMPOSE_PROFILES || 'core');
@@ -1581,62 +1579,76 @@ async function refreshServices() {
   let attentionCount = 0;
   let disabledCount = 0;
 
-  for (const service of integrations) {
-    const serviceKey = resolveServiceKey(service);
+  // Card-building helpers. Defined inside refreshServices so the vm
+  // suites that extract this function carry them along (a top-level
+  // helper would not be in the extracted context).
+  const makeEl = (tag, className, opts = {}) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (opts.text !== undefined) node.textContent = opts.text;
+    if (opts.title !== undefined) node.title = opts.title;
+    if (opts.ariaLabel !== undefined) node.setAttribute?.('aria-label', opts.ariaLabel);
+    if (opts.id !== undefined) node.id = opts.id;
+    if (opts.dataset) for (const [k, v] of Object.entries(opts.dataset)) node.dataset[k] = v;
+    return node;
+  };
+  // Action element (button or link) in a service card. Always stops
+  // propagation so the card's own click handler does not also fire;
+  // opts.onClick, if given, runs after that and receives (event, node).
+  const makeAction = (tag, className, text, opts = {}) => {
+    const node = makeEl(tag, className, { text, title: opts.title, ariaLabel: opts.ariaLabel });
+    if (tag === 'button') node.type = 'button';
+    if (opts.href !== undefined) node.href = opts.href;
+    if (opts.target !== undefined) node.target = opts.target;
+    if (opts.rel !== undefined) node.rel = opts.rel;
+    if (opts.disabled !== undefined) node.disabled = opts.disabled;
+    if (opts.ariaBusy) node.setAttribute?.('aria-busy', 'true');
+    node.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (opts.onClick) opts.onClick(e, node);
+    });
+    return node;
+  };
+
+  // Build one service card. Every service goes through this builder;
+  // only the AIOStreams and LumiereDB extras differ, and those stay as
+  // conditional blocks below because their structure (not just their
+  // data) differs from the common card.
+  const buildServiceCard = (service, serviceKey, statusMeta) => {
     const catalogEntry = getServiceCatalogEntry(service, serviceKey);
-    const statusMeta = resolveServiceStatus(service, serviceKey);
-    if (statusMeta.filterBucket === 'online') onlineCount++;
-    else if (statusMeta.filterBucket === 'attention') attentionCount++;
-    else disabledCount++;
 
-    const card = document.createElement('div');
+    const card = makeEl('div', 'service-card', { dataset: {
+      serviceKey,
+      serviceState: statusMeta.state,
+      filterBucket: statusMeta.filterBucket,
+      roleTone: catalogEntry.tone,
+    } });
     serviceCardSnapshots.set(card, service);
-    card.className = 'service-card';
-    card.dataset.serviceKey = serviceKey;
-    card.dataset.serviceState = statusMeta.state;
-    card.dataset.filterBucket = statusMeta.filterBucket;
-    card.dataset.roleTone = catalogEntry.tone;
 
-    const topRow = document.createElement('div');
-    topRow.className = 'service-card-top';
-
-    const icon = document.createElement('span');
-    icon.className = 'service-icon';
-    icon.dataset.roleTone = catalogEntry.tone;
-    icon.textContent = (service.name || serviceKey).replace(/[^A-Z0-9]/g, '').slice(0, 2) || (service.name || serviceKey).slice(0, 2).toUpperCase();
-
-    const identity = document.createElement('div');
-    identity.className = 'service-card-identity';
-
-    const titleRow = document.createElement('div');
-    titleRow.className = 'service-card-title-row';
-    const name = document.createElement('strong');
-    name.textContent = service.name;
-    const roleBadge = document.createElement('span');
-    roleBadge.className = 'service-role-badge';
-    roleBadge.dataset.roleTone = catalogEntry.tone;
-    roleBadge.textContent = catalogEntry.role;
+    const icon = makeEl('span', 'service-icon', {
+      dataset: { roleTone: catalogEntry.tone },
+      text: (service.name || serviceKey).replace(/[^A-Z0-9]/g, '').slice(0, 2) || (service.name || serviceKey).slice(0, 2).toUpperCase(),
+    });
+    const identity = makeEl('div', 'service-card-identity');
+    const titleRow = makeEl('div', 'service-card-title-row');
+    const name = makeEl('strong', '', { text: service.name });
+    const roleBadge = makeEl('span', 'service-role-badge', {
+      dataset: { roleTone: catalogEntry.tone },
+      text: catalogEntry.role,
+    });
     titleRow.append(name, roleBadge);
-
-    const desc = document.createElement('small');
-    desc.className = 'service-card-desc';
-    desc.textContent = catalogEntry.summary || service.group || 'Service';
-
+    const desc = makeEl('small', 'service-card-desc', { text: catalogEntry.summary || service.group || 'Service' });
     identity.append(titleRow, desc);
-
-    const status = document.createElement('span');
-    status.className = `service-state ${statusMeta.state}`;
-    status.title = statusMeta.title;
-    status.setAttribute?.('aria-label', `${service.name}: ${statusMeta.label}. ${statusMeta.title}`);
+    const status = makeEl('span', `service-state ${statusMeta.state}`, {
+      title: statusMeta.title,
+      ariaLabel: `${service.name}: ${statusMeta.label}. ${statusMeta.title}`,
+    });
     setStatusPillElement(status, statusMeta);
-
+    const topRow = makeEl('div', 'service-card-top');
     topRow.append(icon, identity, status);
 
-    const body = document.createElement('div');
-    body.className = 'service-card-body';
-
-    const actions = document.createElement('div');
-    actions.className = 'service-card-actions';
+    const body = makeEl('div', 'service-card-body');
+    const actions = makeEl('div', 'service-card-actions');
 
     const embedUrl = service.proxyUrl || service.uiUrl;
     if (embedUrl && service.enabled !== false) {
@@ -1647,58 +1659,37 @@ async function refreshServices() {
         }
       });
       if (canEmbedService(embedUrl)) {
-        const openBtn = document.createElement('button');
-        openBtn.type = 'button';
-        openBtn.className = 'service-embed-btn service-open-btn';
-        openBtn.textContent = 'Open UI ⧉';
-        openBtn.title = `Open ${service.name} dashboard`;
-        openBtn.setAttribute?.('aria-label', `Open ${service.name} UI`);
-        openBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          openServiceViewer(service.name, embedUrl, service.uiUrl);
-        });
-        actions.append(openBtn);
+        actions.append(makeAction('button', 'service-embed-btn service-open-btn', 'Open UI ⧉', {
+          title: `Open ${service.name} dashboard`,
+          ariaLabel: `Open ${service.name} UI`,
+          onClick: () => openServiceViewer(service.name, embedUrl, service.uiUrl),
+        }));
       } else {
-        const openLink = document.createElement('a');
-        openLink.className = 'service-embed-btn service-open-btn';
-        openLink.href = embedUrl;
-        openLink.target = '_blank';
-        openLink.rel = 'noopener noreferrer';
-        openLink.textContent = 'Open UI ↗';
-        openLink.title = `Open ${service.name} in new tab`;
-        openLink.setAttribute?.('aria-label', `Open ${service.name} UI in new tab`);
-        openLink.addEventListener?.('click', (e) => e.stopPropagation());
-        actions.append(openLink);
+        actions.append(makeAction('a', 'service-embed-btn service-open-btn', 'Open UI ↗', {
+          href: embedUrl,
+          target: '_blank',
+          rel: 'noopener noreferrer',
+          title: `Open ${service.name} in new tab`,
+          ariaLabel: `Open ${service.name} UI in new tab`,
+        }));
       }
     }
 
-    const logBtn = document.createElement('button');
-    logBtn.type = 'button';
-    logBtn.className = 'service-log-link';
-    logBtn.textContent = 'Logs';
-    logBtn.title = `View logs for ${service.name}`;
-    logBtn.setAttribute?.('aria-label', `View ${service.name} logs`);
-    logBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      showContainerLogs(serviceKey);
-    });
-    actions.append(logBtn);
+    actions.append(makeAction('button', 'service-log-link', 'Logs', {
+      title: `View logs for ${service.name}`,
+      ariaLabel: `View ${service.name} logs`,
+      onClick: () => showContainerLogs(serviceKey),
+    }));
 
     if (RESTARTABLE_SERVICES.has(serviceKey) && service.enabled !== false) {
-      const restartBtn = document.createElement('button');
-      restartBtn.type = 'button';
-      restartBtn.className = 'service-restart-btn';
       const isRestarting = restartingServices.has(serviceKey);
-      restartBtn.disabled = isRestarting;
-      if (isRestarting) restartBtn.setAttribute?.('aria-busy', 'true');
-      restartBtn.textContent = isRestarting ? 'Restarting…' : 'Restart ↻';
-      restartBtn.title = `Restart ${service.name} container`;
-      restartBtn.setAttribute?.('aria-label', `Restart ${service.name}`);
-      restartBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        restartServiceCard(service, serviceKey, restartBtn, card, status);
-      });
-      actions.append(restartBtn);
+      actions.append(makeAction('button', 'service-restart-btn', isRestarting ? 'Restarting…' : 'Restart ↻', {
+        title: `Restart ${service.name} container`,
+        ariaLabel: `Restart ${service.name}`,
+        disabled: isRestarting,
+        ariaBusy: isRestarting,
+        onClick: (e, btn) => restartServiceCard(service, serviceKey, btn, card, status),
+      }));
     }
 
     const quickSettingTarget = {
@@ -1707,13 +1698,10 @@ async function refreshServices() {
       Zilean: '#quick-setting-zilean'
     }[service.name];
     if (quickSettingTarget) {
-      const settingsLink = document.createElement('a');
-      settingsLink.className = 'service-embed-btn';
-      settingsLink.href = quickSettingTarget;
-      settingsLink.textContent = 'Quick settings ↗';
-      settingsLink.setAttribute?.('aria-label', `Open ${service.name} quick settings`);
-      settingsLink.addEventListener?.('click', (e) => e.stopPropagation());
-      actions.append(settingsLink);
+      actions.append(makeAction('a', 'service-embed-btn', 'Quick settings ↗', {
+        href: quickSettingTarget,
+        ariaLabel: `Open ${service.name} quick settings`,
+      }));
     }
 
     if (serviceKey === 'aiostreams' || service.host === 'aiostreams' || service.name === 'AIOStreams') {
@@ -1722,35 +1710,22 @@ async function refreshServices() {
       const infoObj = typeof cachedManifestInfo !== 'undefined' ? cachedManifestInfo : null;
       const playerUrl = infoObj?.jellyfinWebPlayer || `${aioOrigin}/jellyfin/web/`;
 
-      const playerActionBtn = document.createElement('a');
-      playerActionBtn.className = 'service-embed-btn';
-      playerActionBtn.href = playerUrl;
-      playerActionBtn.target = '_blank';
-      playerActionBtn.rel = 'noopener noreferrer';
-      playerActionBtn.textContent = 'Player ↗';
-      playerActionBtn.title = 'Open AIOStreams Web Player in new tab';
-      playerActionBtn.setAttribute?.('aria-label', 'Open AIOStreams Web Player in new tab');
-      playerActionBtn.addEventListener?.('click', (e) => e.stopPropagation());
-      actions.append(playerActionBtn);
-
-      const qcBtn = document.createElement('button');
-      qcBtn.type = 'button';
-      qcBtn.className = 'service-log-link';
-      qcBtn.textContent = 'Jellyfin URL ⧉';
-      qcBtn.title = 'Copy Jellyfin server URL for Infuse, Swiftfin, Findroid, Kodi, or AIOStreams app';
-      qcBtn.setAttribute?.('aria-label', 'Copy Jellyfin server address');
-      qcBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        copyToClipboard(`${infoObj?.baseUrl || aioOrigin}/jellyfin`, 'Jellyfin server URL copied. Use in Infuse, Swiftfin, Findroid, Kodi, or AIOStreams app.', qcBtn);
-      });
-      actions.append(qcBtn);
+      actions.append(makeAction('a', 'service-embed-btn', 'Player ↗', {
+        href: playerUrl,
+        target: '_blank',
+        rel: 'noopener noreferrer',
+        title: 'Open AIOStreams Web Player in new tab',
+        ariaLabel: 'Open AIOStreams Web Player in new tab',
+      }));
+      actions.append(makeAction('button', 'service-log-link', 'Jellyfin URL ⧉', {
+        title: 'Copy Jellyfin server URL for Infuse, Swiftfin, Findroid, Kodi, or AIOStreams app',
+        ariaLabel: 'Copy Jellyfin server address',
+        onClick: (e, btn) => copyToClipboard(`${infoObj?.baseUrl || aioOrigin}/jellyfin`, 'Jellyfin server URL copied. Use in Infuse, Swiftfin, Findroid, Kodi, or AIOStreams app.', btn),
+      }));
     }
 
     if (serviceKey === 'lumiere-db' || service.host === 'lumiere-db' || service.name === 'LumiereDB') {
-      const statsBadge = document.createElement('div');
-      statsBadge.className = 'service-meta-stats';
-      statsBadge.id = 'lumiere-card-stats';
-      statsBadge.textContent = 'Checking index metrics…';
+      const statsBadge = makeEl('div', 'service-meta-stats', { id: 'lumiere-card-stats', text: 'Checking index metrics…' });
       body.append(statsBadge);
 
       api('/api/lumiere/stats').then((res) => {
@@ -1773,34 +1748,30 @@ async function refreshServices() {
         statsBadge.textContent = 'Index metrics unavailable';
       });
 
-      const statsBtn = document.createElement('button');
-      statsBtn.type = 'button';
-      statsBtn.className = 'service-embed-btn';
-      statsBtn.textContent = 'Database stats ⓘ';
-      statsBtn.title = 'View detailed LumiereDB IMDb index statistics';
-      statsBtn.setAttribute?.('aria-label', 'View LumiereDB database statistics');
-      statsBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        showLumiereStats();
-      });
-      actions.append(statsBtn);
-
-      const rebuildBtn = document.createElement('button');
-      rebuildBtn.type = 'button';
-      rebuildBtn.className = 'service-embed-btn';
-      rebuildBtn.textContent = 'Rebuild index ↻';
-      rebuildBtn.title = 'Trigger immediate IMDb dataset sync and index rebuild';
-      rebuildBtn.setAttribute?.('aria-label', 'Rebuild LumiereDB search index');
-      rebuildBtn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        await startLumiereRebuild(rebuildBtn, statsBadge);
-      });
-      actions.append(rebuildBtn);
+      actions.append(makeAction('button', 'service-embed-btn', 'Database stats ⓘ', {
+        title: 'View detailed LumiereDB IMDb index statistics',
+        ariaLabel: 'View LumiereDB database statistics',
+        onClick: () => showLumiereStats(),
+      }));
+      actions.append(makeAction('button', 'service-embed-btn', 'Rebuild index ↻', {
+        title: 'Trigger immediate IMDb dataset sync and index rebuild',
+        ariaLabel: 'Rebuild LumiereDB search index',
+        onClick: (e, btn) => startLumiereRebuild(btn, statsBadge),
+      }));
     }
 
     body.append(actions);
     card.append(topRow, body);
-    if (grid) grid.append(card);
+    return card;
+  };
+
+  for (const service of integrations) {
+    const serviceKey = resolveServiceKey(service);
+    const statusMeta = resolveServiceStatus(service, serviceKey);
+    if (statusMeta.filterBucket === 'online') onlineCount++;
+    else if (statusMeta.filterBucket === 'attention') attentionCount++;
+    else disabledCount++;
+    if (grid) grid.append(buildServiceCard(service, serviceKey, statusMeta));
   }
 
   const active = integrations.filter(item => item.enabled !== false);
@@ -3278,23 +3249,11 @@ if (proxyUrlEl) {
 
 document.getElementById('btn-scan-cf-connectors')?.addEventListener('click', async (e) => {
   const btn = e?.currentTarget || document.getElementById('btn-scan-cf-connectors');
-  const orig = btn ? btn.textContent : '';
-  if (btn) {
-    btn.disabled = true;
-    btn.setAttribute?.('aria-busy', 'true');
-    btn.textContent = 'Scanning…';
-  }
-  try {
+  await withBusy(btn, 'Scanning…', async () => {
     const ok = await refreshCloudflareStatus();
     if (ok) notify('Scanned Docker host for Cloudflare connectors ↻');
     else notify('Could not scan Docker host for Cloudflare connectors.', true);
-  } finally {
-    if (btn) {
-      btn.disabled = false;
-      btn.removeAttribute?.('aria-busy');
-      btn.textContent = orig;
-    }
-  }
+  });
 });
 
 document.getElementById('cf-tunnel-token')?.addEventListener('input', () => {
@@ -3325,7 +3284,6 @@ document.getElementById('cf-origin-preset')?.addEventListener('change', (e) => {
 
 document.getElementById('btn-save-cf-token')?.addEventListener('click', async (e) => {
   const btn = e?.currentTarget || document.getElementById('btn-save-cf-token');
-  const orig = btn ? btn.textContent : '';
   const input = document.getElementById('cf-tunnel-token');
   let token = input ? input.value.trim() : '';
   if (!token) {
@@ -3354,54 +3312,44 @@ document.getElementById('btn-save-cf-token')?.addEventListener('click', async (e
     notify('⚠️ Notice: You entered a Tunnel UUID. Cloudflared needs the full base64 token starting with eyJh... to authenticate the container.', true);
   }
 
-  if (btn) {
-    btn.disabled = true;
-    btn.setAttribute?.('aria-busy', 'true');
-    btn.textContent = 'Saving…';
-  }
-  try {
-    await api('/api/save-env', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ CLOUDFLARE_TUNNEL_TOKEN: token })
-    });
-    notify('✓ Cloudflare Tunnel Token saved to configuration! 💾');
-    input.value = '';
-    input.placeholder = 'Saved · enter to replace';
-    if (input.dataset) input.dataset.saved = 'true';
-    const cfTokenSavedEl = document.getElementById('cf-tunnel-token-saved');
-    if (cfTokenSavedEl) {
-      cfTokenSavedEl.textContent = 'SAVED';
-      cfTokenSavedEl.hidden = false;
+  await withBusy(btn, 'Saving…', async () => {
+    try {
+      await api('/api/save-env', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ CLOUDFLARE_TUNNEL_TOKEN: token })
+      });
+      notify('✓ Cloudflare Tunnel Token saved to configuration! 💾');
+      input.value = '';
+      input.placeholder = 'Saved · enter to replace';
+      if (input.dataset) input.dataset.saved = 'true';
+      const cfTokenSavedEl = document.getElementById('cf-tunnel-token-saved');
+      if (cfTokenSavedEl) {
+        cfTokenSavedEl.textContent = 'SAVED';
+        cfTokenSavedEl.hidden = false;
+      }
+      if (typeof cachedEnv !== 'undefined' && cachedEnv) {
+        cachedEnv.CLOUDFLARE_TUNNEL_TOKEN_SAVED = true;
+      }
+      // Automatically trigger local tunnel start if it is a run token
+      if (!parsed || parsed.is_run_token !== false) {
+        try {
+          await api('/api/cloudflare/tunnel', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'start' })
+          });
+        } catch (_) {}
+      }
+      await refreshCloudflareStatus();
+    } catch (err) {
+      notify(`Failed to save tunnel token: ${err.message}`, true);
     }
-    if (typeof cachedEnv !== 'undefined' && cachedEnv) {
-      cachedEnv.CLOUDFLARE_TUNNEL_TOKEN_SAVED = true;
-    }
-    // Automatically trigger local tunnel start if it is a run token
-    if (!parsed || parsed.is_run_token !== false) {
-      try {
-        await api('/api/cloudflare/tunnel', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'start' })
-        });
-      } catch (_) {}
-    }
-    await refreshCloudflareStatus();
-  } catch (err) {
-    notify(`Failed to save tunnel token: ${err.message}`, true);
-  } finally {
-    if (btn) {
-      btn.disabled = false;
-      btn.removeAttribute?.('aria-busy');
-      btn.textContent = orig;
-    }
-  }
+  });
 });
 
 document.getElementById('btn-start-cf-tunnel')?.addEventListener('click', async (e) => {
   const btn = e.currentTarget;
-  const orig = btn.textContent;
   const tokenInput = document.getElementById('cf-tunnel-token');
   let tokenVal = tokenInput ? tokenInput.value.trim() : '';
 
@@ -3412,75 +3360,64 @@ document.getElementById('btn-start-cf-tunnel')?.addEventListener('click', async 
     return;
   }
 
-  btn.disabled = true;
-  btn.setAttribute?.('aria-busy', 'true');
-  btn.textContent = 'Starting…';
-  try {
-    if (tokenVal) {
-      const tokenMatch = tokenVal.match(/(?:--token(?:\s+|=)|(?:^|\s)[A-Za-z_]*TOKEN=)(["']?)([A-Za-z0-9_.\-+/=]+)\1/i);
-      if (tokenMatch) {
-        tokenVal = tokenMatch[2];
-      } else {
-        tokenVal = tokenVal.replace(/^["']|["']$/g, '').trim();
-        const words = tokenVal.split(/\s+/);
-        if (words.length > 1) {
-          const longest = words.reduce((a, b) => b.length > a.length ? b : a, '');
-          if (longest.length >= 20) tokenVal = longest;
+  await withBusy(btn, 'Starting…', async () => {
+    try {
+      if (tokenVal) {
+        const tokenMatch = tokenVal.match(/(?:--token(?:\s+|=)|(?:^|\s)[A-Za-z_]*TOKEN=)(["']?)([A-Za-z0-9_.\-+/=]+)\1/i);
+        if (tokenMatch) {
+          tokenVal = tokenMatch[2];
+        } else {
+          tokenVal = tokenVal.replace(/^["']|["']$/g, '').trim();
+          const words = tokenVal.split(/\s+/);
+          if (words.length > 1) {
+            const longest = words.reduce((a, b) => b.length > a.length ? b : a, '');
+            if (longest.length >= 20) tokenVal = longest;
+          }
         }
+        try {
+          await api('/api/save-env', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ CLOUDFLARE_TUNNEL_TOKEN: tokenVal })
+          });
+          tokenInput.value = '';
+          tokenInput.placeholder = 'Saved · enter to replace';
+          if (typeof cachedEnv !== 'undefined' && cachedEnv) {
+            cachedEnv.CLOUDFLARE_TUNNEL_TOKEN_SAVED = true;
+          }
+        } catch (_) {}
       }
-      try {
-        await api('/api/save-env', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ CLOUDFLARE_TUNNEL_TOKEN: tokenVal })
-        });
-        tokenInput.value = '';
-        tokenInput.placeholder = 'Saved · enter to replace';
-        if (typeof cachedEnv !== 'undefined' && cachedEnv) {
-          cachedEnv.CLOUDFLARE_TUNNEL_TOKEN_SAVED = true;
-        }
-      } catch (_) {}
-    }
 
-    const startPayload = { action: 'start' };
-    if (tokenVal) startPayload.token = tokenVal;
-    const res = await api('/api/cloudflare/tunnel', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(startPayload)
-    });
-    notify(res?.success ? '✓ Local Cloudflare tunnel container (aio-tunnel) is active and running!' : `Tunnel start failed: ${res?.error || 'Unknown error'}`, !res?.success);
-    await refreshCloudflareStatus();
-  } catch (err) {
-    notify(`Could not start tunnel: ${err.message}`, true);
-  } finally {
-    btn.disabled = false;
-    btn.removeAttribute?.('aria-busy');
-    btn.textContent = orig;
-  }
+      const startPayload = { action: 'start' };
+      if (tokenVal) startPayload.token = tokenVal;
+      const res = await api('/api/cloudflare/tunnel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(startPayload)
+      });
+      notify(res?.success ? '✓ Local Cloudflare tunnel container (aio-tunnel) is active and running!' : `Tunnel start failed: ${res?.error || 'Unknown error'}`, !res?.success);
+      await refreshCloudflareStatus();
+    } catch (err) {
+      notify(`Could not start tunnel: ${err.message}`, true);
+    }
+  });
 });
 
 async function runCloudflareTunnelAction(action, btn, pendingLabel, successMsg) {
   if (!btn) return;
-  const orig = btn.textContent;
-  btn.disabled = true;
-  btn.setAttribute?.('aria-busy', 'true');
-  btn.textContent = pendingLabel;
-  try {
-    const res = await api('/api/cloudflare/tunnel', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action })
-    });
-    notify(res?.success ? successMsg : `Tunnel ${action} failed: ${res?.error || 'Unknown error'}`, !res?.success);
-    await refreshCloudflareStatus();
-  } catch (err) {
-    notify(`Could not ${action} tunnel: ${err.message}`, true);
-  } finally {
-    btn.disabled = false;
-    btn.removeAttribute?.('aria-busy');
-    btn.textContent = orig;
-  }
+  return withBusy(btn, pendingLabel, async () => {
+    try {
+      const res = await api('/api/cloudflare/tunnel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action })
+      });
+      notify(res?.success ? successMsg : `Tunnel ${action} failed: ${res?.error || 'Unknown error'}`, !res?.success);
+      await refreshCloudflareStatus();
+    } catch (err) {
+      notify(`Could not ${action} tunnel: ${err.message}`, true);
+    }
+  });
 }
 
 document.getElementById('btn-stop-cf-tunnel')?.addEventListener('click', e => {
@@ -3503,7 +3440,6 @@ document.getElementById('btn-copy-cf-cname')?.addEventListener('click', (e) => {
 
 document.getElementById('btn-push-cf-dns')?.addEventListener('click', async (e) => {
   const btn = e.currentTarget;
-  const orig = btn.textContent;
   const apiTokenInput = document.getElementById('cf-api-token');
   const zoneIdInput = document.getElementById('cf-zone-id');
   const tunnelTokenInput = document.getElementById('cf-tunnel-token');
@@ -3590,13 +3526,11 @@ document.getElementById('btn-push-cf-dns')?.addEventListener('click', async (e) 
   const originInput = document.getElementById('cf-origin-target');
   const serviceUrl = (originInput && originInput.value ? originInput.value.trim() : '') || (cachedCloudflareStatus?.recommended_origin || '');
 
-  btn.disabled = true;
-  btn.setAttribute?.('aria-busy', 'true');
-  btn.textContent = 'Pushing DNS…';
-  if (resultBox) {
-    resultBox.style.display = 'block';
-    resultBox.innerHTML = '<em>Connecting to Cloudflare API…</em>';
-  }
+  await withBusy(btn, 'Pushing DNS…', async () => {
+    if (resultBox) {
+      resultBox.style.display = 'block';
+      resultBox.innerHTML = '<em>Connecting to Cloudflare API…</em>';
+    }
 
   try {
     const payload = {
@@ -3680,45 +3614,39 @@ document.getElementById('btn-push-cf-dns')?.addEventListener('click', async (e) 
         if (syncBaseBtn && typeof syncBaseBtn.addEventListener === 'function') {
           syncBaseBtn.addEventListener('click', async (syncEvt) => {
             const targetBtn = syncEvt?.currentTarget || syncBaseBtn;
-            const origSyncLabel = targetBtn.textContent;
             const targetBaseUrl = targetBtn.dataset?.recommendedBaseUrl
               || targetBtn.getAttribute?.('data-recommended-base-url')
               || res.recommended_base_url;
             const mismatchBox = resultBox.querySelector?.('#cf-base-url-mismatch-box');
             const mismatchStatus = resultBox.querySelector?.('#cf-base-url-mismatch-status');
             if (!targetBaseUrl) return;
-            targetBtn.disabled = true;
-            targetBtn.setAttribute?.('aria-busy', 'true');
-            targetBtn.textContent = 'Syncing BASE_URL…';
-            if (mismatchStatus) mismatchStatus.textContent = 'Saving BASE_URL…';
-            try {
-              const saveRes = await api('/api/save-env', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ BASE_URL: targetBaseUrl })
-              });
-              if (saveRes && saveRes.success === false) {
-                throw new Error(saveRes.error || 'Failed to save BASE_URL');
+            await withBusy(targetBtn, 'Syncing BASE_URL…', async () => {
+              if (mismatchStatus) mismatchStatus.textContent = 'Saving BASE_URL…';
+              try {
+                const saveRes = await api('/api/save-env', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ BASE_URL: targetBaseUrl })
+                });
+                if (saveRes && saveRes.success === false) {
+                  throw new Error(saveRes.error || 'Failed to save BASE_URL');
+                }
+                if (baseUrlInput) baseUrlInput.value = targetBaseUrl;
+                if (proxyUrlInput) proxyUrlInput.value = targetBaseUrl;
+                if (typeof cachedEnv !== 'undefined' && cachedEnv) cachedEnv.BASE_URL = targetBaseUrl;
+                if (typeof updateGuidePlayerPreview === 'function') updateGuidePlayerPreview();
+                if (mismatchBox) {
+                  mismatchBox.className = 'cf-base-url-sync-ok';
+                  mismatchBox.innerHTML = `✓ Saved <code>BASE_URL</code> as <code>${escapeHtml(targetBaseUrl)}</code>. Click <strong>Connect my stack</strong> if containers need to reload the updated environment.`;
+                }
+                notify(`✓ Synced BASE_URL to ${targetBaseUrl}`);
+              } catch (syncErr) {
+                if (mismatchStatus) {
+                  mismatchStatus.innerHTML = `<span style="color:#fecaca;">✗ ${escapeHtml(syncErr.message)}</span>`;
+                }
+                notify(`Failed to sync BASE_URL: ${syncErr.message}`, true);
               }
-              if (baseUrlInput) baseUrlInput.value = targetBaseUrl;
-              if (proxyUrlInput) proxyUrlInput.value = targetBaseUrl;
-              if (typeof cachedEnv !== 'undefined' && cachedEnv) cachedEnv.BASE_URL = targetBaseUrl;
-              if (typeof updateGuidePlayerPreview === 'function') updateGuidePlayerPreview();
-              if (mismatchBox) {
-                mismatchBox.className = 'cf-base-url-sync-ok';
-                mismatchBox.innerHTML = `✓ Saved <code>BASE_URL</code> as <code>${escapeHtml(targetBaseUrl)}</code>. Click <strong>Connect my stack</strong> if containers need to reload the updated environment.`;
-              }
-              notify(`✓ Synced BASE_URL to ${targetBaseUrl}`);
-            } catch (syncErr) {
-              if (mismatchStatus) {
-                mismatchStatus.innerHTML = `<span style="color:#fecaca;">✗ ${escapeHtml(syncErr.message)}</span>`;
-              }
-              notify(`Failed to sync BASE_URL: ${syncErr.message}`, true);
-            } finally {
-              targetBtn.disabled = false;
-              targetBtn.removeAttribute?.('aria-busy');
-              targetBtn.textContent = origSyncLabel;
-            }
+            });
           });
         }
       }
@@ -3731,11 +3659,8 @@ document.getElementById('btn-push-cf-dns')?.addEventListener('click', async (e) 
       resultBox.style.display = 'block';
       resultBox.innerHTML = `<span style="color:#f87171;font-weight:700;">✗ ${escapeHtml(err.message)}</span>`;
     }
-  } finally {
-    btn.disabled = false;
-    btn.removeAttribute?.('aria-busy');
-    btn.textContent = orig;
   }
+  });
 });
 
 function renderReachabilityResults(res, resultsEl, summaryEl, statusDotEl) {
@@ -4430,185 +4355,7 @@ async function runOperations() {
   // this file; runOperations used to keep its own local copies.
   const output = id => document.getElementById(id);
 
-  document.getElementById('refresh-maintenance')?.addEventListener('click', () => refreshMaintenance().catch(error => notify(error.message, true)));
-  document.getElementById('btn-refresh-backups')?.addEventListener('click', async event => {
-    const btn = event?.currentTarget || document.getElementById('btn-refresh-backups');
-    setBusy(btn, true, 'Refreshing…');
-    setPill('backup-action-status', 'Refreshing…', 'busy');
-    try {
-      if (typeof refreshBackupsList === 'function') await refreshBackupsList();
-      setPill('backup-action-status', 'Archives refreshed', 'ok');
-    } catch (error) {
-      const out = document.getElementById('maintenance-output');
-      if (out) out.textContent = `Could not load backup archives: ${error.message}`;
-      setPill('backup-action-status', 'Refresh failed', 'error');
-      notify(`Could not load backup archives: ${error.message}`, true);
-    } finally {
-      setBusy(btn, false);
-    }
-  });
-  document.getElementById('btn-maintenance-prune-backups')?.addEventListener('click', event => {
-    const keepVal = document.getElementById('backup-keep-last')?.value || 5;
-    if (typeof pruneBackups === 'function') pruneBackups(keepVal, event.currentTarget);
-  });
-  document.getElementById('btn-maint-check-updates')?.addEventListener('click', async event => {
-    const btn = event?.currentTarget || document.getElementById('btn-maint-check-updates');
-    setBusy(btn, true, 'Checking…');
-    setPill('maintenance-release-pill', 'Checking…', 'busy');
-    try {
-      const plan = await api('/api/update-plan');
-      const cmds = Array.isArray(plan?.commands) && plan.commands.length ? plan.commands.join(' && ') : 'See Updates tab';
-      const summaryText = `Plan: ${plan?.status || 'manual-review'} • Backup first: ${plan?.backupFirst ? 'recommended' : 'optional'} • Commands: ${cmds}`;
-      const summaryEl = document.getElementById('maintenance-release-summary');
-      if (summaryEl) summaryEl.textContent = summaryText;
-      const maintOut = document.getElementById('maintenance-output');
-      if (maintOut) maintOut.textContent = JSON.stringify(plan, null, 2);
-      const updateOut = document.getElementById('update-output');
-      if (updateOut) updateOut.textContent = JSON.stringify(plan, null, 2);
-      setPill('maintenance-release-pill', 'Plan ready', 'ok');
-    } catch (error) {
-      const summaryEl = document.getElementById('maintenance-release-summary');
-      if (summaryEl) summaryEl.textContent = `Update plan check failed: ${error.message}`;
-      setPill('maintenance-release-pill', 'Check failed', 'error');
-      notify(`Update plan check failed: ${error.message}`, true);
-    } finally {
-      setBusy(btn, false);
-    }
-  });
-  document.getElementById('btn-restart-stack')?.addEventListener('click', async event => {
-    const button = event?.currentTarget || document.getElementById('btn-restart-stack');
-    if (!confirm('Restart stack containers? Active streams will briefly pause.')) return;
-    setBusy(button, true, 'Restarting…');
-    setPill('maintenance-status-pill', 'Restarting…', 'busy');
-    setPill('readiness-status-pill', 'Restarting…', 'busy');
-    try {
-      const result = await api('/api/restart', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: '{}'
-      });
-      if (result && result.success === false) {
-        throw new Error(result.error || result.message || 'Stack restart failed');
-      }
-      const msg = result?.message || 'Stack restart initiated.';
-      const readinessOut = document.getElementById('readiness-output');
-      if (readinessOut) readinessOut.textContent = msg;
-      setPill('maintenance-status-pill', 'Restart initiated', 'warn');
-      setPill('readiness-status-pill', 'Restarting', 'warn');
-      notify(msg, false);
-    } catch (error) {
-      const readinessOut = document.getElementById('readiness-output');
-      if (readinessOut) readinessOut.textContent = `Stack restart failed: ${error.message}`;
-      setPill('maintenance-status-pill', 'Restart failed', 'error');
-      setPill('readiness-status-pill', 'Restart failed', 'error');
-      notify(`Stack restart failed: ${error.message}`, true);
-    } finally {
-      setBusy(button, false);
-    }
-  });
-  document.getElementById('refresh-resources')?.addEventListener('click', async event => {
-    const btn = event?.currentTarget || document.getElementById('refresh-resources');
-    setBusy(btn, true, 'Checking…');
-    setPill('resources-status-pill', 'Checking…', 'busy');
-    try {
-      const result = await api('/api/resources');
-      document.getElementById('resources-output').textContent = result.success ? `${result.container_count} containers\n${result.total_mem_gb} GB memory\n${result.total_cpu_percent}% CPU` : result.error;
-      setPill('resources-status-pill', result.success ? `${result.container_count} active` : 'Unavailable', result.success ? 'ok' : 'warn');
-    } catch (error) {
-      document.getElementById('resources-output').textContent = error.message;
-      setPill('resources-status-pill', 'Check failed', 'error');
-    } finally {
-      setBusy(btn, false);
-    }
-  });
-  document.getElementById('refresh-search-status')?.addEventListener('click', async event => {
-    const btn = event?.currentTarget || document.getElementById('refresh-search-status');
-    setBusy(btn, true, 'Checking…');
-    setPill('search-status-pill', 'Checking…', 'busy');
-    try {
-      document.getElementById('search-status-output').textContent = JSON.stringify(await api('/api/search-status'), null, 2);
-      setPill('search-status-pill', 'Online', 'ok');
-    } catch (error) {
-      document.getElementById('search-status-output').textContent = error.message;
-      setPill('search-status-pill', 'Unavailable', 'error');
-    } finally {
-      setBusy(btn, false);
-    }
-  });
-  document.getElementById('btn-maint-lumiere-stats')?.addEventListener('click', async event => {
-    const btn = event?.currentTarget || document.getElementById('btn-maint-lumiere-stats');
-    setBusy(btn, true, 'Loading…');
-    setPill('maint-lumiere-status', 'Checking…', 'busy');
-    setPill('maint-db-pill', 'Checking…', 'busy');
-    try {
-      const res = await api('/api/lumiere/stats');
-      const label = typeof lumiereStatusLabel === 'function' ? lumiereStatusLabel(res) : (res?.ready ? 'Ready' : 'Checked');
-      const state = res?.online === false ? 'warn' : (res?.ready ? 'ok' : 'warn');
-      setPill('maint-lumiere-status', label, state);
-      setPill('maint-db-pill', 'Updated', 'ok');
-      const out = document.getElementById('maint-db-output');
-      if (out) {
-        const lines = [`LumiereDB: ${label}`];
-        if (res?.docs !== undefined && res?.docs !== null) lines.push(`Indexed titles: ${res.docs}`);
-        if (res?.episodes !== undefined && res?.episodes !== null) lines.push(`Episodes mapped: ${res.episodes}`);
-        if (res?.generationId) lines.push(`Generation: ${res.generationId}`);
-        out.textContent = lines.join('\n');
-      }
-      if (typeof showLumiereStats === 'function') showLumiereStats();
-    } catch (error) {
-      setPill('maint-lumiere-status', 'Unavailable', 'error');
-      setPill('maint-db-pill', 'Error', 'error');
-      const out = document.getElementById('maint-db-output');
-      if (out) out.textContent = `LumiereDB stats failed: ${error.message}`;
-    } finally {
-      setBusy(btn, false);
-    }
-  });
-  document.getElementById('btn-maint-lumiere-rebuild')?.addEventListener('click', async event => {
-    const btn = event?.currentTarget || document.getElementById('btn-maint-lumiere-rebuild');
-    const badge = document.getElementById('maint-lumiere-status');
-    setPill('maint-db-pill', 'Rebuilding…', 'busy');
-    const out = document.getElementById('maint-db-output');
-    if (out) out.textContent = 'Requesting LumiereDB index rebuild…';
-    const ok = typeof startLumiereRebuild === 'function'
-      ? await startLumiereRebuild(btn, badge)
-      : false;
-    setPill('maint-db-pill', ok ? 'Rebuild verified' : 'Check logs', ok ? 'ok' : 'warn');
-    if (out && badge?.textContent) out.textContent = `LumiereDB: ${badge.textContent}`;
-  });
-  document.getElementById('btn-maint-zilean-check')?.addEventListener('click', async event => {
-    const btn = event?.currentTarget || document.getElementById('btn-maint-zilean-check');
-    setBusy(btn, true, 'Checking…');
-    setPill('maint-zilean-status', 'Checking…', 'busy');
-    setPill('maint-db-pill', 'Checking…', 'busy');
-    try {
-      const res = await api('/api/zilean-stats');
-      const stats = res?.stats || res || {};
-      const healthy = Boolean(stats.healthy);
-      const latency = stats.latency_ms !== undefined && stats.latency_ms !== null ? ` (${stats.latency_ms}ms)` : '';
-      const statusText = healthy ? `Online${latency}` : (stats.status || 'Offline');
-      setPill('maint-zilean-status', statusText, healthy ? 'ok' : 'error');
-      setPill('maint-db-pill', healthy ? 'Healthy' : 'Attention', healthy ? 'ok' : 'warn');
-      const out = document.getElementById('maint-db-output');
-      if (out) {
-        const lines = [`Zilean DMM: ${statusText}`];
-        if (stats.message) lines.push(`Detail: ${stats.message}`);
-        if (stats.engine) lines.push(`Engine: ${stats.engine}`);
-        if (stats.cached_hashes !== undefined && stats.cached_hashes !== null) lines.push(`Cached hashes: ${stats.cached_hashes}`);
-        out.textContent = lines.join('\n');
-      }
-    } catch (error) {
-      setPill('maint-zilean-status', 'Check failed', 'error');
-      setPill('maint-db-pill', 'Error', 'error');
-      const out = document.getElementById('maint-db-output');
-      if (out) out.textContent = `Zilean check failed: ${error.message}`;
-    } finally {
-      setBusy(btn, false);
-    }
-  });
-  document.getElementById('btn-maint-zilean-logs')?.addEventListener('click', () => {
-    if (typeof showContainerLogs === 'function') showContainerLogs('zilean');
-  });
+  // Local helpers shared by the operation handlers below.
   const runCacheAction = async (button, dryRun) => {
     if (!dryRun && !confirm('Clear temporary cache? Stored profiles and databases will be kept.')) return;
     setBusy(button, true, dryRun ? 'Previewing…' : 'Clearing…');
@@ -4645,8 +4392,6 @@ async function runOperations() {
       setBusy(button, false);
     }
   };
-  document.getElementById('preview-cache')?.addEventListener('click', event => runCacheAction(event.currentTarget, true));
-  document.getElementById('clean-cache')?.addEventListener('click', event => runCacheAction(event.currentTarget, false));
   const setOpPill = (pillId, state, label) => {
     const pill = document.getElementById(pillId);
     if (!pill) return;
@@ -4673,162 +4418,6 @@ async function runOperations() {
       }
     }
   };
-  document.getElementById('btn-copy-diagnostics')?.addEventListener('click', event => {
-    const summary = typeof buildDiagnosticsSummary === 'function' ? buildDiagnosticsSummary() : '';
-    if (summary && typeof copyToClipboard === 'function') {
-      copyToClipboard(summary, 'Diagnostics summary copied to clipboard.', event.currentTarget);
-    }
-  });
-  document.getElementById('btn-test-reachability')?.addEventListener('click', event => {
-    if (typeof runReachabilityCheck === 'function') {
-      return runReachabilityCheck({
-        button: event.currentTarget,
-        resultsId: 'reachability-results',
-        summaryId: 'reachability-summary',
-        statusDotId: 'reachability-status-dot'
-      });
-    }
-  });
-  document.getElementById('run-diagnostics')?.addEventListener('click', event => runOpAction(
-    event.currentTarget,
-    'diagnostics-state-pill',
-    'Running…',
-    async () => {
-      try {
-        const result = await api('/api/diagnostics');
-        const lines = [];
-        lines.push('=== READINESS & COMPONENT HEALTH ===');
-        for (const item of (result.checks || [])) {
-          const mark = item.status === 'ready' ? '✓' : (item.status === 'attention' ? '⚠' : '✗');
-          lines.push(`${mark} ${item.name.toUpperCase()}: ${item.detail}`);
-        }
-        lines.push('\n=== REACHABLE SERVICES ===');
-        const reachable = (result.integrations || []).filter(i => i.reachable);
-        const unreachable = (result.integrations || []).filter(i => !i.reachable && i.enabled !== false);
-        lines.push(`• Online (${reachable.length}): ` + (reachable.map(i => i.name).join(', ') || 'none'));
-        if (unreachable.length > 0) {
-          lines.push(`• Offline (${unreachable.length}): ` + unreachable.map(i => i.name).join(', '));
-        }
-        lines.push('\n=== SAVED CREDENTIALS (REDACTED) ===');
-        lines.push((result.configuredKeys || []).join(', ') || 'No provider keys configured.');
-        output('diagnostics-output').textContent = lines.join('\n');
-        const hasIssues = (result.checks || []).some(c => c.status !== 'ready') || unreachable.length > 0;
-        setOpPill('diagnostics-state-pill', hasIssues ? 'warn' : 'ok', hasIssues ? 'Attention' : 'Healthy');
-      } catch (error) {
-        output('diagnostics-output').textContent = error.message;
-        setOpPill('diagnostics-state-pill', 'error', 'Failed');
-      }
-    }
-  ));
-  document.getElementById('run-smoke-test')?.addEventListener('click', event => runOpAction(
-    event.currentTarget,
-    'smoke-state-pill',
-    'Testing…',
-    async () => {
-      try {
-        const result = await api('/api/smoke-test', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({kind:document.getElementById('smoke-kind').value, id:document.getElementById('smoke-id').value})});
-        output('smoke-output').textContent = JSON.stringify(result, null, 2);
-        const ok = result?.success !== false && result?.ok !== false;
-        setOpPill('smoke-state-pill', ok ? 'ok' : 'warn', ok ? 'Passed' : 'Attention');
-      } catch (error) {
-        output('smoke-output').textContent = error.message;
-        setOpPill('smoke-state-pill', 'error', 'Failed');
-      }
-    }
-  ));
-  const providerCheckSelect = document.getElementById('provider-check');
-  const providerKeyInput = document.getElementById('provider-key');
-  const syncProviderKeyPlaceholder = () => {
-    if (!providerCheckSelect || !providerKeyInput) return;
-    if (providerCheckSelect.value === 'usenet') {
-      providerKeyInput.placeholder = 'Tests saved Usenet NNTP server (no key needed)';
-    } else if (providerCheckSelect.value === 'nzb') {
-      providerKeyInput.placeholder = 'Paste NZB key or leave blank for saved';
-    } else {
-      providerKeyInput.placeholder = 'Paste key to test';
-    }
-  };
-  providerCheckSelect?.addEventListener('change', syncProviderKeyPlaceholder);
-  syncProviderKeyPlaceholder();
-  document.getElementById('validate-provider')?.addEventListener('click', event => runOpAction(
-    event.currentTarget,
-    'provider-state-pill',
-    'Validating…',
-    async () => {
-      try {
-        const provider = document.getElementById('provider-check').value;
-        const rawKey = document.getElementById('provider-key').value;
-        const key = (provider === 'nzb' && !rawKey.trim()) ? 'saved' : rawKey;
-        const result = await api('/api/validate-provider', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({provider, key})});
-        const status = String(result.status || '').toLowerCase();
-        output('provider-output').textContent = `${String(result.status || 'UNKNOWN').toUpperCase()}: ${result.detail}`;
-        document.getElementById('provider-key').value = '';
-        if (['ok', 'valid', 'ready', 'connected'].includes(status)) {
-          setOpPill('provider-state-pill', 'ok', 'Valid');
-        } else if (['warn', 'attention'].includes(status)) {
-          setOpPill('provider-state-pill', 'warn', 'Attention');
-        } else {
-          setOpPill('provider-state-pill', 'error', 'Invalid');
-        }
-      } catch (error) {
-        output('provider-output').textContent = error.message;
-        setOpPill('provider-state-pill', 'error', 'Failed');
-      }
-    }
-  ));
-  document.getElementById('recommend-profile')?.addEventListener('click', event => runOpAction(
-    event.currentTarget,
-    'profile-state-pill',
-    'Checking…',
-    async () => {
-      try {
-        output('profile-output').textContent = JSON.stringify(await api('/api/profile-recommendation'), null, 2);
-        setOpPill('profile-state-pill', 'ok', 'Ready');
-      } catch (error) {
-        output('profile-output').textContent = error.message;
-        setOpPill('profile-state-pill', 'error', 'Failed');
-      }
-    }
-  ));
-  const proxyUrlInput = document.getElementById('proxy-url');
-  if (proxyUrlInput && !proxyUrlInput.value) {
-    proxyUrlInput.value = document.getElementById('base-url')?.value || (typeof window !== 'undefined' && window.location ? window.location.origin : '');
-  }
-
-  document.getElementById('proxy-format')?.addEventListener('change', () => {
-    generateProxySnippet();
-  });
-
-  document.getElementById('generate-proxy')?.addEventListener('click', async () => {
-    await generateProxySnippet();
-  });
-
-  document.getElementById('copy-proxy-config')?.addEventListener('click', async (e) => {
-    let text = document.getElementById('proxy-output')?.textContent;
-    if (!text || text === 'Not generated yet.') {
-      await generateProxySnippet();
-      text = document.getElementById('proxy-output')?.textContent;
-    }
-    if (text && text !== 'Not generated yet.') {
-      copyToClipboard(text, 'Proxy configuration copied to clipboard.', e.currentTarget);
-    }
-  });
-
-  document.getElementById('show-update-plan')?.addEventListener('click', event => runOpAction(
-    event.currentTarget,
-    'update-state-pill',
-    'Checking…',
-    async () => {
-      try {
-        output('update-output').textContent = JSON.stringify(await api('/api/update-plan'), null, 2);
-        setOpPill('update-state-pill', 'ok', 'Loaded');
-      } catch (error) {
-        output('update-output').textContent = error.message;
-        setOpPill('update-state-pill', 'error', 'Failed');
-      }
-    }
-  ));
-
   const handleExportConfig = async event => {
     const btn = event?.currentTarget || document.getElementById('export-config');
     setBusy(btn, true, 'Exporting…');
@@ -4846,42 +4435,6 @@ async function runOperations() {
       setBusy(btn, false);
     }
   };
-  document.getElementById('export-config')?.addEventListener('click', handleExportConfig);
-  document.getElementById('quick-export-config')?.addEventListener('click', handleExportConfig);
-
-  document.getElementById('export-profile')?.addEventListener('click', async event => {
-    const btn = event?.currentTarget || document.getElementById('export-profile');
-    setBusy(btn, true, 'Downloading…');
-    setPill('config-output', 'Preparing AIOStreams profile…', 'busy');
-    try {
-      const response = await fetch('/api/export-profile');
-      if (!response.ok) throw new Error(`Server returned ${response.status}`);
-      const blob = await response.blob();
-      const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'aio-local-optimized-profile.json'; link.click(); URL.revokeObjectURL(link.href);
-      setPill('config-output', '✓ Downloaded AIOStreams profile (aio-local-optimized-profile.json).', 'ok');
-    } catch (error) {
-      setPill('config-output', `Profile export failed: ${error.message}`, 'error');
-    } finally {
-      setBusy(btn, false);
-    }
-  });
-  document.getElementById('export-aiometa-profile')?.addEventListener('click', async event => {
-    const btn = event?.currentTarget || document.getElementById('export-aiometa-profile');
-    setBusy(btn, true, 'Downloading…');
-    setPill('config-output', 'Preparing AIOMetadata profile…', 'busy');
-    try {
-      const response = await fetch('/api/export-aiometadata');
-      if (!response.ok) throw new Error(`Server returned ${response.status}`);
-      const blob = await response.blob();
-      const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'aio-local-aiometadata-profile.json'; link.click(); URL.revokeObjectURL(link.href);
-      setPill('config-output', '✓ Downloaded AIOMetadata profile (aio-local-aiometadata-profile.json).', 'ok');
-    } catch (error) {
-      setPill('config-output', `AIOMetadata export failed: ${error.message}`, 'error');
-    } finally {
-      setBusy(btn, false);
-    }
-  });
-
   const handleImportConfig = async (event) => {
     const file = event.target.files?.[0]; if (!file) return;
     if (!confirm('Importing this configuration will overwrite existing settings. Do you want to proceed?')) {
@@ -4920,182 +4473,18 @@ async function runOperations() {
       event.target.value = '';
     }
   };
-  document.getElementById('import-config')?.addEventListener('change', handleImportConfig);
-  document.getElementById('quick-import-config')?.addEventListener('change', handleImportConfig);
-
-  document.getElementById('logs-container-select')?.addEventListener('change', (e) => {
-    showContainerLogs(e.target.value);
-  });
-
-  document.getElementById('open-service-logs')?.addEventListener('click', () => showContainerLogs());
-  document.getElementById('copy-service-logs')?.addEventListener('click', event => {
-    copyToClipboard(document.getElementById('container-logs-output').textContent, 'Service logs copied.', event.currentTarget);
-  });
-
-  document.getElementById('btn-fetch-logs')?.addEventListener('click', () => {
-    const container = document.getElementById('logs-container-select')?.value || 'aiostreams';
-    showContainerLogs(container);
-  });
-
-  document.getElementById('btn-inspect-container-logs')?.addEventListener('click', () => {
-    showContainerLogs();
-  });
-
-  const logDialog = document.getElementById('service-log-dialog');
-  let logDialogPointerDownBackdrop = false;
-  if (logDialog) {
-    logDialog.addEventListener('pointerdown', (e) => {
-      const rect = logDialog.getBoundingClientRect();
-      logDialogPointerDownBackdrop = (
-        e.clientX < rect.left ||
-        e.clientX > rect.right ||
-        e.clientY < rect.top ||
-        e.clientY > rect.bottom
-      );
-    });
-    logDialog.addEventListener('click', (e) => {
-      const rect = logDialog.getBoundingClientRect();
-      const isOutside = (
-        e.clientX < rect.left ||
-        e.clientX > rect.right ||
-        e.clientY < rect.top ||
-        e.clientY > rect.bottom
-      );
-      if (isOutside && logDialogPointerDownBackdrop) {
-        closeLogDialog();
-      }
-      logDialogPointerDownBackdrop = false;
-    });
-    logDialog.addEventListener('cancel', (e) => {
-      e.preventDefault();
-      closeLogDialog();
-    });
-    logDialog?.querySelector?.('form[method="dialog"]')?.addEventListener('submit', (e) => {
-      e.preventDefault();
-      closeLogDialog();
-    });
-  }
-
-  document.getElementById('close-log-dialog')?.addEventListener('click', (e) => {
-    e.preventDefault();
-    closeLogDialog();
-  });
-
-  const lumiereDialog = document.getElementById('lumiere-stats-dialog');
-  let lumiereDialogPointerDownBackdrop = false;
-  if (lumiereDialog) {
-    lumiereDialog.addEventListener('pointerdown', (e) => {
-      const rect = lumiereDialog.getBoundingClientRect();
-      lumiereDialogPointerDownBackdrop = (
-        e.clientX < rect.left ||
-        e.clientX > rect.right ||
-        e.clientY < rect.top ||
-        e.clientY > rect.bottom
-      );
-    });
-    lumiereDialog.addEventListener('click', (e) => {
-      const rect = lumiereDialog.getBoundingClientRect();
-      const isOutside = (
-        e.clientX < rect.left ||
-        e.clientX > rect.right ||
-        e.clientY < rect.top ||
-        e.clientY > rect.bottom
-      );
-      if (isOutside && lumiereDialogPointerDownBackdrop) {
-        closeLumiereStatsDialog();
-      }
-      lumiereDialogPointerDownBackdrop = false;
-    });
-    lumiereDialog.addEventListener('cancel', (e) => {
-      e.preventDefault();
-      closeLumiereStatsDialog();
-    });
-    lumiereDialog?.querySelector?.('form[method="dialog"]')?.addEventListener('submit', (e) => {
-      e.preventDefault();
-      closeLumiereStatsDialog();
-    });
-  }
-
-  document.getElementById('close-lumiere-stats-dialog')?.addEventListener('click', (e) => {
-    e.preventDefault();
-    closeLumiereStatsDialog();
-  });
-
-  document.getElementById('btn-refresh-lumiere-stats')?.addEventListener('click', () => {
-    showLumiereStats();
-  });
-
-  document.getElementById('btn-rebuild-lumiere-from-modal')?.addEventListener('click', async (e) => {
-    e.preventDefault();
-    await startLumiereRebuild(e.currentTarget);
-  });
-
-  const frameDialog = document.getElementById('service-frame-modal');
-  let frameDialogPointerDownBackdrop = false;
-  if (frameDialog) {
-    frameDialog.addEventListener('pointerdown', (e) => {
-      const rect = frameDialog.getBoundingClientRect();
-      frameDialogPointerDownBackdrop = (
-        e.clientX < rect.left ||
-        e.clientX > rect.right ||
-        e.clientY < rect.top ||
-        e.clientY > rect.bottom
-      );
-    });
-    frameDialog.addEventListener('click', (e) => {
-      const rect = frameDialog.getBoundingClientRect();
-      const isOutside = (
-        e.clientX < rect.left ||
-        e.clientX > rect.right ||
-        e.clientY < rect.top ||
-        e.clientY > rect.bottom
-      );
-      if (isOutside && frameDialogPointerDownBackdrop) {
-        closeServiceViewer();
-      }
-      frameDialogPointerDownBackdrop = false;
-    });
-    frameDialog.addEventListener('cancel', (e) => {
-      e.preventDefault();
-      closeServiceViewer();
-    });
-  }
-
-  document.getElementById('service-frame-back')?.addEventListener('click', (e) => {
-    e.preventDefault();
-    closeServiceViewer();
-  });
-
-  document.getElementById('service-frame-close')?.addEventListener('click', (e) => {
-    e.preventDefault();
-    closeServiceViewer();
-  });
-
-  document.getElementById('topbar-copy-manifest')?.addEventListener('click', (e) => {
-    if (currentManifest) {
-      copyToClipboard(currentManifest, 'AIOStreams manifest URL copied to clipboard.', e.currentTarget);
+  const providerCheckSelect = document.getElementById('provider-check');
+  const providerKeyInput = document.getElementById('provider-key');
+  const syncProviderKeyPlaceholder = () => {
+    if (!providerCheckSelect || !providerKeyInput) return;
+    if (providerCheckSelect.value === 'usenet') {
+      providerKeyInput.placeholder = 'Tests saved Usenet NNTP server (no key needed)';
+    } else if (providerCheckSelect.value === 'nzb') {
+      providerKeyInput.placeholder = 'Paste NZB key or leave blank for saved';
     } else {
-      notify('Manifest URL not ready yet', true);
+      providerKeyInput.placeholder = 'Paste key to test';
     }
-  });
-
-  document.getElementById('btn-save-apply')?.addEventListener('click', () => {
-    const setupBtn = document.getElementById('setup-button');
-    if (setupBtn && !setupBtn.disabled) {
-      setupBtn.click();
-    }
-  });
-
-  document.getElementById('btn-discard-changes')?.addEventListener('click', () => {
-    if (setupSaveInFlight) {
-      notify('Wait for the current save before discarding changes.', true);
-      return;
-    }
-    loadSettings().then(applied => {
-      if (applied) notify('Unsaved changes discarded');
-    }).catch(error => notify(error.message, true));
-  });
-
+  };
   function revealAndScroll(hash) {
     if (!hash || hash === '#' || !hash.startsWith('#')) return;
     try {
@@ -5122,36 +4511,446 @@ async function runOperations() {
     } catch (_) {}
   }
 
-  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-    document.addEventListener('click', (e) => {
-      const link = e.target?.closest?.('a[href^="#"]');
-      if (!link) return;
-      const hash = link.getAttribute?.('href');
-      if (hash && hash !== '#') {
-        revealAndScroll(hash);
-      }
+  // Backdrop-click / Escape handling shared by the three <dialog> modals.
+  // A click only dismisses a dialog when the pointer went down outside
+  // it, so dragging inside the dialog cannot close it by accident.
+  const wireDialogBackdrop = (dialog, closeFn, withFormSubmit) => {
+    if (!dialog) return;
+    let pointerDownBackdrop = false;
+    dialog.addEventListener('pointerdown', (e) => {
+      const rect = dialog.getBoundingClientRect();
+      pointerDownBackdrop = (
+        e.clientX < rect.left ||
+        e.clientX > rect.right ||
+        e.clientY < rect.top ||
+        e.clientY > rect.bottom
+      );
     });
-  }
-
-  if (typeof window !== 'undefined') {
-    if (window.location && window.location.hash) {
-      setTimeout(() => revealAndScroll(window.location.hash), 150);
-    }
-    if (typeof window.addEventListener === 'function') {
-      window.addEventListener('hashchange', () => {
-        revealAndScroll(window.location.hash);
+    dialog.addEventListener('click', (e) => {
+      const rect = dialog.getBoundingClientRect();
+      const isOutside = (
+        e.clientX < rect.left ||
+        e.clientX > rect.right ||
+        e.clientY < rect.top ||
+        e.clientY > rect.bottom
+      );
+      if (isOutside && pointerDownBackdrop) {
+        closeFn();
+      }
+      pointerDownBackdrop = false;
+    });
+    dialog.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      closeFn();
+    });
+    if (withFormSubmit) {
+      dialog.querySelector?.('form[method="dialog"]')?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        closeFn();
       });
     }
-  }
+  };
+  wireDialogBackdrop(document.getElementById('service-log-dialog'), () => closeLogDialog(), true);
+  wireDialogBackdrop(document.getElementById('lumiere-stats-dialog'), () => closeLumiereStatsDialog(), true);
+  wireDialogBackdrop(document.getElementById('service-frame-modal'), () => closeServiceViewer(), false);
 
-  document.getElementById('service-frame-reload')?.addEventListener('click', () => {
+  // Operation bindings, in the original binding order. Plain rows are
+  // [element id, event, handler]. Op rows are [element id, 'op',
+  // state-pill id, busy label, body] and are wrapped in runOpAction
+  // (disables the button, drives the state pill) by the dispatcher.
+  const operationBindings = [
+  ['refresh-maintenance', 'click', () => refreshMaintenance().catch(error => notify(error.message, true))],
+  ['btn-refresh-backups', 'click', async event => {
+    const btn = event?.currentTarget || document.getElementById('btn-refresh-backups');
+    setBusy(btn, true, 'Refreshing…');
+    setPill('backup-action-status', 'Refreshing…', 'busy');
+    try {
+      if (typeof refreshBackupsList === 'function') await refreshBackupsList();
+      setPill('backup-action-status', 'Archives refreshed', 'ok');
+    } catch (error) {
+      const out = document.getElementById('maintenance-output');
+      if (out) out.textContent = `Could not load backup archives: ${error.message}`;
+      setPill('backup-action-status', 'Refresh failed', 'error');
+      notify(`Could not load backup archives: ${error.message}`, true);
+    } finally {
+      setBusy(btn, false);
+    }
+  }],
+  ['btn-maintenance-prune-backups', 'click', event => {
+    const keepVal = document.getElementById('backup-keep-last')?.value || 5;
+    if (typeof pruneBackups === 'function') pruneBackups(keepVal, event.currentTarget);
+  }],
+  ['btn-maint-check-updates', 'click', async event => {
+    const btn = event?.currentTarget || document.getElementById('btn-maint-check-updates');
+    setBusy(btn, true, 'Checking…');
+    setPill('maintenance-release-pill', 'Checking…', 'busy');
+    try {
+      const plan = await api('/api/update-plan');
+      const cmds = Array.isArray(plan?.commands) && plan.commands.length ? plan.commands.join(' && ') : 'See Updates tab';
+      const summaryText = `Plan: ${plan?.status || 'manual-review'} • Backup first: ${plan?.backupFirst ? 'recommended' : 'optional'} • Commands: ${cmds}`;
+      const summaryEl = document.getElementById('maintenance-release-summary');
+      if (summaryEl) summaryEl.textContent = summaryText;
+      const maintOut = document.getElementById('maintenance-output');
+      if (maintOut) maintOut.textContent = JSON.stringify(plan, null, 2);
+      const updateOut = document.getElementById('update-output');
+      if (updateOut) updateOut.textContent = JSON.stringify(plan, null, 2);
+      setPill('maintenance-release-pill', 'Plan ready', 'ok');
+    } catch (error) {
+      const summaryEl = document.getElementById('maintenance-release-summary');
+      if (summaryEl) summaryEl.textContent = `Update plan check failed: ${error.message}`;
+      setPill('maintenance-release-pill', 'Check failed', 'error');
+      notify(`Update plan check failed: ${error.message}`, true);
+    } finally {
+      setBusy(btn, false);
+    }
+  }],
+  ['btn-restart-stack', 'click', async event => {
+    const button = event?.currentTarget || document.getElementById('btn-restart-stack');
+    if (!confirm('Restart stack containers? Active streams will briefly pause.')) return;
+    setBusy(button, true, 'Restarting…');
+    setPill('maintenance-status-pill', 'Restarting…', 'busy');
+    setPill('readiness-status-pill', 'Restarting…', 'busy');
+    try {
+      const result = await api('/api/restart', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}'
+      });
+      if (result && result.success === false) {
+        throw new Error(result.error || result.message || 'Stack restart failed');
+      }
+      const msg = result?.message || 'Stack restart initiated.';
+      const readinessOut = document.getElementById('readiness-output');
+      if (readinessOut) readinessOut.textContent = msg;
+      setPill('maintenance-status-pill', 'Restart initiated', 'warn');
+      setPill('readiness-status-pill', 'Restarting', 'warn');
+      notify(msg, false);
+    } catch (error) {
+      const readinessOut = document.getElementById('readiness-output');
+      if (readinessOut) readinessOut.textContent = `Stack restart failed: ${error.message}`;
+      setPill('maintenance-status-pill', 'Restart failed', 'error');
+      setPill('readiness-status-pill', 'Restart failed', 'error');
+      notify(`Stack restart failed: ${error.message}`, true);
+    } finally {
+      setBusy(button, false);
+    }
+  }],
+  ['refresh-resources', 'click', async event => {
+    const btn = event?.currentTarget || document.getElementById('refresh-resources');
+    setBusy(btn, true, 'Checking…');
+    setPill('resources-status-pill', 'Checking…', 'busy');
+    try {
+      const result = await api('/api/resources');
+      document.getElementById('resources-output').textContent = result.success ? `${result.container_count} containers\n${result.total_mem_gb} GB memory\n${result.total_cpu_percent}% CPU` : result.error;
+      setPill('resources-status-pill', result.success ? `${result.container_count} active` : 'Unavailable', result.success ? 'ok' : 'warn');
+    } catch (error) {
+      document.getElementById('resources-output').textContent = error.message;
+      setPill('resources-status-pill', 'Check failed', 'error');
+    } finally {
+      setBusy(btn, false);
+    }
+  }],
+  ['refresh-search-status', 'click', async event => {
+    const btn = event?.currentTarget || document.getElementById('refresh-search-status');
+    setBusy(btn, true, 'Checking…');
+    setPill('search-status-pill', 'Checking…', 'busy');
+    try {
+      document.getElementById('search-status-output').textContent = JSON.stringify(await api('/api/search-status'), null, 2);
+      setPill('search-status-pill', 'Online', 'ok');
+    } catch (error) {
+      document.getElementById('search-status-output').textContent = error.message;
+      setPill('search-status-pill', 'Unavailable', 'error');
+    } finally {
+      setBusy(btn, false);
+    }
+  }],
+  ['btn-maint-lumiere-stats', 'click', async event => {
+    const btn = event?.currentTarget || document.getElementById('btn-maint-lumiere-stats');
+    setBusy(btn, true, 'Loading…');
+    setPill('maint-lumiere-status', 'Checking…', 'busy');
+    setPill('maint-db-pill', 'Checking…', 'busy');
+    try {
+      const res = await api('/api/lumiere/stats');
+      const label = typeof lumiereStatusLabel === 'function' ? lumiereStatusLabel(res) : (res?.ready ? 'Ready' : 'Checked');
+      const state = res?.online === false ? 'warn' : (res?.ready ? 'ok' : 'warn');
+      setPill('maint-lumiere-status', label, state);
+      setPill('maint-db-pill', 'Updated', 'ok');
+      const out = document.getElementById('maint-db-output');
+      if (out) {
+        const lines = [`LumiereDB: ${label}`];
+        if (res?.docs !== undefined && res?.docs !== null) lines.push(`Indexed titles: ${res.docs}`);
+        if (res?.episodes !== undefined && res?.episodes !== null) lines.push(`Episodes mapped: ${res.episodes}`);
+        if (res?.generationId) lines.push(`Generation: ${res.generationId}`);
+        out.textContent = lines.join('\n');
+      }
+      if (typeof showLumiereStats === 'function') showLumiereStats();
+    } catch (error) {
+      setPill('maint-lumiere-status', 'Unavailable', 'error');
+      setPill('maint-db-pill', 'Error', 'error');
+      const out = document.getElementById('maint-db-output');
+      if (out) out.textContent = `LumiereDB stats failed: ${error.message}`;
+    } finally {
+      setBusy(btn, false);
+    }
+  }],
+  ['btn-maint-lumiere-rebuild', 'click', async event => {
+    const btn = event?.currentTarget || document.getElementById('btn-maint-lumiere-rebuild');
+    const badge = document.getElementById('maint-lumiere-status');
+    setPill('maint-db-pill', 'Rebuilding…', 'busy');
+    const out = document.getElementById('maint-db-output');
+    if (out) out.textContent = 'Requesting LumiereDB index rebuild…';
+    const ok = typeof startLumiereRebuild === 'function'
+      ? await startLumiereRebuild(btn, badge)
+      : false;
+    setPill('maint-db-pill', ok ? 'Rebuild verified' : 'Check logs', ok ? 'ok' : 'warn');
+    if (out && badge?.textContent) out.textContent = `LumiereDB: ${badge.textContent}`;
+  }],
+  ['btn-maint-zilean-check', 'click', async event => {
+    const btn = event?.currentTarget || document.getElementById('btn-maint-zilean-check');
+    setBusy(btn, true, 'Checking…');
+    setPill('maint-zilean-status', 'Checking…', 'busy');
+    setPill('maint-db-pill', 'Checking…', 'busy');
+    try {
+      const res = await api('/api/zilean-stats');
+      const stats = res?.stats || res || {};
+      const healthy = Boolean(stats.healthy);
+      const latency = stats.latency_ms !== undefined && stats.latency_ms !== null ? ` (${stats.latency_ms}ms)` : '';
+      const statusText = healthy ? `Online${latency}` : (stats.status || 'Offline');
+      setPill('maint-zilean-status', statusText, healthy ? 'ok' : 'error');
+      setPill('maint-db-pill', healthy ? 'Healthy' : 'Attention', healthy ? 'ok' : 'warn');
+      const out = document.getElementById('maint-db-output');
+      if (out) {
+        const lines = [`Zilean DMM: ${statusText}`];
+        if (stats.message) lines.push(`Detail: ${stats.message}`);
+        if (stats.engine) lines.push(`Engine: ${stats.engine}`);
+        if (stats.cached_hashes !== undefined && stats.cached_hashes !== null) lines.push(`Cached hashes: ${stats.cached_hashes}`);
+        out.textContent = lines.join('\n');
+      }
+    } catch (error) {
+      setPill('maint-zilean-status', 'Check failed', 'error');
+      setPill('maint-db-pill', 'Error', 'error');
+      const out = document.getElementById('maint-db-output');
+      if (out) out.textContent = `Zilean check failed: ${error.message}`;
+    } finally {
+      setBusy(btn, false);
+    }
+  }],
+  ['btn-maint-zilean-logs', 'click', () => {
+    if (typeof showContainerLogs === 'function') showContainerLogs('zilean');
+  }],
+  ['preview-cache', 'click', event => runCacheAction(event.currentTarget, true)],
+  ['clean-cache', 'click', event => runCacheAction(event.currentTarget, false)],
+  ['btn-copy-diagnostics', 'click', event => {
+    const summary = typeof buildDiagnosticsSummary === 'function' ? buildDiagnosticsSummary() : '';
+    if (summary && typeof copyToClipboard === 'function') {
+      copyToClipboard(summary, 'Diagnostics summary copied to clipboard.', event.currentTarget);
+    }
+  }],
+  ['btn-test-reachability', 'click', event => {
+    if (typeof runReachabilityCheck === 'function') {
+      return runReachabilityCheck({
+        button: event.currentTarget,
+        resultsId: 'reachability-results',
+        summaryId: 'reachability-summary',
+        statusDotId: 'reachability-status-dot'
+      });
+    }
+  }],
+  ['run-diagnostics', 'op', 'diagnostics-state-pill', 'Running…', async () => {
+    try {
+      const result = await api('/api/diagnostics');
+      const lines = [];
+      lines.push('=== READINESS & COMPONENT HEALTH ===');
+      for (const item of (result.checks || [])) {
+        const mark = item.status === 'ready' ? '✓' : (item.status === 'attention' ? '⚠' : '✗');
+        lines.push(`${mark} ${item.name.toUpperCase()}: ${item.detail}`);
+      }
+      lines.push('\n=== REACHABLE SERVICES ===');
+      const reachable = (result.integrations || []).filter(i => i.reachable);
+      const unreachable = (result.integrations || []).filter(i => !i.reachable && i.enabled !== false);
+      lines.push(`• Online (${reachable.length}): ` + (reachable.map(i => i.name).join(', ') || 'none'));
+      if (unreachable.length > 0) {
+        lines.push(`• Offline (${unreachable.length}): ` + unreachable.map(i => i.name).join(', '));
+      }
+      lines.push('\n=== SAVED CREDENTIALS (REDACTED) ===');
+      lines.push((result.configuredKeys || []).join(', ') || 'No provider keys configured.');
+      output('diagnostics-output').textContent = lines.join('\n');
+      const hasIssues = (result.checks || []).some(c => c.status !== 'ready') || unreachable.length > 0;
+      setOpPill('diagnostics-state-pill', hasIssues ? 'warn' : 'ok', hasIssues ? 'Attention' : 'Healthy');
+    } catch (error) {
+      output('diagnostics-output').textContent = error.message;
+      setOpPill('diagnostics-state-pill', 'error', 'Failed');
+    }
+  }],
+  ['run-smoke-test', 'op', 'smoke-state-pill', 'Testing…', async () => {
+    try {
+      const result = await api('/api/smoke-test', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({kind:document.getElementById('smoke-kind').value, id:document.getElementById('smoke-id').value})});
+      output('smoke-output').textContent = JSON.stringify(result, null, 2);
+      const ok = result?.success !== false && result?.ok !== false;
+      setOpPill('smoke-state-pill', ok ? 'ok' : 'warn', ok ? 'Passed' : 'Attention');
+    } catch (error) {
+      output('smoke-output').textContent = error.message;
+      setOpPill('smoke-state-pill', 'error', 'Failed');
+    }
+  }],
+  ['provider-check', 'change', syncProviderKeyPlaceholder],
+  ['validate-provider', 'op', 'provider-state-pill', 'Validating…', async () => {
+    try {
+      const provider = document.getElementById('provider-check').value;
+      const rawKey = document.getElementById('provider-key').value;
+      const key = (provider === 'nzb' && !rawKey.trim()) ? 'saved' : rawKey;
+      const result = await api('/api/validate-provider', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({provider, key})});
+      const status = String(result.status || '').toLowerCase();
+      output('provider-output').textContent = `${String(result.status || 'UNKNOWN').toUpperCase()}: ${result.detail}`;
+      document.getElementById('provider-key').value = '';
+      if (['ok', 'valid', 'ready', 'connected'].includes(status)) {
+        setOpPill('provider-state-pill', 'ok', 'Valid');
+      } else if (['warn', 'attention'].includes(status)) {
+        setOpPill('provider-state-pill', 'warn', 'Attention');
+      } else {
+        setOpPill('provider-state-pill', 'error', 'Invalid');
+      }
+    } catch (error) {
+      output('provider-output').textContent = error.message;
+      setOpPill('provider-state-pill', 'error', 'Failed');
+    }
+  }],
+  ['recommend-profile', 'op', 'profile-state-pill', 'Checking…', async () => {
+    try {
+      output('profile-output').textContent = JSON.stringify(await api('/api/profile-recommendation'), null, 2);
+      setOpPill('profile-state-pill', 'ok', 'Ready');
+    } catch (error) {
+      output('profile-output').textContent = error.message;
+      setOpPill('profile-state-pill', 'error', 'Failed');
+    }
+  }],
+  ['proxy-format', 'change', () => {
+    generateProxySnippet();
+  }],
+  ['generate-proxy', 'click', async () => {
+    await generateProxySnippet();
+  }],
+  ['copy-proxy-config', 'click', async (e) => {
+    let text = document.getElementById('proxy-output')?.textContent;
+    if (!text || text === 'Not generated yet.') {
+      await generateProxySnippet();
+      text = document.getElementById('proxy-output')?.textContent;
+    }
+    if (text && text !== 'Not generated yet.') {
+      copyToClipboard(text, 'Proxy configuration copied to clipboard.', e.currentTarget);
+    }
+  }],
+  ['show-update-plan', 'op', 'update-state-pill', 'Checking…', async () => {
+    try {
+      output('update-output').textContent = JSON.stringify(await api('/api/update-plan'), null, 2);
+      setOpPill('update-state-pill', 'ok', 'Loaded');
+    } catch (error) {
+      output('update-output').textContent = error.message;
+      setOpPill('update-state-pill', 'error', 'Failed');
+    }
+  }],
+  ['export-config', 'click', handleExportConfig],
+  ['quick-export-config', 'click', handleExportConfig],
+  ['export-profile', 'click', async event => {
+    const btn = event?.currentTarget || document.getElementById('export-profile');
+    setBusy(btn, true, 'Downloading…');
+    setPill('config-output', 'Preparing AIOStreams profile…', 'busy');
+    try {
+      const response = await fetch('/api/export-profile');
+      if (!response.ok) throw new Error(`Server returned ${response.status}`);
+      const blob = await response.blob();
+      const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'aio-local-optimized-profile.json'; link.click(); URL.revokeObjectURL(link.href);
+      setPill('config-output', '✓ Downloaded AIOStreams profile (aio-local-optimized-profile.json).', 'ok');
+    } catch (error) {
+      setPill('config-output', `Profile export failed: ${error.message}`, 'error');
+    } finally {
+      setBusy(btn, false);
+    }
+  }],
+  ['export-aiometa-profile', 'click', async event => {
+    const btn = event?.currentTarget || document.getElementById('export-aiometa-profile');
+    setBusy(btn, true, 'Downloading…');
+    setPill('config-output', 'Preparing AIOMetadata profile…', 'busy');
+    try {
+      const response = await fetch('/api/export-aiometadata');
+      if (!response.ok) throw new Error(`Server returned ${response.status}`);
+      const blob = await response.blob();
+      const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'aio-local-aiometadata-profile.json'; link.click(); URL.revokeObjectURL(link.href);
+      setPill('config-output', '✓ Downloaded AIOMetadata profile (aio-local-aiometadata-profile.json).', 'ok');
+    } catch (error) {
+      setPill('config-output', `AIOMetadata export failed: ${error.message}`, 'error');
+    } finally {
+      setBusy(btn, false);
+    }
+  }],
+  ['import-config', 'change', handleImportConfig],
+  ['quick-import-config', 'change', handleImportConfig],
+  ['logs-container-select', 'change', (e) => {
+    showContainerLogs(e.target.value);
+  }],
+  ['open-service-logs', 'click', () => showContainerLogs()],
+  ['copy-service-logs', 'click', event => {
+    copyToClipboard(document.getElementById('container-logs-output').textContent, 'Service logs copied.', event.currentTarget);
+  }],
+  ['btn-fetch-logs', 'click', () => {
+    const container = document.getElementById('logs-container-select')?.value || 'aiostreams';
+    showContainerLogs(container);
+  }],
+  ['btn-inspect-container-logs', 'click', () => {
+    showContainerLogs();
+  }],
+  ['close-log-dialog', 'click', (e) => {
+    e.preventDefault();
+    closeLogDialog();
+  }],
+  ['close-lumiere-stats-dialog', 'click', (e) => {
+    e.preventDefault();
+    closeLumiereStatsDialog();
+  }],
+  ['btn-refresh-lumiere-stats', 'click', () => {
+    showLumiereStats();
+  }],
+  ['btn-rebuild-lumiere-from-modal', 'click', async (e) => {
+    e.preventDefault();
+    await startLumiereRebuild(e.currentTarget);
+  }],
+  ['service-frame-back', 'click', (e) => {
+    e.preventDefault();
+    closeServiceViewer();
+  }],
+  ['service-frame-close', 'click', (e) => {
+    e.preventDefault();
+    closeServiceViewer();
+  }],
+  ['topbar-copy-manifest', 'click', (e) => {
+    if (currentManifest) {
+      copyToClipboard(currentManifest, 'AIOStreams manifest URL copied to clipboard.', e.currentTarget);
+    } else {
+      notify('Manifest URL not ready yet', true);
+    }
+  }],
+  ['btn-save-apply', 'click', () => {
+    const setupBtn = document.getElementById('setup-button');
+    if (setupBtn && !setupBtn.disabled) {
+      setupBtn.click();
+    }
+  }],
+  ['btn-discard-changes', 'click', () => {
+    if (setupSaveInFlight) {
+      notify('Wait for the current save before discarding changes.', true);
+      return;
+    }
+    loadSettings().then(applied => {
+      if (applied) notify('Unsaved changes discarded');
+    }).catch(error => notify(error.message, true));
+  }],
+  ['service-frame-reload', 'click', () => {
     const iframe = document.getElementById('service-frame-iframe');
     if (iframe && iframe.src && iframe.src !== 'about:blank') {
       iframe.src = iframe.src;
     }
-  });
-
-  document.getElementById('btn-toggle-setup-logs')?.addEventListener('click', () => {
+  }],
+  ['btn-toggle-setup-logs', 'click', () => {
     const setupDetails = document.getElementById('setup-details');
     if (setupDetails) {
       setupDetails.open = !setupDetails.open;
@@ -5163,64 +4962,51 @@ async function runOperations() {
         setupDetails.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }
     }
-  });
-
-  document.getElementById('btn-probe-flaresolverr')?.addEventListener('click', event => runOpAction(
-    event.currentTarget,
-    'flaresolverr-state-pill',
-    'Checking…',
-    async () => {
-      const out = output('flaresolverr-output');
-      if (out) out.textContent = 'Checking Byparr connection…';
-      try {
-        const res = await api('/api/flaresolverr');
-        const status = String(res.status || '').toLowerCase();
-        if (out) out.textContent = `${String(res.status || 'UNKNOWN').toUpperCase()}: ${res.message}`;
-        if (['ok', 'online', 'healthy', 'ready'].includes(status)) {
-          setOpPill('flaresolverr-state-pill', 'ok', 'Online');
-        } else {
-          setOpPill('flaresolverr-state-pill', 'warn', 'Attention');
-        }
-      } catch (err) {
-        if (out) out.textContent = `Offline: ${err.message}`;
-        setOpPill('flaresolverr-state-pill', 'error', 'Offline');
+  }],
+  ['btn-probe-flaresolverr', 'op', 'flaresolverr-state-pill', 'Checking…', async () => {
+    const out = output('flaresolverr-output');
+    if (out) out.textContent = 'Checking Byparr connection…';
+    try {
+      const res = await api('/api/flaresolverr');
+      const status = String(res.status || '').toLowerCase();
+      if (out) out.textContent = `${String(res.status || 'UNKNOWN').toUpperCase()}: ${res.message}`;
+      if (['ok', 'online', 'healthy', 'ready'].includes(status)) {
+        setOpPill('flaresolverr-state-pill', 'ok', 'Online');
+      } else {
+        setOpPill('flaresolverr-state-pill', 'warn', 'Attention');
       }
+    } catch (err) {
+      if (out) out.textContent = `Offline: ${err.message}`;
+      setOpPill('flaresolverr-state-pill', 'error', 'Offline');
     }
-  ));
-
-  document.getElementById('btn-run-benchmark')?.addEventListener('click', event => runOpAction(
-    event.currentTarget,
-    'benchmark-state-pill',
-    'Running…',
-    async () => {
-      const out = output('benchmark-output');
-      if (out) out.textContent = 'Measuring latency across stack components…';
-      try {
-        const res = await api('/api/benchmark');
-        const lines = [];
-        let unreachableCount = 0;
-        if (res.internal_latencies) {
-          for (const [name, info] of Object.entries(res.internal_latencies)) {
-            if (info.status !== 'ok') unreachableCount += 1;
-            lines.push(`• ${name}: ${info.status === 'ok' ? `${info.latency_ms} ms (OK)` : `Unreachable (${info.error})`}`);
-          }
+  }],
+  ['btn-run-benchmark', 'op', 'benchmark-state-pill', 'Running…', async () => {
+    const out = output('benchmark-output');
+    if (out) out.textContent = 'Measuring latency across stack components…';
+    try {
+      const res = await api('/api/benchmark');
+      const lines = [];
+      let unreachableCount = 0;
+      if (res.internal_latencies) {
+        for (const [name, info] of Object.entries(res.internal_latencies)) {
+          if (info.status !== 'ok') unreachableCount += 1;
+          lines.push(`• ${name}: ${info.status === 'ok' ? `${info.latency_ms} ms (OK)` : `Unreachable (${info.error})`}`);
         }
-        if (res.debrid_latencies && Object.keys(res.debrid_latencies).length > 0) {
-          lines.push('\nUpstream Debrid APIs:');
-          for (const [name, info] of Object.entries(res.debrid_latencies)) {
-            lines.push(`• ${name}: ${info.latency_ms ? `${info.latency_ms} ms` : info.status}`);
-          }
-        }
-        if (out) out.textContent = lines.join('\n') || JSON.stringify(res, null, 2);
-        setOpPill('benchmark-state-pill', unreachableCount > 0 ? 'warn' : 'ok', unreachableCount > 0 ? 'Partial' : 'Complete');
-      } catch (err) {
-        if (out) out.textContent = `Benchmark failed: ${err.message}`;
-        setOpPill('benchmark-state-pill', 'error', 'Failed');
       }
+      if (res.debrid_latencies && Object.keys(res.debrid_latencies).length > 0) {
+        lines.push('\nUpstream Debrid APIs:');
+        for (const [name, info] of Object.entries(res.debrid_latencies)) {
+          lines.push(`• ${name}: ${info.latency_ms ? `${info.latency_ms} ms` : info.status}`);
+        }
+      }
+      if (out) out.textContent = lines.join('\n') || JSON.stringify(res, null, 2);
+      setOpPill('benchmark-state-pill', unreachableCount > 0 ? 'warn' : 'ok', unreachableCount > 0 ? 'Partial' : 'Complete');
+    } catch (err) {
+      if (out) out.textContent = `Benchmark failed: ${err.message}`;
+      setOpPill('benchmark-state-pill', 'error', 'Failed');
     }
-  ));
-
-  document.getElementById('btn-test-aniskip')?.addEventListener('click', async (e) => {
+  }],
+  ['btn-test-aniskip', 'click', async (e) => {
     const btn = e.currentTarget;
     const resBox = document.getElementById('aniskip-test-results');
     const id = document.getElementById('aniskip-test-id')?.value || 'tt9335498';
@@ -5246,9 +5032,8 @@ async function runOperations() {
     } finally {
       btn.disabled = false;
     }
-  });
-
-  document.getElementById('test-webhook-btn')?.addEventListener('click', async (e) => {
+  }],
+  ['test-webhook-btn', 'click', async (e) => {
     const btn = e.currentTarget;
     const urlInput = document.getElementById('discord-webhook-url');
     const webhookUrl = urlInput ? urlInput.value.trim() : '';
@@ -5272,9 +5057,46 @@ async function runOperations() {
       btn.disabled = false;
       btn.textContent = origText;
     }
-  });
+  }],
+  ];
+  for (const entry of operationBindings) {
+    if (entry[1] === 'op') {
+      const [id, , pillId, busyLabel, fn] = entry;
+      document.getElementById(id)?.addEventListener('click', event => runOpAction(event.currentTarget, pillId, busyLabel, fn));
+    } else {
+      const [id, event, handler] = entry;
+      document.getElementById(id)?.addEventListener(event, handler);
+    }
+  }
 
+  // One-off setup that is not a listener binding.
+  syncProviderKeyPlaceholder();
+  const proxyUrlInput = document.getElementById('proxy-url');
+  if (proxyUrlInput && !proxyUrlInput.value) {
+    proxyUrlInput.value = document.getElementById('base-url')?.value || (typeof window !== 'undefined' && window.location ? window.location.origin : '');
+  }
 
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('click', (e) => {
+      const link = e.target?.closest?.('a[href^="#"]');
+      if (!link) return;
+      const hash = link.getAttribute?.('href');
+      if (hash && hash !== '#') {
+        revealAndScroll(hash);
+      }
+    });
+  }
+
+  if (typeof window !== 'undefined') {
+    if (window.location && window.location.hash) {
+      setTimeout(() => revealAndScroll(window.location.hash), 150);
+    }
+    if (typeof window.addEventListener === 'function') {
+      window.addEventListener('hashchange', () => {
+        revealAndScroll(window.location.hash);
+      });
+    }
+  }
 }
 
 function resourceThresholdLevel(percent, kind = 'mem') {
@@ -5647,7 +5469,7 @@ function initHealthTelemetry() {
       btn.textContent = 'Probing…';
     }
     try {
-      notify('Running watchdog probe across 14 service endpoints…');
+      notify('Running watchdog probe…');
       const probeRes = await api('/api/watchdog', { method: 'POST' });
       notify(`Watchdog probe complete: ${probeRes.healthy_count || 0}/${probeRes.total_services || 0} services healthy!`);
       await refreshHealthTelemetry();

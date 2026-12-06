@@ -53,8 +53,13 @@ SERVICE_PROFILES = {
 }
 
 # Watchdog health probe specifications per inventoried service.
+# This is the canonical probe table: the watchdog, reachability checks, and
+# the live-stack checker all derive their paths from here. Paths are the
+# consensus across the probers (see tools/watchdog.py, tools/reachability.py,
+# tests/check_stack.py). aiostreams accepts 401: /api/v1/status requires auth
+# when credentials are set, and a 401 proves the service is responding.
 HEALTH_PROBES = {
-    "aiostreams": {"path": "/manifest.json", "expected_code": [200], "critical": True, "host_exposed": True},
+    "aiostreams": {"path": "/api/v1/status", "expected_code": [200, 401], "critical": True, "host_exposed": True},
     "prowlarr": {"path": "/ping", "expected_code": [200], "critical": False, "host_exposed": True},
     "flaresolverr": {"path": "/", "expected_code": [200], "critical": False, "host_exposed": True},
     "zilean": {"path": "/dmm/filtered?query=ping", "expected_code": [200], "critical": False, "host_exposed": True},
@@ -64,6 +69,10 @@ HEALTH_PROBES = {
     "subsense": {"path": "/", "expected_code": [200], "critical": False, "host_exposed": True},
     "stremthru": {"path": "/v0/health", "expected_code": [200], "critical": False, "host_exposed": True},
     "lumiere-db": {"path": "/health", "expected_code": [200], "critical": False, "host_exposed": False},
+    # Not in INTEGRATIONS (it is an anime-profile support service, not a core
+    # addon), but probed by reachability and the live-stack checker, so it
+    # belongs in the canonical table too.
+    "jikan-api": {"path": "/v4", "expected_code": [200], "critical": False, "host_exposed": True},
 }
 
 

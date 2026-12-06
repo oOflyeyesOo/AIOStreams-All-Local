@@ -38,33 +38,29 @@ from tools.cloudflare_helper import (
 )
 
 
+# Derived from the canonical HEALTH_PROBES table (init/service_inventory.py):
+# host-exposed services are exactly the probed services with host_exposed.
 HOST_EXPOSED_SERVICES = {
-    "aiostreams",
-    "aiometadata",
-    "prowlarr",
-    "zilean",
-    "stremthru",
-    "postersplus",
-    "subsense",
-    "flaresolverr",
-    "anime-kitsu",
-    "jikan-api",
+    host for host, probe in HEALTH_PROBES.items() if probe["host_exposed"]
 }
 
 ALL_INTERFACE_SERVICES = {"aiostreams", "aiometadata", "portal"}
 
+# Probe paths and criticality derive from HEALTH_PROBES; display names come
+# from INTEGRATIONS. jikan-api is not in INTEGRATIONS (anime-profile
+# support service), so its entry is added explicitly.
 SERVICE_REACHABILITY_SPECS = {
-    "aiostreams": {"name": "AIOStreams", "path": "/api/v1/status", "critical": True},
-    "aiometadata": {"name": "AIOMetadata", "path": "/health/live", "critical": True},
-    "prowlarr": {"name": "Prowlarr", "path": "/ping", "critical": False},
-    "zilean": {"name": "Zilean", "path": "/dmm/filtered?query=ping", "critical": False},
-    "stremthru": {"name": "StremThru", "path": "/v0/health", "critical": False},
-    "postersplus": {"name": "Posters+", "path": "/health", "critical": False},
-    "subsense": {"name": "SubSense", "path": "/", "critical": False},
-    "lumiere-db": {"name": "LumiereDB", "path": "/health", "critical": False},
-    "flaresolverr": {"name": "Byparr", "path": "/", "critical": False},
-    "anime-kitsu": {"name": "Anime Kitsu", "path": "/manifest.json", "critical": False},
-    "jikan-api": {"name": "Jikan API", "path": "/v4", "critical": False},
+    host: {
+        "name": display,
+        "path": HEALTH_PROBES[host]["path"],
+        "critical": HEALTH_PROBES[host]["critical"],
+    }
+    for display, host, _port, _category in INTEGRATIONS
+}
+SERVICE_REACHABILITY_SPECS["jikan-api"] = {
+    "name": "Jikan API",
+    "path": HEALTH_PROBES["jikan-api"]["path"],
+    "critical": HEALTH_PROBES["jikan-api"]["critical"],
 }
 
 
@@ -730,7 +726,7 @@ def check_streaming_and_cloudflare_health(
             True,
             None,
             f"AIOSTREAMS_MEM_LIMIT={raw_mem} is too small for native Usenet NNTP/yEnc buffering (~305 MiB idle baseline)",
-            "Set AIOSTREAMS_MEM_LIMIT=1024m (or higher) and USENET_PERFORMANCE_PROFILE=conservative.",
+            "Set AIOSTREAMS_MEM_LIMIT=1024m (or higher).",
         ))
     else:
         checks.append(_make_check(

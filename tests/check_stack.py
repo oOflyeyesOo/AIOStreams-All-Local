@@ -13,16 +13,41 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from init.service_inventory import SERVICE_PORT_MAP, TCP_PORTS
+try:
+    from init.service_inventory import (
+        HEALTH_PROBES,
+        SERVICE_PORT_MAP,
+        SERVICE_PROFILES,
+        TCP_PORTS,
+        parse_compose_profiles,
+    )
+except ImportError:
+    # Direct execution (`python tests/check_stack.py`) puts tests/ — not the
+    # repo root — on sys.path. In the Compose test profile the import
+    # succeeds first try via the mounted /init.
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from init.service_inventory import (
+        HEALTH_PROBES,
+        SERVICE_PORT_MAP,
+        SERVICE_PROFILES,
+        TCP_PORTS,
+        parse_compose_profiles,
+    )
 
-HTTP_CHECKS = {
-    "portal": ("http://portal:8088/healthz", False),
-    "aiostreams": ("http://aiostreams:3000/api/v1/status", False),
-    "anime-kitsu": ("http://anime-kitsu:7000/manifest.json", True),
-    "aiometadata": ("http://aiometadata:4005/health/live", False),
-    "prowlarr": ("http://prowlarr:9696/ping", False),
-    "jikan-api": ("http://jikan-api:8080/v4", False),
-}
+# HTTP check URLs derive from the canonical HEALTH_PROBES table (container
+# ports from SERVICE_PORT_MAP). Only the portal entry is local to this
+# checker, and only anime-kitsu needs manifest-content validation.
+_HTTP_CHECK_HOSTS = ("aiostreams", "anime-kitsu", "aiometadata", "prowlarr", "jikan-api")
+HTTP_CHECKS = {"portal": ("http://portal:8088/healthz", False)}
+HTTP_CHECKS.update(
+    {
+        host: (
+            f"http://{host}:{SERVICE_PORT_MAP[host][0]}{HEALTH_PROBES[host]['path']}",
+            host == "anime-kitsu",
+        )
+        for host in _HTTP_CHECK_HOSTS
+    }
+)
 TCP_CHECKS = {"shared-postgres": 5432, "shared-redis": 6379, **{
     host: TCP_PORTS[host] for host in (
         "stremthru", "flaresolverr", "subsense",
@@ -43,10 +68,6 @@ PORTAL_ROUTE_CHECKS = (
 )
 
 
-ANIME_PROFILES = {"anime", "anime-db", "scrapers", "all"}
-JIKAN_PROFILES = {"anime", "anime-db", "all"}
-
-
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -55,18 +76,12 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirect)
 
 
-def parse_profiles(raw_profiles):
-    cleaned = (raw_profiles or "core").split("#", 1)[0].strip().strip("\"'")
-    profiles = {p.strip().strip("\"'").lower() for p in cleaned.split(",") if p.strip().strip("\"'")}
-    return profiles or {"core"}
-
-
 def active_checks(profiles=None):
-    selected = parse_profiles(os.environ.get("COMPOSE_PROFILES")) if profiles is None else profiles
+    selected = parse_compose_profiles(os.environ.get("COMPOSE_PROFILES")) if profiles is None else profiles
     http_names = [
         name for name in HTTP_CHECKS
-        if (name != "anime-kitsu" or bool(selected.intersection(ANIME_PROFILES)))
-        and (name != "jikan-api" or bool(selected.intersection(JIKAN_PROFILES)))
+        if (name != "anime-kitsu" or bool(selected.intersection(SERVICE_PROFILES["anime-kitsu"])))
+        and (name != "jikan-api" or bool(selected.intersection(SERVICE_PROFILES["jikan-api"])))
     ]
     return http_names + list(TCP_CHECKS)
 
@@ -84,6 +99,12 @@ def check(name):
             with socket.create_connection((name, TCP_CHECKS[name]), timeout=5):
                 pass
         return name, True, "HTTP/manifest passed" if name in HTTP_CHECKS else "TCP reachable"
+    except urllib.error.HTTPError as err:
+        # /api/v1/status requires auth when credentials are set; a 401
+        # proves aiostreams is responding.
+        if name == "aiostreams" and err.code == 401:
+            return name, True, "HTTP 401 (auth required, service responding)"
+        return name, False, type(err).__name__
     except Exception as error:
         return name, False, type(error).__name__
 

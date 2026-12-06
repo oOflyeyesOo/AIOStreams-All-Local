@@ -109,6 +109,8 @@ docker run -d \
 
 On **Proxmox VE 8 or 9**, run the standard Source Compose deployment inside an **unprivileged (`unprivileged: 1`) LXC container** rather than the `--privileged` Docker-in-Docker appliance image:
 
+Automated creation: `scripts/proxmox-lxc.sh` (run on the Proxmox host as root) creates the hardened unprivileged LXC with Docker, optional shared GPU passthrough, pre-installed DockTun, and AIOStreams readiness. Preview it first with `bash scripts/proxmox-lxc.sh --non-interactive --dry-run`. DockTun defaults to port 8081 so it does not collide with StremThru (8080).
+
 - **LXC features & Docker:** Enable `nesting=1,keyctl=1` (and `firewall=1` if using host/CT firewalling). Pass `/dev/net/tun` if using tunnel/VPN integrations; PVE 8.1+ supports native `overlay2` inside unprivileged LXCs.
 - **Shared GPU passthrough (no `vfio-pci`):** Keep the host GPU driver on Proxmox and pass device nodes concurrently into the LXC (`dev[n]` with `video`/`render` GIDs for `/dev/dri` Intel `i915`/`xe` or AMD, or NVIDIA device nodes + `nvidia-container-toolkit` with `no-cgroups=true` / CDI).
 - **Isolation:** Keep `INTERNAL_BIND_IP=127.0.0.1` and point any local Nginx/Caddy reverse proxy to `127.0.0.1:3001` / `127.0.0.1:4005`.
