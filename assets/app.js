@@ -39,7 +39,6 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
 }
-fields.push(...optionalSecrets);
 let usenetPasswordSaved=false;
 let currentManifest = '';
 let currentAiometaManifest = '';

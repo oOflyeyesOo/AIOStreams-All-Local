@@ -39,6 +39,11 @@ def main():
     if not run_gate("Service Inventory Check", [sys.executable, "-m", "tests.check_inventory"]):
         return 1
 
+    # 2b. Service-list agreement check (restart / reachability / resources /
+    # port-map / watchdog / trace-proxy vs the shared inventory)
+    if not run_gate("Service List Agreement Check", [sys.executable, "-m", "tests.check_service_lists"]):
+        return 1
+
     # 3. Integrations check
     if not run_gate("Integrations Check", [sys.executable, "-m", "tests.check_integrations"]):
         return 1

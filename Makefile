@@ -2,7 +2,7 @@ SHELL := /bin/sh
 COMPOSE := docker compose --env-file .env.example
 IMAGE_PREFIX ?= aio-local
 IMAGE_TAG ?= release-test
-PROFILES := core scrapers proxies web tunnel all
+PROFILES := core anime anime-db scrapers tunnel all test
 
 .PHONY: validate test e2e integrations build backup restore
 
@@ -39,7 +39,7 @@ restore:
 
 .PHONY: package
 package:
-	@for target in portal controller aiostreams bootstrap postgres-init search-broker; do \
+	@for target in portal controller aiostreams bootstrap postgres-init; do \
 		docker build -f docker/packaged/Dockerfile --target "$$target" -t "$(IMAGE_PREFIX)-$$target:$(IMAGE_TAG)" . || exit 1; \
 	done
 	docker build -f docker/anime-kitsu/Dockerfile -t "$(IMAGE_PREFIX)-kitsu:$(IMAGE_TAG)" .

@@ -31,7 +31,7 @@ Validate Compose files and every supported profile as CI does:
 docker compose --env-file .env.example config --quiet
 docker compose --env-file .env.example -f docker-compose.aio.yml config --quiet
 docker compose --env-file .env.example -f compose.test.yml config --quiet
-for profile in core scrapers proxies web tunnel all; do
+for profile in core anime anime-db scrapers tunnel all test; do
   docker compose --env-file .env.example --profile "$profile" config --quiet
 done
 ```
@@ -76,6 +76,6 @@ There is no separate repository lint/format command or package manifest. For Pyt
 - Preserve URL derivation rules. `BASE_URL` drives public service URLs; remote deployments derive `aiometa.<domain>` for AIOMetadata, while local/private hosts use port 4005. Explicit non-placeholder service URLs must not be overwritten during portal saves.
 - Provisioning is intentionally best-effort for services excluded by the selected Compose profile, but required dependencies and invalid manifests must fail visibly. Keep health checks distinct from manifest readiness and preserve the `depends_on` conditions when changing service definitions.
 - AIOStreams configuration is assembled from local template JSON and internal Docker URLs, then exposed through both the canonical personalized manifest and the stable `/stremio/u/local/manifest.json` alias. Changes to template IDs, service IDs, or manifest paths require updating bootstrap diagnostics and relevant tests together.
-- Use Compose profiles consistently: `core`, `scrapers`, `proxies`, `web`, `tunnel`, and `all` select optional services. Internal host ports should remain loopback-bound by default; only the two remote ingress ports are intended for public exposure.
+- Use Compose profiles consistently: `core`, `anime`, `anime-db`, `scrapers`, `tunnel`, `all`, and `test` select optional services. Internal host ports should remain loopback-bound by default; only the two remote ingress ports are intended for public exposure.
 - Shared PostgreSQL is initialized by `init/postgres/init-databases.sh`/`01-init-dbs.sql`; changes to database names or initialization order must preserve repeat-safe startup because CI runs the initializer twice.
 - Prefer the existing standard-library implementations and Docker images over adding dependencies. Keep Python compatibility with the `python:3.11-alpine` test/runtime containers and use POSIX shell syntax in setup scripts.

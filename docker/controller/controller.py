@@ -6,10 +6,28 @@ from pathlib import Path
 import re
 import socketserver
 import subprocess
+import sys
 import tempfile
 import threading
 from collections import deque
 from tools.release_manager import apply_images, decode_lock
+
+try:
+    from init.service_inventory import parse_compose_profiles
+except ImportError:
+    parse_compose_profiles = None
+    # Controller runs as /controller.py in its image, so the repo root is
+    # not on sys.path by default. The packaged image copies
+    # init/service_inventory.py to /init/, and source runs mount the
+    # checkout at /workspace — try both before giving up.
+    for _candidate in (Path(__file__).resolve().parents[2], Path('/workspace')):
+        if str(_candidate) not in sys.path:
+            sys.path.insert(0, str(_candidate))
+        try:
+            from init.service_inventory import parse_compose_profiles
+            break
+        except ImportError:
+            continue
 
 ROOT = Path('/workspace')
 COMPOSE_FILE = os.environ.get('AIO_COMPOSE_FILE', 'docker-compose.yml')
@@ -136,21 +154,22 @@ def apply():
         # seeds the shared definition; replacing it here would race that write.
         if COMPOSE_FILE == 'compose.manager.yml':
             excluded.add('portal')
-        profiles = set()
+        profiles = {'core'}
         env_file = ROOT / '.env'
         if env_file.exists():
-            for line in env_file.read_text().splitlines():
-                line = line.strip()
-                if line.startswith('COMPOSE_PROFILES='):
-                    raw = line.split('=', 1)[1].split('#', 1)[0].strip().strip("\"'")
-                    profiles = {p.strip().strip("\"'") for p in raw.split(',') if p.strip().strip("\"'")}
-        if not profiles:
-            profiles = {'core'}
-        else:
-            if 'scrapers' in profiles:
-                profiles.add('core')
-            if 'anime-db' in profiles:
-                profiles.add('anime')
+            raw_profiles = next(
+                (line.split('=', 1)[1] for line in env_file.read_text().splitlines()
+                 if line.strip().startswith('COMPOSE_PROFILES=')),
+                '',
+            )
+            if parse_compose_profiles is not None:
+                profiles = parse_compose_profiles(raw_profiles)
+            elif raw_profiles.strip():
+                profiles = {p.strip().strip("\"'") for p in raw_profiles.split(',') if p.strip().strip("\"'")}
+                if 'scrapers' in profiles:
+                    profiles.add('core')
+                if 'anime-db' in profiles:
+                    profiles.add('anime')
         services = [name for name, service in rendered['services'].items()
                     if name not in excluded and (not service.get('profiles') or profiles.intersection(service['profiles']))
                     and service.get('restart') != 'no']

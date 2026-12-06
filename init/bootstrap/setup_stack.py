@@ -33,6 +33,7 @@ for parent in (*Path(__file__).resolve().parents, Path('/app')):
         sys.path.insert(0, str(parent))
         break
 from tools.usenet_config import newznab_indexers, newznab_endpoint, credential, extra_sources, server_priority
+from init.service_inventory import SERVICE_PORT_MAP
 
 def load_env_file():
     if os.environ.get("AIO_SKIP_ENV_FILE") == "true":
@@ -131,21 +132,6 @@ def resolve_path(relative_path, default_path):
         if os.path.exists(candidate):
             return candidate
     return default_path
-
-SERVICE_PORT_MAP = {
-    "postersplus": (8000, 9039, "PORT_POSTERSPLUS"),
-    "aiometadata": (4005, 4005, "PORT_AIOMETADATA"),
-    "aiostreams": (3000, 3001, "PORT_AIOSTREAMS"),
-    "prowlarr": (9696, 9696, "PORT_PROWLARR"),
-    "flaresolverr": (8191, 8191, "PORT_FLARESOLVERR"),
-    "zilean": (8181, 8181, "PORT_ZILEAN"),
-    "stremthru": (8080, 8080, "PORT_STREMTHRU"),
-    "subsense": (3100, 3100, "PORT_SUBSENSE"),
-    "stremio-subsense": (3100, 3100, "PORT_SUBSENSE"),
-    "anime-kitsu": (7000, 7005, "PORT_ANIME_KITSU"),
-    "lumiere-db": (8000, 8000, "PORT_LUMIERE_DB"),
-    "jikan-api": (8080, 8001, "PORT_JIKAN_API"),
-}
 
 def is_dns_error(exc):
     """Check if exception is a DNS / getaddrinfo resolution failure."""
