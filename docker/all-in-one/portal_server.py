@@ -9,7 +9,9 @@ import socketserver
 import os
 import sys
 import json
+import ast
 import base64
+import binascii
 import urllib.parse
 import urllib.request
 import urllib.error
@@ -461,7 +463,73 @@ PROVIDER_VALIDATORS = {
     "alldebrid": ("ALLDEBRID_API_KEY", "https://api.alldebrid.com/v4/user?agent=aio-local&apikey={key}"),
     "debridlink": ("DEBRIDLINK_API_KEY", "https://debrid-link.com/api/v2/account/infos"),
     "easydebrid": ("EASYDEBRID_API_KEY", "https://easydebrid.com/api/v1/user/details"),
+    # Tier 3: minimal read-only key checks, each verified against the
+    # provider's own documentation (see the per-provider notes below).
+    # The optional third element is the HTTP method (default GET).
+    # rpdb: official docs (rpdb.apidoc.io) — GET /{key}/isValid returns
+    # 200 + {"valid": true} for a valid key, 403 + text otherwise.
+    "rpdb": ("RPDB_API_KEY", "https://api.ratingposterdb.com/{key}/isValid"),
+    # fanart: webservice.fanart.tv v3 — GET /movies/550 (Fight Club) is
+    # the documented key probe; 401 for an invalid key.
+    "fanart": ("FANART_API_KEY", "https://webservice.fanart.tv/v3/movies/550?api_key={key}"),
+    # mdblist: GET /tmdb/movie/550 (Fight Club) on api.mdblist.com,
+    # confirmed against the public API by independent clients.
+    "mdblist": ("MDBLIST_API_KEY", "https://api.mdblist.com/tmdb/movie/550?apikey={key}"),
+    # gemini: GET /v1beta/models is the documented read-only key probe;
+    # an invalid key returns HTTP 400 with an error object.
+    "gemini": ("GEMINI_API_KEY", "https://generativelanguage.googleapis.com/v1beta/models?key={key}"),
+    # opensubtitles: search by TMDB id works with the Api-Key header
+    # alone (no user login needed); 403 without a valid key. Requires
+    # the Api-Key header (set below) and a User-Agent (already sent).
+    "opensubtitles": ("OPENSUBTITLES_API_KEY", "https://api.opensubtitles.com/api/v1/subtitles?tmdb_id=27205&languages=en"),
+    # subdl: official docs (subdl.com/api-doc) — GET /api/v1/me checks
+    # the account, plan and quotas for the key.
+    "subdl": ("SUBDL_API_KEY", "https://api.subdl.com/api/v1/me?api_key={key}"),
+    # subsource: official docs (subsource.net/api-docs) — base
+    # api.subsource.net/api/v1, X-API-Key header; /subtitles takes a
+    # movieId (149171 is The Phoenician Scheme, per the .NET wrapper
+    # README) and returns 401 for a missing/invalid key.
+    "subsource": ("SUBSOURCE_API_KEY", "https://api.subsource.net/api/v1/subtitles?movieId=149171&language=english"),
+    # wyzie: official docs (docs.wyzie.io) — GET /search?id=tt0111161
+    # (Shawshank) returns a JSON array of subtitles; 401 for a bad key.
+    "wyzie": ("WYZIE_API_KEY", "https://sub.wyzie.io/search?id=tt0111161&key={key}"),
+    # offcloud: official API README (offcloud/offcloud-api) — the only
+    # read-only retrieval is POST /api/proxy, which lists the account's
+    # proxy servers as a JSON array. No GET key-check endpoint exists.
+    "offcloud": ("OFFCLOUD_API_KEY", "https://offcloud.com/api/proxy?key={key}", "POST"),
+    # seedr: the stored credential is the encoded token upstream
+    # AIOStreams expects (DEFAULT_SEEDR_ENCODED_TOKEN); it is decoded
+    # to the raw access token in _seedr_access_token below. The check
+    # itself is the client's own test_token call (func=test).
+    "seedr": ("SEEDR_API_KEY", "https://www.seedr.cc/oauth_test/resource.php?access_token={key}&func=test"),
 }
+
+
+def _seedr_access_token(key):
+    """Return the raw Seedr access token for a stored credential.
+
+    Upstream AIOStreams stores the Seedr credential as an encoded token
+    (DEFAULT_SEEDR_ENCODED_TOKEN): a base64 blob of a dict carrying
+    access_token / refresh_token / device_code (see the aioseedrcc
+    client, which decodes it the same way). A bare access token passes
+    through unchanged.
+    """
+    try:
+        decoded = base64.b64decode(key).decode("utf-8")
+    except (binascii.Error, ValueError, UnicodeDecodeError):
+        return key
+    payload = None
+    for parse in (json.loads, ast.literal_eval):
+        try:
+            payload = parse(decoded)
+            break
+        except (ValueError, SyntaxError):
+            continue
+    if isinstance(payload, dict):
+        token = payload.get("access_token")
+        if isinstance(token, str) and token.strip():
+            return token.strip()
+    return key
 
 
 def validate_provider(provider, key=None, url=None, indexer_id=None):
@@ -487,22 +555,35 @@ def validate_provider(provider, key=None, url=None, indexer_id=None):
 
     if provider not in PROVIDER_VALIDATORS:
         return {"status": "invalid", "detail": "Choose a supported provider."}
-    env_key, template = PROVIDER_VALIDATORS[provider]
+    entry = PROVIDER_VALIDATORS[provider]
+    env_key, template = entry[0], entry[1]
+    method = entry[2] if len(entry) > 2 else "GET"
     if not key or key == "saved":
         env_vars = read_saved_env()
         key = env_vars.get(env_key) or os.environ.get(env_key)
     if not isinstance(key, str) or not key.strip():
         return {"status": "invalid", "detail": f"No credentials configured for {provider}."}
     clean_key = key.strip()
+    if provider == "seedr":
+        clean_key = _seedr_access_token(clean_key)
     target_url = template.format(key=urllib.parse.quote(clean_key, safe=""))
     headers = {"Accept": "application/json", "User-Agent": "AIO-Local/1.0"}
     if provider in ("realdebrid", "debridlink", "easydebrid"):
         headers["Authorization"] = f"Bearer {clean_key}"
-    request = urllib.request.Request(target_url, headers=headers)
+    if provider == "opensubtitles":
+        headers["Api-Key"] = clean_key
+    if provider == "subsource":
+        headers["X-API-Key"] = clean_key
+    request = urllib.request.Request(
+        target_url, headers=headers,
+        data=b"" if method == "POST" else None, method=method)
     try:
         with urllib.request.urlopen(request, timeout=8) as response:
             body = json.load(response)
-        valid = isinstance(body, dict) and not body.get("error") and not body.get("success") is False
+        # A JSON array is a success shape for the list-returning checks
+        # (Wyzie search, Offcloud proxy list); error bodies are objects.
+        valid = isinstance(body, list) or (
+            isinstance(body, dict) and not body.get("error") and not body.get("success") is False)
         if provider == "alldebrid" and isinstance(body, dict) and body.get("status") == "error":
             valid = False
         return {"status": "valid" if valid else "rejected", "detail": "Provider accepted the credentials." if valid else "Provider rejected the credentials."}

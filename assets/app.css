@@ -3678,6 +3678,8 @@ main { max-width: 1600px; }
 }
 #provider-fields, #metadata-fields, #extra-fields, #tracking-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .service-picker { grid-column: 1 / -1; max-width: 400px; padding: 12px; font-size: 16px; }
+.show-all-keys { grid-column: 1 / -1; justify-self: start; background: none; border: none; color: var(--text-sub); font-size: 13px; font-weight: 600; padding: 2px 4px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.show-all-keys:hover { color: var(--text-main); }
 .startup-readiness { padding: 14px 20px; margin-bottom: 18px; }
 #startup-title { font-size: 20px; }
 .player-showcase-bar { margin: 0; padding: 0; }
