@@ -979,6 +979,90 @@ test('setup-form loads and saves COMPOSE_PROFILES, OpenSubtitles, EasyNews, prec
   assert.equal(save2.COMPOSE_PROFILES,'core,tunnel');
 });
 
+test('setup-form loads and saves Tier 2 playback controls (auto-remove, preload, autoplay, AYST, limits, preferred resolution)',async()=>{
+  const env=form({
+    configuredKeys:['PROVIDER_KEY'],
+    AIO_AUTO_REMOVE_DOWNLOADS:'true',
+    AIO_PRELOAD_STREAMS:'true',
+    AIO_AUTOPLAY_METHOD:'matchingIndex',
+    AIO_ARE_YOU_STILL_THERE:'true',
+    AIO_AYST_EPISODES:'5',
+    AIO_AYST_COOLDOWN_MINUTES:'30',
+    AIO_RESULT_LIMIT_GLOBAL:'50',
+    AIO_RESULT_LIMIT_RESOLUTION:'20',
+    AIO_PREFERRED_RESOLUTION:'1080p'
+  });
+  await vm.runInContext('loadSettings()',env.context);
+
+  assert.equal(env.nodes.get('aio-auto-remove-downloads').checked,true);
+  assert.equal(env.nodes.get('aio-preload-streams').checked,true);
+  assert.equal(env.nodes.get('aio-autoplay-method').value,'matchingIndex');
+  assert.equal(env.nodes.get('aio-are-you-still-there').checked,true);
+  assert.equal(env.nodes.get('aio-ayst-episodes').value,'5');
+  assert.equal(env.nodes.get('aio-ayst-cooldown-minutes').value,'30');
+  assert.equal(env.nodes.get('aio-result-limit-global').value,'50');
+  assert.equal(env.nodes.get('aio-result-limit-resolution').value,'20');
+  assert.equal(env.nodes.get('aio-preferred-resolution').value,'1080p');
+
+  await env.nodes.get('setup-form').handlers.submit({preventDefault(){}});
+  const save1=env.calls.find(c=>c.path==='/api/save-env').payload;
+  assert.equal(save1.AIO_AUTO_REMOVE_DOWNLOADS,'true');
+  assert.equal(save1.AIO_PRELOAD_STREAMS,'true');
+  assert.equal(save1.AIO_AUTOPLAY_METHOD,'matchingIndex');
+  assert.equal(save1.AIO_ARE_YOU_STILL_THERE,'true');
+  assert.equal(save1.AIO_AYST_EPISODES,'5');
+  assert.equal(save1.AIO_AYST_COOLDOWN_MINUTES,'30');
+  assert.equal(save1.AIO_RESULT_LIMIT_GLOBAL,'50');
+  assert.equal(save1.AIO_RESULT_LIMIT_RESOLUTION,'20');
+  assert.equal(save1.AIO_PREFERRED_RESOLUTION,'1080p');
+
+  // Toggle everything back: checkboxes off, autoplay off, AYST numbers
+  // blank (server defaults 3/60), limits blank (uncapped), resolution
+  // back to the template default.
+  env.calls.length=0;
+  env.nodes.get('aio-auto-remove-downloads').checked=false;
+  env.nodes.get('aio-preload-streams').checked=false;
+  env.nodes.get('aio-autoplay-method').value='off';
+  env.nodes.get('aio-are-you-still-there').checked=false;
+  env.nodes.get('aio-ayst-episodes').value='';
+  env.nodes.get('aio-ayst-cooldown-minutes').value='';
+  env.nodes.get('aio-result-limit-global').value='';
+  env.nodes.get('aio-result-limit-resolution').value='';
+  env.nodes.get('aio-preferred-resolution').value='2160p';
+  await env.nodes.get('setup-form').handlers.submit({preventDefault(){}});
+  const save2=env.calls.find(c=>c.path==='/api/save-env').payload;
+  assert.equal(save2.AIO_AUTO_REMOVE_DOWNLOADS,'false');
+  assert.equal(save2.AIO_PRELOAD_STREAMS,'false');
+  assert.equal(save2.AIO_AUTOPLAY_METHOD,'off');
+  assert.equal(save2.AIO_ARE_YOU_STILL_THERE,'false');
+  assert.equal(save2.AIO_AYST_EPISODES,'3');
+  assert.equal(save2.AIO_AYST_COOLDOWN_MINUTES,'60');
+  assert.equal(save2.AIO_RESULT_LIMIT_GLOBAL,'');
+  assert.equal(save2.AIO_RESULT_LIMIT_RESOLUTION,'');
+  assert.equal(save2.AIO_PREFERRED_RESOLUTION,'2160p');
+});
+
+test('playback selects fall back to their defaults for unknown saved values',async()=>{
+  const env=form({
+    configuredKeys:['PROVIDER_KEY'],
+    AIO_AUTOPLAY_METHOD:'bogus',
+    AIO_PREFERRED_RESOLUTION:'4K'
+  });
+  await vm.runInContext('loadSettings()',env.context);
+  // A hand-edited .env must not leave the selects on a value the
+  // portal never offers (and the server would reject on save).
+  assert.equal(env.nodes.get('aio-autoplay-method').value,'matchingFile');
+  assert.equal(env.nodes.get('aio-preferred-resolution').value,'2160p');
+  // Defaults for the remaining Tier 2 controls on a fresh install.
+  assert.equal(env.nodes.get('aio-auto-remove-downloads').checked,false);
+  assert.equal(env.nodes.get('aio-preload-streams').checked,false);
+  assert.equal(env.nodes.get('aio-are-you-still-there').checked,false);
+  assert.equal(env.nodes.get('aio-ayst-episodes').value,'3');
+  assert.equal(env.nodes.get('aio-ayst-cooldown-minutes').value,'60');
+  assert.equal(env.nodes.get('aio-result-limit-global').value,'');
+  assert.equal(env.nodes.get('aio-result-limit-resolution').value,'');
+});
+
 test('btn-stop-cf-tunnel and btn-restart-cf-tunnel call /api/cloudflare/tunnel and refresh status',async()=>{
   const notices=[];
   const env=form({USENET_ENABLED:'false',configuredKeys:['PROVIDER_KEY']});

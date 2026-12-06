@@ -2824,6 +2824,9 @@ button:hover {{ background: #0369a1; }}
                     "ENABLE_ANIME_SOURCES", "STREAMING_MODE", "BACKUP_SCHEDULE",
                     "ENABLE_TORRENTIO", "TORRENTIO_URL", "ENABLE_DMM", "ZILEAN_ENABLE_SCRAPING", "ZILEAN_SCRAPE_SCHEDULE", "ZILEAN_BATCH_SIZE", "ZILEAN_THREADS", "ZILEAN_GC_SERVER", "TZ", "ENABLE_REMUXDB",
                     "JELLYFIN_ENABLED", "AIO_PRECACHE_NEXT_EPISODE",
+                    "AIO_AUTO_REMOVE_DOWNLOADS", "AIO_PRELOAD_STREAMS", "AIO_AUTOPLAY_METHOD",
+                    "AIO_ARE_YOU_STILL_THERE", "AIO_AYST_EPISODES", "AIO_AYST_COOLDOWN_MINUTES",
+                    "AIO_RESULT_LIMIT_GLOBAL", "AIO_RESULT_LIMIT_RESOLUTION", "AIO_PREFERRED_RESOLUTION",
                     "DISCORD_WEBHOOK_URL",
                     "TMDB_API_KEY", "TVDB_API_KEY", "FANART_API_KEY", "MDBLIST_API_KEY", "GEMINI_API_KEY", "RPDB_API_KEY",
                     "REALDEBRID_API_KEY", "TORBOX_API_KEY", "PREMIUMIZE_API_KEY", "ALLDEBRID_API_KEY", "DEBRIDLINK_API_KEY", "EASYDEBRID_API_KEY", "OFFCLOUD_API_KEY", "SEEDR_API_KEY",
@@ -2861,6 +2864,20 @@ button:hover {{ background: #0369a1; }}
                     raise ValueError('Invalid optional-source state')
                 if updates.get('AIO_PRECACHE_NEXT_EPISODE', 'false').lower() not in ('true', 'false', '1', '0'):
                     raise ValueError('Invalid precache state')
+                for key in ('AIO_AUTO_REMOVE_DOWNLOADS', 'AIO_PRELOAD_STREAMS', 'AIO_ARE_YOU_STILL_THERE'):
+                    if updates.get(key, 'false').lower() not in ('true', 'false', '1', '0'):
+                        raise ValueError(f'Invalid {key} state')
+                if updates.get('AIO_AUTOPLAY_METHOD') and updates['AIO_AUTOPLAY_METHOD'] not in ('off', 'matchingFile', 'matchingIndex', 'firstFile'):
+                    raise ValueError('Invalid autoplay method')
+                if updates.get('AIO_PREFERRED_RESOLUTION') and updates['AIO_PREFERRED_RESOLUTION'] not in ('2160p', '1440p', '1080p', '720p'):
+                    raise ValueError('Invalid preferred resolution')
+                for key in ('AIO_AYST_EPISODES', 'AIO_AYST_COOLDOWN_MINUTES', 'AIO_RESULT_LIMIT_GLOBAL', 'AIO_RESULT_LIMIT_RESOLUTION'):
+                    if updates.get(key):
+                        try:
+                            if int(updates[key]) < 1:
+                                raise ValueError
+                        except (ValueError, TypeError):
+                            raise ValueError(f'{key} must be a whole number of 1 or more')
                 for key in ('ENABLE_DMM', 'ZILEAN_ENABLE_SCRAPING'):
                     if key in updates:
                         value = updates[key].strip().lower()
@@ -3109,6 +3126,15 @@ button:hover {{ background: #0369a1; }}
                 "ENABLE_REMUXDB": env_vars.get("ENABLE_REMUXDB", "true"),
                 "JELLYFIN_ENABLED": env_vars.get("JELLYFIN_ENABLED", "true"),
                 "AIO_PRECACHE_NEXT_EPISODE": env_vars.get("AIO_PRECACHE_NEXT_EPISODE") or os.environ.get("AIO_PRECACHE_NEXT_EPISODE") or "false",
+                "AIO_AUTO_REMOVE_DOWNLOADS": env_vars.get("AIO_AUTO_REMOVE_DOWNLOADS") or os.environ.get("AIO_AUTO_REMOVE_DOWNLOADS") or "false",
+                "AIO_PRELOAD_STREAMS": env_vars.get("AIO_PRELOAD_STREAMS") or os.environ.get("AIO_PRELOAD_STREAMS") or "false",
+                "AIO_AUTOPLAY_METHOD": env_vars.get("AIO_AUTOPLAY_METHOD") or os.environ.get("AIO_AUTOPLAY_METHOD") or "matchingFile",
+                "AIO_ARE_YOU_STILL_THERE": env_vars.get("AIO_ARE_YOU_STILL_THERE") or os.environ.get("AIO_ARE_YOU_STILL_THERE") or "false",
+                "AIO_AYST_EPISODES": env_vars.get("AIO_AYST_EPISODES") or os.environ.get("AIO_AYST_EPISODES") or "3",
+                "AIO_AYST_COOLDOWN_MINUTES": env_vars.get("AIO_AYST_COOLDOWN_MINUTES") or os.environ.get("AIO_AYST_COOLDOWN_MINUTES") or "60",
+                "AIO_RESULT_LIMIT_GLOBAL": env_vars.get("AIO_RESULT_LIMIT_GLOBAL") or os.environ.get("AIO_RESULT_LIMIT_GLOBAL") or "",
+                "AIO_RESULT_LIMIT_RESOLUTION": env_vars.get("AIO_RESULT_LIMIT_RESOLUTION") or os.environ.get("AIO_RESULT_LIMIT_RESOLUTION") or "",
+                "AIO_PREFERRED_RESOLUTION": env_vars.get("AIO_PREFERRED_RESOLUTION") or os.environ.get("AIO_PREFERRED_RESOLUTION") or "2160p",
                 "COMPOSE_PROFILES": env_vars.get("COMPOSE_PROFILES") or os.environ.get("COMPOSE_PROFILES") or "core",
                 "EASYNEWS_USER": env_vars.get("EASYNEWS_USER", ""),
                 "EASYNEWS_PASSWORD_SAVED": bool(env_vars.get("EASYNEWS_PASSWORD")),
@@ -3596,9 +3622,20 @@ button:hover {{ background: #0369a1; }}
                     if norm not in normalized:
                         normalized.append(norm)
                 keys_to_update["COMPOSE_PROFILES"] = ",".join(normalized)
-            for bkey in ('ENABLE_TORRENTIO', 'ENABLE_DMM', 'ZILEAN_ENABLE_SCRAPING', 'ENABLE_REMUXDB', 'JELLYFIN_ENABLED', 'AIO_PRECACHE_NEXT_EPISODE'):
+            for bkey in ('ENABLE_TORRENTIO', 'ENABLE_DMM', 'ZILEAN_ENABLE_SCRAPING', 'ENABLE_REMUXDB', 'JELLYFIN_ENABLED', 'AIO_PRECACHE_NEXT_EPISODE', 'AIO_AUTO_REMOVE_DOWNLOADS', 'AIO_PRELOAD_STREAMS', 'AIO_ARE_YOU_STILL_THERE'):
                 if bkey in keys_to_update and keys_to_update[bkey].lower() not in ('true', 'false', '1', '0'):
                     raise ValueError(f'{bkey} must be true or false')
+            if keys_to_update.get('AIO_AUTOPLAY_METHOD') and keys_to_update['AIO_AUTOPLAY_METHOD'] not in ('off', 'matchingFile', 'matchingIndex', 'firstFile'):
+                raise ValueError('Invalid autoplay method')
+            if keys_to_update.get('AIO_PREFERRED_RESOLUTION') and keys_to_update['AIO_PREFERRED_RESOLUTION'] not in ('2160p', '1440p', '1080p', '720p'):
+                raise ValueError('Invalid preferred resolution')
+            for nkey in ('AIO_AYST_EPISODES', 'AIO_AYST_COOLDOWN_MINUTES', 'AIO_RESULT_LIMIT_GLOBAL', 'AIO_RESULT_LIMIT_RESOLUTION'):
+                if keys_to_update.get(nkey):
+                    try:
+                        if int(keys_to_update[nkey]) < 1:
+                            raise ValueError
+                    except (ValueError, TypeError):
+                        raise ValueError(f'{nkey} must be a whole number of 1 or more')
             for key in ('ENABLE_DMM', 'ZILEAN_ENABLE_SCRAPING'):
                 if key in keys_to_update:
                     keys_to_update[key] = 'true' if keys_to_update[key].lower() in ('true', '1') else 'false'
