@@ -319,6 +319,7 @@
 <nav class="setup-section-nav" aria-label="Setup sections"><a href="#step-admin-network"><strong>Access &amp; addresses</strong><span>Local network or remote access</span></a><a href="#step-streaming-providers"><strong>Streaming accounts</strong><span>Debrid, Usenet &amp; indexers</span></a><a href="#step-addon-catalogs"><strong>Catalogs &amp; extras</strong><span>Metadata and integrations</span></a><p>All changes apply together when you connect your stack.</p></nav>
 <form id="setup-form">
 <!-- STEP 1: Admin & Network Access -->
+<details class="tool-group" open><summary>Step 1 · Access &amp; addresses</summary>
 <div class="setup-step-card" id="step-admin-network">
   <div class="setup-step-header">
     <div class="setup-step-badge"><span class="step-num">1</span></div>
@@ -403,6 +404,7 @@
 
       <!-- Cloudflare Zero-Trust & Host Connector Hub (Active when format === 'cloudflare') -->
       <div id="cloudflare-automation-panel" class="cf-dns-hub">
+      <details class="tool-group" open><summary>Cloudflare Tunnel &amp; DNS</summary>
         <div class="cf-hub-banner-title">
           <div class="cf-connector-header">
             <span class="cf-connector-title">Cloudflare connection</span>
@@ -482,6 +484,7 @@
 
         <div class="cf-dns-result-box" id="cf-dns-result" role="status" aria-live="polite"></div>
         <div id="cf-reachability-results" class="reachability-results-panel reachability-results u-hidden" aria-live="polite"></div>
+      </details>
       </div>
 
       <!-- External Reverse Proxy Snippet Panel -->
@@ -503,8 +506,10 @@
     <p class="field-help remote-access-note">A tunnel does not require router port forwarding. Keep service dashboards private; public access depends on the routes you configure.</p>
   </div>
 </div>
+</details>
 
 <!-- STEP 2: Streaming accounts -->
+<details class="tool-group" open><summary>Step 2 · Streaming accounts</summary>
 <div class="setup-step-card" id="step-streaming-providers">
   <div class="setup-step-header">
     <div class="setup-step-badge"><span class="step-num">2</span></div>
@@ -612,8 +617,10 @@
     </div>
   </div>
 </div>
+</details>
 
 <!-- STEP 3: Addon Enhancements & Catalogs -->
+<details class="tool-group" open><summary>Step 3 · Catalogs &amp; extras</summary>
 <div class="setup-step-card" id="step-addon-catalogs">
   <div class="setup-step-header">
     <div class="setup-step-badge"><span class="step-num">3</span></div>
@@ -782,6 +789,7 @@
     </div>
   </details>
 </div>
+</details>
 <div class="setup-save-footer">
   <div class="save-note">
     <span>⌁</span>

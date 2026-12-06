@@ -5222,6 +5222,10 @@ a.disabled, button.disabled {
 #setup .field-help { line-height:1.6; }
 #setup .endpoints-grid { gap:18px; }
 #setup .more-options { border-top:0; margin-top:20px; padding-top:0; }
+/* Collapsible setup-section wrappers reuse the tool-group summary bar,
+   but must not add the tool-group's flow spacing inside the setup form
+   (its flex gap already spaces the cards) or the Cloudflare panel. */
+#setup-form > .tool-group, #cloudflare-automation-panel > .tool-group { border-top: 0; margin: 0; padding-top: 0; }
 #setup .more-options .optional-setup { background:rgba(13, 20, 29, 0.72); border:1px solid var(--workspace-border); border-radius:10px; padding:18px 20px; margin-top:14px; }
 #setup .more-options .optional-setup:last-child { border-bottom:1px solid var(--workspace-border); }
 #stack-tuning-panel { border-color:rgba(56, 189, 248, 0.24) !important; background:linear-gradient(180deg, rgba(56, 189, 248, 0.04) 0%, rgba(13, 20, 29, 0.85) 100%) !important; }
