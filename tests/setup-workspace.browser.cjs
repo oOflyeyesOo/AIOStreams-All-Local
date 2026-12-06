@@ -38,6 +38,7 @@ const assert=require('node:assert/strict');
    assert.equal(await row.locator('[data-source-field="backupOnly"]').isChecked(),false);
    assert.equal(await row.locator('[data-source-field="priority"]').inputValue(),'0');
    await row.getByRole('button',{name:'Remove server'}).click();
+   await page.locator('.setup-section-nav a[href="#step-admin-network"]').click();
    await page.locator('#scope-remote').click();assert.equal(await page.locator('#base-url').inputValue(),env.BASE_URL);
    assert.equal(await page.locator('#remote-access-guide').isVisible(),true);
    assert.equal(await page.locator('#cf-tunnel-token').isVisible(),true);

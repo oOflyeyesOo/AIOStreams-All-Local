@@ -3,6 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 
 const html = fs.readFileSync('index.html', 'utf8');
+const navJs = fs.readFileSync('assets/portal-navigation.js', 'utf8');
+const css = fs.readFileSync('assets/app.css', 'utf8');
 const { createNavigation } = require('../assets/portal-navigation.js');
 
 // Guard tests for the page system (assets/portal-navigation.js). It had
@@ -16,8 +18,11 @@ const { createNavigation } = require('../assets/portal-navigation.js');
 // Baseline: the six pages and the sections each one owns, in definition
 // order. If a section is dropped from a page (or from index.html) this list
 // catches it. Verified against index.html and portal-navigation.js.
+// Overview owns the Quick Settings *wrapper* (#quick-settings-group, the
+// tool-group <details>); the #quick-settings section lives inside it, so
+// the wrapper is what the page membership shows.
 const EXPECTED_PAGES = [
-  ['overview', 'Overview', ['startup-readiness', 'ready-actions', 'manifest', 'quick-settings', 'playback-test-card']],
+  ['overview', 'Overview', ['startup-readiness', 'ready-actions', 'manifest', 'quick-settings-group', 'playback-test-card']],
   ['setup', 'Setup', ['setup']],
   ['users', 'Users', ['player-users']],
   ['services', 'Services', ['integrations']],
@@ -25,22 +30,24 @@ const EXPECTED_PAGES = [
   ['tools', 'Tools', ['maintenance', 'configuration-tools']],
 ];
 
-// Task navigation: which op-card controls belong to which task group.
+// Task navigation: which op-card controls belong to which task group, in
+// definition order. Order matters: the first group is the one shown when a
+// page is opened without a task hash, and the task nav links follow it.
 // Each control lives in its own .op-card in index.html (verified with an
 // HTML parse: 15 cards, no card holds two task controls).
 const EXPECTED_TASK_GROUPS = {
   operations: [
+    ['system', 'Full check', ['run-diagnostics', 'recommend-profile']],
     ['network', 'Network', ['btn-test-reachability']],
     ['playback', 'Playback & providers', ['run-smoke-test', 'validate-provider']],
     ['scrapers', 'Scrapers & speed', ['btn-probe-flaresolverr', 'btn-run-benchmark']],
-    ['system', 'Full check', ['run-diagnostics', 'recommend-profile']],
   ],
   maintenance: [
+    ['readiness', 'Readiness', ['readiness-output', 'refresh-search-status']],
     ['backups', 'Backups', ['btn-refresh-backups', 'btn-export-encrypted-bundle']],
     ['updates', 'Updates', ['show-update-plan']],
     ['storage', 'Storage', ['refresh-resources', 'clean-cache']],
     ['player', 'Player', ['btn-save-player-prefs']],
-    ['readiness', 'Readiness', ['readiness-output', 'refresh-search-status']],
   ],
 };
 
@@ -55,6 +62,14 @@ const EXPECTED_QUICK_SETTINGS = [
   ['enable-remuxdb', 'quick-control-remuxdb', 'INPUT', 'Manage RemuxDB in Overview quick settings'],
   ['jellyfin-enabled', 'quick-control-jellyfin', 'INPUT', 'Manage the Web Player bridge in Overview quick settings'],
   ['aio-precache-next-episode', 'quick-control-precache', 'INPUT', 'Manage episode pre-cache in Overview quick settings'],
+];
+
+// The Setup wizard: three steps in nav order. The stepper is the existing
+// #setup-section-nav; Prev/Next are plain anchors to the step hashes.
+const EXPECTED_SETUP_STEPS = [
+  ['step-admin-network', 'Access & addresses'],
+  ['step-streaming-providers', 'Streaming accounts'],
+  ['step-addon-catalogs', 'Catalogs & extras'],
 ];
 
 // --- Minimal DOM -----------------------------------------------------------
@@ -273,10 +288,12 @@ function el(doc, tag, id, className) {
 }
 
 // Fixture mirroring the real index.html structure: main > topbar,
-// startup-readiness (containing ready-actions, manifest, quick-settings),
-// playback-test-card, progress-panel, .workspace-grid (setup with its step
-// details and quick-setting sources, integrations, advanced-tools holding
-// telemetry, operations, maintenance, configuration-tools, player-users).
+// startup-readiness (containing the service-checks checklist under the
+// status block, ready-actions, manifest, and the collapsible Quick
+// Settings wrapper holding quick-settings), playback-test-card,
+// progress-panel, .workspace-grid (setup with its step details and
+// quick-setting sources, integrations, advanced-tools holding telemetry,
+// operations, maintenance, configuration-tools, player-users).
 function navigationEnv() {
   const document = new MockDocument();
   const win = new MockWindow();
@@ -306,13 +323,28 @@ function navigationEnv() {
   const message = el(document, 'p', 'startup-message');
   message.textContent = 'Some services are still starting.';
   readiness.appendChild(message);
+  // The hero's setup checklist card sits directly under the status block,
+  // ahead of the addon hub (mirrors index.html).
+  const checklist = el(document, 'details', '', 'startup-checklist');
+  const checklistBadge = el(document, 'span', 'startup-checks-badge', 'checks-summary-badge');
+  checklistBadge.textContent = 'Checking…';
+  checklist.appendChild(checklistBadge);
+  const checklistPre = el(document, 'pre', 'startup-checks');
+  checklistPre.textContent = 'Checking services…';
+  checklist.appendChild(checklistPre);
+  readiness.appendChild(checklist);
   const readyActions = el(document, 'div', 'ready-actions', 'ready-banner-bar');
   readyActions.hidden = true;
   readiness.appendChild(readyActions);
   const manifest = el(document, 'section', 'manifest', 'manifest-panel addon-hub-hero');
   readiness.appendChild(manifest);
+  // Quick Settings is collapsible but open by default: a tool-group
+  // <details> wraps the section (mirrors index.html).
+  const quickSettingsGroup = el(document, 'details', 'quick-settings-group', 'tool-group');
+  quickSettingsGroup.open = true;
+  readiness.appendChild(quickSettingsGroup);
   const quickSettings = el(document, 'section', 'quick-settings', 'quick-settings-panel panel');
-  readiness.appendChild(quickSettings);
+  quickSettingsGroup.appendChild(quickSettings);
   const quickTargets = {};
   for (const target of ['quick-setting-streaming', 'quick-setting-metadata-preset', 'quick-control-torrentio', 'quick-control-dmm', 'quick-control-zilean-pause', 'quick-control-remuxdb', 'quick-control-jellyfin', 'quick-control-precache']) {
     quickTargets[target] = el(document, 'div', target);
@@ -328,6 +360,16 @@ function navigationEnv() {
   main.appendChild(grid);
   const setup = el(document, 'section', 'setup', 'panel setup-panel');
   grid.appendChild(setup);
+  // The wizard stepper is the existing #setup-section-nav (mirrors index.html).
+  const setupNav = el(document, 'nav', '', 'setup-section-nav');
+  setupNav.setAttribute('aria-label', 'Setup sections');
+  for (const [id, title] of EXPECTED_SETUP_STEPS) {
+    const link = el(document, 'a');
+    link.href = '#' + id;
+    link.textContent = title;
+    setupNav.appendChild(link);
+  }
+  setup.appendChild(setupNav);
   function step(id) {
     const details = el(document, 'details', '', 'tool-group');
     details.open = true;
@@ -338,7 +380,30 @@ function navigationEnv() {
   }
   const step2 = step('step-streaming-providers');
   const step3 = step('step-addon-catalogs');
-  step('step-admin-network');
+  const step1 = step('step-admin-network');
+  // Wizard Prev/Next: plain anchors to the neighbouring step hashes, so
+  // switching steps goes through showTarget and never submits the form.
+  function stepNav(card, prev, next) {
+    const nav = el(document, 'nav', '', 'setup-step-nav');
+    nav.setAttribute('aria-label', 'Setup steps');
+    if (prev) {
+      const a = el(document, 'a', '', 'setup-step-prev');
+      a.href = '#' + prev[0];
+      a.textContent = '← Back: ' + prev[1];
+      nav.appendChild(a);
+    }
+    if (next) {
+      const a = el(document, 'a', '', 'setup-step-next');
+      a.href = '#' + next[0];
+      a.textContent = 'Next: ' + next[1] + ' →';
+      nav.appendChild(a);
+    }
+    card.appendChild(nav);
+    return nav;
+  }
+  stepNav(step1, null, EXPECTED_SETUP_STEPS[1]);
+  stepNav(step2, EXPECTED_SETUP_STEPS[0], EXPECTED_SETUP_STEPS[2]);
+  stepNav(step3, EXPECTED_SETUP_STEPS[1], null);
   const modeSection = el(document, 'div', '', 'streaming-mode-section');
   const modeInput = el(document, 'input', 'streaming-mode');
   modeInput.setAttribute('type', 'hidden');
@@ -370,7 +435,7 @@ function navigationEnv() {
   const operationsGrid = el(document, 'div', '', 'operations-grid');
   operations.appendChild(operationsGrid);
   const operationsCards = {};
-  for (const controlId of ['run-diagnostics', 'btn-test-reachability', 'run-smoke-test', 'validate-provider', 'btn-probe-flaresolverr', 'btn-run-benchmark', 'recommend-profile', 'show-update-plan']) {
+  for (const controlId of ['run-diagnostics', 'btn-test-reachability', 'run-smoke-test', 'validate-provider', 'btn-probe-flaresolverr', 'btn-run-benchmark', 'recommend-profile']) {
     const card = el(document, 'div', '', 'op-card');
     const control = el(document, 'button', controlId, 'light-button');
     card.appendChild(control);
@@ -383,9 +448,10 @@ function navigationEnv() {
   maintenance.appendChild(maintenanceGrid);
   const maintenanceCards = {};
   for (const [controlId, tag] of [
-    ['readiness-output', 'div'], ['btn-refresh-backups', 'button'], ['refresh-resources', 'button'],
-    ['btn-save-player-prefs', 'button'], ['btn-export-encrypted-bundle', 'button'],
-    ['clean-cache', 'button'], ['refresh-search-status', 'button'],
+    ['readiness-output', 'div'], ['btn-refresh-backups', 'button'], ['show-update-plan', 'button'],
+    ['refresh-resources', 'button'], ['btn-save-player-prefs', 'button'],
+    ['btn-export-encrypted-bundle', 'button'], ['clean-cache', 'button'],
+    ['refresh-search-status', 'button'],
   ]) {
     const card = el(document, 'div', '', 'op-card');
     const control = el(document, tag, controlId);
@@ -402,8 +468,9 @@ function navigationEnv() {
   return {
     document, window: win,
     nodes: {
-      main, topbarLinks, readiness, title, message, readyActions, manifest,
-      quickSettings, quickTargets, playbackCard, progress, grid, setup,
+      main, topbarLinks, readiness, title, message, checklist, readyActions, manifest,
+      quickSettingsGroup, quickSettings, quickTargets, playbackCard, progress, grid, setup,
+      setupNav, step1, step2, step3,
       modeSection, modeInput, templateBox, templateSelect, labels,
       integrations, advancedTools, telemetry, operations, operationsGrid,
       operationsCards, maintenance, maintenanceGrid, maintenanceCards,
@@ -468,6 +535,70 @@ test('createNavigation builds six pages with the expected sections', () => {
   assert.equal(summary.hidden, true, 'status summary must be hidden on the Overview page');
 });
 
+test('Overview hero is a status checklist card with Quick Settings open by default', () => {
+  // Source structure in index.html: the hero keeps its status ids, the
+  // service-checks checklist sits directly under the status block (ahead
+  // of the addon hub), and Quick Settings is a collapsible tool-group
+  // wrapper that starts open.
+  for (const id of ['startup-title', 'startup-message', 'startup-status-pill', 'startup-status-label',
+    'startup-checks', 'startup-checks-badge', 'quick-settings-group']) {
+    assert.ok(html.includes(`id="${id}"`), `Missing expected Overview id="${id}" in index.html`);
+  }
+  const order = (first, second) => {
+    assert.ok(html.indexOf(first) !== -1 && html.indexOf(second) !== -1,
+      `Missing ${first} or ${second} in index.html`);
+    assert.ok(html.indexOf(first) < html.indexOf(second), `Expected ${first} before ${second} in index.html`);
+  };
+  order('id="startup-readiness"', 'class="startup-checklist"');
+  order('class="startup-checklist"', 'id="stack-next-actions"');
+  order('class="startup-checklist"', 'id="manifest"');
+  order('id="manifest"', 'id="quick-settings-group"');
+  order('id="quick-settings-group"', 'id="quick-settings"');
+  order('id="quick-settings"', 'id="playback-test-card"');
+  // The wrapper starts open: dropping `open` must fail this test.
+  assert.ok(html.includes('<details class="tool-group" id="quick-settings-group" open>'),
+    'Quick Settings wrapper must be a tool-group <details> that starts open');
+  // The addon hub stays prominent and outside the collapsible: the
+  // manifest cards and both playback paths come before the wrapper.
+  for (const id of ['hub-card-aiostreams', 'hub-card-aiometadata', 'hub-card-mediaserver',
+    'copy-manifest', 'hub-open-web-player', 'aiostreams-player-action']) {
+    assert.ok(html.includes(`id="${id}"`), `Missing expected addon-hub id="${id}" in index.html`);
+    assert.ok(html.indexOf(`id="${id}"`) < html.indexOf('id="quick-settings-group"'),
+      `#${id} must sit ahead of the collapsible Quick Settings`);
+  }
+
+  const env = navigationEnv();
+  const nav = createNavigation(env.document, env.window);
+  const pages = pagesByName(env);
+
+  // The Overview page owns the wrapper (not the bare section), and the
+  // section lives inside it, open by default.
+  const moved = pages.overview.children.filter(c => c.id).map(c => c.id);
+  assert.deepEqual(moved, ['startup-readiness', 'ready-actions', 'manifest', 'quick-settings-group', 'playback-test-card'],
+    'Overview page membership mismatch');
+  assert.equal(env.nodes.quickSettingsGroup.open, true, 'Quick Settings must start open');
+  assert.equal(env.nodes.quickSettings.parentElement, env.nodes.quickSettingsGroup,
+    '#quick-settings must live inside its tool-group wrapper');
+  assert.equal(env.nodes.quickSettingsGroup.parentElement, pages.overview,
+    'the Quick Settings wrapper must live on the Overview page');
+  // The checklist stays in the hero, directly under the status block: after
+  // navigation the hero keeps only title, message and checklist.
+  assert.deepEqual(env.nodes.readiness.children.map(c => c.id || c.className),
+    ['startup-title', 'startup-message', 'startup-checklist'],
+    'hero must keep title, message and checklist');
+  assert.equal(env.nodes.checklist.parentElement, env.nodes.readiness,
+    'the service-checks checklist must stay inside the hero');
+
+  // Navigation re-opens a collapsed Quick Settings (showTarget opens
+  // ancestor <details>), so shortcuts into it never land on a closed panel.
+  env.nodes.quickSettingsGroup.open = false;
+  assert.equal(nav.showTarget('#quick-settings'), true);
+  assert.equal(env.nodes.quickSettingsGroup.open, true, 'showTarget must reopen a collapsed Quick Settings');
+  env.nodes.quickSettingsGroup.open = false;
+  assert.equal(nav.showTarget('#quick-control-torrentio'), true);
+  assert.equal(env.nodes.quickSettingsGroup.open, true, 'navigating to a quick-setting control must reopen the panel');
+});
+
 test('grouped pages get subnav panels with the right labels', () => {
   const env = navigationEnv();
   createNavigation(env.document, env.window);
@@ -475,6 +606,7 @@ test('grouped pages get subnav panels with the right labels', () => {
   const groups = {
     diagnostics: { title: 'Diagnostics', description: 'Check service health or investigate a playback and connection problem.', links: [['#telemetry', 'Health'], ['#operations', 'Troubleshooting']] },
     tools: { title: 'Tools', description: 'Maintain your stack, manage updates and protect your configuration.', links: [['#maintenance', 'Maintenance'], ['#configuration-tools', 'Import & export']] },
+    users: { title: 'Users', description: 'Share your player with separate profiles and watch history.', links: [['#player-users', 'Player users']] },
   };
   for (const [name, expected] of Object.entries(groups)) {
     const page = pages[name];
@@ -489,12 +621,58 @@ test('grouped pages get subnav panels with the right labels', () => {
     assert.deepEqual(links.map(l => [l.getAttribute('href'), l.textContent]), expected.links,
       `${name} subnav links mismatch`);
   }
-  for (const id of ['telemetry', 'operations', 'maintenance', 'configuration-tools']) {
+  for (const id of ['telemetry', 'operations', 'maintenance', 'configuration-tools', 'player-users']) {
     assert.ok(html.includes(`id="${id}"`), `Missing expected section id="${id}" in index.html`);
     const group = env.document.getElementById(id);
     assert.ok(group.classList.contains('portal-page-group'), `#${id} must be marked as a page group`);
     assert.equal(group.dataset.pagePanel, id, `#${id} must carry its own panel id`);
   }
+});
+
+test('navigation labels agree across topbar, mobile nav and keyboard shortcuts', () => {
+  // One canonical label per page (the page titles): the topbar already uses
+  // them, and the mobile nav and keyboard cheat-sheet must say the same
+  // thing for the same destination. Hrefs are untouched — only the display
+  // wording is unified. #telemetry is a panel, not a page, so it keeps the
+  // Diagnostics subnav label 'Health' everywhere it appears.
+  const section = (start, end) => {
+    const s = html.indexOf(start);
+    assert.ok(s !== -1, `Missing ${start} in index.html`);
+    const e = html.indexOf(end, s);
+    assert.ok(e !== -1, `Missing ${end} after ${start} in index.html`);
+    return html.slice(s, e);
+  };
+  const topbar = section('<nav class="topbar-nav"', '</nav>');
+  const mobile = section('<nav class="mobile-nav"', '</nav>');
+  const shortcuts = section('<div class="shortcuts-grid', '</dialog>');
+  const anchor = (block, href, label) => {
+    assert.ok(new RegExp(`<a href="${href}"[^>]*>${label}</a>`).test(block),
+      `expected a link to ${href} labelled "${label}"`);
+  };
+  for (const [href, label] of [['#manifest', 'Overview'], ['#setup', 'Setup'], ['#player-users', 'Users'],
+    ['#integrations', 'Services'], ['#operations', 'Diagnostics'], ['#maintenance', 'Tools']]) {
+    anchor(topbar, href, label);
+  }
+  // The mobile nav links to five of the six pages; its labels must match.
+  for (const [href, label] of [['#manifest', 'Overview'], ['#setup', 'Setup'], ['#integrations', 'Services'],
+    ['#telemetry', 'Health'], ['#operations', 'Diagnostics']]) {
+    anchor(mobile, href, label);
+  }
+  // Keyboard cheat-sheet: one "Jump to <label> (#hash)" row per key.
+  for (const [href, label] of [['#manifest', 'Overview'], ['#setup', 'Setup'], ['#integrations', 'Services'],
+    ['#telemetry', 'Health'], ['#operations', 'Diagnostics'], ['#maintenance', 'Tools']]) {
+    assert.ok(shortcuts.includes(`Jump to ${label} (${href})`),
+      `shortcuts must say "Jump to ${label} (${href})"`);
+  }
+  // The old divergent wordings are gone from all three navs (checked in
+  // their HTML-escaped form where they contain &), and the Playwright-relied
+  // "Full Setup" link text is untouched.
+  for (const old of ['Addons', 'Addon Hub', 'Stack Settings', 'Services &amp; Shares',
+    'Health &amp; Telemetry', 'Diagnostics &amp; Benchmarks', 'Maintenance &amp; Backups']) {
+    assert.ok(!topbar.includes(old) && !mobile.includes(old) && !shortcuts.includes(old),
+      `"${old}" must not appear in any nav label`);
+  }
+  assert.ok(html.includes('>Full Setup</a>'), '"Full Setup" link text must stay');
 });
 
 test('task navigation groups the op-cards and shows the first group', () => {
@@ -506,10 +684,19 @@ test('task navigation groups the op-cards and shows the first group', () => {
   const env = navigationEnv();
   const nav = createNavigation(env.document, env.window);
 
-  // The Updates card is re-parented out of Operations into Maintenance.
-  const updatesCard = env.nodes.operationsCards['show-update-plan'];
-  assert.equal(updatesCard.closest('#maintenance')?.id, 'maintenance', 'Updates card must move into #maintenance');
-  assert.equal(updatesCard.closest('#operations'), null, 'Updates card must leave #operations');
+  // The Updates card is sourced in #maintenance: it starts there (the
+  // fixture mirrors index.html), so no runtime re-parenting moves it.
+  const updatesCard = env.nodes.maintenanceCards['show-update-plan'];
+  assert.ok(updatesCard, 'Updates card must be modeled in the maintenance grid');
+  assert.equal(updatesCard.closest('#maintenance')?.id, 'maintenance', 'Updates card must live in #maintenance');
+  assert.equal(updatesCard.closest('#operations'), null, 'Updates card must never be in #operations');
+  assert.equal(updatesCard.closest('.portal-task-panel')?.id, 'portal-task-updates',
+    'Updates card must land in the Updates task panel');
+  assert.ok(html.indexOf('id="maintenance"') < html.indexOf('id="show-update-plan"')
+    && html.indexOf('id="show-update-plan"') < html.indexOf('id="operations"'),
+    'Updates card HTML must sit inside #maintenance in index.html, before #operations');
+  assert.ok(!navJs.includes("getElementById('show-update-plan')"),
+    'portal-navigation.js must not re-parent the Updates card at runtime');
 
   for (const [sectionId, expectedGroups] of Object.entries(EXPECTED_TASK_GROUPS)) {
     const section = env.document.getElementById(sectionId);
@@ -532,18 +719,19 @@ test('task navigation groups the op-cards and shows the first group', () => {
     }
   }
 
-  // Navigating to a page shows its first task group; navigating to a control
-  // inside a group selects that group.
+  // Opening a page shows its first task group: Full check first in
+  // operations, Readiness first in maintenance.
   nav.showTarget('#operations');
-  assert.equal(env.document.getElementById('portal-task-network').hidden, false);
+  assert.equal(env.document.getElementById('portal-task-system').hidden, false);
+  assert.equal(env.document.getElementById('portal-task-network').hidden, true);
   assert.equal(env.document.getElementById('portal-task-playback').hidden, true);
   assert.equal(env.document.getElementById('portal-task-scrapers').hidden, true);
-  assert.equal(env.document.getElementById('portal-task-system').hidden, true);
   nav.showTarget('#btn-run-benchmark');
   assert.equal(env.document.getElementById('portal-task-scrapers').hidden, false);
-  assert.equal(env.document.getElementById('portal-task-network').hidden, true);
+  assert.equal(env.document.getElementById('portal-task-system').hidden, true);
   nav.showTarget('#maintenance');
-  assert.equal(env.document.getElementById('portal-task-backups').hidden, false);
+  assert.equal(env.document.getElementById('portal-task-readiness').hidden, false);
+  assert.equal(env.document.getElementById('portal-task-backups').hidden, true);
   assert.equal(env.document.getElementById('portal-task-updates').hidden, true);
 });
 
@@ -629,7 +817,9 @@ test('showTarget switches pages, panels and topbar state', () => {
   assert.equal(nav.showTarget('#'), true);
   assert.equal(pages.overview.hidden, false);
 
-  // Navigating to Users opens the player-users <details>.
+  // Navigating to Users opens the player-users <details> (it starts
+  // closed: the grouped code must not force it open at build, or
+  // player-users.js would fetch its data on every portal load).
   assert.equal(env.nodes.playerUsers.open, false);
   nav.showTarget('#player-users');
   assert.equal(pages.users.hidden, false);
@@ -698,4 +888,123 @@ test('createNavigation returns null when already initialized or when main is mis
   assert.equal(createNavigation(env.document, env.window), null, 'second call must be a no-op');
   const emptyDoc = new MockDocument();
   assert.equal(createNavigation(emptyDoc, new MockWindow()), null, 'no <main> means no navigation');
+});
+
+test('Setup wizard shows one step at a time, switched by showTarget', () => {
+  // Source structure in index.html: the three step cards stay inside
+  // #setup-form, each in its own tool-group <details> wrapper; the stepper
+  // is the existing #setup-section-nav (verbatim), and each card ends with
+  // Prev/Next anchors to the neighbouring step hashes — never a submit.
+  assert.ok(html.includes('<form id="setup-form">'), '#setup-form missing');
+  for (const [id] of EXPECTED_SETUP_STEPS) {
+    assert.ok(html.includes(`id="${id}"`), `Missing setup step id="${id}" in index.html`);
+    assert.ok(html.indexOf('<form id="setup-form">') < html.indexOf(`id="${id}"`),
+      `#${id} must sit inside #setup-form`);
+  }
+  assert.ok(html.indexOf('id="step-addon-catalogs"') < html.indexOf('id="setup-button"')
+    && html.indexOf('id="setup-button"') < html.indexOf('</form>'),
+    'the submit button must stay in the form footer after all three steps');
+  assert.ok(html.includes('<details class="tool-group" open><summary>Step 1 · Access &amp; addresses</summary>'),
+    'step 1 wrapper must be a tool-group <details> that starts open');
+  assert.ok(html.includes('<details class="tool-group" open><summary>Step 2 · Streaming accounts</summary>'),
+    'step 2 wrapper must be a tool-group <details> that starts open');
+  assert.ok(html.includes('<details class="tool-group" open><summary>Step 3 · Catalogs &amp; extras</summary>'),
+    'step 3 wrapper must be a tool-group <details> that starts open');
+  // The stepper itself is unchanged: same nav, same links, same order.
+  assert.ok(html.includes('<nav class="setup-section-nav" aria-label="Setup sections">'),
+    'setup-section-nav must keep its class and label');
+  for (const [id] of EXPECTED_SETUP_STEPS) {
+    assert.ok(html.includes(`href="#${id}"`), `setup-section-nav must still link to #${id}`);
+  }
+  // (The same hrefs also appear elsewhere — e.g. an Overview shortcut links
+  // to #step-streaming-providers — so order is checked inside the nav.)
+  const navStart = html.indexOf('<nav class="setup-section-nav"');
+  const setupNavHtml = html.slice(navStart, html.indexOf('</nav>', navStart));
+  assert.ok(setupNavHtml.indexOf('href="#step-admin-network"') < setupNavHtml.indexOf('href="#step-streaming-providers"')
+    && setupNavHtml.indexOf('href="#step-streaming-providers"') < setupNavHtml.indexOf('href="#step-addon-catalogs"'),
+    'setup-section-nav links must stay in step order');
+  // Prev/Next are anchors to step hashes, not buttons: they cannot submit.
+  // (The file spells & as &amp;; the fixture models the same links as text.)
+  for (const [href, text] of [
+    ['#step-streaming-providers', 'Next: Streaming accounts →'],
+    ['#step-admin-network', '← Back: Access &amp; addresses'],
+    ['#step-addon-catalogs', 'Next: Catalogs &amp; extras →'],
+    ['#step-streaming-providers', '← Back: Streaming accounts'],
+  ]) {
+    const kind = text.startsWith('Next') ? 'next' : 'prev';
+    assert.ok(html.includes(`<a class="setup-step-${kind}" href="${href}">${text}</a>`),
+      `missing Prev/Next link "${text}"`);
+  }
+  assert.equal(html.split('class="setup-step-nav"').length - 1, 3,
+    'exactly three step navs expected, one per step card');
+  // The wizard hides step wrappers with the hidden attribute: the CSS must
+  // force display:none for them (the codebase lists every JS-hidden element
+  // explicitly instead of relying on the UA stylesheet).
+  assert.ok(css.includes('#setup-form > .tool-group[hidden]'),
+    'app.css must hide wizard-hidden step wrappers');
+
+  const env = navigationEnv();
+  const nav = createNavigation(env.document, env.window);
+  const pages = pagesByName(env);
+  const wrapper = (card) => card.parentElement;
+  const visible = () => EXPECTED_SETUP_STEPS
+    .filter(([id]) => !wrapper(env.document.getElementById(id)).hidden)
+    .map(([id]) => id);
+  const current = () => env.nodes.setupNav.children
+    .filter(c => c.tagName === 'A' && c.getAttribute('aria-current') === 'step')
+    .map(c => c.getAttribute('href'));
+
+  // Landing on Setup shows all steps: the page still opens as the full
+  // form until a step is chosen.
+  assert.deepEqual(visible(), EXPECTED_SETUP_STEPS.map(([id]) => id),
+    'all steps must start visible');
+  assert.deepEqual(current(), [], 'no step is current on landing');
+
+  // showTarget on a step shows only that step and marks it in the stepper.
+  // These hidden assertions are the negative control: without the wizard
+  // block in showTarget every wrapper stays visible and they fail.
+  nav.showTarget('#step-streaming-providers');
+  assert.equal(pages.setup.hidden, false, 'Setup page must show');
+  assert.deepEqual(visible(), ['step-streaming-providers']);
+  assert.deepEqual(current(), ['#step-streaming-providers']);
+  nav.showTarget('#step-addon-catalogs');
+  assert.deepEqual(visible(), ['step-addon-catalogs']);
+  assert.deepEqual(current(), ['#step-addon-catalogs']);
+
+  // A deep link inside a step shows that step (the Cloudflare token, the
+  // remote-access guide and the like all live in step 1).
+  const probe = env.document.createElement('input');
+  probe.id = 'wizard-probe';
+  probe.value = 'kept';
+  env.nodes.step1.appendChild(probe);
+  nav.showTarget('#wizard-probe');
+  assert.deepEqual(visible(), ['step-admin-network']);
+  assert.deepEqual(current(), ['#step-admin-network']);
+
+  // Switching steps never moves nodes or loses input: the probe keeps its
+  // value and its parent across a round trip.
+  nav.showTarget('#step-streaming-providers');
+  nav.showTarget('#step-admin-network');
+  assert.equal(probe.value, 'kept', 'step input must survive step switches');
+  assert.equal(probe.parentElement, env.nodes.step1, 'step input must not be re-parented');
+
+  // Prev/Next switch through the normal anchor-click path and never submit.
+  const click = (target) => env.document._handlers.click({
+    ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, button: 0, target,
+  });
+  const stepNavLinks = (card) => card.querySelector('.setup-step-nav').children
+    .filter(c => c.tagName === 'A');
+  const next2 = stepNavLinks(env.nodes.step2).find(a => a.classList.contains('setup-step-next'));
+  assert.equal(next2.tagName, 'A', 'Next must be an anchor, not a button');
+  assert.equal(next2.getAttribute('type'), null, 'Next must carry no type that could submit');
+  click(next2);
+  assert.deepEqual(visible(), ['step-addon-catalogs']);
+  const prev3 = stepNavLinks(env.nodes.step3).find(a => a.classList.contains('setup-step-prev'));
+  click(prev3);
+  assert.deepEqual(visible(), ['step-streaming-providers']);
+
+  // Back to Setup itself re-opens the full form.
+  nav.showTarget('#setup');
+  assert.deepEqual(visible(), EXPECTED_SETUP_STEPS.map(([id]) => id));
+  assert.deepEqual(current(), [], 'no step is current on the full form');
 });

@@ -37,6 +37,7 @@
     </div>
     <p id="startup-message">Checking services and setup progress.</p>
   </div>
+  <details class="startup-checklist"><summary><span>Service checks</span><span id="startup-checks-badge" class="checks-summary-badge" data-state="waiting">Checking…</span></summary><pre id="startup-checks">Checking services…</pre></details>
   <div class="stack-actions" id="stack-next-actions">
     <a class="text-button" id="open-stack-manifest" href="#manifest">Addon hub</a>
     <a class="text-button" id="open-stack-settings" href="#setup">Stack settings</a>
@@ -192,6 +193,7 @@
       </div>
     </div>
   </section>
+  <details class="tool-group" id="quick-settings-group" open><summary>Quick settings</summary>
   <section id="quick-settings" class="quick-settings-panel panel" aria-labelledby="quick-settings-title">
     <header class="quick-settings-header">
       <div>
@@ -265,7 +267,7 @@
       </div>
     </footer>
   </section>
-  <details class="startup-checklist"><summary><span>Service checks</span><span id="startup-checks-badge" class="checks-summary-badge" data-state="waiting">Checking…</span></summary><pre id="startup-checks">Checking services…</pre></details>
+  </details>
 <section class="progress-panel panel" id="progress-panel" hidden><div><h3 id="progress-title">Setup progress</h3><p id="progress-description">Setup output will appear here when you connect your stack.</p><div class="progress-actions u-progress-actions" id="progress-actions"><button type="button" id="btn-toggle-setup-logs" class="mini-action-btn" hidden>View setup output ▾</button><button type="button" id="btn-inspect-container-logs" class="mini-action-btn">Inspect container logs ↓</button></div></div><details id="setup-details" class="setup-details-accordion" hidden><summary>Setup details</summary><pre id="setup-logs"></pre></details></section>
 <div id="playback-test-card" class="playback-test-card u-hidden">
   <div class="op-card-header playback-test-header">
@@ -505,6 +507,9 @@
 
     <p class="field-help remote-access-note">A tunnel does not require router port forwarding. Keep service dashboards private; public access depends on the routes you configure.</p>
   </div>
+    <nav class="setup-step-nav" aria-label="Setup steps">
+      <a class="setup-step-next" href="#step-streaming-providers">Next: Streaming accounts →</a>
+    </nav>
 </div>
 </details>
 
@@ -616,6 +621,10 @@
       <label><span class="field-label"><span class="field-title">EasyNews Password <span>EASYNEWS_PASSWORD</span></span><small id="easynews-pass-saved" class="saved-indicator" hidden></small><button type="button" id="easynews-pass-remove" class="clear-key" hidden aria-label="Clear saved EasyNews password">×</button></span><input id="easynews-pass" name="EASYNEWS_PASSWORD" type="password" autocomplete="new-password" placeholder="Easynews password"></label>
     </div>
   </div>
+  <nav class="setup-step-nav" aria-label="Setup steps">
+    <a class="setup-step-prev" href="#step-admin-network">← Back: Access &amp; addresses</a>
+    <a class="setup-step-next" href="#step-addon-catalogs">Next: Catalogs &amp; extras →</a>
+  </nav>
 </div>
 </details>
 
@@ -788,6 +797,9 @@
       <p>Exposes the built-in Jellyfin-compatible server endpoint for external TV apps and the embedded Web Player.</p>
     </div>
   </details>
+  <nav class="setup-step-nav" aria-label="Setup steps">
+    <a class="setup-step-prev" href="#step-streaming-providers">← Back: Streaming accounts</a>
+  </nav>
 </div>
 </details>
 <div class="setup-save-footer">
@@ -914,6 +926,31 @@
     <div class="op-console">
       <div class="op-console-header"><span>backup · release</span><span class="code-dot">● ● ●</span></div>
       <pre id="maintenance-output" aria-live="polite">Checking saved release…</pre>
+    </div>
+  </div>
+
+  <div class="op-card op-card-wide">
+    <div class="op-card-header">
+      <div class="op-card-title-group">
+        <span class="op-badge">SAFETY</span>
+        <h3>Updates &amp; Safety Net</h3>
+      </div>
+      <div class="op-card-status">
+        <span id="update-state-pill" class="op-state-pill" data-state="idle">Idle</span>
+        <span class="op-status-dot"></span>
+      </div>
+    </div>
+    <p class="op-card-desc">Inspects upgrade requirements, creates pre-flight backups, and manages rollback recovery.</p>
+    <div class="op-card-actions">
+      <button type="button" id="show-update-plan" class="light-button">Show safe update plan 🔄</button>
+    </div>
+    <div class="op-console">
+      <div class="op-console-header"><span>update · safety-plan</span><span class="code-dot">● ● ●</span></div>
+      <pre id="update-output" aria-live="polite">Backup is recommended before updates.</pre>
+    </div>
+    <div class="op-safety-callout">
+      <div class="op-safety-title"><strong class="u-text-amber">Rollback Recovery:</strong> If an upgrade encounters issues:</div>
+      <code>docker compose exec portal python3 /app/tools/release_manager.py rollback --project aio --state backups/upgrade-state.json</code>
     </div>
   </div>
 
@@ -1292,33 +1329,6 @@
       <pre id="profile-output" aria-live="polite">Not run yet.</pre>
     </div>
   </div>
-
-
-
-  <div class="op-card op-card-wide">
-    <div class="op-card-header">
-      <div class="op-card-title-group">
-        <span class="op-badge">SAFETY</span>
-        <h3>Updates &amp; Safety Net</h3>
-      </div>
-      <div class="op-card-status">
-        <span id="update-state-pill" class="op-state-pill" data-state="idle">Idle</span>
-        <span class="op-status-dot"></span>
-      </div>
-    </div>
-    <p class="op-card-desc">Inspects upgrade requirements, creates pre-flight backups, and manages rollback recovery.</p>
-    <div class="op-card-actions">
-      <button type="button" id="show-update-plan" class="light-button">Show safe update plan 🔄</button>
-    </div>
-    <div class="op-console">
-      <div class="op-console-header"><span>update · safety-plan</span><span class="code-dot">● ● ●</span></div>
-      <pre id="update-output" aria-live="polite">Backup is recommended before updates.</pre>
-    </div>
-    <div class="op-safety-callout">
-      <div class="op-safety-title"><strong class="u-text-amber">Rollback Recovery:</strong> If an upgrade encounters issues:</div>
-      <code>docker compose exec portal python3 /app/tools/release_manager.py rollback --project aio --state backups/upgrade-state.json</code>
-    </div>
-  </div>
 </div>
 </section>
 </details>
@@ -1548,12 +1558,12 @@
     <div><kbd>F</kbd></div><div>Toggle fullscreen on active viewer</div>
     <div><kbd>G</kbd></div><div>Toggle "Stats for Geeks" diagnostics HUD</div>
     <div><kbd>R</kbd></div><div>Refresh stack health and watchdog telemetry</div>
-    <div><kbd>1</kbd></div><div>Jump to Addon Hub (#manifest)</div>
-    <div><kbd>2</kbd></div><div>Jump to Stack Settings (#setup)</div>
-    <div><kbd>3</kbd></div><div>Jump to Services &amp; Shares (#integrations)</div>
-    <div><kbd>4</kbd></div><div>Jump to Health &amp; Telemetry (#telemetry)</div>
-    <div><kbd>5</kbd></div><div>Jump to Diagnostics &amp; Benchmarks (#operations)</div>
-    <div><kbd>6</kbd></div><div>Jump to Maintenance &amp; Backups (#maintenance)</div>
+    <div><kbd>1</kbd></div><div>Jump to Overview (#manifest)</div>
+    <div><kbd>2</kbd></div><div>Jump to Setup (#setup)</div>
+    <div><kbd>3</kbd></div><div>Jump to Services (#integrations)</div>
+    <div><kbd>4</kbd></div><div>Jump to Health (#telemetry)</div>
+    <div><kbd>5</kbd></div><div>Jump to Diagnostics (#operations)</div>
+    <div><kbd>6</kbd></div><div>Jump to Tools (#maintenance)</div>
   </div>
 </dialog>
 </main>
@@ -1570,7 +1580,7 @@
   </div>
 </div>
 <nav class="mobile-nav" aria-label="Mobile Navigation">
-  <a href="#manifest" class="mobile-nav-link">Addons</a>
+  <a href="#manifest" class="mobile-nav-link">Overview</a>
   <a href="#setup" class="mobile-nav-link">Setup</a>
   <a href="#integrations" class="mobile-nav-link">Services</a>
   <a href="#telemetry" class="mobile-nav-link">Health</a>

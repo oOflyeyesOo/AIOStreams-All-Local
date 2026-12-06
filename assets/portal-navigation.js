@@ -12,7 +12,8 @@
     const pageLinks = new Map();
     const groupedPages = {
       diagnostics: { description: 'Check service health or investigate a playback and connection problem.', labels: ['Health', 'Troubleshooting'] },
-      tools: { description: 'Maintain your stack, manage updates and protect your configuration.', labels: ['Maintenance', 'Import & export'] }
+      tools: { description: 'Maintain your stack, manage updates and protect your configuration.', labels: ['Maintenance', 'Import & export'] },
+      users: { description: 'Share your player with separate profiles and watch history.', labels: ['Player users'] }
     };
     const definitions = [
       ['overview', 'Overview', ['startup-readiness', 'ready-actions', 'manifest', 'quick-settings', 'playback-test-card']],
@@ -58,7 +59,9 @@
         if (grouped) {
           group.classList.add('portal-page-group');
           group.dataset.pagePanel = id;
-          if (group.tagName === 'DETAILS') group.open = true;
+          // Do NOT force a DETAILS group open here: player-users.js loads
+          // its data when the panel opens, so opening at build would fetch
+          // on every portal load. showTarget opens it on navigation instead.
           panels.get(page).push(group);
           const link = doc.createElement('a');
           link.href = '#' + id;
@@ -95,22 +98,19 @@
       target.appendChild(source);
     }
     // Task navigation moves whole cards so all controls, values and listeners survive.
-    const updates = doc.getElementById('show-update-plan')?.closest('.op-card');
-    const maintenanceGrid = doc.querySelector('#maintenance .operations-grid');
-    if (updates && maintenanceGrid) maintenanceGrid.appendChild(updates);
     const tasks = {
       operations: [
+        ['system', 'Full check', ['run-diagnostics', 'recommend-profile']],
         ['network', 'Network', ['btn-test-reachability']],
         ['playback', 'Playback & providers', ['run-smoke-test', 'validate-provider']],
-        ['scrapers', 'Scrapers & speed', ['btn-probe-flaresolverr', 'btn-run-benchmark']],
-        ['system', 'Full check', ['run-diagnostics', 'recommend-profile']]
+        ['scrapers', 'Scrapers & speed', ['btn-probe-flaresolverr', 'btn-run-benchmark']]
       ],
       maintenance: [
+        ['readiness', 'Readiness', ['readiness-output', 'refresh-search-status']],
         ['backups', 'Backups', ['btn-refresh-backups', 'btn-export-encrypted-bundle']],
         ['updates', 'Updates', ['show-update-plan']],
         ['storage', 'Storage', ['refresh-resources', 'clean-cache']],
-        ['player', 'Player', ['btn-save-player-prefs']],
-        ['readiness', 'Readiness', ['readiness-output', 'refresh-search-status']]
+        ['player', 'Player', ['btn-save-player-prefs']]
       ]
     };
     for (const [id, taskDefinitions] of Object.entries(tasks)) {
@@ -177,6 +177,24 @@
       if (id === 'health') id = 'telemetry';
       return doc.getElementById(id);
     }
+    // Setup wizard: the three step cards live in #setup-form, each inside
+    // a <details class="tool-group">. The stepper is the existing
+    // #setup-section-nav (in nav order); Prev/Next are plain anchors to the
+    // step hashes, so switching steps goes through showTarget and never
+    // submits the form. A missing nav or a changed wrapper means the wizard
+    // quietly does not engage rather than hiding the wrong thing.
+    const setupSteps = [];
+    const setupNav = doc.querySelector('.setup-section-nav');
+    if (setupNav) {
+      for (const link of setupNav.children) {
+        if (link.tagName !== 'A') continue;
+        const id = (link.getAttribute('href') || '').replace(/^#/, '');
+        const card = id ? doc.getElementById(id) : null;
+        const wrapper = card?.parentElement;
+        if (!card || !wrapper || wrapper.tagName !== 'DETAILS' || !wrapper.classList.contains('tool-group')) continue;
+        setupSteps.push({ id, card, wrapper, link });
+      }
+    }
     function showTarget(value, focus = false) {
       const target = targetFor(value);
       const page = target?.closest('[data-portal-page]');
@@ -185,6 +203,18 @@
       const active = page || pages.overview;
       for (const section of Object.values(pages)) section.hidden = section !== active;
       statusSummary.hidden = active === pages.overview;
+      if (active === pages.setup) {
+        // A target inside a step shows only that step; landing on Setup
+        // itself (or on a part outside any step) shows all steps, so the
+        // page still opens as the full form until a step is chosen.
+        const stepCard = target?.closest('.setup-step-card');
+        const activeStep = setupSteps.find(step => step.card === stepCard);
+        for (const step of setupSteps) {
+          step.wrapper.hidden = activeStep ? step !== activeStep : false;
+          if (activeStep === step) step.link.setAttribute('aria-current', 'step');
+          else step.link.removeAttribute('aria-current');
+        }
+      }
       if (panels.has(active)) {
         const groups = panels.get(active);
         const selected = target?.closest('[data-page-panel]') || groups[0];
