@@ -174,6 +174,24 @@
       if (id === 'health') id = 'telemetry';
       return doc.getElementById(id);
     }
+    // Setup wizard: the three step cards live in #setup-form, each inside
+    // a <details class="tool-group">. The stepper is the existing
+    // #setup-section-nav (in nav order); Prev/Next are plain anchors to the
+    // step hashes, so switching steps goes through showTarget and never
+    // submits the form. A missing nav or a changed wrapper means the wizard
+    // quietly does not engage rather than hiding the wrong thing.
+    const setupSteps = [];
+    const setupNav = doc.querySelector('.setup-section-nav');
+    if (setupNav) {
+      for (const link of setupNav.children) {
+        if (link.tagName !== 'A') continue;
+        const id = (link.getAttribute('href') || '').replace(/^#/, '');
+        const card = id ? doc.getElementById(id) : null;
+        const wrapper = card?.parentElement;
+        if (!card || !wrapper || wrapper.tagName !== 'DETAILS' || !wrapper.classList.contains('tool-group')) continue;
+        setupSteps.push({ id, card, wrapper, link });
+      }
+    }
     function showTarget(value, focus = false) {
       const target = targetFor(value);
       const page = target?.closest('[data-portal-page]');
@@ -182,6 +200,18 @@
       const active = page || pages.overview;
       for (const section of Object.values(pages)) section.hidden = section !== active;
       statusSummary.hidden = active === pages.overview;
+      if (active === pages.setup) {
+        // A target inside a step shows only that step; landing on Setup
+        // itself (or on a part outside any step) shows all steps, so the
+        // page still opens as the full form until a step is chosen.
+        const stepCard = target?.closest('.setup-step-card');
+        const activeStep = setupSteps.find(step => step.card === stepCard);
+        for (const step of setupSteps) {
+          step.wrapper.hidden = activeStep ? step !== activeStep : false;
+          if (activeStep === step) step.link.setAttribute('aria-current', 'step');
+          else step.link.removeAttribute('aria-current');
+        }
+      }
       if (panels.has(active)) {
         const groups = panels.get(active);
         const selected = target?.closest('[data-page-panel]') || groups[0];

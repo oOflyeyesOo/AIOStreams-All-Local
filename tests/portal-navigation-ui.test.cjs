@@ -4,6 +4,7 @@ const fs = require('node:fs');
 
 const html = fs.readFileSync('index.html', 'utf8');
 const navJs = fs.readFileSync('assets/portal-navigation.js', 'utf8');
+const css = fs.readFileSync('assets/app.css', 'utf8');
 const { createNavigation } = require('../assets/portal-navigation.js');
 
 // Guard tests for the page system (assets/portal-navigation.js). It had
@@ -61,6 +62,14 @@ const EXPECTED_QUICK_SETTINGS = [
   ['enable-remuxdb', 'quick-control-remuxdb', 'INPUT', 'Manage RemuxDB in Overview quick settings'],
   ['jellyfin-enabled', 'quick-control-jellyfin', 'INPUT', 'Manage the Web Player bridge in Overview quick settings'],
   ['aio-precache-next-episode', 'quick-control-precache', 'INPUT', 'Manage episode pre-cache in Overview quick settings'],
+];
+
+// The Setup wizard: three steps in nav order. The stepper is the existing
+// #setup-section-nav; Prev/Next are plain anchors to the step hashes.
+const EXPECTED_SETUP_STEPS = [
+  ['step-admin-network', 'Access & addresses'],
+  ['step-streaming-providers', 'Streaming accounts'],
+  ['step-addon-catalogs', 'Catalogs & extras'],
 ];
 
 // --- Minimal DOM -----------------------------------------------------------
@@ -351,6 +360,16 @@ function navigationEnv() {
   main.appendChild(grid);
   const setup = el(document, 'section', 'setup', 'panel setup-panel');
   grid.appendChild(setup);
+  // The wizard stepper is the existing #setup-section-nav (mirrors index.html).
+  const setupNav = el(document, 'nav', '', 'setup-section-nav');
+  setupNav.setAttribute('aria-label', 'Setup sections');
+  for (const [id, title] of EXPECTED_SETUP_STEPS) {
+    const link = el(document, 'a');
+    link.href = '#' + id;
+    link.textContent = title;
+    setupNav.appendChild(link);
+  }
+  setup.appendChild(setupNav);
   function step(id) {
     const details = el(document, 'details', '', 'tool-group');
     details.open = true;
@@ -361,7 +380,30 @@ function navigationEnv() {
   }
   const step2 = step('step-streaming-providers');
   const step3 = step('step-addon-catalogs');
-  step('step-admin-network');
+  const step1 = step('step-admin-network');
+  // Wizard Prev/Next: plain anchors to the neighbouring step hashes, so
+  // switching steps goes through showTarget and never submits the form.
+  function stepNav(card, prev, next) {
+    const nav = el(document, 'nav', '', 'setup-step-nav');
+    nav.setAttribute('aria-label', 'Setup steps');
+    if (prev) {
+      const a = el(document, 'a', '', 'setup-step-prev');
+      a.href = '#' + prev[0];
+      a.textContent = '← Back: ' + prev[1];
+      nav.appendChild(a);
+    }
+    if (next) {
+      const a = el(document, 'a', '', 'setup-step-next');
+      a.href = '#' + next[0];
+      a.textContent = 'Next: ' + next[1] + ' →';
+      nav.appendChild(a);
+    }
+    card.appendChild(nav);
+    return nav;
+  }
+  stepNav(step1, null, EXPECTED_SETUP_STEPS[1]);
+  stepNav(step2, EXPECTED_SETUP_STEPS[0], EXPECTED_SETUP_STEPS[2]);
+  stepNav(step3, EXPECTED_SETUP_STEPS[1], null);
   const modeSection = el(document, 'div', '', 'streaming-mode-section');
   const modeInput = el(document, 'input', 'streaming-mode');
   modeInput.setAttribute('type', 'hidden');
@@ -428,6 +470,7 @@ function navigationEnv() {
     nodes: {
       main, topbarLinks, readiness, title, message, checklist, readyActions, manifest,
       quickSettingsGroup, quickSettings, quickTargets, playbackCard, progress, grid, setup,
+      setupNav, step1, step2, step3,
       modeSection, modeInput, templateBox, templateSelect, labels,
       integrations, advancedTools, telemetry, operations, operationsGrid,
       operationsCards, maintenance, maintenanceGrid, maintenanceCards,
@@ -796,4 +839,123 @@ test('createNavigation returns null when already initialized or when main is mis
   assert.equal(createNavigation(env.document, env.window), null, 'second call must be a no-op');
   const emptyDoc = new MockDocument();
   assert.equal(createNavigation(emptyDoc, new MockWindow()), null, 'no <main> means no navigation');
+});
+
+test('Setup wizard shows one step at a time, switched by showTarget', () => {
+  // Source structure in index.html: the three step cards stay inside
+  // #setup-form, each in its own tool-group <details> wrapper; the stepper
+  // is the existing #setup-section-nav (verbatim), and each card ends with
+  // Prev/Next anchors to the neighbouring step hashes — never a submit.
+  assert.ok(html.includes('<form id="setup-form">'), '#setup-form missing');
+  for (const [id] of EXPECTED_SETUP_STEPS) {
+    assert.ok(html.includes(`id="${id}"`), `Missing setup step id="${id}" in index.html`);
+    assert.ok(html.indexOf('<form id="setup-form">') < html.indexOf(`id="${id}"`),
+      `#${id} must sit inside #setup-form`);
+  }
+  assert.ok(html.indexOf('id="step-addon-catalogs"') < html.indexOf('id="setup-button"')
+    && html.indexOf('id="setup-button"') < html.indexOf('</form>'),
+    'the submit button must stay in the form footer after all three steps');
+  assert.ok(html.includes('<details class="tool-group" open><summary>Step 1 · Access &amp; addresses</summary>'),
+    'step 1 wrapper must be a tool-group <details> that starts open');
+  assert.ok(html.includes('<details class="tool-group" open><summary>Step 2 · Streaming accounts</summary>'),
+    'step 2 wrapper must be a tool-group <details> that starts open');
+  assert.ok(html.includes('<details class="tool-group" open><summary>Step 3 · Catalogs &amp; extras</summary>'),
+    'step 3 wrapper must be a tool-group <details> that starts open');
+  // The stepper itself is unchanged: same nav, same links, same order.
+  assert.ok(html.includes('<nav class="setup-section-nav" aria-label="Setup sections">'),
+    'setup-section-nav must keep its class and label');
+  for (const [id] of EXPECTED_SETUP_STEPS) {
+    assert.ok(html.includes(`href="#${id}"`), `setup-section-nav must still link to #${id}`);
+  }
+  // (The same hrefs also appear elsewhere — e.g. an Overview shortcut links
+  // to #step-streaming-providers — so order is checked inside the nav.)
+  const navStart = html.indexOf('<nav class="setup-section-nav"');
+  const setupNavHtml = html.slice(navStart, html.indexOf('</nav>', navStart));
+  assert.ok(setupNavHtml.indexOf('href="#step-admin-network"') < setupNavHtml.indexOf('href="#step-streaming-providers"')
+    && setupNavHtml.indexOf('href="#step-streaming-providers"') < setupNavHtml.indexOf('href="#step-addon-catalogs"'),
+    'setup-section-nav links must stay in step order');
+  // Prev/Next are anchors to step hashes, not buttons: they cannot submit.
+  // (The file spells & as &amp;; the fixture models the same links as text.)
+  for (const [href, text] of [
+    ['#step-streaming-providers', 'Next: Streaming accounts →'],
+    ['#step-admin-network', '← Back: Access &amp; addresses'],
+    ['#step-addon-catalogs', 'Next: Catalogs &amp; extras →'],
+    ['#step-streaming-providers', '← Back: Streaming accounts'],
+  ]) {
+    const kind = text.startsWith('Next') ? 'next' : 'prev';
+    assert.ok(html.includes(`<a class="setup-step-${kind}" href="${href}">${text}</a>`),
+      `missing Prev/Next link "${text}"`);
+  }
+  assert.equal(html.split('class="setup-step-nav"').length - 1, 3,
+    'exactly three step navs expected, one per step card');
+  // The wizard hides step wrappers with the hidden attribute: the CSS must
+  // force display:none for them (the codebase lists every JS-hidden element
+  // explicitly instead of relying on the UA stylesheet).
+  assert.ok(css.includes('#setup-form > .tool-group[hidden]'),
+    'app.css must hide wizard-hidden step wrappers');
+
+  const env = navigationEnv();
+  const nav = createNavigation(env.document, env.window);
+  const pages = pagesByName(env);
+  const wrapper = (card) => card.parentElement;
+  const visible = () => EXPECTED_SETUP_STEPS
+    .filter(([id]) => !wrapper(env.document.getElementById(id)).hidden)
+    .map(([id]) => id);
+  const current = () => env.nodes.setupNav.children
+    .filter(c => c.tagName === 'A' && c.getAttribute('aria-current') === 'step')
+    .map(c => c.getAttribute('href'));
+
+  // Landing on Setup shows all steps: the page still opens as the full
+  // form until a step is chosen.
+  assert.deepEqual(visible(), EXPECTED_SETUP_STEPS.map(([id]) => id),
+    'all steps must start visible');
+  assert.deepEqual(current(), [], 'no step is current on landing');
+
+  // showTarget on a step shows only that step and marks it in the stepper.
+  // These hidden assertions are the negative control: without the wizard
+  // block in showTarget every wrapper stays visible and they fail.
+  nav.showTarget('#step-streaming-providers');
+  assert.equal(pages.setup.hidden, false, 'Setup page must show');
+  assert.deepEqual(visible(), ['step-streaming-providers']);
+  assert.deepEqual(current(), ['#step-streaming-providers']);
+  nav.showTarget('#step-addon-catalogs');
+  assert.deepEqual(visible(), ['step-addon-catalogs']);
+  assert.deepEqual(current(), ['#step-addon-catalogs']);
+
+  // A deep link inside a step shows that step (the Cloudflare token, the
+  // remote-access guide and the like all live in step 1).
+  const probe = env.document.createElement('input');
+  probe.id = 'wizard-probe';
+  probe.value = 'kept';
+  env.nodes.step1.appendChild(probe);
+  nav.showTarget('#wizard-probe');
+  assert.deepEqual(visible(), ['step-admin-network']);
+  assert.deepEqual(current(), ['#step-admin-network']);
+
+  // Switching steps never moves nodes or loses input: the probe keeps its
+  // value and its parent across a round trip.
+  nav.showTarget('#step-streaming-providers');
+  nav.showTarget('#step-admin-network');
+  assert.equal(probe.value, 'kept', 'step input must survive step switches');
+  assert.equal(probe.parentElement, env.nodes.step1, 'step input must not be re-parented');
+
+  // Prev/Next switch through the normal anchor-click path and never submit.
+  const click = (target) => env.document._handlers.click({
+    ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, button: 0, target,
+  });
+  const stepNavLinks = (card) => card.querySelector('.setup-step-nav').children
+    .filter(c => c.tagName === 'A');
+  const next2 = stepNavLinks(env.nodes.step2).find(a => a.classList.contains('setup-step-next'));
+  assert.equal(next2.tagName, 'A', 'Next must be an anchor, not a button');
+  assert.equal(next2.getAttribute('type'), null, 'Next must carry no type that could submit');
+  click(next2);
+  assert.deepEqual(visible(), ['step-addon-catalogs']);
+  const prev3 = stepNavLinks(env.nodes.step3).find(a => a.classList.contains('setup-step-prev'));
+  click(prev3);
+  assert.deepEqual(visible(), ['step-streaming-providers']);
+
+  // Back to Setup itself re-opens the full form.
+  nav.showTarget('#setup');
+  assert.deepEqual(visible(), EXPECTED_SETUP_STEPS.map(([id]) => id));
+  assert.deepEqual(current(), [], 'no step is current on the full form');
 });

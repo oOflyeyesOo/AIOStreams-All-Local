@@ -4943,10 +4943,10 @@ a.disabled, button.disabled {
 .player-user-access summary { cursor:pointer; font-weight:600; font-size:14px; }
 .player-user-access .text-button { margin:4px 12px 4px 0; display:inline-block; }
 .portal-navigation-enabled [data-page-panel][hidden], .portal-status-summary[hidden],
-.portal-task-panel[hidden],
+.portal-task-panel[hidden], #setup-form > .tool-group[hidden],
 #use-detected-address[hidden] { display:none!important; }
 
-/* Setup has its own workspace: section navigation, one intact form, no wizard. */
+/* Setup has its own workspace: section navigation, one intact form, wizard steps. */
 .portal-page #setup { display:grid; grid-template-columns:210px minmax(0,1fr); gap:20px 32px; }
 .setup-page-heading, #setup > .setup-sync-bar { grid-column:1 / -1; }
 .setup-page-heading h2 { margin:6px 0 10px; font-size:32px; letter-spacing:-.03em; }
@@ -4960,6 +4960,13 @@ a.disabled, button.disabled {
 .setup-section-nav span, .setup-section-nav p { font-size:12px; line-height:1.5; color:var(--text-muted); }
 .portal-page .op-console-header,
 .setup-section-nav p { padding:8px 12px; }
+
+/* Wizard Prev/Next at the foot of each setup step: plain anchors to the
+   neighbouring step hashes, so switching steps never submits the form. */
+.setup-step-nav { display:flex; flex-wrap:wrap; gap:12px; margin-top:20px; padding-top:16px; border-top:1px solid var(--workspace-border); }
+.setup-step-nav a { color:var(--text-main); text-decoration:none; font-size:13px; font-weight:600; padding:8px 12px; border:1px solid var(--workspace-border); border-radius:8px; background:#111d29; }
+.setup-step-nav a:hover, .setup-step-nav a:focus-visible { border-color:#63bee9; }
+.setup-step-next { margin-left:auto; }
 #setup-form { min-width:0; }
 .portal-page #setup .setup-step-card { border:1px solid var(--workspace-border); border-radius:12px; background:var(--workspace-surface); padding:22px 24px; margin:0; scroll-margin-top:100px; }
 .portal-page #setup .setup-step-card:first-child { border-top:1px solid var(--workspace-border); padding-top:22px; }
