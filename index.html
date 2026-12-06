@@ -917,6 +917,31 @@
     </div>
   </div>
 
+  <div class="op-card op-card-wide">
+    <div class="op-card-header">
+      <div class="op-card-title-group">
+        <span class="op-badge">SAFETY</span>
+        <h3>Updates &amp; Safety Net</h3>
+      </div>
+      <div class="op-card-status">
+        <span id="update-state-pill" class="op-state-pill" data-state="idle">Idle</span>
+        <span class="op-status-dot"></span>
+      </div>
+    </div>
+    <p class="op-card-desc">Inspects upgrade requirements, creates pre-flight backups, and manages rollback recovery.</p>
+    <div class="op-card-actions">
+      <button type="button" id="show-update-plan" class="light-button">Show safe update plan 🔄</button>
+    </div>
+    <div class="op-console">
+      <div class="op-console-header"><span>update · safety-plan</span><span class="code-dot">● ● ●</span></div>
+      <pre id="update-output" aria-live="polite">Backup is recommended before updates.</pre>
+    </div>
+    <div class="op-safety-callout">
+      <div class="op-safety-title"><strong class="u-text-amber">Rollback Recovery:</strong> If an upgrade encounters issues:</div>
+      <code>docker compose exec portal python3 /app/tools/release_manager.py rollback --project aio --state backups/upgrade-state.json</code>
+    </div>
+  </div>
+
   <div class="op-card">
     <div class="op-card-header">
       <div class="op-card-title-group">
@@ -1290,33 +1315,6 @@
     <div class="op-console">
       <div class="op-console-header"><span>profile · recommendation</span><span class="code-dot">● ● ●</span></div>
       <pre id="profile-output" aria-live="polite">Not run yet.</pre>
-    </div>
-  </div>
-
-
-
-  <div class="op-card op-card-wide">
-    <div class="op-card-header">
-      <div class="op-card-title-group">
-        <span class="op-badge">SAFETY</span>
-        <h3>Updates &amp; Safety Net</h3>
-      </div>
-      <div class="op-card-status">
-        <span id="update-state-pill" class="op-state-pill" data-state="idle">Idle</span>
-        <span class="op-status-dot"></span>
-      </div>
-    </div>
-    <p class="op-card-desc">Inspects upgrade requirements, creates pre-flight backups, and manages rollback recovery.</p>
-    <div class="op-card-actions">
-      <button type="button" id="show-update-plan" class="light-button">Show safe update plan 🔄</button>
-    </div>
-    <div class="op-console">
-      <div class="op-console-header"><span>update · safety-plan</span><span class="code-dot">● ● ●</span></div>
-      <pre id="update-output" aria-live="polite">Backup is recommended before updates.</pre>
-    </div>
-    <div class="op-safety-callout">
-      <div class="op-safety-title"><strong class="u-text-amber">Rollback Recovery:</strong> If an upgrade encounters issues:</div>
-      <code>docker compose exec portal python3 /app/tools/release_manager.py rollback --project aio --state backups/upgrade-state.json</code>
     </div>
   </div>
 </div>

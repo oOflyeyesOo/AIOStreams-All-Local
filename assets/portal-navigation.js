@@ -95,22 +95,19 @@
       target.appendChild(source);
     }
     // Task navigation moves whole cards so all controls, values and listeners survive.
-    const updates = doc.getElementById('show-update-plan')?.closest('.op-card');
-    const maintenanceGrid = doc.querySelector('#maintenance .operations-grid');
-    if (updates && maintenanceGrid) maintenanceGrid.appendChild(updates);
     const tasks = {
       operations: [
+        ['system', 'Full check', ['run-diagnostics', 'recommend-profile']],
         ['network', 'Network', ['btn-test-reachability']],
         ['playback', 'Playback & providers', ['run-smoke-test', 'validate-provider']],
-        ['scrapers', 'Scrapers & speed', ['btn-probe-flaresolverr', 'btn-run-benchmark']],
-        ['system', 'Full check', ['run-diagnostics', 'recommend-profile']]
+        ['scrapers', 'Scrapers & speed', ['btn-probe-flaresolverr', 'btn-run-benchmark']]
       ],
       maintenance: [
+        ['readiness', 'Readiness', ['readiness-output', 'refresh-search-status']],
         ['backups', 'Backups', ['btn-refresh-backups', 'btn-export-encrypted-bundle']],
         ['updates', 'Updates', ['show-update-plan']],
         ['storage', 'Storage', ['refresh-resources', 'clean-cache']],
-        ['player', 'Player', ['btn-save-player-prefs']],
-        ['readiness', 'Readiness', ['readiness-output', 'refresh-search-status']]
+        ['player', 'Player', ['btn-save-player-prefs']]
       ]
     };
     for (const [id, taskDefinitions] of Object.entries(tasks)) {

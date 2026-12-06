@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 
 const html = fs.readFileSync('index.html', 'utf8');
+const navJs = fs.readFileSync('assets/portal-navigation.js', 'utf8');
 const { createNavigation } = require('../assets/portal-navigation.js');
 
 // Guard tests for the page system (assets/portal-navigation.js). It had
@@ -25,22 +26,24 @@ const EXPECTED_PAGES = [
   ['tools', 'Tools', ['maintenance', 'configuration-tools']],
 ];
 
-// Task navigation: which op-card controls belong to which task group.
+// Task navigation: which op-card controls belong to which task group, in
+// definition order. Order matters: the first group is the one shown when a
+// page is opened without a task hash, and the task nav links follow it.
 // Each control lives in its own .op-card in index.html (verified with an
 // HTML parse: 15 cards, no card holds two task controls).
 const EXPECTED_TASK_GROUPS = {
   operations: [
+    ['system', 'Full check', ['run-diagnostics', 'recommend-profile']],
     ['network', 'Network', ['btn-test-reachability']],
     ['playback', 'Playback & providers', ['run-smoke-test', 'validate-provider']],
     ['scrapers', 'Scrapers & speed', ['btn-probe-flaresolverr', 'btn-run-benchmark']],
-    ['system', 'Full check', ['run-diagnostics', 'recommend-profile']],
   ],
   maintenance: [
+    ['readiness', 'Readiness', ['readiness-output', 'refresh-search-status']],
     ['backups', 'Backups', ['btn-refresh-backups', 'btn-export-encrypted-bundle']],
     ['updates', 'Updates', ['show-update-plan']],
     ['storage', 'Storage', ['refresh-resources', 'clean-cache']],
     ['player', 'Player', ['btn-save-player-prefs']],
-    ['readiness', 'Readiness', ['readiness-output', 'refresh-search-status']],
   ],
 };
 
@@ -370,7 +373,7 @@ function navigationEnv() {
   const operationsGrid = el(document, 'div', '', 'operations-grid');
   operations.appendChild(operationsGrid);
   const operationsCards = {};
-  for (const controlId of ['run-diagnostics', 'btn-test-reachability', 'run-smoke-test', 'validate-provider', 'btn-probe-flaresolverr', 'btn-run-benchmark', 'recommend-profile', 'show-update-plan']) {
+  for (const controlId of ['run-diagnostics', 'btn-test-reachability', 'run-smoke-test', 'validate-provider', 'btn-probe-flaresolverr', 'btn-run-benchmark', 'recommend-profile']) {
     const card = el(document, 'div', '', 'op-card');
     const control = el(document, 'button', controlId, 'light-button');
     card.appendChild(control);
@@ -383,9 +386,10 @@ function navigationEnv() {
   maintenance.appendChild(maintenanceGrid);
   const maintenanceCards = {};
   for (const [controlId, tag] of [
-    ['readiness-output', 'div'], ['btn-refresh-backups', 'button'], ['refresh-resources', 'button'],
-    ['btn-save-player-prefs', 'button'], ['btn-export-encrypted-bundle', 'button'],
-    ['clean-cache', 'button'], ['refresh-search-status', 'button'],
+    ['readiness-output', 'div'], ['btn-refresh-backups', 'button'], ['show-update-plan', 'button'],
+    ['refresh-resources', 'button'], ['btn-save-player-prefs', 'button'],
+    ['btn-export-encrypted-bundle', 'button'], ['clean-cache', 'button'],
+    ['refresh-search-status', 'button'],
   ]) {
     const card = el(document, 'div', '', 'op-card');
     const control = el(document, tag, controlId);
@@ -506,10 +510,19 @@ test('task navigation groups the op-cards and shows the first group', () => {
   const env = navigationEnv();
   const nav = createNavigation(env.document, env.window);
 
-  // The Updates card is re-parented out of Operations into Maintenance.
-  const updatesCard = env.nodes.operationsCards['show-update-plan'];
-  assert.equal(updatesCard.closest('#maintenance')?.id, 'maintenance', 'Updates card must move into #maintenance');
-  assert.equal(updatesCard.closest('#operations'), null, 'Updates card must leave #operations');
+  // The Updates card is sourced in #maintenance: it starts there (the
+  // fixture mirrors index.html), so no runtime re-parenting moves it.
+  const updatesCard = env.nodes.maintenanceCards['show-update-plan'];
+  assert.ok(updatesCard, 'Updates card must be modeled in the maintenance grid');
+  assert.equal(updatesCard.closest('#maintenance')?.id, 'maintenance', 'Updates card must live in #maintenance');
+  assert.equal(updatesCard.closest('#operations'), null, 'Updates card must never be in #operations');
+  assert.equal(updatesCard.closest('.portal-task-panel')?.id, 'portal-task-updates',
+    'Updates card must land in the Updates task panel');
+  assert.ok(html.indexOf('id="maintenance"') < html.indexOf('id="show-update-plan"')
+    && html.indexOf('id="show-update-plan"') < html.indexOf('id="operations"'),
+    'Updates card HTML must sit inside #maintenance in index.html, before #operations');
+  assert.ok(!navJs.includes("getElementById('show-update-plan')"),
+    'portal-navigation.js must not re-parent the Updates card at runtime');
 
   for (const [sectionId, expectedGroups] of Object.entries(EXPECTED_TASK_GROUPS)) {
     const section = env.document.getElementById(sectionId);
@@ -532,18 +545,19 @@ test('task navigation groups the op-cards and shows the first group', () => {
     }
   }
 
-  // Navigating to a page shows its first task group; navigating to a control
-  // inside a group selects that group.
+  // Opening a page shows its first task group: Full check first in
+  // operations, Readiness first in maintenance.
   nav.showTarget('#operations');
-  assert.equal(env.document.getElementById('portal-task-network').hidden, false);
+  assert.equal(env.document.getElementById('portal-task-system').hidden, false);
+  assert.equal(env.document.getElementById('portal-task-network').hidden, true);
   assert.equal(env.document.getElementById('portal-task-playback').hidden, true);
   assert.equal(env.document.getElementById('portal-task-scrapers').hidden, true);
-  assert.equal(env.document.getElementById('portal-task-system').hidden, true);
   nav.showTarget('#btn-run-benchmark');
   assert.equal(env.document.getElementById('portal-task-scrapers').hidden, false);
-  assert.equal(env.document.getElementById('portal-task-network').hidden, true);
+  assert.equal(env.document.getElementById('portal-task-system').hidden, true);
   nav.showTarget('#maintenance');
-  assert.equal(env.document.getElementById('portal-task-backups').hidden, false);
+  assert.equal(env.document.getElementById('portal-task-readiness').hidden, false);
+  assert.equal(env.document.getElementById('portal-task-backups').hidden, true);
   assert.equal(env.document.getElementById('portal-task-updates').hidden, true);
 });
 
