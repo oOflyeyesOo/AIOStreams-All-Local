@@ -1228,6 +1228,17 @@ def is_deprecated_preset(preset):
             return True
     return False
 
+def _name_indicates_anime(name):
+    """True when a template/config name marks the anime variant.
+
+    Both Tamtaro AIOMetadata filenames contain "anime" ("with-anime"
+    and "without-anime" alike), so a bare substring check cannot tell
+    them apart; "without-anime" vetoes.
+    """
+    lowered = (name or "").lower()
+    return "anime" in lowered and "without-anime" not in lowered
+
+
 def build_default_config(aiometadata_manifest=None, *, probe_services=True, base_config=None):
     """Builds our comprehensive Tamtaro All-Local Self-Hosted configuration dictionary."""
     reachable = is_url_reachable if probe_services else lambda *args, **kwargs: True
@@ -1277,7 +1288,7 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
         active_template_str += " " + str(base_config.get("addonName", ""))
         active_template_str += " " + str(base_config.get("metadata", {}).get("name", ""))
         active_template_str += " " + str(base_config.get("metadata", {}).get("id", ""))
-    is_anime_variant = not is_usenet_only and ("anime" in active_template_str.lower() or (
+    is_anime_variant = not is_usenet_only and (_name_indicates_anime(active_template_str) or (
         isinstance(base_config, dict) and any(
             p.get("type") in ("anime-tosho-new", "tsukihime", "neko-bt") and p.get("enabled")
             for p in base_config.get("presets", [])
@@ -1871,14 +1882,21 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
         elif ptype in ("anime-tosho-new", "tsukihime", "neko-bt"):
             compatible={'alldebrid','debrider','debridlink','easydebrid','offcloud','premiumize','pikpak','realdebrid','torbox','torrin'}
             selected=[s['id'] for s in services if s.get('enabled') and s['id'] in compatible]
+            # The template is authoritative for the anime variant (see
+            # _name_indicates_anime): the with-anime template turns the
+            # presets on even with the flag off, and the without-anime
+            # template turns them off when the flag is off. The anime
+            # toggle keeps template and flag in agreement, so the two
+            # never disagree in practice.
             anime_flag = (
                 os.environ.get('ENABLE_ANIME_SOURCES', 'false').lower() == 'true'
-                or 'anime' in (os.environ.get('AIOMETADATA_TEMPLATE') or '').lower()
+                or _name_indicates_anime(os.environ.get('AIOMETADATA_TEMPLATE') or '')
                 or is_anime_variant
             )
             anime_enabled = (
                 anime_flag
-                or (not is_usenet_only and bool(p.get("enabled", False)) and os.environ.get('ENABLE_ANIME_SOURCES', '').lower() != 'false')
+                or (not is_usenet_only and bool(p.get("enabled", False)) and os.environ.get('ENABLE_ANIME_SOURCES', '').lower() != 'false'
+                    and 'without-anime' not in (os.environ.get('AIOMETADATA_TEMPLATE') or '').lower())
             )
             p["enabled"] = bool(anime_enabled and selected)
             opts['services']=selected

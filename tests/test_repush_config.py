@@ -122,21 +122,40 @@ class RepushConfigTests(unittest.TestCase):
         config = self._build("usenet", "usenet-only.json", "true", realdebrid=False)
         self.assertEqual(enabled_anime_presets(config), set())
 
-    def test_anime_off_cannot_disable_presets_with_tamtaro_template(self):
-        # KNOWN LIMITATION, pinned so it cannot change silently: with either
-        # tamtaro template, build_default_config forces the anime presets on
-        # whenever debrid services exist, because its anime flag checks
-        # "'anime' in AIOMETADATA_TEMPLATE" and both tamtaro filenames
-        # contain "anime" ("with-anime" and "without-anime" alike). The
-        # ENABLE_ANIME_SOURCES toggle only takes effect with the grabberhawk
-        # template or in Usenet-only mode. Fixing the check is a builder
-        # change for Ryan to decide, not part of the profile picker.
+    def test_anime_template_is_authoritative_for_tamtaro(self):
+        # The template decides the anime variant (the Tamtaro templates
+        # are the with/without-anime pair, our addons on Tamtaro's
+        # structure): with-anime turns the presets on even with the flag
+        # off, and without-anime turns them off when the flag is off.
+        # The toggle keeps template and flag in agreement, so the two
+        # never disagree in practice.
         config = self._build("debrid", "tamtaro-aiometadata-with-anime.json", "false", realdebrid=True)
         self.assertEqual(enabled_anime_presets(config), set(ANIME_PRESET_TYPES))
+        config = self._build("debrid", "tamtaro-aiometadata-with-anime.json", "true", realdebrid=True)
+        self.assertEqual(enabled_anime_presets(config), set(ANIME_PRESET_TYPES))
         config = self._build("debrid", "tamtaro-aiometadata-without-anime.json", "false", realdebrid=True)
+        self.assertEqual(enabled_anime_presets(config), set())
+        config = self._build("debrid", "tamtaro-aiometadata-without-anime.json", "true", realdebrid=True)
         self.assertEqual(enabled_anime_presets(config), set(ANIME_PRESET_TYPES))
         config = self._build("debrid", "grabberhawk-aiometadata-config.json", "false", realdebrid=True)
         self.assertEqual(enabled_anime_presets(config), set())
+
+    def test_anime_flag_unset_leaves_template_in_charge(self):
+        # With ENABLE_ANIME_SOURCES unset, the template decides: with-anime
+        # enables the presets and without-anime leaves them off, so
+        # existing installs that never touched the toggle keep the
+        # template's meaning.
+        for template, expected in (
+            ("tamtaro-aiometadata-with-anime.json", set(ANIME_PRESET_TYPES)),
+            ("tamtaro-aiometadata-without-anime.json", set()),
+        ):
+            env = {"STREAMING_MODE": "debrid", "AIOMETADATA_TEMPLATE": template}
+            with contextlib.redirect_stdout(io.StringIO()):
+                with patch.dict(os.environ, env, clear=False):
+                    os.environ.pop("ENABLE_ANIME_SOURCES", None)
+                    with patch.object(bootstrap, "REALDEBRID_API_KEY", "fixture"):
+                        config = bootstrap.build_default_config(probe_services=False)
+            self.assertEqual(enabled_anime_presets(config), expected)
 
 
 if __name__ == "__main__":

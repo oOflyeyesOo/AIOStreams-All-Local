@@ -6,6 +6,9 @@
 // Usenet only / Debrid + Usenet) and a separate anime-sources toggle. Both
 // apply through POST /api/repush-config; the profile switch confirms, the
 // anime toggle does not (single reversible flag, failed apply reverts it).
+// The anime choice is part of the template (Tamtaro with/without-anime):
+// switching sources preserves it, and toggling anime switches the
+// template between the two variants when one of them is active.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -168,6 +171,39 @@ test('changing Sources to Usenet confirms and re-pushes the mode + template pair
     'Switching to Usenet-only must add the template option');
 });
 
+test('switching Sources preserves anime on (with-anime template)', async () => {
+  // Default install state: flag false, with-anime template — anime is
+  // effectively on (the template wins), so switching to Debrid + Usenet
+  // must keep the with-anime template, not silently turn anime off.
+  const env = createProfileEnv();
+  env.profileSelect.value = 'hybrid';
+  env.profileSelect.handlers.change();
+  await flush();
+  assert.equal(env.calls.length, 1);
+  assert.deepEqual(JSON.parse(env.calls[0].options.body), {
+    STREAMING_MODE: 'hybrid', AIOMETADATA_TEMPLATE: 'tamtaro-aiometadata-with-anime.json',
+  });
+  assert.equal(env.cachedEnv.AIOMETADATA_TEMPLATE, 'tamtaro-aiometadata-with-anime.json');
+});
+
+test('switching Sources preserves anime off (without-anime template)', async () => {
+  const env = createProfileEnv({
+    cachedEnv: {
+      STREAMING_MODE: 'debrid',
+      AIOMETADATA_TEMPLATE: 'tamtaro-aiometadata-without-anime.json',
+      ENABLE_ANIME_SOURCES: 'false',
+    },
+  });
+  env.profileSelect.value = 'hybrid';
+  env.profileSelect.handlers.change();
+  await flush();
+  assert.equal(env.calls.length, 1);
+  assert.deepEqual(JSON.parse(env.calls[0].options.body), {
+    STREAMING_MODE: 'hybrid', AIOMETADATA_TEMPLATE: 'tamtaro-aiometadata-without-anime.json',
+  });
+  assert.equal(env.cachedEnv.AIOMETADATA_TEMPLATE, 'tamtaro-aiometadata-without-anime.json');
+});
+
 test('cancelling the profile confirm reverts the select and does not re-push', async () => {
   const env = createProfileEnv({ confirmReply: false });
   env.profileSelect.value = 'usenet';
@@ -213,6 +249,59 @@ test('anime toggle applies without a confirm and re-pushes the flag', async () =
     'Expected success notice for the anime toggle');
   assert.equal(env.cachedEnv.ENABLE_ANIME_SOURCES, 'true');
   assert.equal(env.syncCalls.length, 1, 'Toggle must re-sync the anime controls');
+});
+
+test('anime toggle off switches the template to without-anime', async () => {
+  const env = createProfileEnv({ confirmThrows: true, stubSync: true });
+  // With-anime template active; turning anime off must switch it, because
+  // the flag alone cannot turn the presets off against that template.
+  env.profileAnime.checked = false;
+  env.profileAnime.handlers.change();
+  await flush();
+  assert.equal(env.calls.length, 1);
+  assert.deepEqual(JSON.parse(env.calls[0].options.body), {
+    ENABLE_ANIME_SOURCES: 'false', AIOMETADATA_TEMPLATE: 'tamtaro-aiometadata-without-anime.json',
+  });
+  assert.equal(env.cachedEnv.AIOMETADATA_TEMPLATE, 'tamtaro-aiometadata-without-anime.json');
+  assert.equal(env.templateSelect.value, 'tamtaro-aiometadata-without-anime.json');
+});
+
+test('anime toggle on switches the template to with-anime', async () => {
+  const env = createProfileEnv({
+    confirmThrows: true,
+    stubSync: true,
+    cachedEnv: {
+      STREAMING_MODE: 'debrid',
+      AIOMETADATA_TEMPLATE: 'tamtaro-aiometadata-without-anime.json',
+      ENABLE_ANIME_SOURCES: 'false',
+    },
+  });
+  env.profileAnime.checked = true;
+  env.profileAnime.handlers.change();
+  await flush();
+  assert.equal(env.calls.length, 1);
+  assert.deepEqual(JSON.parse(env.calls[0].options.body), {
+    ENABLE_ANIME_SOURCES: 'true', AIOMETADATA_TEMPLATE: 'tamtaro-aiometadata-with-anime.json',
+  });
+  assert.equal(env.cachedEnv.AIOMETADATA_TEMPLATE, 'tamtaro-aiometadata-with-anime.json');
+});
+
+test('anime toggle with a non-Tamtaro template sends the flag only', async () => {
+  const env = createProfileEnv({
+    confirmThrows: true,
+    stubSync: true,
+    cachedEnv: {
+      STREAMING_MODE: 'usenet',
+      AIOMETADATA_TEMPLATE: 'usenet-only.json',
+      ENABLE_ANIME_SOURCES: 'false',
+    },
+  });
+  env.profileAnime.checked = true;
+  env.profileAnime.handlers.change();
+  await flush();
+  assert.equal(env.calls.length, 1);
+  assert.deepEqual(JSON.parse(env.calls[0].options.body), { ENABLE_ANIME_SOURCES: 'true' });
+  assert.equal(env.cachedEnv.AIOMETADATA_TEMPLATE, 'usenet-only.json');
 });
 
 test('anime toggle failure reverts the checkbox and notifies an error', async () => {
