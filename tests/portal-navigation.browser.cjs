@@ -36,7 +36,7 @@ const fs = require('node:fs');
    await page.locator('a[href="#portal-task-storage"]').click();
    if(!await page.locator('#clean-cache').isVisible() || await page.locator('#btn-refresh-backups').isVisible()) throw Error('Tools task isolation failed');
    await page.locator('a.topbar-nav-link[href="#operations"]').click();
-   if(!await page.locator('#btn-test-reachability').isVisible() || await page.locator('#run-smoke-test').isVisible()) throw Error('Diagnostics task isolation failed');
+   if(!await page.locator('#run-diagnostics').isVisible() || await page.locator('#btn-test-reachability').isVisible()) throw Error('Diagnostics task isolation failed');
    await page.goto('http://fixture/#validate-provider');
    if(!await page.locator('#validate-provider').isVisible()) throw Error('Diagnostic deep link hidden');
    if(!await page.locator('#portal-status-summary').isVisible()) throw Error('Status summary missing');
