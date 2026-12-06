@@ -1579,62 +1579,76 @@ async function refreshServices() {
   let attentionCount = 0;
   let disabledCount = 0;
 
-  for (const service of integrations) {
-    const serviceKey = resolveServiceKey(service);
+  // Card-building helpers. Defined inside refreshServices so the vm
+  // suites that extract this function carry them along (a top-level
+  // helper would not be in the extracted context).
+  const makeEl = (tag, className, opts = {}) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (opts.text !== undefined) node.textContent = opts.text;
+    if (opts.title !== undefined) node.title = opts.title;
+    if (opts.ariaLabel !== undefined) node.setAttribute?.('aria-label', opts.ariaLabel);
+    if (opts.id !== undefined) node.id = opts.id;
+    if (opts.dataset) for (const [k, v] of Object.entries(opts.dataset)) node.dataset[k] = v;
+    return node;
+  };
+  // Action element (button or link) in a service card. Always stops
+  // propagation so the card's own click handler does not also fire;
+  // opts.onClick, if given, runs after that and receives (event, node).
+  const makeAction = (tag, className, text, opts = {}) => {
+    const node = makeEl(tag, className, { text, title: opts.title, ariaLabel: opts.ariaLabel });
+    if (tag === 'button') node.type = 'button';
+    if (opts.href !== undefined) node.href = opts.href;
+    if (opts.target !== undefined) node.target = opts.target;
+    if (opts.rel !== undefined) node.rel = opts.rel;
+    if (opts.disabled !== undefined) node.disabled = opts.disabled;
+    if (opts.ariaBusy) node.setAttribute?.('aria-busy', 'true');
+    node.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (opts.onClick) opts.onClick(e, node);
+    });
+    return node;
+  };
+
+  // Build one service card. Every service goes through this builder;
+  // only the AIOStreams and LumiereDB extras differ, and those stay as
+  // conditional blocks below because their structure (not just their
+  // data) differs from the common card.
+  const buildServiceCard = (service, serviceKey, statusMeta) => {
     const catalogEntry = getServiceCatalogEntry(service, serviceKey);
-    const statusMeta = resolveServiceStatus(service, serviceKey);
-    if (statusMeta.filterBucket === 'online') onlineCount++;
-    else if (statusMeta.filterBucket === 'attention') attentionCount++;
-    else disabledCount++;
 
-    const card = document.createElement('div');
+    const card = makeEl('div', 'service-card', { dataset: {
+      serviceKey,
+      serviceState: statusMeta.state,
+      filterBucket: statusMeta.filterBucket,
+      roleTone: catalogEntry.tone,
+    } });
     serviceCardSnapshots.set(card, service);
-    card.className = 'service-card';
-    card.dataset.serviceKey = serviceKey;
-    card.dataset.serviceState = statusMeta.state;
-    card.dataset.filterBucket = statusMeta.filterBucket;
-    card.dataset.roleTone = catalogEntry.tone;
 
-    const topRow = document.createElement('div');
-    topRow.className = 'service-card-top';
-
-    const icon = document.createElement('span');
-    icon.className = 'service-icon';
-    icon.dataset.roleTone = catalogEntry.tone;
-    icon.textContent = (service.name || serviceKey).replace(/[^A-Z0-9]/g, '').slice(0, 2) || (service.name || serviceKey).slice(0, 2).toUpperCase();
-
-    const identity = document.createElement('div');
-    identity.className = 'service-card-identity';
-
-    const titleRow = document.createElement('div');
-    titleRow.className = 'service-card-title-row';
-    const name = document.createElement('strong');
-    name.textContent = service.name;
-    const roleBadge = document.createElement('span');
-    roleBadge.className = 'service-role-badge';
-    roleBadge.dataset.roleTone = catalogEntry.tone;
-    roleBadge.textContent = catalogEntry.role;
+    const icon = makeEl('span', 'service-icon', {
+      dataset: { roleTone: catalogEntry.tone },
+      text: (service.name || serviceKey).replace(/[^A-Z0-9]/g, '').slice(0, 2) || (service.name || serviceKey).slice(0, 2).toUpperCase(),
+    });
+    const identity = makeEl('div', 'service-card-identity');
+    const titleRow = makeEl('div', 'service-card-title-row');
+    const name = makeEl('strong', '', { text: service.name });
+    const roleBadge = makeEl('span', 'service-role-badge', {
+      dataset: { roleTone: catalogEntry.tone },
+      text: catalogEntry.role,
+    });
     titleRow.append(name, roleBadge);
-
-    const desc = document.createElement('small');
-    desc.className = 'service-card-desc';
-    desc.textContent = catalogEntry.summary || service.group || 'Service';
-
+    const desc = makeEl('small', 'service-card-desc', { text: catalogEntry.summary || service.group || 'Service' });
     identity.append(titleRow, desc);
-
-    const status = document.createElement('span');
-    status.className = `service-state ${statusMeta.state}`;
-    status.title = statusMeta.title;
-    status.setAttribute?.('aria-label', `${service.name}: ${statusMeta.label}. ${statusMeta.title}`);
+    const status = makeEl('span', `service-state ${statusMeta.state}`, {
+      title: statusMeta.title,
+      ariaLabel: `${service.name}: ${statusMeta.label}. ${statusMeta.title}`,
+    });
     setStatusPillElement(status, statusMeta);
-
+    const topRow = makeEl('div', 'service-card-top');
     topRow.append(icon, identity, status);
 
-    const body = document.createElement('div');
-    body.className = 'service-card-body';
-
-    const actions = document.createElement('div');
-    actions.className = 'service-card-actions';
+    const body = makeEl('div', 'service-card-body');
+    const actions = makeEl('div', 'service-card-actions');
 
     const embedUrl = service.proxyUrl || service.uiUrl;
     if (embedUrl && service.enabled !== false) {
@@ -1645,58 +1659,37 @@ async function refreshServices() {
         }
       });
       if (canEmbedService(embedUrl)) {
-        const openBtn = document.createElement('button');
-        openBtn.type = 'button';
-        openBtn.className = 'service-embed-btn service-open-btn';
-        openBtn.textContent = 'Open UI ⧉';
-        openBtn.title = `Open ${service.name} dashboard`;
-        openBtn.setAttribute?.('aria-label', `Open ${service.name} UI`);
-        openBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          openServiceViewer(service.name, embedUrl, service.uiUrl);
-        });
-        actions.append(openBtn);
+        actions.append(makeAction('button', 'service-embed-btn service-open-btn', 'Open UI ⧉', {
+          title: `Open ${service.name} dashboard`,
+          ariaLabel: `Open ${service.name} UI`,
+          onClick: () => openServiceViewer(service.name, embedUrl, service.uiUrl),
+        }));
       } else {
-        const openLink = document.createElement('a');
-        openLink.className = 'service-embed-btn service-open-btn';
-        openLink.href = embedUrl;
-        openLink.target = '_blank';
-        openLink.rel = 'noopener noreferrer';
-        openLink.textContent = 'Open UI ↗';
-        openLink.title = `Open ${service.name} in new tab`;
-        openLink.setAttribute?.('aria-label', `Open ${service.name} UI in new tab`);
-        openLink.addEventListener?.('click', (e) => e.stopPropagation());
-        actions.append(openLink);
+        actions.append(makeAction('a', 'service-embed-btn service-open-btn', 'Open UI ↗', {
+          href: embedUrl,
+          target: '_blank',
+          rel: 'noopener noreferrer',
+          title: `Open ${service.name} in new tab`,
+          ariaLabel: `Open ${service.name} UI in new tab`,
+        }));
       }
     }
 
-    const logBtn = document.createElement('button');
-    logBtn.type = 'button';
-    logBtn.className = 'service-log-link';
-    logBtn.textContent = 'Logs';
-    logBtn.title = `View logs for ${service.name}`;
-    logBtn.setAttribute?.('aria-label', `View ${service.name} logs`);
-    logBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      showContainerLogs(serviceKey);
-    });
-    actions.append(logBtn);
+    actions.append(makeAction('button', 'service-log-link', 'Logs', {
+      title: `View logs for ${service.name}`,
+      ariaLabel: `View ${service.name} logs`,
+      onClick: () => showContainerLogs(serviceKey),
+    }));
 
     if (RESTARTABLE_SERVICES.has(serviceKey) && service.enabled !== false) {
-      const restartBtn = document.createElement('button');
-      restartBtn.type = 'button';
-      restartBtn.className = 'service-restart-btn';
       const isRestarting = restartingServices.has(serviceKey);
-      restartBtn.disabled = isRestarting;
-      if (isRestarting) restartBtn.setAttribute?.('aria-busy', 'true');
-      restartBtn.textContent = isRestarting ? 'Restarting…' : 'Restart ↻';
-      restartBtn.title = `Restart ${service.name} container`;
-      restartBtn.setAttribute?.('aria-label', `Restart ${service.name}`);
-      restartBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        restartServiceCard(service, serviceKey, restartBtn, card, status);
-      });
-      actions.append(restartBtn);
+      actions.append(makeAction('button', 'service-restart-btn', isRestarting ? 'Restarting…' : 'Restart ↻', {
+        title: `Restart ${service.name} container`,
+        ariaLabel: `Restart ${service.name}`,
+        disabled: isRestarting,
+        ariaBusy: isRestarting,
+        onClick: (e, btn) => restartServiceCard(service, serviceKey, btn, card, status),
+      }));
     }
 
     const quickSettingTarget = {
@@ -1705,13 +1698,10 @@ async function refreshServices() {
       Zilean: '#quick-setting-zilean'
     }[service.name];
     if (quickSettingTarget) {
-      const settingsLink = document.createElement('a');
-      settingsLink.className = 'service-embed-btn';
-      settingsLink.href = quickSettingTarget;
-      settingsLink.textContent = 'Quick settings ↗';
-      settingsLink.setAttribute?.('aria-label', `Open ${service.name} quick settings`);
-      settingsLink.addEventListener?.('click', (e) => e.stopPropagation());
-      actions.append(settingsLink);
+      actions.append(makeAction('a', 'service-embed-btn', 'Quick settings ↗', {
+        href: quickSettingTarget,
+        ariaLabel: `Open ${service.name} quick settings`,
+      }));
     }
 
     if (serviceKey === 'aiostreams' || service.host === 'aiostreams' || service.name === 'AIOStreams') {
@@ -1720,35 +1710,22 @@ async function refreshServices() {
       const infoObj = typeof cachedManifestInfo !== 'undefined' ? cachedManifestInfo : null;
       const playerUrl = infoObj?.jellyfinWebPlayer || `${aioOrigin}/jellyfin/web/`;
 
-      const playerActionBtn = document.createElement('a');
-      playerActionBtn.className = 'service-embed-btn';
-      playerActionBtn.href = playerUrl;
-      playerActionBtn.target = '_blank';
-      playerActionBtn.rel = 'noopener noreferrer';
-      playerActionBtn.textContent = 'Player ↗';
-      playerActionBtn.title = 'Open AIOStreams Web Player in new tab';
-      playerActionBtn.setAttribute?.('aria-label', 'Open AIOStreams Web Player in new tab');
-      playerActionBtn.addEventListener?.('click', (e) => e.stopPropagation());
-      actions.append(playerActionBtn);
-
-      const qcBtn = document.createElement('button');
-      qcBtn.type = 'button';
-      qcBtn.className = 'service-log-link';
-      qcBtn.textContent = 'Jellyfin URL ⧉';
-      qcBtn.title = 'Copy Jellyfin server URL for Infuse, Swiftfin, Findroid, Kodi, or AIOStreams app';
-      qcBtn.setAttribute?.('aria-label', 'Copy Jellyfin server address');
-      qcBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        copyToClipboard(`${infoObj?.baseUrl || aioOrigin}/jellyfin`, 'Jellyfin server URL copied. Use in Infuse, Swiftfin, Findroid, Kodi, or AIOStreams app.', qcBtn);
-      });
-      actions.append(qcBtn);
+      actions.append(makeAction('a', 'service-embed-btn', 'Player ↗', {
+        href: playerUrl,
+        target: '_blank',
+        rel: 'noopener noreferrer',
+        title: 'Open AIOStreams Web Player in new tab',
+        ariaLabel: 'Open AIOStreams Web Player in new tab',
+      }));
+      actions.append(makeAction('button', 'service-log-link', 'Jellyfin URL ⧉', {
+        title: 'Copy Jellyfin server URL for Infuse, Swiftfin, Findroid, Kodi, or AIOStreams app',
+        ariaLabel: 'Copy Jellyfin server address',
+        onClick: (e, btn) => copyToClipboard(`${infoObj?.baseUrl || aioOrigin}/jellyfin`, 'Jellyfin server URL copied. Use in Infuse, Swiftfin, Findroid, Kodi, or AIOStreams app.', btn),
+      }));
     }
 
     if (serviceKey === 'lumiere-db' || service.host === 'lumiere-db' || service.name === 'LumiereDB') {
-      const statsBadge = document.createElement('div');
-      statsBadge.className = 'service-meta-stats';
-      statsBadge.id = 'lumiere-card-stats';
-      statsBadge.textContent = 'Checking index metrics…';
+      const statsBadge = makeEl('div', 'service-meta-stats', { id: 'lumiere-card-stats', text: 'Checking index metrics…' });
       body.append(statsBadge);
 
       api('/api/lumiere/stats').then((res) => {
@@ -1771,34 +1748,30 @@ async function refreshServices() {
         statsBadge.textContent = 'Index metrics unavailable';
       });
 
-      const statsBtn = document.createElement('button');
-      statsBtn.type = 'button';
-      statsBtn.className = 'service-embed-btn';
-      statsBtn.textContent = 'Database stats ⓘ';
-      statsBtn.title = 'View detailed LumiereDB IMDb index statistics';
-      statsBtn.setAttribute?.('aria-label', 'View LumiereDB database statistics');
-      statsBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        showLumiereStats();
-      });
-      actions.append(statsBtn);
-
-      const rebuildBtn = document.createElement('button');
-      rebuildBtn.type = 'button';
-      rebuildBtn.className = 'service-embed-btn';
-      rebuildBtn.textContent = 'Rebuild index ↻';
-      rebuildBtn.title = 'Trigger immediate IMDb dataset sync and index rebuild';
-      rebuildBtn.setAttribute?.('aria-label', 'Rebuild LumiereDB search index');
-      rebuildBtn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        await startLumiereRebuild(rebuildBtn, statsBadge);
-      });
-      actions.append(rebuildBtn);
+      actions.append(makeAction('button', 'service-embed-btn', 'Database stats ⓘ', {
+        title: 'View detailed LumiereDB IMDb index statistics',
+        ariaLabel: 'View LumiereDB database statistics',
+        onClick: () => showLumiereStats(),
+      }));
+      actions.append(makeAction('button', 'service-embed-btn', 'Rebuild index ↻', {
+        title: 'Trigger immediate IMDb dataset sync and index rebuild',
+        ariaLabel: 'Rebuild LumiereDB search index',
+        onClick: (e, btn) => startLumiereRebuild(btn, statsBadge),
+      }));
     }
 
     body.append(actions);
     card.append(topRow, body);
-    if (grid) grid.append(card);
+    return card;
+  };
+
+  for (const service of integrations) {
+    const serviceKey = resolveServiceKey(service);
+    const statusMeta = resolveServiceStatus(service, serviceKey);
+    if (statusMeta.filterBucket === 'online') onlineCount++;
+    else if (statusMeta.filterBucket === 'attention') attentionCount++;
+    else disabledCount++;
+    if (grid) grid.append(buildServiceCard(service, serviceKey, statusMeta));
   }
 
   const active = integrations.filter(item => item.enabled !== false);

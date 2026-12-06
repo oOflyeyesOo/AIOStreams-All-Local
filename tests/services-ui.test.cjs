@@ -490,3 +490,50 @@ test('openServiceViewer hides Stats HUD for admin dashboards and reveals it for 
   vm.runInContext("openServiceViewer('AIOStreams Web Player', 'http://server:3001/jellyfin/web/')", env.context);
   assert.equal(env.nodes.get('btn-toggle-stats-hud').style.display, '');
 });
+
+test('refreshServices renders AIOStreams player/quick actions and LumiereDB stats extras', async () => {
+  const env = createServicesEnv({
+    integrations: [
+      { name: 'AIOStreams', group: 'Core', enabled: true, reachable: true, proxyUrl: '/service-proxy/aiostreams/', uiUrl: 'http://server:3001' },
+      { name: 'AIOMetadata', group: 'Metadata', enabled: true, reachable: true, uiUrl: 'http://server:3002' },
+      { name: 'Zilean', group: 'Indexers', enabled: true, reachable: true, uiUrl: 'http://server:3003' },
+      { name: 'LumiereDB', group: 'Metadata', enabled: true, reachable: true, proxyUrl: '/service-proxy/lumiere-db/' },
+    ],
+  });
+
+  await vm.runInContext('refreshServices()', env.context);
+  await new Promise(setImmediate);
+
+  const grid = env.nodes.get('service-grid');
+  assert.equal(grid.children.length, 4);
+  const [aioCard, metaCard, zileanCard, lumiereCard] = grid.children;
+  const byText = (card, text) => [
+    ...card.querySelectorAll('.service-embed-btn'),
+    ...card.querySelectorAll('.service-log-link'),
+  ].find((el) => el.textContent === text);
+
+  // AIOStreams: Player link, Quick settings link, Jellyfin URL copy button
+  const playerLink = byText(aioCard, 'Player ↗');
+  assert.ok(playerLink, 'Expected Player link on AIOStreams card');
+  assert.equal(playerLink.href, 'http://server:3001/jellyfin/web/');
+  const aioQuick = byText(aioCard, 'Quick settings ↗');
+  assert.ok(aioQuick, 'Expected Quick settings link on AIOStreams card');
+  assert.equal(aioQuick.href, '#quick-setting-streaming');
+  const jellyfinBtn = byText(aioCard, 'Jellyfin URL ⧉');
+  assert.ok(jellyfinBtn, 'Expected Jellyfin URL button on AIOStreams card');
+  jellyfinBtn.click();
+  assert.equal(env.copied.length, 1);
+  assert.equal(env.copied[0].text, 'http://server:8088/jellyfin');
+
+  // Quick settings links use the per-service anchor
+  assert.equal(byText(metaCard, 'Quick settings ↗').href, '#quick-setting-metadata-preset');
+  assert.equal(byText(zileanCard, 'Quick settings ↗').href, '#quick-setting-zilean');
+
+  // LumiereDB: stats badge populated from /api/lumiere/stats, plus stats/rebuild buttons
+  const statsBadge = lumiereCard.querySelector('.service-meta-stats');
+  assert.ok(statsBadge, 'Expected stats badge on LumiereDB card');
+  assert.equal(statsBadge.id, 'lumiere-card-stats');
+  assert.equal(statsBadge.textContent, 'Index · 125.0k titles · 2.10M episodes');
+  assert.ok(byText(lumiereCard, 'Database stats ⓘ'), 'Expected Database stats button');
+  assert.ok(byText(lumiereCard, 'Rebuild index ↻'), 'Expected Rebuild index button');
+});
