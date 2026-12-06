@@ -802,30 +802,28 @@ async function loadSettings(options) {
   if (typeof window !== 'undefined') window.cachedEnv = env;
   const schedSelect = document.getElementById('backup-schedule-select');
   if (schedSelect && env.BACKUP_SCHEDULE) schedSelect.value = env.BACKUP_SCHEDULE;
-  const torrentioToggle = document.getElementById('enable-torrentio');
-  if (torrentioToggle) torrentioToggle.checked = env.ENABLE_TORRENTIO !== 'false';
-  const torrentioUrlInput = document.getElementById('torrentio-url');
-  if (torrentioUrlInput) torrentioUrlInput.value = env.TORRENTIO_URL || '';
-  const dmmToggle = document.getElementById('enable-dmm');
-  if (dmmToggle) dmmToggle.checked = !['false', '0'].includes(String(env.ENABLE_DMM ?? 'true').toLowerCase());
-  const zileanPauseToggle = document.getElementById('zilean-pause-scraping');
-  if (zileanPauseToggle) zileanPauseToggle.checked = ['false', '0'].includes(String(env.ZILEAN_ENABLE_SCRAPING || env.ENABLE_DMM || 'true').toLowerCase());
-  const zileanBatchInput = document.getElementById('zilean-batch-size');
-  if (zileanBatchInput) zileanBatchInput.value = env.ZILEAN_BATCH_SIZE || '5000';
-  const zileanThreadsInput = document.getElementById('zilean-threads');
-  if (zileanThreadsInput) zileanThreadsInput.value = env.ZILEAN_THREADS || '2';
-  const zileanGcSelect = document.getElementById('zilean-gc-server');
-  if (zileanGcSelect) zileanGcSelect.value = env.ZILEAN_GC_SERVER === '1' ? '1' : '0';
-  const zileanScheduleInput = document.getElementById('zilean-scrape-schedule');
-  if (zileanScheduleInput) zileanScheduleInput.value = env.ZILEAN_SCRAPE_SCHEDULE || '0 6 * * *';
-  const stackTzInput = document.getElementById('stack-tz');
-  if (stackTzInput) stackTzInput.value = env.TZ || 'UTC';
-  const remuxdbToggle = document.getElementById('enable-remuxdb');
-  if (remuxdbToggle) remuxdbToggle.checked = env.ENABLE_REMUXDB !== 'false';
-  const precacheToggle = document.getElementById('aio-precache-next-episode');
-  if (precacheToggle) precacheToggle.checked = env.AIO_PRECACHE_NEXT_EPISODE === 'true';
-  const jellyfinToggle = document.getElementById('jellyfin-enabled');
-  if (jellyfinToggle) jellyfinToggle.checked = env.JELLYFIN_ENABLED !== 'false';
+  // Simple settings: [element id, property, value from env]. One loop
+  // replaces the repeated getElementById + null-guard + assign blocks.
+  // The table lives inside loadSettings so the vm suites that extract
+  // this function carry it along.
+  const settingBindings = [
+    ['enable-torrentio', 'checked', env => env.ENABLE_TORRENTIO !== 'false'],
+    ['torrentio-url', 'value', env => env.TORRENTIO_URL || ''],
+    ['enable-dmm', 'checked', env => !['false', '0'].includes(String(env.ENABLE_DMM ?? 'true').toLowerCase())],
+    ['zilean-pause-scraping', 'checked', env => ['false', '0'].includes(String(env.ZILEAN_ENABLE_SCRAPING || env.ENABLE_DMM || 'true').toLowerCase())],
+    ['zilean-batch-size', 'value', env => env.ZILEAN_BATCH_SIZE || '5000'],
+    ['zilean-threads', 'value', env => env.ZILEAN_THREADS || '2'],
+    ['zilean-gc-server', 'value', env => env.ZILEAN_GC_SERVER === '1' ? '1' : '0'],
+    ['zilean-scrape-schedule', 'value', env => env.ZILEAN_SCRAPE_SCHEDULE || '0 6 * * *'],
+    ['stack-tz', 'value', env => env.TZ || 'UTC'],
+    ['enable-remuxdb', 'checked', env => env.ENABLE_REMUXDB !== 'false'],
+    ['aio-precache-next-episode', 'checked', env => env.AIO_PRECACHE_NEXT_EPISODE === 'true'],
+    ['jellyfin-enabled', 'checked', env => env.JELLYFIN_ENABLED !== 'false'],
+  ];
+  for (const [id, prop, get] of settingBindings) {
+    const el = document.getElementById(id);
+    if (el) el[prop] = get(env);
+  }
   const profilesSelect = document.getElementById('compose-profiles');
   if (profilesSelect) {
     const normalizedProfiles = normalizeComposeProfilesValue(env.COMPOSE_PROFILES || 'core');

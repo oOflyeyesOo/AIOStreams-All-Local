@@ -1570,6 +1570,54 @@ test('Zilean pause preserves legacy disabled state and accepts numeric booleans'
   }
 });
 
+test('loadSettings settings table applies toggles, values, and defaults', async () => {
+  const env = form({
+    ENABLE_TORRENTIO: 'false',
+    TORRENTIO_URL: 'https://torrentio.example/stremio',
+    ENABLE_DMM: '0',
+    ZILEAN_ENABLE_SCRAPING: 'false',
+    ZILEAN_BATCH_SIZE: '250',
+    ZILEAN_THREADS: '8',
+    ZILEAN_GC_SERVER: '1',
+    ZILEAN_SCRAPE_SCHEDULE: '0 3 * * *',
+    TZ: 'America/Chicago',
+    ENABLE_REMUXDB: 'false',
+    AIO_PRECACHE_NEXT_EPISODE: 'true',
+    JELLYFIN_ENABLED: 'false',
+    configuredKeys: [],
+  });
+  await vm.runInContext('loadSettings()', env.context);
+  assert.equal(env.nodes.get('enable-torrentio').checked, false);
+  assert.equal(env.nodes.get('torrentio-url').value, 'https://torrentio.example/stremio');
+  assert.equal(env.nodes.get('enable-dmm').checked, false);
+  assert.equal(env.nodes.get('zilean-pause-scraping').checked, true);
+  assert.equal(env.nodes.get('zilean-batch-size').value, '250');
+  assert.equal(env.nodes.get('zilean-threads').value, '8');
+  assert.equal(env.nodes.get('zilean-gc-server').value, '1');
+  assert.equal(env.nodes.get('zilean-scrape-schedule').value, '0 3 * * *');
+  assert.equal(env.nodes.get('stack-tz').value, 'America/Chicago');
+  assert.equal(env.nodes.get('enable-remuxdb').checked, false);
+  assert.equal(env.nodes.get('aio-precache-next-episode').checked, true);
+  assert.equal(env.nodes.get('jellyfin-enabled').checked, false);
+});
+
+test('loadSettings settings table falls back to defaults when values are missing', async () => {
+  const env = form({ configuredKeys: [] });
+  await vm.runInContext('loadSettings()', env.context);
+  assert.equal(env.nodes.get('enable-torrentio').checked, true);
+  assert.equal(env.nodes.get('torrentio-url').value, '');
+  assert.equal(env.nodes.get('enable-dmm').checked, true);
+  assert.equal(env.nodes.get('zilean-pause-scraping').checked, false);
+  assert.equal(env.nodes.get('zilean-batch-size').value, '5000');
+  assert.equal(env.nodes.get('zilean-threads').value, '2');
+  assert.equal(env.nodes.get('zilean-gc-server').value, '0');
+  assert.equal(env.nodes.get('zilean-scrape-schedule').value, '0 6 * * *');
+  assert.equal(env.nodes.get('stack-tz').value, 'UTC');
+  assert.equal(env.nodes.get('enable-remuxdb').checked, true);
+  assert.equal(env.nodes.get('aio-precache-next-episode').checked, false);
+  assert.equal(env.nodes.get('jellyfin-enabled').checked, true);
+});
+
 function compactAccountFixture(saved = {}, indexer = false) {
   class Element {
     constructor(tag) { this.tagName=tag.toUpperCase();this.children=[];this.dataset={};this.events={};this.attributes={};this.value='';this.classList={add(){}}; }
