@@ -16,6 +16,12 @@
   --panel-border-hover: rgba(255, 255, 255, 0.16);
   --line: var(--panel-border);
   --line-subtle: rgba(255, 255, 255, 0.04);
+  /* Transparent on purpose: the anime rules use the variable without a
+     fallback, so while it was undefined their border declaration was
+     dropped and they rendered borderless; transparent keeps them that way.
+     The one use with a fallback (.lumiere-progress-card) keeps its literal
+     border below instead of going transparent. */
+  --border-subtle: transparent;
 
   /* Typography Colors */
   --text-main: #f8fafc;
@@ -4324,7 +4330,9 @@ a.disabled, button.disabled {
 /* LumiereDB Progress Bar & Live Search Sandbox */
 .lumiere-progress-card {
   background: var(--surface-subtle, rgba(255, 255, 255, 0.03));
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  /* Literal, not the variable: this is the one use that rendered a
+     border (via its fallback), and the variable is transparent by design. */
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: var(--radius-sm, 6px);
   padding: 10px 14px;
   margin-bottom: 12px;
