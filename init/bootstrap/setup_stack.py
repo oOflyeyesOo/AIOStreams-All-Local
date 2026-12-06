@@ -216,12 +216,22 @@ def resolve_aiometadata_host_url(base_url, explicit_aiom_url=""):
         pass
     return "http://localhost:4005"
 
-derived_aiom_url = resolve_aiometadata_host_url(BASE_URL, AIOMETADATA_HOST)
-if derived_aiom_url and derived_aiom_url != AIOMETADATA_HOST:
-    AIOMETADATA_HOST = derived_aiom_url
-    os.environ["AIOMETADATA_HOST"] = derived_aiom_url
-    if os.environ.get("AIO_SKIP_ENV_FILE") != "true":
-        update_env_file("AIOMETADATA_HOST", derived_aiom_url)
+def ensure_aiometadata_host():
+    """Derive AIOMETADATA_HOST from BASE_URL and persist it.
+
+    Called from main() only. Importing this module must not write to
+    .env or mutate the importer's environment: the portal imports it in
+    a subprocess for profile export, and test files import it without
+    running the bootstrap. Nothing in this module reads the
+    AIOMETADATA_HOST global, so nothing is starved by deferring this.
+    """
+    global AIOMETADATA_HOST
+    derived_aiom_url = resolve_aiometadata_host_url(BASE_URL, AIOMETADATA_HOST)
+    if derived_aiom_url and derived_aiom_url != AIOMETADATA_HOST:
+        AIOMETADATA_HOST = derived_aiom_url
+        os.environ["AIOMETADATA_HOST"] = derived_aiom_url
+        if os.environ.get("AIO_SKIP_ENV_FILE") != "true":
+            update_env_file("AIOMETADATA_HOST", derived_aiom_url)
 
 ADDON_PASSWORD = os.environ.get("ADDON_PASSWORD") or "admin"
 SECRET_KEY = os.environ.get("SECRET_KEY", "e2c019d4536f9a039b56f8f1dfba8919634e2c8846bb1999252c79213bc01b09")
@@ -2610,6 +2620,8 @@ CORE_SMOKE_CASES = (
 # MAIN WORKFLOW
 # ==============================================================================
 def main():
+    ensure_aiometadata_host()
+
     print("==================================================", flush=True)
     print("  AIOStreams Stack Bootstrapper & Auto-Provisioner ", flush=True)
     print("==================================================", flush=True)
