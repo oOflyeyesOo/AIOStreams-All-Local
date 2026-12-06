@@ -33,6 +33,7 @@ for parent in (*Path(__file__).resolve().parents, Path('/app')):
         sys.path.insert(0, str(parent))
         break
 from tools.usenet_config import newznab_indexers, newznab_endpoint, credential, extra_sources, server_priority
+from tools.env_secrets import parse_env_line
 from init.service_inventory import SERVICE_PORT_MAP
 
 def load_env_file():
@@ -47,13 +48,12 @@ def load_env_file():
             try:
                 with open(candidate, "r", encoding="utf-8", errors="ignore") as f:
                     for line in f:
-                        line = line.strip()
-                        if line and not line.startswith("#") and "=" in line:
-                            k, v = line.split("=", 1)
-                            k = k.strip()
-                            v = v.strip().strip('"').strip("'")
-                            if k and (k not in os.environ or not os.environ[k]):
-                                os.environ[k] = v
+                        parsed = parse_env_line(line)
+                        if parsed is None:
+                            continue
+                        k, v = parsed
+                        if k not in os.environ or not os.environ[k]:
+                            os.environ[k] = v
             except Exception:
                 pass
             break

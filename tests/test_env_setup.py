@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from tools.env_secrets import INTERNAL_SECRET_DEFAULTS
+from tools.env_secrets import INTERNAL_SECRET_DEFAULTS, parse_env_line, parse_env_text
 from tools.init_env import initialize
 
 
@@ -195,6 +195,40 @@ class EnvironmentSetupTests(unittest.TestCase):
         for key in SECRET_KEYS:
             with self.subTest(key=key):
                 self.assertRegex(values[key], r'^[0-9a-f]{64}$')
+
+
+class ParseEnvLineTests(unittest.TestCase):
+    def test_basic_and_quoted_values(self):
+        cases = [
+            ('KEY=value', ('KEY', 'value')),
+            ('KEY="value"', ('KEY', 'value')),
+            ("KEY='value'", ('KEY', 'value')),
+            ('KEY=\'"abc"\'', ('KEY', 'abc')),
+            ('  KEY  =  value  ', ('KEY', 'value')),
+            ('KEY=', ('KEY', '')),
+            ('KEY=a=b=c', ('KEY', 'a=b=c')),
+        ]
+        for line, expected in cases:
+            with self.subTest(line=line):
+                self.assertEqual(parse_env_line(line), expected)
+
+    def test_export_prefix_is_removed_from_key(self):
+        self.assertEqual(parse_env_line('export KEY=value'), ('KEY', 'value'))
+        self.assertEqual(parse_env_line('export\tKEY=value'), ('KEY', 'value'))
+        # A key that merely starts with "export" is untouched.
+        self.assertEqual(parse_env_line('exportFOO=bar'), ('exportFOO', 'bar'))
+
+    def test_inline_hash_is_kept_and_comments_are_skipped(self):
+        self.assertEqual(parse_env_line('KEY=va#l # keep'), ('KEY', 'va#l # keep'))
+        for line in ('# comment', '', '   ', 'NOEQUALS', '=value', 'export =x', None):
+            with self.subTest(line=line):
+                self.assertIsNone(parse_env_line(line))
+
+    def test_parse_env_text_last_wins(self):
+        self.assertEqual(
+            parse_env_text(['A=1', '# skip me', 'B=2', 'A=3']),
+            {'A': '3', 'B': '2'},
+        )
 
 
 if __name__ == '__main__':
