@@ -11,6 +11,7 @@ import tempfile
 import threading
 from collections import deque
 from tools.release_manager import apply_images, decode_lock
+from tools.env_secrets import parse_env_line
 
 try:
     from init.service_inventory import parse_compose_profiles
@@ -99,14 +100,39 @@ def project_identity(inspect):
     return project, daemon_host_path(host_root)
 
 
-def redact(line):
+def read_env_values():
+    """Read the workspace .env with the shared parser; {} if unreadable.
+
+    First occurrence wins, matching the previous next(...) lookups in
+    apply(). Commented and malformed lines are skipped.
+    """
     try:
-        for entry in (ROOT / '.env').read_text().splitlines():
-            key, separator, value = entry.partition('=')
-            if separator and len(value) >= 6 and any(item in key for item in ('KEY', 'PASSWORD', 'TOKEN', 'ENCRYPTED', 'SECRET', 'MANIFEST_URL', 'USENET_PASS', 'USENET_USER')):
-                line = line.replace(value, '[REDACTED]')
+        lines = (ROOT / '.env').read_text().splitlines()
     except OSError:
-        pass
+        return {}
+    values = {}
+    for line in lines:
+        parsed = parse_env_line(line)
+        if parsed is not None:
+            values.setdefault(parsed[0], parsed[1])
+    return values
+
+
+def redact(line):
+    # Parsed (unquoted) values are what programs actually log, so a quoted
+    # secret in .env is now redacted where the old raw-value scan missed
+    # it. Every line is considered, including duplicate keys.
+    try:
+        lines = (ROOT / '.env').read_text().splitlines()
+    except OSError:
+        lines = []
+    for entry in lines:
+        parsed = parse_env_line(entry)
+        if parsed is None:
+            continue
+        key, value = parsed
+        if len(value) >= 6 and any(item in key for item in ('KEY', 'PASSWORD', 'TOKEN', 'ENCRYPTED', 'SECRET', 'MANIFEST_URL', 'USENET_PASS', 'USENET_USER')):
+            line = line.replace(value, '[REDACTED]')
     return re.sub(r'(/stremio/)[^/\s]+/[^/\s]+', r'\1[REDACTED]', line.rstrip())
 
 
@@ -140,9 +166,8 @@ def apply():
         compose = ['docker', 'compose', '-p', project, '--project-directory', str(ROOT), '-f', str(ROOT / COMPOSE_FILE)]
         rendered = rewrite_mount_paths(command_json(compose + ['--profile', '*', 'config', '--format', 'json']), host_root)
         release_value = os.environ.get('AIO_RELEASE_LOCK_B64', '')
-        if not release_value and (ROOT / '.env').exists():
-            release_value = next((line.split('=', 1)[1].strip() for line in (ROOT / '.env').read_text().splitlines()
-                                  if line.startswith('AIO_RELEASE_LOCK_B64=')), '')
+        if not release_value:
+            release_value = read_env_values().get('AIO_RELEASE_LOCK_B64', '')
         if release_value:
             rendered = apply_images(rendered, decode_lock(release_value))
         descriptor, temporary = tempfile.mkstemp(suffix='.json')
@@ -155,13 +180,8 @@ def apply():
         if COMPOSE_FILE == 'compose.manager.yml':
             excluded.add('portal')
         profiles = {'core'}
-        env_file = ROOT / '.env'
-        if env_file.exists():
-            raw_profiles = next(
-                (line.split('=', 1)[1] for line in env_file.read_text().splitlines()
-                 if line.strip().startswith('COMPOSE_PROFILES=')),
-                '',
-            )
+        raw_profiles = read_env_values().get('COMPOSE_PROFILES', '')
+        if raw_profiles:
             if parse_compose_profiles is not None:
                 profiles = parse_compose_profiles(raw_profiles)
             elif raw_profiles.strip():
@@ -194,14 +214,15 @@ def apply():
         log_command(run + ['run', '--rm', '--no-deps', 'stack-bootstrap'],
                     'Connecting indexers, metadata, subtitles and players')
         aio = rendered['services'].get('aiostreams', {}).get('environment', {})
-        if 'aiostreams' in applications and env_file.is_file():
+        if 'aiostreams' in applications and (ROOT / '.env').is_file():
             # Import the refreshed profile link before declaring the stack ready.
             # AIOStreams reads aliases from its environment at startup.
+            # Last occurrence wins, as the previous loop over the raw lines did.
             previous_alias = aio.get('ALIASED_CONFIGURATIONS', '')
-            for line in env_file.read_text().splitlines():
-                key, _, value = line.partition('=')
-                if key in ('ALIASED_CONFIGURATIONS', 'DEFAULT_AIO_UUID', 'DEFAULT_AIO_ENCRYPTED_PASSWORD'):
-                    aio[key] = value.strip().strip("\"'")
+            for line in (ROOT / '.env').read_text().splitlines():
+                parsed = parse_env_line(line)
+                if parsed is not None and parsed[0] in ('ALIASED_CONFIGURATIONS', 'DEFAULT_AIO_UUID', 'DEFAULT_AIO_ENCRYPTED_PASSWORD'):
+                    aio[parsed[0]] = parsed[1]
             if aio.get('ALIASED_CONFIGURATIONS', '') != previous_alias:
                 Path(temporary).write_text(json.dumps(rendered))
                 log_command(run + up + ['aiostreams'], 'Refreshing AIOStreams player links')

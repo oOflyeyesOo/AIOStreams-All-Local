@@ -16,6 +16,7 @@ RUN apk add --no-cache python3
 COPY docker/controller/controller.py /controller.py
 COPY tools/release_manager.py /tools/release_manager.py
 COPY tools/usenet_config.py /tools/usenet_config.py
+COPY tools/env_secrets.py /tools/env_secrets.py
 COPY init/service_inventory.py /init/service_inventory.py
 ENTRYPOINT ["python3", "-u", "/controller.py"]
 
@@ -27,6 +28,7 @@ COPY templates/builtin /app/resources/templates
 FROM python:3.11-alpine AS bootstrap
 COPY init/bootstrap /init
 COPY tools/usenet_config.py /init/tools/usenet_config.py
+COPY tools/env_secrets.py /init/tools/env_secrets.py
 COPY init/service_inventory.py /init/service_inventory.py
 COPY templates /templates
 COPY tests/check_stack.py tests/check_streams.py tests/check_playback.py /
