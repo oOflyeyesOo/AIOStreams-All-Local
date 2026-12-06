@@ -8,6 +8,9 @@ const source = fs.readFileSync('assets/app.js', 'utf8');
 // Shared UI helpers (setPill / setBusy / withBusy / setTestStep*) that
 // extracted functions such as runOperations depend on.
 const sharedHelpers = source.slice(source.indexOf('function setPill('), source.indexOf('let usenetPasswordSaved'));
+// Provider field tables — handleImportConfig, defined inside
+// runOperations, derives its import key list from `fields`.
+const fieldTables = source.slice(source.indexOf('const providers'), source.indexOf('function escapeHtml'));
 
 function makeElement(tagName = 'div', id = '') {
   const el = {
@@ -147,7 +150,7 @@ function createDiagnosticsEnv(options = {}) {
     clearInterval: () => {},
   });
 
-  vm.runInContext(escapeFn + '\n' + sharedHelpers + '\n' + telemetrySlice + '\n' + reachabilitySlice + '\n' + opsFn, context);
+  vm.runInContext(escapeFn + '\n' + sharedHelpers + '\n' + fieldTables + '\n' + telemetrySlice + '\n' + reachabilitySlice + '\n' + opsFn, context);
   return { context, nodes, document, notices, copied, getOrCreate };
 }
 

@@ -4894,13 +4894,17 @@ async function runOperations() {
     try {
       const data = JSON.parse(await file.text());
       const values = data.values && typeof data.values === 'object' ? data.values : data;
-      for (const key of [
-        'BASE_URL','AIOMETADATA_HOST','AIOMETADATA_TEMPLATE','COMPOSE_PROFILES',
-        'TMDB_API_KEY','TVDB_API_KEY','FANART_API_KEY','MDBLIST_API_KEY','GEMINI_API_KEY','RPDB_API_KEY',
-        'REALDEBRID_API_KEY','TORBOX_API_KEY','PREMIUMIZE_API_KEY','ALLDEBRID_API_KEY','DEBRIDLINK_API_KEY','EASYDEBRID_API_KEY',
-        'TRAKT_CLIENT_ID','TRAKT_CLIENT_SECRET','SIMKL_CLIENT_ID','SIMKL_CLIENT_SECRET','ANILIST_CLIENT_ID','ANILIST_CLIENT_SECRET',
-        'SUBDL_API_KEY','SUBSOURCE_API_KEY','WYZIE_API_KEY','OPENSUBTITLES_API_KEY','NZB_INDEXER_API_KEY','NZB_INDEXER_URL'
-      ]) {
+      // Derived from `fields` (top of this file) so a provider added to the
+      // setup form is importable automatically. The old hardcoded list
+      // silently dropped OFFCLOUD_API_KEY and SEEDR_API_KEY even though
+      // exports can contain them. NZB_INDEXER_URL is not a setup field
+      // (it is a hidden input), so it stays as an explicit extra.
+      const importKeys = [
+        'BASE_URL', 'AIOMETADATA_HOST', 'AIOMETADATA_TEMPLATE', 'COMPOSE_PROFILES',
+        ...fields.map(([key]) => key),
+        'NZB_INDEXER_URL',
+      ];
+      for (const key of importKeys) {
         if (typeof data[key] === 'string') values[key] = data[key];
       }
       const result = await api('/api/config-import', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({format:'aio-local-config-v1', values})});
