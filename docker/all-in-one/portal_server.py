@@ -1478,7 +1478,12 @@ def get_aiostreams_version(max_age=60.0):
                         break
         except Exception:
             continue
-    _AIOSTREAMS_VERSION_CACHE.update(version=version, timestamp=now)
+    if version:
+        # Only cache a version we actually found. Caching an empty
+        # result after a failed fetch would hide a recovery for the
+        # full TTL — and a concurrent failed fetch could poison the
+        # cache for a caller that would otherwise succeed.
+        _AIOSTREAMS_VERSION_CACHE.update(version=version, timestamp=now)
     return version
 
 

@@ -34,7 +34,12 @@ for parent in (*Path(__file__).resolve().parents, Path('/app')):
         break
 from tools.usenet_config import newznab_indexers, newznab_endpoint, credential, extra_sources, server_priority
 from tools.env_secrets import parse_env_line
-from init.service_inventory import SERVICE_PORT_MAP
+try:
+    from init.service_inventory import SERVICE_PORT_MAP
+except ImportError:
+    # Packaged bootstrap image flattens init/ beside this script (/init),
+    # so there is no `init` package there; the module sits next to us.
+    from service_inventory import SERVICE_PORT_MAP
 
 def load_env_file():
     if os.environ.get("AIO_SKIP_ENV_FILE") == "true":
