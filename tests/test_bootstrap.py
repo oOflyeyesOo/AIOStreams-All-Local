@@ -3,6 +3,8 @@ import json
 os.environ["AIO_SKIP_ENV_FILE"] = "true"
 import importlib.util
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -1010,3 +1012,90 @@ class BootstrapTests(unittest.TestCase):
             config_disabled = bootstrap.build_default_config(probe_services=False)
         zilean_disabled = [p for p in config_disabled["presets"] if p["type"] == "zilean"]
         self.assertEqual(zilean_disabled, [])
+
+
+class ImportSideEffectTests(unittest.TestCase):
+    """Importing setup_stack must not write .env or set AIOMETADATA_HOST.
+
+    Regression test for the import-time derivation that used to persist
+    AIOMETADATA_HOST to the current directory's .env on import.
+    """
+
+    def test_import_does_not_create_env_file_or_set_host(self):
+        # Subprocess-isolated: importing in-process would mutate the
+        # test runner's environment and working directory.
+        repo_root = str(Path(__file__).resolve().parents[1])
+        script = (
+            "import os\n"
+            "import init.bootstrap.setup_stack as m\n"
+            "print('HOST_SET' if 'AIOMETADATA_HOST' in os.environ else 'HOST_UNSET')\n"
+            "print('GLOBAL=' + m.AIOMETADATA_HOST)\n"
+        )
+        env = dict(os.environ)
+        env["BASE_URL"] = "https://watch.example.com"
+        env.pop("AIO_SKIP_ENV_FILE", None)
+        env.pop("AIOMETADATA_HOST", None)
+        env["PYTHONPATH"] = repo_root
+        with tempfile.TemporaryDirectory() as tmp:
+            result = subprocess.run(
+                [sys.executable, "-c", script],
+                cwd=tmp,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("HOST_UNSET", result.stdout)
+            self.assertIn("GLOBAL=\n", result.stdout)
+            self.assertFalse(
+                Path(tmp, ".env").exists(),
+                "importing setup_stack created a .env file",
+            )
+
+    def test_ensure_aiometadata_host_persists_derived_host(self):
+        with (
+            patch.object(bootstrap, "BASE_URL", "https://watch.example.com"),
+            patch.object(bootstrap, "AIOMETADATA_HOST", ""),
+            patch.dict(os.environ, {}, clear=False),
+            patch.object(bootstrap, "update_env_file", return_value=True) as persist,
+        ):
+            os.environ.pop("AIOMETADATA_HOST", None)
+            os.environ.pop("AIO_SKIP_ENV_FILE", None)
+            bootstrap.ensure_aiometadata_host()
+            persist.assert_called_once_with(
+                "AIOMETADATA_HOST", "https://aiometa.watch.example.com"
+            )
+            self.assertEqual(
+                os.environ.get("AIOMETADATA_HOST"),
+                "https://aiometa.watch.example.com",
+            )
+
+    def test_ensure_aiometadata_host_skips_write_when_flagged(self):
+        with (
+            patch.object(bootstrap, "BASE_URL", "https://watch.example.com"),
+            patch.object(bootstrap, "AIOMETADATA_HOST", ""),
+            patch.object(bootstrap, "update_env_file") as persist,
+        ):
+            os.environ.pop("AIOMETADATA_HOST", None)
+            with patch.dict(os.environ, {"AIO_SKIP_ENV_FILE": "true"}):
+                bootstrap.ensure_aiometadata_host()
+                # Assert inside the patch.dict block: it restores the
+                # environment (including the host ensure_aiometadata_host
+                # just set) on exit.
+                persist.assert_not_called()
+                self.assertEqual(
+                    os.environ.get("AIOMETADATA_HOST"),
+                    "https://aiometa.watch.example.com",
+                )
+
+    def test_ensure_aiometadata_host_is_noop_when_already_set(self):
+        with (
+            patch.object(bootstrap, "BASE_URL", "https://watch.example.com"),
+            patch.object(
+                bootstrap, "AIOMETADATA_HOST", "https://aiometa.watch.example.com"
+            ),
+            patch.object(bootstrap, "update_env_file") as persist,
+        ):
+            bootstrap.ensure_aiometadata_host()
+            persist.assert_not_called()
