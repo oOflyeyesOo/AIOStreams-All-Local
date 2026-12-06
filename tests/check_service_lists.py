@@ -11,11 +11,16 @@ This check is read-only: it imports the lists and compares names, it does
 not start services or contact them.
 
 Known gaps (documented, not yet fixed — see the cleanup audit):
-  * watchdog probes do not cover postersplus, lumiere-db, or flaresolverr
-  * trace-proxy does not cover aiostreams or flaresolverr
-Fixing a gap means adding the service to that list *and* removing it from
-the KNOWN_* set below, so this check keeps failing on new drift instead of
-silently accepting the old gap forever.
+  * trace-proxy does not cover aiostreams or flaresolverr (intentional:
+    aiostreams is the tracing caller, flaresolverr exclusion undocumented)
+The watchdog gap is closed: tools/watchdog.py now derives its probe
+candidates from init.service_inventory.HEALTH_PROBES, so all inventoried
+services are covered by construction (in host mode, services with
+host_exposed=False in HEALTH_PROBES are legitimately absent — the check
+derives that expectation from the same table). Fixing a remaining gap
+means adding the service to that list *and* removing it from the KNOWN_*
+set below, so this check keeps failing on new drift instead of silently
+accepting the old gap forever.
 """
 
 import ast
@@ -29,13 +34,17 @@ os.environ["COMPOSE_PROFILES"] = "all"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from init.service_inventory import INTEGRATIONS, SERVICE_CONTAINERS, SERVICE_PORT_MAP
+from init.service_inventory import (
+    HEALTH_PROBES,
+    INTEGRATIONS,
+    SERVICE_CONTAINERS,
+    SERVICE_PORT_MAP,
+)
 from tools.reachability import SERVICE_REACHABILITY_SPECS
 from tools.resources import AIO_CONTAINERS
 from tools.trace_proxy import TARGETS
-from tools.watchdog import get_service_endpoints
+from tools.watchdog import get_service_endpoints, is_running_in_docker
 
-KNOWN_WATCHDOG_GAPS = {"postersplus", "lumiere-db", "flaresolverr"}
 KNOWN_TRACE_PROXY_GAPS = {"aiostreams", "flaresolverr"}
 
 
@@ -94,13 +103,25 @@ def main():
 
     watchdog_services = {c["service"] for c in get_service_endpoints()}
     watchdog_missing = inventory_hosts - watchdog_services
-    if watchdog_missing != KNOWN_WATCHDOG_GAPS:
+    # In host mode the watchdog can only probe host-exposed services, so a
+    # service with host_exposed=False in HEALTH_PROBES is legitimately
+    # absent; in Docker it must probe everything in the inventory.
+    expected_watchdog_missing = (
+        set()
+        if is_running_in_docker()
+        else {
+            host
+            for host in inventory_hosts
+            if not HEALTH_PROBES.get(host, {}).get("host_exposed", True)
+        }
+    )
+    if watchdog_missing != expected_watchdog_missing:
         failures.append(
             "Watchdog probe coverage changed: missing "
             + ", ".join(sorted(watchdog_missing))
-            + " (known gaps: "
-            + ", ".join(sorted(KNOWN_WATCHDOG_GAPS))
-            + "). Update the watchdog candidates and KNOWN_WATCHDOG_GAPS together."
+            + " (expected missing: "
+            + ", ".join(sorted(expected_watchdog_missing))
+            + "). Update the watchdog candidates and HEALTH_PROBES together."
         )
 
     trace_missing = inventory_hosts - set(TARGETS)
@@ -121,7 +142,7 @@ def main():
     print(
         f"Verified {len(inventory_hosts)} inventoried services across "
         "restart, reachability, resources, port-map, watchdog "
-        f"(known gaps: {len(KNOWN_WATCHDOG_GAPS)}), and trace-proxy "
+        f"(missing: {len(expected_watchdog_missing)}), and trace-proxy "
         f"(known gaps: {len(KNOWN_TRACE_PROXY_GAPS)})."
     )
     return 0

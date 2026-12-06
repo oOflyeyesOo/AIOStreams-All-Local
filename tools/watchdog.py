@@ -37,14 +37,29 @@ if hasattr(sys.stderr, "reconfigure"):
 
 
 try:
-    from init.service_inventory import is_service_active, parse_compose_profiles
+    from init.service_inventory import (
+        HEALTH_PROBES,
+        SERVICE_CONTAINERS,
+        SERVICE_PORT_MAP,
+        is_service_active,
+        parse_compose_profiles,
+    )
 except ImportError:
     repo_root = Path(__file__).resolve().parent.parent
     if str(repo_root) not in sys.path:
         sys.path.insert(0, str(repo_root))
     try:
-        from init.service_inventory import is_service_active, parse_compose_profiles
+        from init.service_inventory import (
+            HEALTH_PROBES,
+            SERVICE_CONTAINERS,
+            SERVICE_PORT_MAP,
+            is_service_active,
+            parse_compose_profiles,
+        )
     except ImportError:
+        HEALTH_PROBES = None
+        SERVICE_CONTAINERS = None
+        SERVICE_PORT_MAP = None
         is_service_active = None
         parse_compose_profiles = None
 
@@ -52,6 +67,24 @@ except ImportError:
 def is_running_in_docker() -> bool:
     """Detect whether this process is running inside a Docker container."""
     return Path("/.dockerenv").is_file() or os.environ.get("IN_DOCKER") == "1"
+
+
+# Probe order for get_service_endpoints(). The first seven keep the
+# historical order so dashboard/telemetry output is unchanged for them;
+# the services the watchdog previously never probed are appended.
+_WATCHDOG_PROBE_ORDER = (
+    "aiostreams",
+    "aiometadata",
+    "subsense",
+    "anime-kitsu",
+    "stremthru",
+    "zilean",
+    "prowlarr",
+    "flaresolverr",
+    "postersplus",
+    "lumiere-db",
+    "jikan-api",
+)
 
 
 def get_service_endpoints() -> list:
@@ -72,28 +105,37 @@ def get_service_endpoints() -> list:
             except Exception:
                 pass
     profiles = parse_compose_profiles(raw_profiles) if parse_compose_profiles else None
-    
-    # Internal docker DNS host:port vs Host loopback 127.0.0.1:port
-    if in_docker:
-        candidates = [
-            {"service": "aiostreams", "container": "aiostreams", "url": "http://aiostreams:3000/manifest.json", "expected_code": 200, "critical": True},
-            {"service": "aiometadata", "container": "aiometadata", "url": "http://aiometadata:4005/manifest.json", "expected_code": [200, 404], "critical": True},
-            {"service": "subsense", "container": "stremio-subsense", "url": "http://subsense:3100/", "expected_code": 200, "critical": False},
-            {"service": "anime-kitsu", "container": "anime-kitsu", "url": "http://anime-kitsu:7000/", "expected_code": 200, "critical": False},
-            {"service": "stremthru", "container": "stremthru", "url": "http://stremthru:8080/v0/health", "expected_code": 200, "critical": False},
-            {"service": "zilean", "container": "zilean", "url": "http://zilean:8181/dmm/filtered?query=ping", "expected_code": 200, "critical": False},
-            {"service": "prowlarr", "container": "prowlarr", "url": "http://prowlarr:9696/ping", "expected_code": 200, "critical": False},
-        ]
-    else:
-        candidates = [
-            {"service": "aiostreams", "container": "aiostreams", "url": "http://127.0.0.1:3001/manifest.json", "expected_code": 200, "critical": True},
-            {"service": "aiometadata", "container": "aiometadata", "url": "http://127.0.0.1:4005/manifest.json", "expected_code": [200, 404], "critical": True},
-            {"service": "subsense", "container": "stremio-subsense", "url": "http://127.0.0.1:3100/", "expected_code": 200, "critical": False},
-            {"service": "anime-kitsu", "container": "anime-kitsu", "url": "http://127.0.0.1:7005/", "expected_code": 200, "critical": False},
-            {"service": "stremthru", "container": "stremthru", "url": "http://127.0.0.1:8080/v0/health", "expected_code": 200, "critical": False},
-            {"service": "zilean", "container": "zilean", "url": "http://127.0.0.1:8181/dmm/filtered?query=ping", "expected_code": 200, "critical": False},
-            {"service": "prowlarr", "container": "prowlarr", "url": "http://127.0.0.1:9696/ping", "expected_code": 200, "critical": False},
-        ]
+
+    if HEALTH_PROBES is None or SERVICE_PORT_MAP is None:
+        raise RuntimeError(
+            "init.service_inventory is unavailable; the watchdog cannot "
+            "derive its probe endpoints without the canonical inventory."
+        )
+
+    # Probe order preserves the historical order for the original seven
+    # services; the four services the watchdog previously missed are
+    # appended. Endpoints are derived from the canonical HEALTH_PROBES
+    # table and SERVICE_PORT_MAP — do not hardcode URLs here.
+    # In-Docker: internal DNS host + container port. Host: loopback +
+    # published host port; skipped when the probe is not host-exposed.
+    candidates = []
+    for service in _WATCHDOG_PROBE_ORDER:
+        probe = HEALTH_PROBES[service]
+        container_port, host_port, _env_var = SERVICE_PORT_MAP[service]
+        container = (SERVICE_CONTAINERS or {}).get(service, service)
+        if in_docker:
+            url = f"http://{service}:{container_port}{probe['path']}"
+        else:
+            if not probe["host_exposed"]:
+                continue
+            url = f"http://127.0.0.1:{host_port}{probe['path']}"
+        candidates.append({
+            "service": service,
+            "container": container,
+            "url": url,
+            "expected_code": list(probe["expected_code"]),
+            "critical": probe["critical"],
+        })
 
     if is_service_active and profiles:
         return [c for c in candidates if is_service_active(c["service"], profiles)]

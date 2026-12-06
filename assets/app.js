@@ -5647,7 +5647,7 @@ function initHealthTelemetry() {
       btn.textContent = 'Probing…';
     }
     try {
-      notify('Running watchdog probe across 14 service endpoints…');
+      notify('Running watchdog probe…');
       const probeRes = await api('/api/watchdog', { method: 'POST' });
       notify(`Watchdog probe complete: ${probeRes.healthy_count || 0}/${probeRes.total_services || 0} services healthy!`);
       await refreshHealthTelemetry();
