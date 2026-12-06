@@ -56,7 +56,8 @@ check_prerequisites() {
         echo -e "${YELLOW}[!] Docker daemon unreachable. Is the service active?${NC}"
     fi
 
-    local running_containers=$(docker ps -q 2>/dev/null | wc -l)
+    local running_containers
+    running_containers=$(docker ps -q 2>/dev/null | wc -l)
     if [ "$running_containers" -gt 0 ] && [ -f "tools/doctor.py" ]; then
         echo -e "${CYAN}[i] Active containers detected ($running_containers running). Running comprehensive stack diagnostic doctor...${NC}"
         if command -v python3 &>/dev/null; then
@@ -69,13 +70,22 @@ check_prerequisites() {
     fi
 
     echo -e "${CYAN}[i] Testing port availability...${NC}"
-    local ports=(3000 3001 3100 4005 7005 8000 8080 8088 8181 9696)
+    if ! command -v ss &>/dev/null; then
+        echo -e "${YELLOW}[!] 'ss' not found (install iproute2); skipping port check.${NC}"
+        return 0
+    fi
+
+    # Host-published ports: AIOStreams, SubSense, AIOMetadata, Anime Kitsu,
+    # Jikan, StremThru, Portal, Zilean, FlareSolverr/Byparr, Posters+, Prowlarr
+    local ports=(3001 3100 4005 7005 8001 8080 8088 8181 8191 9039 9696)
     local conflicts=0
 
     for port in "${ports[@]}"; do
         if ss -tuln 2>/dev/null | grep -q ":$port "; then
             echo -e "${YELLOW}[!] Port $port is already in use by another process.${NC}"
-            ((conflicts++))
+            # NOTE: ((conflicts++)) returns status 1 when conflicts is 0, which
+            # aborts the whole script under 'set -e'. Use arithmetic expansion.
+            conflicts=$((conflicts + 1))
         else
             echo -e "  ✓ Port $port is available"
         fi
@@ -95,10 +105,14 @@ start_stack() {
     initialize_environment
 
     if [ -n "$profile" ]; then
+        # An explicit --profile overrides COMPOSE_PROFILES from .env.
         echo -e "${CYAN}[i] Launching with profile: ${profile}...${NC}"
         docker compose --profile "$profile" up -d --remove-orphans
     else
-        docker compose --profile all up -d --remove-orphans
+        # No argument: honour COMPOSE_PROFILES from .env (default: core)
+        # instead of forcing '--profile all' (which also starts anime/Mongo).
+        echo -e "${CYAN}[i] Launching with the profiles saved in .env (COMPOSE_PROFILES)...${NC}"
+        docker compose up -d --remove-orphans
     fi
     echo -e "${GREEN}[✓] Docker stack started.${NC}"
     show_links
@@ -112,7 +126,9 @@ initialize_environment() {
 
 stop_stack() {
     write_header "Stopping Docker Compose Stack"
-    docker compose down
+    # '--profile "*"' enables every profile so anime, tunnel and test
+    # containers are stopped too, not just the ones in COMPOSE_PROFILES.
+    docker compose --profile '*' down
     echo -e "${GREEN}[✓] Stack stopped.${NC}"
 }
 
@@ -123,20 +139,21 @@ show_status() {
 
 show_links() {
     write_header "Stremio Manifest & Service URLs"
-    BASE_URL="https://aio.yourdomain.com"
+    local base_url="http://localhost:3001" val=""
     if [ -f .env ]; then
-        VAL=$(grep -E '^BASE_URL=' .env | cut -d '=' -f2-)
-        [ -n "$VAL" ] && BASE_URL="$VAL"
+        # First match only; strip CR (Windows-edited files) and surrounding quotes.
+        val=$(grep -E '^BASE_URL=' .env | head -n 1 | cut -d '=' -f2- | tr -d '\r' | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'\$//" || true)
+        [ -n "$val" ] && base_url="$val"
     fi
 
-    echo -e "${GREEN}Central AIOStreams Addon Manifest:${NC}"
-    echo -e "  ${BASE_URL}/manifest.json\n"
+    echo -e "${GREEN}Central AIOStreams Addon Base URL:${NC}"
+    echo -e "  ${base_url}"
+    echo -e "  (Copy your per-user manifest URL from the Setup Portal Overview tab.)\n"
 
     echo -e "${CYAN}Web Management Portals:${NC}"
     echo -e "  • Appliance Hub (Landing Page): http://localhost:8088"
     echo -e "  • AIOStreams Portal:     http://localhost:3001"
     echo -e "  • AIOStreams Web Player: http://localhost:3001/jellyfin/web/"
-    echo -e "  • Debrid Cloud Search:   http://localhost:3011"
     echo -e "  • AIOMetadata:           http://localhost:4005"
     echo -e "  • SubSense Subtitles:    http://localhost:3100"
     echo -e "  • Anime Kitsu:           http://localhost:7005"
@@ -174,7 +191,8 @@ SELECT 'CREATE DATABASE aiometadata' WHERE NOT EXISTS (SELECT FROM pg_database W
 EOF
     echo -e "${GREEN}[✓] init/postgres/01-init-dbs.sql written.${NC}"
 
-    read -p "Start Docker stack now? (y/n) [y]: " start_now
+    local start_now
+    read -r -p "Start Docker stack now? (y/n) [y]: " start_now
     if [ "$start_now" != "n" ]; then
         start_stack
     fi
@@ -184,14 +202,16 @@ build_appliance() {
     echo -e "${CYAN}====================================================================${NC}"
     echo -e "  Building All-In-One Appliance Image (GHCR / Local)"
     echo -e "${CYAN}====================================================================${NC}"
-    docker build -t aiostreams-aio:latest -t ghcr.io/ooflyeyesoo/aiostreams-aio:latest -f ./docker/all-in-one/Dockerfile .
-    if [ $? -eq 0 ]; then
+    # Test the command directly: under 'set -e' a failing 'docker build'
+    # followed by 'if [ $? -eq 0 ]' exits before the else branch can run.
+    if docker build -t aiostreams-aio:latest -t ghcr.io/ooflyeyesoo/aiostreams-aio:latest -f ./docker/all-in-one/Dockerfile .; then
         echo -e "${GREEN}[✓] Appliance image successfully built!${NC}"
         echo -e "Local tags:"
         echo -e "  • aiostreams-aio:latest"
         echo -e "  • ghcr.io/ooflyeyesoo/aiostreams-aio:latest"
     else
         echo -e "${RED}[✗] Build failed.${NC}"
+        return 1
     fi
 }
 
@@ -216,7 +236,8 @@ restore_stack() {
         python3 tools/backup.py --restore "$1"
     else
         python3 tools/backup.py --list
-        read -p "Enter path to backup archive: " arch_path
+        local arch_path
+        read -r -p "Enter path to backup archive: " arch_path
         if [ -n "$arch_path" ]; then
             python3 tools/backup.py --restore "$arch_path"
         fi
@@ -267,9 +288,14 @@ run_watchdog() {
 run_watchdog_daemon() {
     write_header "Starting Self-Healing Watchdog Background Daemon"
     if command -v python3 &>/dev/null; then
-        python3 tools/watchdog.py --daemon
+        # Run detached on the host too, matching the container fallback below
+        # (previously this blocked the terminal in the foreground).
+        mkdir -p data
+        nohup python3 tools/watchdog.py --daemon >> data/watchdog-daemon.log 2>&1 &
+        echo -e "${GREEN}[✓] Watchdog daemon started (PID $!). Log: data/watchdog-daemon.log${NC}"
     else
         docker exec -d aio-portal python3 /app/tools/watchdog.py --daemon
+        echo -e "${GREEN}[✓] Watchdog daemon started inside aio-portal.${NC}"
     fi
 }
 
@@ -296,9 +322,11 @@ case "$1" in
     watchdog)    run_watchdog ;;
     daemon)      run_watchdog_daemon ;;
     update)      update_stack ;;
-    clean-cache) clean_cache "$2" ;;
-    resources)   show_resources "$2" ;;
-    stats)       show_resources "$2" ;;
+    # Forward all remaining arguments (and none when there are none) instead of
+    # a possibly-empty "$2", which handed Python an empty-string argument.
+    clean-cache) shift; clean_cache "$@" ;;
+    resources)   shift; show_resources "$@" ;;
+    stats)       shift; show_resources "$@" ;;
     links)       show_links ;;
     build)       build_appliance ;;
     *)
@@ -323,7 +351,7 @@ case "$1" in
             echo -e " 15) Clean Ephemeral Caches & Scraper Dumps (Recover GBs of disk)"
             echo -e " 16) Live Container Resource Monitor (Real-time RAM & CPU stats)"
             echo -e " 0) Exit"
-            read -p "Select option [1-16, 0]: " opt
+            read -r -p "Select option [1-16, 0]: " opt
             case "$opt" in
                 1) cli_wizard ;;
                 2) check_prerequisites ;;
