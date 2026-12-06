@@ -10,11 +10,40 @@ import threading
 import time
 import urllib.parse
 
-TARGETS = {'lumiere-db':('lumiere-db',8000),
-           'prowlarr':('prowlarr',9696), 'zilean':('zilean',8181),
-           'aiometadata':('aiometadata',4005), 'subsense':('subsense',3100),
-           'anime-kitsu':('anime-kitsu',7000), 'postersplus':('postersplus',8000),
-           'stremthru':('stremthru',8080)}
+# Trace targets derive from the canonical inventory (TCP_PORTS). Two
+# services are intentionally excluded: aiostreams is the tracing caller,
+# not a target, and flaresolverr's exclusion reason is undocumented
+# (kept as-is until confirmed). This module also runs standalone
+# (`python tools/trace_proxy.py`), where tools/ — not the repo root — is
+# on sys.path, so the import falls back to a repo-root retry and then to
+# the last known-good literal rather than failing to start.
+try:
+    from init.service_inventory import TCP_PORTS
+except ImportError:
+    import sys
+    from pathlib import Path
+
+    _repo_root = Path(__file__).resolve().parent.parent
+    if str(_repo_root) not in sys.path:
+        sys.path.insert(0, str(_repo_root))
+    try:
+        from init.service_inventory import TCP_PORTS
+    except ImportError:
+        TCP_PORTS = None
+
+TRACE_EXCLUDED = {"aiostreams", "flaresolverr"}
+if TCP_PORTS is not None:
+    TARGETS = {
+        host: (host, port)
+        for host, port in TCP_PORTS.items()
+        if host not in TRACE_EXCLUDED
+    }
+else:  # inventory unavailable; last known-good targets (see above)
+    TARGETS = {'lumiere-db':('lumiere-db',8000),
+               'prowlarr':('prowlarr',9696), 'zilean':('zilean',8181),
+               'aiometadata':('aiometadata',4005), 'subsense':('subsense',3100),
+               'anime-kitsu':('anime-kitsu',7000), 'postersplus':('postersplus',8000),
+               'stremthru':('stremthru',8080)}
 LOCK = threading.Lock()
 EVENTS = []
 FINGERPRINT_KEY = secrets.token_bytes(32)

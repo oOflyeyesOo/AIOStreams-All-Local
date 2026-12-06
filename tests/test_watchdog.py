@@ -239,6 +239,21 @@ class RestartThresholdTests(unittest.TestCase):
         self.assertEqual(summary["restarts_triggered"], ["svc-a"])
         self.assertEqual(summary["unhealthy_count"], 1)
 
+    def test_first_restart_allowed_when_system_recently_booted(self):
+        # Regression test: a missing LAST_RESTART entry means "never
+        # restarted", not "restarted at monotonic time 0". With the old
+        # `.get(cnt, 0)` default the first restart was wrongly
+        # cooldown-blocked while the system had been up less than
+        # cooldown_sec (120s), so this test failed intermittently on
+        # freshly booted machines with `[] != ['svc-a']`.
+        with mock.patch.object(watchdog.time, "monotonic", return_value=60.0):
+            for _ in range(2):
+                _summary, restarts, _alerts = self._run(failing_healthy=False)
+                self.assertEqual(restarts, [])
+            summary, restarts, _alerts = self._run(failing_healthy=False)
+            self.assertEqual(restarts, ["svc-a"])
+            self.assertEqual(summary["restarts_triggered"], ["svc-a"])
+
     def test_cooldown_blocks_immediate_repeat_restart(self):
         for _ in range(3):
             self._run(failing_healthy=False)

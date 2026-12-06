@@ -296,8 +296,8 @@ def check_memory_pressure(threshold_percent: float = 95.0, auto_restart: bool = 
                 MEMORY_FAILURES[name] = hits
                 entry = {"container": name, "mem_percent": perc, "consecutive_hits": hits}
                 if auto_restart and hits >= 3:
-                    last_r = LAST_MEMORY_RESTART.get(name, 0)
-                    if now - last_r >= cooldown_sec:
+                    last_r = LAST_MEMORY_RESTART.get(name)
+                    if last_r is None or now - last_r >= cooldown_sec:
                         LAST_MEMORY_RESTART[name] = now
                         MEMORY_FAILURES[name] = 0
                         restarted = restart_container(name)
@@ -425,8 +425,8 @@ def probe_all_services(auto_restart: bool = False, max_failures: int = 3, cooldo
             probe["failures"] = failures
 
             if auto_restart and failures >= max_failures:
-                last_r = LAST_RESTART.get(cnt, 0)
-                if now - last_r >= cooldown_sec:
+                last_r = LAST_RESTART.get(cnt)
+                if last_r is None or now - last_r >= cooldown_sec:
                     LAST_RESTART[cnt] = now
                     print(f"  [!] Triggering self-healing restart for {cnt} (failed {failures} checks)...", flush=True)
                     restarted = restart_container(cnt)

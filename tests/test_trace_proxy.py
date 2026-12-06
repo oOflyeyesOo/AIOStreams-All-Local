@@ -4,9 +4,19 @@ import threading
 import unittest
 import urllib.request
 from unittest.mock import patch
+from init.service_inventory import TCP_PORTS
 from tools import trace_proxy
 
 class TraceProxyTests(unittest.TestCase):
+    def test_targets_derive_from_inventory(self):
+        expected = {
+            host: (host, port)
+            for host, port in TCP_PORTS.items()
+            if host not in trace_proxy.TRACE_EXCLUDED
+        }
+        self.assertEqual(trace_proxy.TARGETS, expected)
+        self.assertEqual(trace_proxy.TRACE_EXCLUDED, {"aiostreams", "flaresolverr"})
+
     def test_trace_counts_requests_without_recording_secrets(self):
         class Upstream(http.server.BaseHTTPRequestHandler):
             def log_message(self,*args):pass
