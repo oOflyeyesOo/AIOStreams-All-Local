@@ -732,6 +732,10 @@ function syncAnimeControlsState() {
 
   if (masterToggle) masterToggle.checked = enabled;
   if (quickToggle) quickToggle.checked = enabled;
+  // The step-2 anime-sources checkbox is the sources flag itself (not the
+  // whole anime experience), so it follows sourcesOn, not the combined state.
+  const profileAnimeToggle = document.getElementById('profile-anime-sources');
+  if (profileAnimeToggle) profileAnimeToggle.checked = sourcesOn;
   if (card?.dataset) card.dataset.animeEnabled = enabled ? 'true' : 'false';
 
   if (statusPill) {
@@ -1710,6 +1714,27 @@ async function refreshServices() {
       const infoObj = typeof cachedManifestInfo !== 'undefined' ? cachedManifestInfo : null;
       const playerUrl = infoObj?.jellyfinWebPlayer || `${aioOrigin}/jellyfin/web/`;
 
+      // Version badge: the AIOStreams version comes from /api/env via
+      // cachedEnv. Settings may still be loading when services first
+      // render, so fill it in once known (like the LumiereDB stats);
+      // nothing is shown when no version is reported.
+      const aioVersion = (typeof cachedEnv !== 'undefined' && cachedEnv && cachedEnv.AIOSTREAMS_VERSION) || '';
+      const appendVersionBadge = (version) => {
+        if (!version) return;
+        titleRow.append(makeEl('span', 'service-role-badge', {
+          dataset: { roleTone: 'core' },
+          text: `v${version}`,
+          title: `AIOStreams ${version}`,
+        }));
+      };
+      appendVersionBadge(aioVersion);
+      if (!aioVersion) {
+        api('/api/env').then((env) => {
+          const v = env && env.AIOSTREAMS_VERSION;
+          if (v) appendVersionBadge(v);
+        }).catch(() => {});
+      }
+
       actions.append(makeAction('a', 'service-embed-btn', 'Player ↗', {
         href: playerUrl,
         target: '_blank',
@@ -1721,6 +1746,11 @@ async function refreshServices() {
         title: 'Copy Jellyfin server URL for Infuse, Swiftfin, Findroid, Kodi, or AIOStreams app',
         ariaLabel: 'Copy Jellyfin server address',
         onClick: (e, btn) => copyToClipboard(`${infoObj?.baseUrl || aioOrigin}/jellyfin`, 'Jellyfin server URL copied. Use in Infuse, Swiftfin, Findroid, Kodi, or AIOStreams app.', btn),
+      }));
+      actions.append(makeAction('button', 'service-log-link', 'Re-push config ↻', {
+        title: 'Rebuild the AIOStreams configuration from the saved settings and push it again, without rerunning full setup',
+        ariaLabel: 'Re-push AIOStreams configuration',
+        onClick: (e, btn) => repushAiostreamsConfig(btn),
       }));
     }
 
@@ -2095,6 +2125,27 @@ async function restartServiceCard(service, serviceKey, button, card, statusEl) {
       button.removeAttribute?.('aria-busy');
       button.textContent = origText;
     }
+  }
+}
+
+async function repushAiostreamsConfig(button) {
+  if (!button) return false;
+  const origText = button.textContent;
+  button.disabled = true;
+  button.textContent = 'Re-pushing…';
+  try {
+    const res = await api('/api/repush-config', { method: 'POST' });
+    if (res && res.success === false) {
+      throw new Error(res.error || res.message || 'Re-push failed.');
+    }
+    notify(res?.message || 'AIOStreams configuration re-pushed.', false);
+    return true;
+  } catch (error) {
+    notify(`Could not re-push AIOStreams configuration: ${error.message}`, true);
+    return false;
+  } finally {
+    button.disabled = false;
+    button.textContent = origText;
   }
 }
 
@@ -2726,6 +2777,12 @@ function setStreamingMode(mode) {
   const hiddenInput = document.getElementById('streaming-mode');
   if (hiddenInput) hiddenInput.value = mode;
 
+  // The Sources profile select mirrors the same mode (it is the same choice
+  // in the wizard); a programmatic set does not fire its change handler, so
+  // syncing here never triggers a confirm or a re-push.
+  const profileSelect = document.getElementById('source-profile');
+  if (profileSelect && ['debrid', 'usenet', 'hybrid'].includes(mode)) profileSelect.value = mode;
+
   const modePills = document.querySelectorAll ? document.querySelectorAll('.streaming-mode-section .mode-pill') : [];
   modePills.forEach(btn => {
     const isActive = btn.getAttribute?.('data-mode') === mode;
@@ -2818,6 +2875,181 @@ function setAccessScope(scope) {
       } catch (_) {}
     }
   }
+}
+
+// Source profiles: the Sources select picks the streaming sources, and the
+// pair it sets matches what build_default_config already recognises
+// (STREAMING_MODE + AIOMETADATA_TEMPLATE). The templates are the Tamtaro
+// with/without-anime variants (our own addons and services on Tamtaro's
+// structure), so the anime choice is part of the template: Debrid only
+// and Debrid + Usenet take the with-anime template when anime sources are
+// on and the without-anime template when they are off, and switching
+// sources preserves the anime choice. Usenet-only always takes
+// usenet-only.json (it has no anime variant); there the flag alone gates
+// the anime presets. Hybrid is Debrid + Usenet, not a separate profile.
+const TAMTARO_ANIME_TEMPLATE = 'tamtaro-aiometadata-with-anime.json';
+const TAMTARO_NO_ANIME_TEMPLATE = 'tamtaro-aiometadata-without-anime.json';
+const SOURCE_PROFILES = {
+  debrid: { mode: 'debrid', label: 'Debrid only' },
+  usenet: { mode: 'usenet', label: 'Usenet only' },
+  hybrid: { mode: 'hybrid', label: 'Debrid + Usenet' },
+};
+
+// Whether anime sources are effectively on, mirroring the builder: the
+// flag forces them on, the template's anime variant turns them on, and
+// otherwise they default on unless Usenet-only, the flag is off, or the
+// template explicitly says without-anime. (The checkboxes show the flag
+// alone, so on a default install — flag false, with-anime template —
+// they read off while the presets are on; the effective state is what a
+// profile switch must preserve, not the checkbox.)
+function templateIndicatesAnime(name) {
+  const lowered = String(name || '').toLowerCase();
+  return lowered.includes('anime') && !lowered.includes('without-anime');
+}
+
+function isAnimeSourcesOn() {
+  const env = (typeof cachedEnv !== 'undefined' && cachedEnv) || {};
+  const flag = String(env.ENABLE_ANIME_SOURCES || '').toLowerCase();
+  const template = String(env.AIOMETADATA_TEMPLATE || '');
+  const mode = String(env.STREAMING_MODE || 'debrid').toLowerCase();
+  if (flag === 'true') return true;
+  if (templateIndicatesAnime(template)) return true;
+  if (mode === 'usenet' || template.includes('usenet-only')) return false;
+  if (flag === 'false') return false;
+  return !template.toLowerCase().includes('without-anime');
+}
+
+function templateForSourceProfile(modeKey) {
+  if (modeKey === 'usenet') return 'usenet-only.json';
+  return isAnimeSourcesOn() ? TAMTARO_ANIME_TEMPLATE : TAMTARO_NO_ANIME_TEMPLATE;
+}
+
+// The template select only lists the AIOMetadata catalog presets, so a
+// profile template that is not one of them (usenet-only.json) needs its
+// option added before the select can show it. The form save then writes
+// the same value back, so the profile is not clobbered by a later Apply.
+function ensureTemplateOption(value, label) {
+  const templateSelect = document.getElementById('aiometadata-template');
+  if (!templateSelect) return;
+  if (!Array.from(templateSelect.options || []).some(opt => opt.value === value)) {
+    if (typeof document.createElement !== 'function') return;
+    const opt = document.createElement('option');
+    opt.value = value;
+    opt.textContent = label;
+    templateSelect.appendChild(opt);
+  }
+  templateSelect.value = value;
+  if (typeof updateTemplateDisplay === 'function') updateTemplateDisplay();
+}
+
+function appliedStreamingMode() {
+  const env = (typeof cachedEnv !== 'undefined' && cachedEnv) || {};
+  const mode = String(env.STREAMING_MODE || 'debrid').toLowerCase();
+  return SOURCE_PROFILES[mode] ? mode : 'debrid';
+}
+
+async function applySourceProfile(modeKey) {
+  const profile = SOURCE_PROFILES[modeKey];
+  if (!profile) return false;
+  const select = document.getElementById('source-profile');
+  const previous = appliedStreamingMode();
+  if (typeof confirm === 'function' && !confirm(`Switch to ${profile.label}? This reconfigures AIOStreams with the matching profile now.`)) {
+    if (select) select.value = previous;
+    return false;
+  }
+  // The template follows the anime choice, so switching sources preserves
+  // it (Debrid only with anime off takes the without-anime template).
+  const template = templateForSourceProfile(modeKey);
+  try {
+    const res = await api('/api/repush-config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ STREAMING_MODE: profile.mode, AIOMETADATA_TEMPLATE: template }),
+    });
+    if (res && res.success === false) {
+      throw new Error(res.error || res.message || 'Profile switch failed.');
+    }
+  } catch (error) {
+    if (select) select.value = previous;
+    notify(`Could not switch to the ${profile.label} profile: ${error.message}`, true);
+    return false;
+  }
+  // The pair is already saved in .env by the re-push endpoint; mirror it in
+  // the form so a later Apply does not write the old values back.
+  if (typeof setStreamingMode === 'function') setStreamingMode(profile.mode);
+  ensureTemplateOption(template, `${profile.label} (base profile)`);
+  if (typeof syncAnimeControlsState === 'function') syncAnimeControlsState();
+  const env = (typeof cachedEnv !== 'undefined' && cachedEnv) || null;
+  if (env) {
+    env.STREAMING_MODE = profile.mode;
+    env.AIOMETADATA_TEMPLATE = template;
+  }
+  notify(`✓ Switched to the ${profile.label} profile.`, false);
+  return true;
+}
+
+async function applyAnimeSourcesToggle(enabled) {
+  const on = Boolean(enabled);
+  const toggle = document.getElementById('profile-anime-sources');
+  const sourcesToggle = document.getElementById('enable-anime-sources');
+  const previous = !(on);
+  // No confirm dialog here (unlike the profile switch): this is a single
+  // reversible flag, and a failed apply reverts the checkbox below.
+  // The toggle also switches the metadata template between the Tamtaro
+  // with/without-anime variants when one of them is active (mirroring
+  // applyAnimeExperienceToggle, which does the same in the form): the
+  // template is what the builder reads for the anime variant, so the flag
+  // alone cannot turn the presets off against the with-anime template.
+  // Other templates (usenet-only, grabberhawk) have no anime variant and
+  // keep the flag-only behaviour.
+  const currentTemplate = (document.getElementById('aiometadata-template')?.value
+    || (typeof cachedEnv !== 'undefined' && cachedEnv && cachedEnv.AIOMETADATA_TEMPLATE) || '');
+  let targetTemplate = null;
+  if (on && (currentTemplate === TAMTARO_NO_ANIME_TEMPLATE || currentTemplate === 'without-anime')) {
+    targetTemplate = TAMTARO_ANIME_TEMPLATE;
+  } else if (!on && (currentTemplate === TAMTARO_ANIME_TEMPLATE || currentTemplate === 'with-anime')) {
+    targetTemplate = TAMTARO_NO_ANIME_TEMPLATE;
+  }
+  const body = { ENABLE_ANIME_SOURCES: on ? 'true' : 'false' };
+  if (targetTemplate) body.AIOMETADATA_TEMPLATE = targetTemplate;
+  try {
+    const res = await api('/api/repush-config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (res && res.success === false) {
+      throw new Error(res.error || res.message || 'Anime sources change failed.');
+    }
+  } catch (error) {
+    if (toggle) toggle.checked = previous;
+    if (sourcesToggle) sourcesToggle.checked = previous;
+    if (typeof syncAnimeControlsState === 'function') syncAnimeControlsState();
+    notify(`Could not ${on ? 'enable' : 'disable'} anime sources: ${error.message}`, true);
+    return false;
+  }
+  if (sourcesToggle) sourcesToggle.checked = on;
+  if (targetTemplate) ensureTemplateOption(targetTemplate, on ? 'With Anime' : 'Standard');
+  if (typeof syncAnimeControlsState === 'function') syncAnimeControlsState();
+  const env = (typeof cachedEnv !== 'undefined' && cachedEnv) || null;
+  if (env) {
+    env.ENABLE_ANIME_SOURCES = on ? 'true' : 'false';
+    if (targetTemplate) env.AIOMETADATA_TEMPLATE = targetTemplate;
+  }
+  notify(`✓ Anime sources ${on ? 'enabled' : 'disabled'}.`, false);
+  return true;
+}
+
+const sourceProfileSelectEl = document.getElementById('source-profile');
+if (sourceProfileSelectEl) {
+  sourceProfileSelectEl.addEventListener('change', () => {
+    const next = sourceProfileSelectEl.value;
+    if (next && next !== appliedStreamingMode()) applySourceProfile(next);
+  });
+}
+const profileAnimeSourcesEl = document.getElementById('profile-anime-sources');
+if (profileAnimeSourcesEl) {
+  profileAnimeSourcesEl.addEventListener('change', () => applyAnimeSourcesToggle(profileAnimeSourcesEl.checked));
 }
 
 async function generateProxySnippet() {

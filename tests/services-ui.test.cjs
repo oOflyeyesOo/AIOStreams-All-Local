@@ -537,3 +537,82 @@ test('refreshServices renders AIOStreams player/quick actions and LumiereDB stat
   assert.ok(byText(lumiereCard, 'Database stats ⓘ'), 'Expected Database stats button');
   assert.ok(byText(lumiereCard, 'Rebuild index ↻'), 'Expected Rebuild index button');
 });
+
+const byText = (card, text) => [
+  ...card.querySelectorAll('.service-embed-btn'),
+  ...card.querySelectorAll('.service-log-link'),
+].find((el) => el.textContent === text);
+
+const AIO_INTEGRATION = { name: 'AIOStreams', group: 'Core', enabled: true, reachable: true, proxyUrl: '/service-proxy/aiostreams/', uiUrl: 'http://server:3001' };
+
+test('AIOStreams card shows a version badge from cachedEnv and a working Re-push config button', async () => {
+  const env = createServicesEnv({
+    integrations: [AIO_INTEGRATION],
+    cachedEnv: { ports: { aiostreams: 3001 }, AIOSTREAMS_VERSION: '2.39.0' },
+  });
+  await vm.runInContext('refreshServices()', env.context);
+  await new Promise(setImmediate);
+
+  const aioCard = env.nodes.get('service-grid').children[0];
+  assert.ok(aioCard, 'Expected AIOStreams service card');
+  const badges = [...aioCard.querySelectorAll('.service-role-badge')].map((el) => el.textContent);
+  assert.ok(badges.includes('v2.39.0'), `Expected version badge, got ${JSON.stringify(badges)}`);
+
+  const repushBtn = byText(aioCard, 'Re-push config ↻');
+  assert.ok(repushBtn, 'Expected Re-push config button on AIOStreams card');
+  repushBtn.click();
+  await new Promise(setImmediate);
+  assert.ok(env.calls.some((call) => call.path === '/api/repush-config'
+    && call.options && call.options.method === 'POST'), 'Expected POST to /api/repush-config');
+  assert.ok(env.notices.some((notice) => !notice.isErr
+    && notice.msg.includes('re-pushed')), 'Expected success notice after re-push');
+  assert.equal(repushBtn.textContent, 'Re-push config ↻', 'Button label must be restored after re-push');
+});
+
+test('AIOStreams card hides the version badge without a version and fills it from /api/env when it appears', async () => {
+  // No version anywhere: no badge.
+  const empty = createServicesEnv({ integrations: [AIO_INTEGRATION] });
+  await vm.runInContext('refreshServices()', empty.context);
+  await new Promise(setImmediate);
+  const emptyCard = empty.nodes.get('service-grid').children[0];
+  const emptyBadges = [...emptyCard.querySelectorAll('.service-role-badge')].map((el) => el.textContent);
+  assert.ok(!emptyBadges.some((text) => text.startsWith('v')), `No version badge expected, got ${JSON.stringify(emptyBadges)}`);
+
+  // Version arrives later via /api/env: the badge fills in async.
+  const env = createServicesEnv({
+    integrations: [AIO_INTEGRATION],
+    api: async (path) => {
+      if (path === '/api/env') return { AIOSTREAMS_VERSION: '2.39.0' };
+      if (path === '/api/integrations') return { integrations: [AIO_INTEGRATION] };
+      return { success: true };
+    },
+  });
+  await vm.runInContext('refreshServices()', env.context);
+  await new Promise(setImmediate);
+  const aioCard = env.nodes.get('service-grid').children[0];
+  const badges = [...aioCard.querySelectorAll('.service-role-badge')].map((el) => el.textContent);
+  assert.ok(badges.includes('v2.39.0'), `Expected async version badge, got ${JSON.stringify(badges)}`);
+});
+
+test('Re-push config failure notifies an error and re-enables the button', async () => {
+  const env = createServicesEnv({
+    integrations: [AIO_INTEGRATION],
+    api: async (path) => {
+      if (path === '/api/repush-config') return { success: false, error: 'fixture push failed' };
+      if (path === '/api/integrations') return { integrations: [AIO_INTEGRATION] };
+      return { success: true };
+    },
+  });
+  await vm.runInContext('refreshServices()', env.context);
+  await new Promise(setImmediate);
+  const aioCard = env.nodes.get('service-grid').children[0];
+  const repushBtn = byText(aioCard, 'Re-push config ↻');
+  assert.ok(repushBtn, 'Expected Re-push config button on AIOStreams card');
+  repushBtn.click();
+  await new Promise(setImmediate);
+  assert.ok(env.calls.some((call) => call.path === '/api/repush-config'
+    && call.options && call.options.method === 'POST'), 'Expected POST to /api/repush-config');
+  assert.ok(env.notices.some((notice) => notice.isErr
+    && notice.msg.includes('fixture push failed')), 'Expected error notice on re-push failure');
+  assert.equal(repushBtn.textContent, 'Re-push config ↻', 'Button label must be restored after failure');
+});

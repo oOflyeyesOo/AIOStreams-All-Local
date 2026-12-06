@@ -1228,6 +1228,17 @@ def is_deprecated_preset(preset):
             return True
     return False
 
+def _name_indicates_anime(name):
+    """True when a template/config name marks the anime variant.
+
+    Both Tamtaro AIOMetadata filenames contain "anime" ("with-anime"
+    and "without-anime" alike), so a bare substring check cannot tell
+    them apart; "without-anime" vetoes.
+    """
+    lowered = (name or "").lower()
+    return "anime" in lowered and "without-anime" not in lowered
+
+
 def build_default_config(aiometadata_manifest=None, *, probe_services=True, base_config=None):
     """Builds our comprehensive Tamtaro All-Local Self-Hosted configuration dictionary."""
     reachable = is_url_reachable if probe_services else lambda *args, **kwargs: True
@@ -1277,7 +1288,7 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
         active_template_str += " " + str(base_config.get("addonName", ""))
         active_template_str += " " + str(base_config.get("metadata", {}).get("name", ""))
         active_template_str += " " + str(base_config.get("metadata", {}).get("id", ""))
-    is_anime_variant = not is_usenet_only and ("anime" in active_template_str.lower() or (
+    is_anime_variant = not is_usenet_only and (_name_indicates_anime(active_template_str) or (
         isinstance(base_config, dict) and any(
             p.get("type") in ("anime-tosho-new", "tsukihime", "neko-bt") and p.get("enabled")
             for p in base_config.get("presets", [])
@@ -1871,14 +1882,21 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
         elif ptype in ("anime-tosho-new", "tsukihime", "neko-bt"):
             compatible={'alldebrid','debrider','debridlink','easydebrid','offcloud','premiumize','pikpak','realdebrid','torbox','torrin'}
             selected=[s['id'] for s in services if s.get('enabled') and s['id'] in compatible]
+            # The template is authoritative for the anime variant (see
+            # _name_indicates_anime): the with-anime template turns the
+            # presets on even with the flag off, and the without-anime
+            # template turns them off when the flag is off. The anime
+            # toggle keeps template and flag in agreement, so the two
+            # never disagree in practice.
             anime_flag = (
                 os.environ.get('ENABLE_ANIME_SOURCES', 'false').lower() == 'true'
-                or 'anime' in (os.environ.get('AIOMETADATA_TEMPLATE') or '').lower()
+                or _name_indicates_anime(os.environ.get('AIOMETADATA_TEMPLATE') or '')
                 or is_anime_variant
             )
             anime_enabled = (
                 anime_flag
-                or (not is_usenet_only and bool(p.get("enabled", False)) and os.environ.get('ENABLE_ANIME_SOURCES', '').lower() != 'false')
+                or (not is_usenet_only and bool(p.get("enabled", False)) and os.environ.get('ENABLE_ANIME_SOURCES', '').lower() != 'false'
+                    and 'without-anime' not in (os.environ.get('AIOMETADATA_TEMPLATE') or '').lower())
             )
             p["enabled"] = bool(anime_enabled and selected)
             opts['services']=selected
@@ -2636,7 +2654,10 @@ CORE_SMOKE_CASES = (
 # ==============================================================================
 # MAIN WORKFLOW
 # ==============================================================================
-def main():
+def main(argv=None):
+    args = list(sys.argv[1:] if argv is None else argv)
+    push_config_only = "--push-config-only" in args
+
     ensure_aiometadata_host()
 
     print("==================================================", flush=True)
@@ -2647,6 +2668,22 @@ def main():
     if not wait_for_aiostreams():
         print("[Setup] ERROR: AIOStreams is unavailable. No profile changes were attempted. Run stack-bootstrap on the same Compose network as aiostreams.", flush=True)
         return 1
+
+    if push_config_only:
+        # Portal "Re-push config" action (and the base-profile picker): rebuild
+        # the default config from the current environment and push it to
+        # AIOStreams, reusing setup_aiostreams_default_user() so existing
+        # player users are preserved. No other setup step runs.
+        try:
+            config_info = setup_aiostreams_default_user()
+        except Exception as e:
+            print(f"[AIOStreams Setup] Error: {e}", flush=True)
+            return 1
+        if not config_info or not config_info.get("uuid") or not config_info.get("encrypted_password"):
+            print("[Setup] ERROR: AIOStreams profile was not provisioned. Fix the error and rerun stack-bootstrap.", flush=True)
+            return 1
+        print("[AIOStreams Setup] ✓ Configuration re-pushed to AIOStreams.", flush=True)
+        return 0
 
     # 1. Prowlarr
     if wait_for_prowlarr():

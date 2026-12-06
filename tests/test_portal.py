@@ -2897,6 +2897,141 @@ class PortalTests(unittest.TestCase):
                 )
                 self.assertEqual(status, 400)
 
+    def _reset_version_cache(self):
+        portal._AIOSTREAMS_VERSION_CACHE.update(version="", timestamp=0.0)
+        portal._STATUS_PROBE_CACHE.update(timestamp=0.0)
+
+    def _status_response(self, body):
+        mock_resp = MagicMock()
+        mock_resp.status = 200
+        mock_resp.read.return_value = body
+        mock_resp.__enter__.return_value = mock_resp
+        return mock_resp
+
+    def test_repush_config_runs_push_only_without_body(self):
+        result = MagicMock()
+        result.returncode = 0
+        result.stdout = "[AIOStreams Setup] ✓ Configuration re-pushed to AIOStreams.\n"
+        with patch.object(portal.subprocess, "run", return_value=result) as run, \
+                patch.object(portal, "save_env_updates") as save:
+            status, body, _ = self.request("/api/repush-config", "POST", {}, auth=True,
+                                           headers={"Content-Type": "application/json"})
+        self.assertEqual(status, 200)
+        self.assertTrue(json.loads(body)["success"])
+        save.assert_not_called()
+        argv = run.call_args.args[0]
+        self.assertIn("setup_stack.py", argv[-2])
+        self.assertEqual(argv[-1], "--push-config-only")
+
+    def test_repush_config_saves_profile_pair_before_pushing(self):
+        result = MagicMock()
+        result.returncode = 0
+        result.stdout = ""
+        payload = {"STREAMING_MODE": "usenet", "AIOMETADATA_TEMPLATE": "usenet-only.json"}
+        with patch.object(portal.subprocess, "run", return_value=result) as run, \
+                patch.object(portal, "save_env_updates") as save:
+            status, body, _ = self.request("/api/repush-config", "POST", payload, auth=True,
+                                           headers={"Content-Type": "application/json"})
+        self.assertEqual(status, 200)
+        self.assertTrue(json.loads(body)["success"])
+        save.assert_called_once_with(payload)
+        # The just-saved keys are passed to the child explicitly: setup_stack
+        # only fills .env values missing from its environment.
+        child_env = run.call_args.kwargs["env"]
+        self.assertEqual(child_env["STREAMING_MODE"], "usenet")
+        self.assertEqual(child_env["AIOMETADATA_TEMPLATE"], "usenet-only.json")
+
+    def test_repush_config_saves_anime_flag(self):
+        result = MagicMock()
+        result.returncode = 0
+        result.stdout = ""
+        with patch.object(portal.subprocess, "run", return_value=result), \
+                patch.object(portal, "save_env_updates") as save:
+            status, body, _ = self.request(
+                "/api/repush-config", "POST", {"ENABLE_ANIME_SOURCES": "true"}, auth=True,
+                headers={"Content-Type": "application/json"})
+        self.assertEqual(status, 200)
+        self.assertTrue(json.loads(body)["success"])
+        save.assert_called_once_with({"ENABLE_ANIME_SOURCES": "true"})
+
+    def test_repush_config_rejects_invalid_values(self):
+        for bad_payload in (
+            {"STREAMING_MODE": "anime"},
+            {"STREAMING_MODE": "all-local"},
+            {"AIOMETADATA_TEMPLATE": "../secret.json"},
+            {"AIOMETADATA_TEMPLATE": "sub/dir.json"},
+            {"AIOMETADATA_TEMPLATE": ""},
+            {"ENABLE_ANIME_SOURCES": "yes"},
+        ):
+            with self.subTest(bad_payload=bad_payload):
+                with patch.object(portal.subprocess, "run") as run, \
+                        patch.object(portal, "save_env_updates") as save:
+                    status, body, _ = self.request(
+                        "/api/repush-config", "POST", bad_payload, auth=True,
+                        headers={"Content-Type": "application/json"})
+                self.assertEqual(status, 400)
+                self.assertFalse(json.loads(body)["success"])
+                run.assert_not_called()
+                save.assert_not_called()
+
+    def test_repush_config_refuses_while_setup_is_running(self):
+        job = {"status": "running", "step": "Connecting services",
+               "logs": portal.SETUP_JOB["logs"], "exit_code": None}
+        with patch.object(portal, "SETUP_JOB", job), \
+                patch.object(portal.subprocess, "run") as run:
+            status, body, _ = self.request("/api/repush-config", "POST", {}, auth=True,
+                                           headers={"Content-Type": "application/json"})
+        self.assertEqual(status, 409)
+        self.assertFalse(json.loads(body)["success"])
+        run.assert_not_called()
+
+    def test_repush_config_reports_push_failure(self):
+        result = MagicMock()
+        result.returncode = 1
+        result.stdout = "[Setup] ERROR: AIOStreams is unavailable.\n"
+        with patch.object(portal.subprocess, "run", return_value=result):
+            status, body, _ = self.request("/api/repush-config", "POST", {}, auth=True,
+                                           headers={"Content-Type": "application/json"})
+        self.assertEqual(status, 500)
+        payload = json.loads(body)
+        self.assertFalse(payload["success"])
+        self.assertIn("exit 1", payload["error"])
+        self.assertIn("AIOStreams is unavailable", payload["error"])
+
+    def test_status_reports_aiostreams_version(self):
+        self._reset_version_cache()
+        mock_resp = self._status_response(
+            b'{"success": true, "data": {"version": "2.39.0", "channel": "stable", "tag": "latest"}}')
+        with patch.object(portal.subprocess, "run", side_effect=OSError()), \
+                patch.object(portal.urllib.request, "urlopen", return_value=mock_resp):
+            status, body, _ = self.request("/api/status", auth=True)
+        self.assertEqual(status, 200)
+        data = json.loads(body)
+        self.assertEqual(data.get("aiostreams_version"), "2.39.0")
+        self.assertEqual(data.get("env", {}).get("AIOSTREAMS_VERSION"), "2.39.0")
+        status, body, _ = self.request("/api/env", auth=True)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body).get("AIOSTREAMS_VERSION"), "2.39.0")
+
+    def test_status_version_empty_when_aiostreams_is_unreachable(self):
+        self._reset_version_cache()
+        with patch.object(portal.subprocess, "run", side_effect=OSError()), \
+                patch.object(portal.urllib.request, "urlopen", side_effect=OSError()):
+            status, body, _ = self.request("/api/status", auth=True)
+        self.assertEqual(status, 200)
+        data = json.loads(body)
+        self.assertEqual(data.get("aiostreams_version"), "")
+        self.assertEqual(data.get("env", {}).get("AIOSTREAMS_VERSION"), "")
+
+    def test_status_version_empty_when_response_has_no_version(self):
+        self._reset_version_cache()
+        mock_resp = self._status_response(b'{"success": true, "data": {}}')
+        with patch.object(portal.subprocess, "run", side_effect=OSError()), \
+                patch.object(portal.urllib.request, "urlopen", return_value=mock_resp):
+            status, body, _ = self.request("/api/status", auth=True)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body).get("aiostreams_version"), "")
+
 
 if __name__ == "__main__":
     unittest.main()

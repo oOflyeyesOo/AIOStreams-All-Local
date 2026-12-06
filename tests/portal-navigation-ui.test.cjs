@@ -409,6 +409,15 @@ function navigationEnv() {
   modeInput.setAttribute('type', 'hidden');
   modeSection.appendChild(modeInput);
   step2.appendChild(modeSection);
+  // Source profile picker + anime-sources quick toggle: siblings of the
+  // moved mode section, so the quick-settings mover leaves them in step 2.
+  const profileSection = el(document, 'div', '', 'source-profile-section');
+  const profileSelect = el(document, 'select', 'source-profile');
+  const profileAnime = el(document, 'input', 'profile-anime-sources');
+  profileAnime.setAttribute('type', 'checkbox');
+  profileSection.appendChild(profileSelect);
+  profileSection.appendChild(profileAnime);
+  step2.appendChild(profileSection);
   const templateBox = el(document, 'div', '', 'template-selector-box');
   const templateSelect = el(document, 'select', 'aiometadata-template');
   templateBox.appendChild(templateSelect);
@@ -471,7 +480,8 @@ function navigationEnv() {
       main, topbarLinks, readiness, title, message, checklist, readyActions, manifest,
       quickSettingsGroup, quickSettings, quickTargets, playbackCard, progress, grid, setup,
       setupNav, step1, step2, step3,
-      modeSection, modeInput, templateBox, templateSelect, labels,
+      modeSection, modeInput, profileSection, profileSelect, profileAnime,
+      templateBox, templateSelect, labels,
       integrations, advancedTools, telemetry, operations, operationsGrid,
       operationsCards, maintenance, maintenanceGrid, maintenanceCards,
       configTools, playerUsers,
@@ -764,6 +774,22 @@ test('the eight quick-setting controls move into Overview', () => {
   }
   assert.equal(env.document.querySelectorAll('.quick-setting-location').length, 8,
     'exactly eight shortcut links expected');
+
+  // The source-profile picker and its anime-sources toggle stay in Setup
+  // step 2: they sit outside the moved mode section, so the mover must not
+  // take them to Overview with it.
+  for (const id of ['source-profile', 'profile-anime-sources']) {
+    assert.ok(html.includes(`id="${id}"`), `Missing expected control id="${id}" in index.html`);
+    assert.ok(html.indexOf('id="step-streaming-providers"') < html.indexOf(`id="${id}"`)
+      && html.indexOf(`id="${id}"`) < html.indexOf('id="step-addon-catalogs"'),
+      `#${id} must live in Setup step 2 in index.html`);
+    const control = env.document.getElementById(id);
+    assert.equal(control.closest('.streaming-mode-section'), null,
+      `#${id} must not sit inside the moved mode section`);
+    assert.ok(env.nodes.step2.contains(control), `#${id} must stay in step 2 after the moves`);
+    assert.equal(env.document.getElementById('quick-setting-streaming').contains(control), false,
+      `#${id} must not move into Overview quick settings`);
+  }
 });
 
 test('showTarget switches pages, panels and topbar state', () => {
