@@ -12,7 +12,8 @@
     const pageLinks = new Map();
     const groupedPages = {
       diagnostics: { description: 'Check service health or investigate a playback and connection problem.', labels: ['Health', 'Troubleshooting'] },
-      tools: { description: 'Maintain your stack, manage updates and protect your configuration.', labels: ['Maintenance', 'Import & export'] }
+      tools: { description: 'Maintain your stack, manage updates and protect your configuration.', labels: ['Maintenance', 'Import & export'] },
+      users: { description: 'Share your player with separate profiles and watch history.', labels: ['Player users'] }
     };
     const definitions = [
       ['overview', 'Overview', ['startup-readiness', 'ready-actions', 'manifest', 'quick-settings', 'playback-test-card']],
@@ -58,7 +59,9 @@
         if (grouped) {
           group.classList.add('portal-page-group');
           group.dataset.pagePanel = id;
-          if (group.tagName === 'DETAILS') group.open = true;
+          // Do NOT force a DETAILS group open here: player-users.js loads
+          // its data when the panel opens, so opening at build would fetch
+          // on every portal load. showTarget opens it on navigation instead.
           panels.get(page).push(group);
           const link = doc.createElement('a');
           link.href = '#' + id;

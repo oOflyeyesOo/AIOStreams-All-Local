@@ -606,6 +606,7 @@ test('grouped pages get subnav panels with the right labels', () => {
   const groups = {
     diagnostics: { title: 'Diagnostics', description: 'Check service health or investigate a playback and connection problem.', links: [['#telemetry', 'Health'], ['#operations', 'Troubleshooting']] },
     tools: { title: 'Tools', description: 'Maintain your stack, manage updates and protect your configuration.', links: [['#maintenance', 'Maintenance'], ['#configuration-tools', 'Import & export']] },
+    users: { title: 'Users', description: 'Share your player with separate profiles and watch history.', links: [['#player-users', 'Player users']] },
   };
   for (const [name, expected] of Object.entries(groups)) {
     const page = pages[name];
@@ -620,12 +621,58 @@ test('grouped pages get subnav panels with the right labels', () => {
     assert.deepEqual(links.map(l => [l.getAttribute('href'), l.textContent]), expected.links,
       `${name} subnav links mismatch`);
   }
-  for (const id of ['telemetry', 'operations', 'maintenance', 'configuration-tools']) {
+  for (const id of ['telemetry', 'operations', 'maintenance', 'configuration-tools', 'player-users']) {
     assert.ok(html.includes(`id="${id}"`), `Missing expected section id="${id}" in index.html`);
     const group = env.document.getElementById(id);
     assert.ok(group.classList.contains('portal-page-group'), `#${id} must be marked as a page group`);
     assert.equal(group.dataset.pagePanel, id, `#${id} must carry its own panel id`);
   }
+});
+
+test('navigation labels agree across topbar, mobile nav and keyboard shortcuts', () => {
+  // One canonical label per page (the page titles): the topbar already uses
+  // them, and the mobile nav and keyboard cheat-sheet must say the same
+  // thing for the same destination. Hrefs are untouched — only the display
+  // wording is unified. #telemetry is a panel, not a page, so it keeps the
+  // Diagnostics subnav label 'Health' everywhere it appears.
+  const section = (start, end) => {
+    const s = html.indexOf(start);
+    assert.ok(s !== -1, `Missing ${start} in index.html`);
+    const e = html.indexOf(end, s);
+    assert.ok(e !== -1, `Missing ${end} after ${start} in index.html`);
+    return html.slice(s, e);
+  };
+  const topbar = section('<nav class="topbar-nav"', '</nav>');
+  const mobile = section('<nav class="mobile-nav"', '</nav>');
+  const shortcuts = section('<div class="shortcuts-grid', '</dialog>');
+  const anchor = (block, href, label) => {
+    assert.ok(new RegExp(`<a href="${href}"[^>]*>${label}</a>`).test(block),
+      `expected a link to ${href} labelled "${label}"`);
+  };
+  for (const [href, label] of [['#manifest', 'Overview'], ['#setup', 'Setup'], ['#player-users', 'Users'],
+    ['#integrations', 'Services'], ['#operations', 'Diagnostics'], ['#maintenance', 'Tools']]) {
+    anchor(topbar, href, label);
+  }
+  // The mobile nav links to five of the six pages; its labels must match.
+  for (const [href, label] of [['#manifest', 'Overview'], ['#setup', 'Setup'], ['#integrations', 'Services'],
+    ['#telemetry', 'Health'], ['#operations', 'Diagnostics']]) {
+    anchor(mobile, href, label);
+  }
+  // Keyboard cheat-sheet: one "Jump to <label> (#hash)" row per key.
+  for (const [href, label] of [['#manifest', 'Overview'], ['#setup', 'Setup'], ['#integrations', 'Services'],
+    ['#telemetry', 'Health'], ['#operations', 'Diagnostics'], ['#maintenance', 'Tools']]) {
+    assert.ok(shortcuts.includes(`Jump to ${label} (${href})`),
+      `shortcuts must say "Jump to ${label} (${href})"`);
+  }
+  // The old divergent wordings are gone from all three navs (checked in
+  // their HTML-escaped form where they contain &), and the Playwright-relied
+  // "Full Setup" link text is untouched.
+  for (const old of ['Addons', 'Addon Hub', 'Stack Settings', 'Services &amp; Shares',
+    'Health &amp; Telemetry', 'Diagnostics &amp; Benchmarks', 'Maintenance &amp; Backups']) {
+    assert.ok(!topbar.includes(old) && !mobile.includes(old) && !shortcuts.includes(old),
+      `"${old}" must not appear in any nav label`);
+  }
+  assert.ok(html.includes('>Full Setup</a>'), '"Full Setup" link text must stay');
 });
 
 test('task navigation groups the op-cards and shows the first group', () => {
@@ -770,7 +817,9 @@ test('showTarget switches pages, panels and topbar state', () => {
   assert.equal(nav.showTarget('#'), true);
   assert.equal(pages.overview.hidden, false);
 
-  // Navigating to Users opens the player-users <details>.
+  // Navigating to Users opens the player-users <details> (it starts
+  // closed: the grouped code must not force it open at build, or
+  // player-users.js would fetch its data on every portal load).
   assert.equal(env.nodes.playerUsers.open, false);
   nav.showTarget('#player-users');
   assert.equal(pages.users.hidden, false);
