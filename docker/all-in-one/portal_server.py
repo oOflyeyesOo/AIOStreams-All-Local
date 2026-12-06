@@ -1444,8 +1444,11 @@ def dispatch_webhook_notification(webhook_url, title, message, url=None):
     except Exception:
         return False, "Unable to deliver notification to Discord"
 
-_STATUS_PROBE_CACHE = {"docker_ready": False, "aggregator_ready": False, "timestamp": 0.0}
-_AIOSTREAMS_VERSION_CACHE = {"version": "", "timestamp": 0.0}
+# Timestamps start at -inf ("never probed"): 0.0 would look fresh while
+# time.monotonic() is still under the TTL on a freshly booted host, and
+# the cache would return the empty initial value without probing.
+_STATUS_PROBE_CACHE = {"docker_ready": False, "aggregator_ready": False, "timestamp": float("-inf")}
+_AIOSTREAMS_VERSION_CACHE = {"version": "", "timestamp": float("-inf")}
 
 
 def get_aiostreams_version(max_age=60.0):

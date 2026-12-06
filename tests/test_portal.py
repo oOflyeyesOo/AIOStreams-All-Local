@@ -2938,8 +2938,12 @@ class PortalTests(unittest.TestCase):
                 self.assertEqual(status, 400)
 
     def _reset_version_cache(self):
-        portal._AIOSTREAMS_VERSION_CACHE.update(version="", timestamp=0.0)
-        portal._STATUS_PROBE_CACHE.update(timestamp=0.0)
+        # float("-inf") means "never probed": a 0.0 timestamp looks fresh
+        # while time.monotonic() is still under max_age on a freshly
+        # booted host (CI runners), so the cache would return "" without
+        # probing — exactly the CI failure these tests cover.
+        portal._AIOSTREAMS_VERSION_CACHE.update(version="", timestamp=float("-inf"))
+        portal._STATUS_PROBE_CACHE.update(timestamp=float("-inf"))
 
     def _status_response(self, body):
         mock_resp = MagicMock()
@@ -3112,7 +3116,7 @@ class PortalTests(unittest.TestCase):
             b'{"success": true, "data": {"version": "2.39.0"}}')
         with patch.object(portal.urllib.request, "urlopen", return_value=mock_resp) as open_mock:
             self.assertEqual(portal.get_aiostreams_version(), "2.39.0")
-            portal._AIOSTREAMS_VERSION_CACHE.update(timestamp=0.0)
+            portal._AIOSTREAMS_VERSION_CACHE.update(timestamp=float("-inf"))
             self.assertEqual(portal.get_aiostreams_version(), "2.39.0")
             self.assertEqual(open_mock.call_count, 2)
 
