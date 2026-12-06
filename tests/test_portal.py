@@ -240,6 +240,46 @@ class PortalTests(unittest.TestCase):
             auth=True, headers={"Content-Type": "application/json"},
         )
         self.assertEqual(status, 200)
+        status, body, _ = self.request(
+            "/api/config-import", "POST",
+            {"format": "aio-local-config-v1", "values": {
+                "AIO_AUTO_REMOVE_DOWNLOADS": "true",
+                "AIO_PRELOAD_STREAMS": "true",
+                "AIO_AUTOPLAY_METHOD": "matchingIndex",
+                "AIO_ARE_YOU_STILL_THERE": "true",
+                "AIO_AYST_EPISODES": "5",
+                "AIO_AYST_COOLDOWN_MINUTES": "30",
+                "AIO_RESULT_LIMIT_GLOBAL": "50",
+                "AIO_RESULT_LIMIT_RESOLUTION": "20",
+                "AIO_PREFERRED_RESOLUTION": "1080p",
+            }},
+            auth=True, headers={"Content-Type": "application/json"},
+        )
+        self.assertEqual(status, 200)
+        # Blank limits mean uncapped and are accepted; invalid select and
+        # number values are rejected like the other Tier 2 validations.
+        status, body, _ = self.request(
+            "/api/config-import", "POST",
+            {"format": "aio-local-config-v1", "values": {
+                "AIO_RESULT_LIMIT_GLOBAL": "",
+                "AIO_RESULT_LIMIT_RESOLUTION": "",
+            }},
+            auth=True, headers={"Content-Type": "application/json"},
+        )
+        self.assertEqual(status, 200)
+        for values in (
+                {"AIO_AUTOPLAY_METHOD": "bogus"},
+                {"AIO_PREFERRED_RESOLUTION": "4K"},
+                {"AIO_AYST_EPISODES": "0"},
+                {"AIO_RESULT_LIMIT_GLOBAL": "-1"},
+                {"AIO_AUTO_REMOVE_DOWNLOADS": "yes"}):
+            with self.subTest(values=values):
+                status, body, _ = self.request(
+                    "/api/config-import", "POST",
+                    {"format": "aio-local-config-v1", "values": values},
+                    auth=True, headers={"Content-Type": "application/json"},
+                )
+                self.assertEqual(status, 400)
 
     def test_machine_readable_health_endpoints(self):
         for path, expected in (("/healthz", "ok"), ("/version", portal.APP_VERSION)):

@@ -2151,6 +2151,71 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
     config["precacheSelector"] = "count(cached(streams)) == 0 ? uncached(streams) : []"
     config.pop('precacheCondition',None)
     config.pop('alwaysPrecache',None)
+
+    # Tier 2 playback controls: portal env vars -> upstream keys
+    # (aiostreams.org/configuration/options; packages/core/src/db/schemas.ts).
+    # Each value is validated by the portal on save; the builder treats
+    # a missing/invalid value as its documented default.
+    def _positive_int(value, default):
+        try:
+            parsed = int(str(value).strip())
+        except (TypeError, ValueError):
+            return default
+        return parsed if parsed >= 1 else default
+
+    # Auto-remove downloads: delete the torrent/NZB from the debrid
+    # service after AIOStreams creates a playback link.
+    config["autoRemoveDownloads"] = os.environ.get('AIO_AUTO_REMOVE_DOWNLOADS','false').strip().lower() == 'true'
+    # Preload streams: open the top results in the background once the
+    # list is ready. No selector is written, so upstream uses its
+    # default (the first two: slice(streams, 0, 2)). A template-provided
+    # selector is kept: only the enabled flag is overridden.
+    preload = dict(config.get("preloadStreams") or {})
+    preload["enabled"] = os.environ.get('AIO_PRELOAD_STREAMS','false').strip().lower() == 'true'
+    config["preloadStreams"] = preload
+    # Auto-play: 'off' disables the binge group; otherwise the method
+    # picks the next episode's stream. Attributes are left unset so
+    # upstream uses its defaults (resolution, quality, releaseGroup)
+    # unless the template provides them.
+    autoplay_method = os.environ.get('AIO_AUTOPLAY_METHOD','matchingFile').strip()
+    if autoplay_method not in ('matchingFile', 'matchingIndex', 'firstFile', 'off'):
+        autoplay_method = 'matchingFile'
+    autoplay = dict(config.get("autoPlay") or {})
+    autoplay["enabled"] = autoplay_method != 'off'
+    if autoplay_method != 'off':
+        autoplay["method"] = autoplay_method
+    config["autoPlay"] = autoplay
+    # Are You Still There: stop auto-playing the next episode after
+    # this many episodes watched within the cooldown window. Defaults
+    # are the upstream ones (3 episodes, 60 minutes).
+    ayst = dict(config.get("areYouStillThere") or {})
+    ayst["enabled"] = os.environ.get('AIO_ARE_YOU_STILL_THERE','false').strip().lower() == 'true'
+    ayst["episodesBeforeCheck"] = _positive_int(os.environ.get('AIO_AYST_EPISODES', '3'), 3)
+    ayst["cooldownMinutes"] = _positive_int(os.environ.get('AIO_AYST_COOLDOWN_MINUTES', '60'), 60)
+    config["areYouStillThere"] = ayst
+    # Result limits: only written when a limit is set; otherwise the
+    # key is left alone so upstream stays uncapped (its default).
+    # Failover only sees the results left after limits. A template's
+    # other limit keys (e.g. mode) are preserved.
+    limits = dict(config.get("resultLimits") or {})
+    global_limit = _positive_int(os.environ.get('AIO_RESULT_LIMIT_GLOBAL', ''), None)
+    resolution_limit = _positive_int(os.environ.get('AIO_RESULT_LIMIT_RESOLUTION', ''), None)
+    if global_limit is not None:
+        limits["global"] = global_limit
+    if resolution_limit is not None:
+        limits["resolution"] = resolution_limit
+    if limits:
+        config["resultLimits"] = limits
+    # Preferred resolution: move the selected resolution to the front
+    # of the template's list; the rest keep their order. The default
+    # (2160p) matches the template order, so a fresh install is
+    # unchanged. Full sort-key editing stays in AIOStreams'
+    # Configure page.
+    preferred = os.environ.get('AIO_PREFERRED_RESOLUTION','2160p').strip()
+    if preferred in ('2160p', '1440p', '1080p', '720p'):
+        resolutions = config.get("preferredResolutions")
+        if isinstance(resolutions, list) and preferred in resolutions:
+            config["preferredResolutions"] = [preferred] + [r for r in resolutions if r != preferred]
     has_debrid_active = any(s.get('enabled') and s.get('id') not in ('aiostreams', 'easynews') for s in services)
     if not has_debrid_active and usenet_active:
         config.setdefault("cacheAndPlay", {"enabled": True, "streamTypes": ["usenet"]})
