@@ -187,12 +187,18 @@ class RepushConfigTests(unittest.TestCase):
                 return {"data": {"profiles": [{"uuid": "u-1", "id": 1, "alias": "local"}]}}
             return {}
 
+        def _isolated_makedirs(path, *args, **kwargs):
+            if str(path).startswith("/data"):
+                raise OSError("isolated unit test")
+            return os.makedirs(path, *args, **kwargs)
+
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "aiostreams_install.json").write_text(
                 json.dumps({"uuid": "u-1", "encrypted_password": "enc-1"}), encoding="utf-8"
             )
             with patch.dict(os.environ, {"AIOMETADATA_PROFILE_UUID": ""}, clear=False), \
                     patch.object(bootstrap, "DATA_AIOSTREAMS", tmp), \
+                    patch.object(bootstrap.os, "makedirs", side_effect=_isolated_makedirs), \
                     patch.object(bootstrap, "make_request", side_effect=fake_request), \
                     patch.object(bootstrap, "update_env_file", return_value=True), \
                     contextlib.redirect_stdout(io.StringIO()):
@@ -227,6 +233,11 @@ class RepushConfigTests(unittest.TestCase):
                 return {"data": {"profiles": [{"uuid": "u-1", "id": 1, "alias": "local"}]}}
             return {}
 
+        def _isolated_makedirs(path, *args, **kwargs):
+            if str(path).startswith("/data"):
+                raise OSError("isolated unit test")
+            return os.makedirs(path, *args, **kwargs)
+
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "aiostreams_install.json").write_text(
                 json.dumps({"uuid": "u-1", "encrypted_password": "enc-1"}), encoding="utf-8"
@@ -236,6 +247,7 @@ class RepushConfigTests(unittest.TestCase):
                         "AIOMETADATA_URL": "http://aiometadata:4005",
                     }, clear=False), \
                     patch.object(bootstrap, "DATA_AIOSTREAMS", tmp), \
+                    patch.object(bootstrap.os, "makedirs", side_effect=_isolated_makedirs), \
                     patch.object(bootstrap, "make_request", side_effect=fake_request), \
                     patch.object(bootstrap, "update_env_file", return_value=True), \
                     contextlib.redirect_stdout(io.StringIO()):
