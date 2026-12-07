@@ -1057,6 +1057,12 @@ async function loadSettings(options) {
 
   const templateSelect = document.getElementById('aiometadata-template');
   if (templateSelect && env.AIOMETADATA_TEMPLATE) {
+    if (typeof ensureTemplateOption === 'function') {
+      const templateLabel = env.AIOMETADATA_TEMPLATE === 'usenet-only.json'
+        ? 'Usenet only (base profile)'
+        : env.AIOMETADATA_TEMPLATE;
+      ensureTemplateOption(env.AIOMETADATA_TEMPLATE, templateLabel);
+    }
     templateSelect.value = env.AIOMETADATA_TEMPLATE;
   }
   const webhookInput = document.getElementById('discord-webhook-url');

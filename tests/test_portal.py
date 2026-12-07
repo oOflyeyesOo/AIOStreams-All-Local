@@ -3120,6 +3120,46 @@ class PortalTests(unittest.TestCase):
         save.assert_called_once_with({"STREAMING_MODE": "debrid"})
         run.assert_not_called()
 
+    def test_repush_config_applies_saved_env_over_stale_portal_environ(self):
+        result = MagicMock()
+        result.returncode = 0
+        result.stdout = ""
+        saved = {
+            "ENABLE_DMM": "false",
+            "TMDB_API_KEY": "fresh-saved-tmdb",
+            "STREAMING_MODE": "debrid",
+        }
+        with patch.dict(portal.os.environ, {"ENABLE_DMM": "true", "TMDB_API_KEY": "stale-startup-tmdb"}), \
+                patch.object(portal, "read_saved_env", return_value=saved), \
+                patch.object(portal, "save_env_updates"), \
+                patch.object(portal.subprocess, "run", return_value=result) as run:
+            status, body, _ = self.request(
+                "/api/repush-config", "POST", {"STREAMING_MODE": "usenet"}, auth=True,
+                headers={"Content-Type": "application/json"})
+        self.assertEqual(status, 200)
+        self.assertTrue(json.loads(body)["success"])
+        child_env = run.call_args.kwargs["env"]
+        self.assertEqual(child_env["ENABLE_DMM"], "false")
+        self.assertEqual(child_env["TMDB_API_KEY"], "fresh-saved-tmdb")
+        self.assertEqual(child_env["STREAMING_MODE"], "usenet")
+
+    def test_repush_config_redacts_secrets_in_failure_output(self):
+        result = MagicMock()
+        result.returncode = 1
+        result.stdout = (
+            "Traceback (most recent call last):\n"
+            "RuntimeError: failed with key super-secret-tmdb-999 at /stremio/u1/enc-secret-token/manifest.json\n"
+        )
+        with patch.object(portal, "read_saved_env", return_value={"TMDB_API_KEY": "super-secret-tmdb-999"}), \
+                patch.object(portal.subprocess, "run", return_value=result):
+            status, body, _ = self.request("/api/repush-config", "POST", {}, auth=True,
+                                           headers={"Content-Type": "application/json"})
+        self.assertEqual(status, 500)
+        error = json.loads(body)["error"]
+        self.assertNotIn("super-secret-tmdb-999", error)
+        self.assertNotIn("enc-secret-token", error)
+        self.assertIn("[REDACTED]", error)
+
     def test_diagnostics_surfaces_setup_warnings(self):
         setup = {"status": "complete", "step": "Done",
                  "logs": ["Warning: SubSense could not start. Setup can continue without SubSense.",

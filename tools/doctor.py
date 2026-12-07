@@ -22,6 +22,14 @@ import time
 import urllib.error
 import urllib.request
 
+try:
+    from tools.env_secrets import parse_env_line
+except ImportError:
+    # Direct execution (`python tools/doctor.py`) puts tools/ — not the
+    # repo root — on sys.path.
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from tools.env_secrets import parse_env_line
+
 if hasattr(sys.stdout, "reconfigure"):
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
