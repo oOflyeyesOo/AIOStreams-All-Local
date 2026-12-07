@@ -3104,6 +3104,70 @@ class PortalTests(unittest.TestCase):
         self.assertIn("exit 1", payload["error"])
         self.assertIn("AIOStreams is unavailable", payload["error"])
 
+    def test_repush_config_reports_unwritable_env(self):
+        result = MagicMock()
+        result.returncode = 0
+        result.stdout = ""
+        with patch.object(portal.subprocess, "run", return_value=result) as run, \
+                patch.object(portal, "save_env_updates", side_effect=OSError("disk full")) as save:
+            status, body, _ = self.request("/api/repush-config", "POST",
+                                           {"STREAMING_MODE": "debrid"}, auth=True,
+                                           headers={"Content-Type": "application/json"})
+        self.assertEqual(status, 500)
+        payload = json.loads(body)
+        self.assertFalse(payload["success"])
+        self.assertIn("Could not save settings", payload["error"])
+        save.assert_called_once_with({"STREAMING_MODE": "debrid"})
+        run.assert_not_called()
+
+    def test_diagnostics_surfaces_setup_warnings(self):
+        setup = {"status": "complete", "step": "Done",
+                 "logs": ["Warning: SubSense could not start. Setup can continue without SubSense.",
+                          "ordinary log line"]}
+        with patch.object(portal, "probe_integration", return_value={
+            "name": "Prowlarr", "group": "Indexers", "reachable": True,
+        }), patch.object(portal, "read_saved_env", return_value={
+            "BASE_URL": "https://example.test",
+            "TMDB_API_KEY": "tmdb-secret",
+        }), patch.object(portal, "setup_snapshot", return_value=setup):
+            status, body, _ = self.request("/api/diagnostics", auth=True)
+            report = portal.generate_diagnostics_report()
+        self.assertEqual(status, 200)
+        payload = json.loads(body.decode())
+        self.assertEqual(payload["warnings"], [setup["logs"][0]])
+        self.assertIn("4. SETUP WARNINGS", report)
+        self.assertIn("SubSense could not start", report)
+
+    def test_save_env_replaces_commented_key_in_place(self):
+        env_path = Path(portal.ENV_PATH)
+        original = env_path.read_text(encoding="utf-8")
+        try:
+            env_path.write_text("#TMDB_API_KEY=old-key\nBASE_URL=http://example.test\n",
+                                encoding="utf-8")
+            status, _, _ = self.request("/api/save-env", "POST", {"TMDB_API_KEY": "new-key"},
+                                        auth=True)
+            self.assertEqual(status, 200)
+            saved = env_path.read_text(encoding="utf-8")
+            self.assertIn("TMDB_API_KEY=new-key", saved)
+            self.assertNotIn("#TMDB_API_KEY", saved)
+            self.assertIn("BASE_URL=http://example.test", saved)
+        finally:
+            env_path.write_text(original, encoding="utf-8")
+
+    def test_status_strips_quotes_from_saved_values(self):
+        env_path = Path(portal.ENV_PATH)
+        original = env_path.read_text(encoding="utf-8")
+        try:
+            env_path.write_text('TZ="America/Chicago"\nBASE_URL=http://example.test\n',
+                                encoding="utf-8")
+            with patch.object(portal.subprocess, "run", side_effect=OSError()), \
+                    patch.object(portal.urllib.request, "urlopen", side_effect=OSError()):
+                status, body, _ = self.request("/api/status", auth=True)
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body)["env"]["TZ"], "America/Chicago")
+        finally:
+            env_path.write_text(original, encoding="utf-8")
+
     def test_status_reports_aiostreams_version(self):
         # The /api/status <-> version wiring is tested with the version
         # function stubbed. Probing the real function here flaked in CI

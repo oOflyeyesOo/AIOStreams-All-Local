@@ -58,9 +58,17 @@ def load_env_file():
                             continue
                         k, v = parsed
                         if k not in os.environ or not os.environ[k]:
-                            os.environ[k] = v
-            except Exception:
-                pass
+                            try:
+                                os.environ[k] = v
+                            except ValueError:
+                                # A bad line (e.g. an embedded null byte)
+                                # must not kill the rest of the file.
+                                continue
+            except Exception as e:
+                # A bad first candidate (unreadable, failing mid-read) no
+                # longer stops the search: try the next location instead.
+                print(f"[Setup] Note: could not read {candidate} ({e}); trying the next .env location.", flush=True)
+                continue
             break
 
 if __name__ == "__main__":
@@ -236,7 +244,8 @@ def ensure_aiometadata_host():
         AIOMETADATA_HOST = derived_aiom_url
         os.environ["AIOMETADATA_HOST"] = derived_aiom_url
         if os.environ.get("AIO_SKIP_ENV_FILE") != "true":
-            update_env_file("AIOMETADATA_HOST", derived_aiom_url)
+            if not update_env_file("AIOMETADATA_HOST", derived_aiom_url):
+                print("[Setup] ERROR: could not persist AIOMETADATA_HOST to .env; the install may not remember the metadata host.", flush=True)
 
 ADDON_PASSWORD = os.environ.get("ADDON_PASSWORD") or "admin"
 SECRET_KEY = os.environ.get("SECRET_KEY", "e2c019d4536f9a039b56f8f1dfba8919634e2c8846bb1999252c79213bc01b09")
@@ -436,8 +445,10 @@ def setup_prowlarr_auth():
                 host_cfg["authenticationMethod"] = "external"
                 host_cfg["authenticationRequired"] = "disabledForLocalAddresses"
                 res = make_request(f"{PROWLARR_URL}/api/v1/config/host/{host_cfg['id']}", method="PUT", data=host_cfg, headers=headers)
-                updated_auth = res.get('authenticationMethod') if isinstance(res, dict) else res
-                print(f"[Prowlarr Setup] ✓ Prowlarr authentication method updated to 'external': {updated_auth}", flush=True)
+                if isinstance(res, dict) and res.get("authenticationMethod") == "external":
+                    print("[Prowlarr Setup] ✓ Prowlarr authentication method updated to 'external'.", flush=True)
+                else:
+                    print(f"[Prowlarr Setup] WARNING: Prowlarr authentication method was not updated to 'external' (response: {res}); check the Prowlarr API key and host config.", flush=True)
             else:
                 print("[Prowlarr Setup] ✓ Prowlarr authentication method is already external.", flush=True)
     except Exception as e:
@@ -569,7 +580,9 @@ def setup_prowlarr_indexers(proxy_tag=None):
                     if names.intersection({target_lower, target_lookup}) and proxy_tag not in (existing.get('tags') or []):
                         # Keep disabled indexers disabled and preserve custom settings.
                         updated = dict(existing, tags=[*(existing.get('tags') or []), proxy_tag])
-                        make_request(f"{PROWLARR_URL}/api/v1/indexer/{existing['id']}", method='PUT', data=updated, headers=headers)
+                        put_res = make_request(f"{PROWLARR_URL}/api/v1/indexer/{existing['id']}", method='PUT', data=updated, headers=headers)
+                        if not isinstance(put_res, dict) or put_res.get("error") or "id" not in put_res:
+                            print(f"[Prowlarr Setup] WARNING: could not tag indexer '{existing.get('name') or existing.get('definitionName')}' (id {existing['id']}) for Byparr routing: {put_res}", flush=True)
             continue
 
         matched_schema = None
@@ -608,6 +621,8 @@ def setup_prowlarr_indexers(proxy_tag=None):
             if isinstance(res, dict) and "id" in res:
                 print(f"[Prowlarr Setup] ✓ Successfully provisioned public indexer: {matched_schema.get('name')}", flush=True)
                 added_count += 1
+            else:
+                print(f"[Prowlarr Setup] WARNING: could not provision indexer '{matched_schema.get('name')}': {res}", flush=True)
 
     # Ensure Zilean local DMM Torznab indexer is provisioned for instant debrid cache hits
     if not any("zilean" in d for d in existing_definitions):
@@ -631,6 +646,8 @@ def setup_prowlarr_indexers(proxy_tag=None):
             if isinstance(res, dict) and "id" in res:
                 print("[Prowlarr Setup] ✓ Successfully provisioned Zilean DMM local Torznab indexer.", flush=True)
                 added_count += 1
+            else:
+                print(f"[Prowlarr Setup] WARNING: could not provision Zilean DMM local Torznab indexer: {res}", flush=True)
 
     print(f"[Prowlarr Setup] Prowlarr indexer provisioning complete. Added {added_count} new indexers.", flush=True)
 
@@ -908,11 +925,30 @@ def sync_aiostreams_native_usenet():
         return False
 
 
+def _postersplus_response_is_healthy(res):
+    """True only for a genuinely successful Posters+ response.
+
+    make_request returns {"error": ...} for HTTP/connection failures and
+    the parsed body otherwise. The old check also accepted any body that
+    merely mentioned "access_key", and a FastAPI-style {"detail": ...}
+    error body — both are failure shapes, not a healthy service, so an
+    auth failure used to report "online and ready".
+    """
+    if not isinstance(res, dict) or res.get("error"):
+        return False
+    if "detail" in res:
+        return False
+    status = res.get("status")
+    if isinstance(status, int) and status not in (200, 301, 302):
+        return False
+    return True
+
+
 def wait_for_postersplus(max_attempts=20, interval=2):
     print(f"[Posters+ Setup] Waiting for Posters+ at {POSTERSPLUS_URL}...", flush=True)
     for attempt in range(1, max_attempts + 1):
         res = make_request(f"{POSTERSPLUS_URL}/?access_key={ADDON_PASSWORD}", timeout=2)
-        if isinstance(res, dict) and (not res.get("error") or res.get("status") in (200, 301, 302) or "access_key" in str(res.get("text", "")) or "detail" in res or "access_key" in str(res)):
+        if _postersplus_response_is_healthy(res):
             print(f"[Posters+ Setup] ✓ Posters+ is online and ready! (attempt {attempt})", flush=True)
             return True
         if attempt >= 8 and not is_url_reachable(POSTERSPLUS_URL, timeout=1.0):
@@ -1156,10 +1192,15 @@ def setup_aiometadata_tamtaro():
         if not detail:
             detail = f"AIOMetadata rejected the profile (HTTP {status})." if isinstance(status, int) and 400 <= status <= 599 else "AIOMetadata did not confirm that it saved the profile."
         raise RuntimeError(detail)
+    aiometadata_env_updates = [
+        ("AIOMETADATA_TEMPLATE", template_name),
+        ("AIOMETADATA_APPLIED_TEMPLATE", template_name),
+    ]
     if isinstance(res, dict) and res.get("userUUID"):
-        update_env_file("AIOMETADATA_PROFILE_UUID", str(res["userUUID"]))
-    update_env_file("AIOMETADATA_TEMPLATE", template_name)
-    update_env_file("AIOMETADATA_APPLIED_TEMPLATE", template_name)
+        aiometadata_env_updates.insert(0, ("AIOMETADATA_PROFILE_UUID", str(res["userUUID"])))
+    failed_aiom_env = [key for key, value in aiometadata_env_updates if not update_env_file(key, value)]
+    if failed_aiom_env:
+        print(f"[AIOMetadata Setup] WARNING: could not persist {', '.join(failed_aiom_env)} to .env; the template state may not survive a restart.", flush=True)
     manifest_url = f"{AIOMETADATA_URL}/manifest.json"
 
     if isinstance(res, dict):
@@ -2674,9 +2715,14 @@ def setup_aiostreams_default_user(aiometadata_manifest=None):
             print(f"[AIOStreams Setup] ✓ Linked alias 'local' on profile {prof_id}: {patch_res}", flush=True)
 
     if uuid and encrypted_password:
-        update_env_file("ALIASED_CONFIGURATIONS", f"local:{uuid}:{encrypted_password}")
-        update_env_file("DEFAULT_AIO_UUID", uuid)
-        update_env_file("DEFAULT_AIO_ENCRYPTED_PASSWORD", encrypted_password)
+        alias_env_updates = [
+            ("ALIASED_CONFIGURATIONS", f"local:{uuid}:{encrypted_password}"),
+            ("DEFAULT_AIO_UUID", uuid),
+            ("DEFAULT_AIO_ENCRYPTED_PASSWORD", encrypted_password),
+        ]
+        failed_alias_env = [key for key, value in alias_env_updates if not update_env_file(key, value)]
+        if failed_alias_env:
+            print(f"[AIOStreams Setup] ERROR: could not persist {', '.join(failed_alias_env)} to .env; player links may not survive a restart.", flush=True)
         install_record = {
             "uuid": uuid,
             "encrypted_password": encrypted_password,
@@ -2811,6 +2857,18 @@ def main(argv=None):
 
     ensure_aiometadata_host()
 
+    # Silent-failure Phase 1: track which sections did not complete and
+    # name them in an end-of-run summary. The exit code is unchanged (a
+    # partial run still exits 0 unless provisioning itself failed); the
+    # summary only makes the partial failure visible.
+    section_failures = []
+
+    def _section_summary():
+        if section_failures:
+            print(f"[Setup] Section summary: {len(section_failures)} section(s) did not complete: {', '.join(section_failures)}. See the messages above.", flush=True)
+        else:
+            print("[Setup] Section summary: all sections completed.", flush=True)
+
     print("==================================================", flush=True)
     print("  AIOStreams Stack Bootstrapper & Auto-Provisioner ", flush=True)
     print("==================================================", flush=True)
@@ -2845,12 +2903,16 @@ def main(argv=None):
             tune_prowlarr_indexers()
             setup_usenet_indexer()
         except Exception as e:
+            section_failures.append("Prowlarr")
             print(f"[Prowlarr Setup] Error: {e}", flush=True)
+    else:
+        section_failures.append("Prowlarr (unreachable)")
 
     # 2. Native AIOStreams Usenet Provider Sync
     try:
         sync_aiostreams_native_usenet()
     except Exception as e:
+        section_failures.append("Usenet sync")
         print(f"[Usenet Setup] Note: {e}", flush=True)
 
     # 3. Posters+ & AIOMetadata (Tamtaro + Posters+)
@@ -2858,11 +2920,13 @@ def main(argv=None):
     try:
         aiometadata_manifest = setup_optional_metadata()
     except Exception as e:
+        section_failures.append("Posters+/AIOMetadata")
         print(f"[AIOMetadata/Posters+ Setup] Error: {e}", flush=True)
         print("[AIOMetadata/Posters+ Setup] ℹ️ Continuing with AIOStreams providers only.", flush=True)
 
     if os.environ.get("AIO_PASSWORD_PREVIOUS") and os.environ.get("AIOMETADATA_PROFILE_UUID") and not aiometadata_manifest:
         print("[Setup] ERROR: The saved AIOMetadata profile could not be updated. Check its setup output and retry the password change.", flush=True)
+        _section_summary()
         return 1
 
     # 5. AIOStreams Default User & Addon Configuration (Tamtaro All-Local)
@@ -2870,21 +2934,26 @@ def main(argv=None):
     try:
         config_info = setup_aiostreams_default_user(aiometadata_manifest=aiometadata_manifest)
     except Exception as e:
+        section_failures.append("AIOStreams default user")
         print(f"[AIOStreams Setup] Error: {e}", flush=True)
 
     if not config_info or not config_info.get("uuid") or not config_info.get("encrypted_password"):
         print("[Setup] ERROR: AIOStreams profile was not provisioned. Fix the error and rerun stack-bootstrap.", flush=True)
+        _section_summary()
         return 1
 
     if os.environ.get("AIO_PASSWORD_PREVIOUS"):
-        update_env_file("AIO_PASSWORD_PREVIOUS", "")
+        if not update_env_file("AIO_PASSWORD_PREVIOUS", ""):
+            print("[Setup] WARNING: could not clear AIO_PASSWORD_PREVIOUS from .env; the password rotation may repeat on the next run.", flush=True)
 
     # 7. Verification Diagnostics
     try:
         run_stream_diagnostics(config_info, aiometadata_manifest=aiometadata_manifest)
     except Exception as e:
+        section_failures.append("Verification diagnostics")
         print(f"[Diagnostics] Note: {e}", flush=True)
 
+    _section_summary()
     print("==================================================", flush=True)
     print("  Provisioning finished. Review diagnostic results; playback is not verified.", flush=True)
     print("==================================================", flush=True)

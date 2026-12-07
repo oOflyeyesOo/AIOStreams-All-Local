@@ -178,6 +178,28 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(controller.JOB['status'], 'complete')
         self.assertIn('SubSense is unhealthy', controller.JOB['logs'][-1])
 
+    def test_subsense_warning_survives_later_bootstrap_failure(self):
+        own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
+               'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
+        config = {'services': {'aiostreams': {}, 'subsense': {}, 'stack-bootstrap': {}}}
+        steps = []
+
+        def command(args, step, **kwargs):
+            steps.append(args)
+            if args[-1] == 'subsense':
+                raise RuntimeError('SubSense is unhealthy')
+            if args[-1] == 'stack-bootstrap':
+                raise RuntimeError('bootstrap failed')
+
+        with patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
+             patch.object(controller, 'command_json', side_effect=[[own], config]), \
+             patch.object(controller, 'log_command', side_effect=command):
+            controller.apply()
+
+        self.assertEqual([args[-1] for args in steps], ['aiostreams', 'subsense', 'stack-bootstrap'])
+        self.assertEqual(controller.JOB['status'], 'failed')
+        self.assertTrue(any('SubSense is unhealthy' in line for line in controller.JOB['logs']))
+
     def test_refreshes_only_aiostreams_when_bootstrap_changes_player_alias(self):
         own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
                'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}

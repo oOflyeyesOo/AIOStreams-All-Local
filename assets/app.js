@@ -5142,6 +5142,10 @@ async function runOperations() {
       }
       lines.push('\n=== SAVED CREDENTIALS (REDACTED) ===');
       lines.push((result.configuredKeys || []).join(', ') || 'No provider keys configured.');
+      if ((result.warnings || []).length > 0) {
+        lines.push('\n=== SETUP WARNINGS ===');
+        for (const warning of result.warnings) lines.push(`• ${warning}`);
+      }
       output('diagnostics-output').textContent = lines.join('\n');
       const hasIssues = (result.checks || []).some(c => c.status !== 'ready') || unreachable.length > 0;
       setOpPill('diagnostics-state-pill', hasIssues ? 'warn' : 'ok', hasIssues ? 'Attention' : 'Healthy');

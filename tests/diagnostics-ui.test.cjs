@@ -426,3 +426,28 @@ test('Reachability pill updates only for Troubleshooting reachability and Copy D
   assert.match(summary, /Checked connections are healthy/);
   assert.doesNotMatch(summary, /DO-NOT-COPY-RAW-SECRET/);
 });
+
+test('Run diagnostics renders setup warnings surfaced by /api/diagnostics', async () => {
+  const env = createDiagnosticsEnv({
+    api: async (path) => {
+      if (path === '/api/diagnostics') {
+        return {
+          checks: [{ name: 'docker', status: 'ready', detail: 'Socket reachable' }],
+          integrations: [{ name: 'AIOStreams', reachable: true }],
+          configuredKeys: ['TMDB_API_KEY'],
+          warnings: ['Warning: SubSense could not start. Setup can continue without SubSense.'],
+        };
+      }
+      return { success: true };
+    },
+  });
+
+  await vm.runInContext('runOperations()', env.context);
+
+  const diagBtn = env.nodes.get('run-diagnostics');
+  await diagBtn.handlers.click({ currentTarget: diagBtn });
+  const output = env.nodes.get('diagnostics-output').textContent;
+  assert.match(output, /=== SETUP WARNINGS ===/);
+  assert.match(output, /SubSense could not start/);
+  assert.match(output, /SAVED CREDENTIALS/);
+});
