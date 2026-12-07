@@ -19,7 +19,7 @@ CHOWN_MEDIA_DIR="${CHOWN_MEDIA_DIR:-0}"
 
 # Script release version (see --version; releases are cut as tags
 # proxmox-lxc-vX.Y.Z with a published proxmox-lxc.sh.sha256 checksum).
-SCRIPT_VERSION="1.2.0"
+SCRIPT_VERSION="1.3.0"
 # Optional config file (--config); CLI flags always override it.
 CONFIG_FILE=""
 # Optional Docker data-root relocation (--docker-data-dir); empty = Docker default.
@@ -111,6 +111,24 @@ AIO_COMPOSE_FILE=""
 AIO_ENV_FILE=""
 # Key names from --aio-env-file (values are never stored or printed).
 AIO_ENV_FILE_KEYS=""
+# Optional host JSON file (--aio-indexers-file) with extra NZB indexers
+# and extra Usenet servers (bulk setup). Empty = none.
+AIO_INDEXERS_FILE=""
+# Summary of --aio-indexers-file after host-side validation (counts and
+# entry URLs/hostnames only — never secrets). Set by
+# validate_aio_indexers_file; empty when no file was given.
+AIO_INDEXERS_SUMMARY=""
+AIO_INDEXERS_COUNT=0
+AIO_SERVERS_COUNT=0
+# Staging file (0600) holding the converted USENET_EXTRA_*_B64 vars,
+# written by validate_aio_indexers_file. Streamed into the LXC as
+# AIO_INDEXERS_B64 (base64 of the file) and deleted after staging.
+AIO_INDEXERS_STAGING_FILE=""
+# Result of applying --aio-indexers-file after the stack starts
+# (ok | partial | failed | skipped-<reason> | not run). The payload prints
+# an AIO_INDEXERS_APPLY_RESULT=<value> marker that stream_lxc_payload
+# parses; the cheat sheet reports it.
+AIO_INDEXERS_APPLY_RESULT="not run"
 # Fail-fast mode (--strict): an NVIDIA driver mismatch or a CPU
 # overcommit dies instead of warning and continuing. Off by default.
 STRICT=0
@@ -378,13 +396,13 @@ guard, pre-installed DockTun, and AIOStreams readiness.
 Quickstart (one-liner — downloads the pinned release and verifies its
 published checksum before running anything; the stack starts automatically
 after provisioning, so one command leaves a working stack):
-  curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.2.0/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive [--gpu nvidia|intel|amd] [--aio-env-file keys.env]
+  curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.3.0/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive [--gpu nvidia|intel|amd] [--aio-env-file keys.env] [--aio-indexers-file indexers.json]
   (add --dry-run to preview without changing anything)
 Manual install (inspect the script before running it):
-  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.2.0/scripts/proxmox-lxc.sh
-  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.2.0/scripts/proxmox-lxc.sh.sha256
+  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.3.0/scripts/proxmox-lxc.sh
+  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.3.0/scripts/proxmox-lxc.sh.sha256
   bash proxmox-lxc.sh --verify-checksum proxmox-lxc.sh proxmox-lxc.sh.sha256
-  bash proxmox-lxc.sh --non-interactive [--gpu nvidia|intel|amd] [--aio-env-file keys.env]
+  bash proxmox-lxc.sh --non-interactive [--gpu nvidia|intel|amd] [--aio-env-file keys.env] [--aio-indexers-file indexers.json]
 
 Options:
   --version                     Print the script version and exit
@@ -489,6 +507,37 @@ Options:
                                   and is never deleted — remove it from the host
                                   after the run if you no longer need it there.
                                   A missing file is a fatal error.
+      --aio-indexers-file <file>  Host JSON file with EXTRA NZB indexers and
+                                  EXTRA Usenet servers (bulk setup, fresh
+                                  installs). The first Usenet server and the
+                                  first NZB indexer still come from
+                                  --aio-env-file (USENET_HOST/USER/PASS +
+                                  USENET_ENABLED=true, NZB_INDEXER_URL/API_KEY);
+                                  this file adds the rest. Format:
+                                    {"indexers": [{"url": "https://api.nzbgeek.info",
+                                                   "apiKey": "KEY"},
+                                                  {"url": "https://www.drunkenslug.com",
+                                                   "apiKey": "KEY"}],
+                                     "servers": [{"host": "news.eweka.nl", "port": 563,
+                                                  "username": "user", "password": "pass",
+                                                  "tls": true, "connections": 10,
+                                                  "backupOnly": false, "priority": 0}]}
+                                  Either list may be omitted; at most 12 of
+                                  each. Servers go straight into AIOStreams'
+                                  native Usenet providers; indexers are
+                                  registered in Prowlarr (disabled — AIOStreams
+                                  queries them directly as Newznab presets).
+                                  The file is converted to the stack's own
+                                  USENET_EXTRA_*_B64 env vars and applied by
+                                  the stack's setup after it starts, so the
+                                  entries appear exactly as if added in the
+                                  portal. Only URLs/hostnames are ever printed,
+                                  never API keys or passwords. A missing,
+                                  unreadable, or malformed file is a fatal
+                                  error (validated before anything is created).
+                                  Usenet must be enabled with a primary server
+                                  or the extras are saved to .env but not
+                                  applied (the portal can apply them later).
       --strict                    Fail fast: an NVIDIA driver mismatch or a CPU
                                   overcommit dies instead of warning and
                                   continuing CPU-only / degraded. Off by default
@@ -523,7 +572,7 @@ Config file (--config <file>):
   memory, swap, disk, bridge, vlan, mtu, ip, gw, dns, timezone,
   ssh-pubkey-file, admin-user, gpu, docktun-port, docker-data-dir,
   media-dir, domain, aio-compose, aio-repo, aio-branch, aio-profiles,
-  aio-env-file, vzdump-storage)
+  aio-env-file, aio-indexers-file, vzdump-storage)
   and booleans (non-interactive, dry-run, skip-host-prep, cleanup-on-failure,
   chown-media-dir, with-fuse, with-wolf-input, with-zeroconf, no-zeroconf,
   allow-unconfined-apparmor, template-hygiene, aio-backup, aio-up,
@@ -540,9 +589,9 @@ Releases (how a version is cut and verified):
   3. Publish the release asset: sha256sum scripts/proxmox-lxc.sh >
      proxmox-lxc.sh.sha256 and attach both files to the GitHub Release.
   4. Verify before running: --verify-checksum <script> <sha256-file>.
-  NOTE: the pinned URLs above point at the proxmox-lxc-v1.2.0 release;
-  they 404 until that release is cut. Until then, use the v1.1.1 release
-  (same repo, replace v1.2.0 with v1.1.1 in the URLs).
+  NOTE: the pinned URLs above point at the proxmox-lxc-v1.3.0 release;
+  they 404 until that release is cut. Until then, use the v1.2.0 release
+  (same repo, replace v1.3.0 with v1.2.0 in the URLs).
   -h, --help                      Show this help message and exit
 EOF
 }
@@ -587,6 +636,7 @@ parse_args() {
       --no-aio-up) (( has_eq )) && die "${opt} does not accept a value"; AIO_UP=0; shift ;;
       --strict) (( has_eq )) && die "${opt} does not accept a value"; STRICT=1; shift ;;
       --aio-env-file) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--aio-env-file requires a file"; val="$2"; shift; }; [[ -n "$val" ]] || die "--aio-env-file cannot be empty"; AIO_ENV_FILE="$val"; shift ;;
+      --aio-indexers-file) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--aio-indexers-file requires a file"; val="$2"; shift; }; [[ -n "$val" ]] || die "--aio-indexers-file cannot be empty"; AIO_INDEXERS_FILE="$val"; shift ;;
       --resize-disk) if (( has_eq )); then [[ -n "$val" ]] || die "--resize-disk requires a CTID"; RESIZE_CTID="$val"; [[ "$#" -ge 2 ]] || die "--resize-disk requires <size> (e.g. +32G)"; RESIZE_SIZE="$2"; shift; else [[ "$#" -ge 3 ]] || die "--resize-disk requires <ctid> <size> (e.g. 100 +32G)"; RESIZE_CTID="$2"; RESIZE_SIZE="$3"; shift 2; fi; (( RESIZE_MODE )) && [[ "$RESIZE_CTID" != "${MODE_CTID:-}" ]] && die "Conflicting --resize-disk CTIDs: '${MODE_CTID}' vs '${RESIZE_CTID}'."; RESIZE_MODE=1; MODE_CTID="$RESIZE_CTID"; CTID="$RESIZE_CTID"; shift ;;
       --no-snapshot) (( has_eq )) && die "${opt} does not accept a value"; NO_SNAPSHOT=1; shift ;;
       --provision-only) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--provision-only requires a CTID"; val="$2"; shift; }; [[ -n "$val" ]] || die "--provision-only cannot be empty"; (( PROVISION_ONLY )) && [[ "$MODE_CTID" != "$val" ]] && die "Conflicting --provision-only CTIDs: '${MODE_CTID}' vs '${val}'."; PROVISION_ONLY=1; MODE_CTID="$val"; CTID="$val"; shift ;;
@@ -695,6 +745,7 @@ load_config_file() {
       aio-branch) AIO_REPO_BRANCH="$val" ;;
       aio-profiles) AIO_PROFILES="$val" ;;
       aio-env-file) AIO_ENV_FILE="$val" ;;
+      aio-indexers-file) AIO_INDEXERS_FILE="$val" ;;
       vzdump-storage) VZDUMP_STORAGE="$val" ;;
       domain) AIO_DOMAIN="$val" ;;
       non-interactive|dry-run|skip-host-prep|cleanup-on-failure|chown-media-dir|with-fuse|with-wolf-input|with-zeroconf|allow-unconfined-apparmor|template-hygiene|aio-backup|aio-up|no-aio-up|strict|vzdump-daily)
@@ -1264,6 +1315,7 @@ print_summary_banner() {
     (( AIO_BACKUP )) && aio_opts+="backup=daily "
     if (( AIO_UP )); then aio_opts+="auto-start=on "; else aio_opts+="auto-start=off "; fi
     [[ -n "$AIO_ENV_FILE" ]] && aio_opts+="aio-env-file=${AIO_ENV_FILE} "
+    [[ -n "$AIO_INDEXERS_FILE" ]] && aio_opts+="aio-indexers-file=${AIO_INDEXERS_FILE} "
     (( STRICT )) && aio_opts+="strict "
     [[ -n "$aio_opts" ]] && printf '  AIO Options   : %s\n' "${aio_opts% }"
   fi
@@ -1614,6 +1666,263 @@ validate_aio_env_file() {
     log_info "--aio-env-file ${AIO_ENV_FILE}: will merge keys ${AIO_ENV_FILE_KEYS} into the LXC project .env before the stack starts (values are never printed; the 6 generated secrets are never overwritten). Remove the file from the host after the run if you no longer need it there."
   else
     log_warn "--aio-env-file ${AIO_ENV_FILE} contains no KEY=value entries; nothing will be merged."
+  fi
+}
+
+# Convert --aio-indexers-file (JSON) to the stack's own
+# USENET_EXTRA_SERVERS_B64 / USENET_EXTRA_INDEXERS_B64 env vars.
+# The stack (tools/usenet_config.py, init/bootstrap/setup_stack.py) is the
+# authority for the row shapes and the validation rules, so this converter
+# mirrors them exactly:
+#   indexer row: {"id", "url", "apiKey"} — url is an http(s) NZB base
+#     address without credentials/query/fragment; apiKey 1..400 chars.
+#   server row: {"id", "host", "port", "username", "password",
+#     "connections", "tls", "backupOnly", "priority"} — port/connections
+#     stored as strings, tls/backupOnly bools, priority int.
+#   at most 12 of each; duplicate indexer endpoints (canonical /api URL)
+#   and duplicate server identities (host, port, user) are rejected.
+# Row ids are stable sha256[:32] hex of the entry identity (the portal
+# assigns uuid4 hex to new rows; setup_stack's Prowlarr names require
+# exactly 32 lowercase hex chars), so re-running the same file is
+# idempotent instead of creating duplicate Prowlarr entries.
+# Writes a staging file with USENET_EXTRA_*_B64=<base64> lines (only the
+# non-empty sections) and prints three lines on stdout:
+#   INDEXERS=<n> / SERVERS=<m> / SUMMARY=<counts and entry URLs/hosts>.
+# Only URLs/hostnames are ever printed — never API keys or passwords.
+# Dies (exit 1, message on stderr naming the entry) on any error.
+# Usage: aio_indexers_file_convert <json-file> <staging-out-path>
+aio_indexers_file_convert() {
+  local src="$1" out="$2"
+  command -v python3 >/dev/null 2>&1 || die "--aio-indexers-file needs python3 on this host to validate the JSON file"
+  python3 - "$src" "$out" <<'PYEOF'
+import base64
+import hashlib
+import ipaddress
+import json
+import re
+import sys
+from urllib.parse import urlsplit, urlunsplit
+
+MAX_EACH = 12
+
+
+def fail(msg):
+    print(f"ERROR: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def check_secret(value, what):
+    if not isinstance(value, str) or not value or len(value) > 400:
+        fail(f"{what} must be a non-empty string of at most 400 characters")
+    if any(ord(c) < 32 or ord(c) == 127 for c in value):
+        fail(f"{what} must not contain control characters")
+
+
+def indexer_address(value, where):
+    # Mirrors tools/usenet_config.py::indexer_address.
+    if not isinstance(value, str):
+        fail(f"{where}: url must be a string")
+    value = value.strip().rstrip('/')
+    if len(value) > 2000 or any(ord(c) < 32 or ord(c) == 127 for c in value):
+        fail(f"{where}: url must be an HTTP(S) NZB indexer base address without credentials or a query")
+    try:
+        url = urlsplit(value)
+    except ValueError:
+        fail(f"{where}: url is not a valid HTTP(S) address")
+    if url.scheme not in ('http', 'https') or not url.hostname or url.username or url.password or url.query or url.fragment:
+        fail(f"{where}: url must be an HTTP(S) NZB indexer base address without credentials or a query")
+    try:
+        url.port
+    except ValueError:
+        fail(f"{where}: url has an invalid port")
+    return value
+
+
+def newznab_endpoint(value, where):
+    # Mirrors tools/usenet_config.py::newznab_endpoint.
+    parsed = urlsplit(indexer_address(value, where))
+    host = parsed.hostname.lower()
+    if ':' in host:
+        host = '[' + host + ']'
+    default_port = 443 if parsed.scheme == 'https' else 80
+    if parsed.port is not None and parsed.port != default_port:
+        host += ':' + str(parsed.port)
+    path = parsed.path.rstrip('/')
+    if not path.endswith('/api'):
+        path += '/api'
+    return urlunsplit((parsed.scheme, host, path, '', ''))
+
+
+def as_int(value, where, field, low, high, default=None):
+    if value is None:
+        if default is None:
+            fail(f"{where}: {field} is required")
+        return default
+    if isinstance(value, bool):
+        fail(f"{where}: {field} must be a number, not true/false")
+    if isinstance(value, int):
+        num = value
+    elif isinstance(value, str) and re.fullmatch(r'[0-9]+', value.strip()):
+        num = int(value.strip())
+    else:
+        fail(f"{where}: {field} must be a whole number")
+    if not low <= num <= high:
+        fail(f"{where}: {field} must be {low}..{high}")
+    return num
+
+
+def as_bool(value, where, field, default):
+    if value is None:
+        return default
+    if not isinstance(value, bool):
+        fail(f"{where}: {field} must be true or false")
+    return value
+
+
+def main():
+    src, out = sys.argv[1], sys.argv[2]
+    try:
+        with open(src, 'r', encoding='utf-8') as fh:
+            data = json.load(fh)
+    except FileNotFoundError:
+        fail(f"cannot read {src}")
+    except UnicodeDecodeError as exc:
+        fail(f"{src} is not valid UTF-8: {exc}")
+    except json.JSONDecodeError as exc:
+        fail(f"{src} is not valid JSON ({exc.msg}: line {exc.lineno} column {exc.colno})")
+    if not isinstance(data, dict):
+        fail("top level must be a JSON object with \"indexers\" and/or \"servers\" lists")
+    for key in data:
+        if key not in ('indexers', 'servers'):
+            fail(f"unknown top-level key \"{key}\" (only \"indexers\" and \"servers\" are supported)")
+    indexers = data.get('indexers') or []
+    servers = data.get('servers') or []
+    if not isinstance(indexers, list):
+        fail("\"indexers\" must be a list")
+    if not isinstance(servers, list):
+        fail("\"servers\" must be a list")
+    if len(indexers) > MAX_EACH:
+        fail(f"at most {MAX_EACH} indexers are supported (got {len(indexers)})")
+    if len(servers) > MAX_EACH:
+        fail(f"at most {MAX_EACH} servers are supported (got {len(servers)})")
+    if not indexers and not servers:
+        fail("the file has no indexers and no servers; nothing to add")
+
+    indexer_rows = []
+    seen_endpoints = set()
+    display_urls = []
+    for pos, entry in enumerate(indexers):
+        where = f"indexers[{pos}]"
+        if not isinstance(entry, dict):
+            fail(f"{where} must be an object with \"url\" and \"apiKey\"")
+        for key in entry:
+            if key not in ('url', 'apiKey'):
+                fail(f"{where}: unknown key \"{key}\" (only \"url\" and \"apiKey\" are supported)")
+        if 'url' not in entry or 'apiKey' not in entry:
+            fail(f"{where} needs both \"url\" and \"apiKey\"")
+        url = indexer_address(entry['url'], where)
+        endpoint = newznab_endpoint(entry['url'], where)
+        if endpoint in seen_endpoints:
+            fail(f"{where}: indexer address {url} appears more than once")
+        seen_endpoints.add(endpoint)
+        key = entry['apiKey']
+        if not isinstance(key, str):
+            fail(f"{where}: apiKey must be a string")
+        check_secret(key.strip(), f"{where}: apiKey")
+        row_id = hashlib.sha256(("endpoint:" + endpoint).encode()).hexdigest()[:32]
+        indexer_rows.append({'id': row_id, 'url': url, 'apiKey': key.strip()})
+        display_urls.append(urlsplit(url).netloc)
+
+    server_rows = []
+    seen_servers = set()
+    display_hosts = []
+    for pos, entry in enumerate(servers):
+        where = f"servers[{pos}]"
+        if not isinstance(entry, dict):
+            fail(f"{where} must be an object with \"host\", \"username\" and \"password\"")
+        for key in entry:
+            if key not in ('host', 'port', 'username', 'password', 'tls', 'connections', 'backupOnly', 'priority'):
+                fail(f"{where}: unknown key \"{key}\"")
+        for key in ('host', 'username', 'password'):
+            if key not in entry:
+                fail(f"{where} needs \"host\", \"username\" and \"password\"")
+        host = entry['host']
+        if not isinstance(host, str) or not host.strip():
+            fail(f"{where}: host must be a non-empty hostname or IP address")
+        host = host.strip()
+        try:
+            ipaddress.ip_address(host.strip('[]'))
+        except ValueError:
+            if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]{0,252}', host):
+                fail(f"{where}: host is not a valid hostname or IP address")
+        user = entry['username']
+        pw = entry['password']
+        if not isinstance(user, str):
+            fail(f"{where}: username must be a string")
+        if not isinstance(pw, str):
+            fail(f"{where}: password must be a string")
+        check_secret(user, f"{where}: username")
+        check_secret(pw, f"{where}: password")
+        port = as_int(entry.get('port'), where, 'port', 1, 65535, 563)
+        conns = as_int(entry.get('connections'), where, 'connections', 1, 1000, 10)
+        tls = as_bool(entry.get('tls'), where, 'tls', True)
+        backup = as_bool(entry.get('backupOnly'), where, 'backupOnly', False)
+        priority = as_int(entry.get('priority'), where, 'priority', 0, 999, 1 if backup else 0)
+        identity = (host.lower().rstrip('.'), port, user)
+        if identity in seen_servers:
+            fail(f"{where}: Usenet server {host}:{port} for user {user} appears more than once")
+        seen_servers.add(identity)
+        row_id = hashlib.sha256(("server:" + host.lower() + ":" + str(port) + ":" + user).encode()).hexdigest()[:32]
+        server_rows.append({'id': row_id, 'host': host.strip('[]'), 'port': str(port),
+                            'username': user, 'password': pw, 'connections': str(conns),
+                            'tls': tls, 'backupOnly': backup, 'priority': priority})
+        display_hosts.append(f"{host}:{port}")
+
+    lines = []
+    if server_rows:
+        lines.append('USENET_EXTRA_SERVERS_B64=' + base64.b64encode(
+            json.dumps(server_rows, separators=(',', ':')).encode()).decode())
+    if indexer_rows:
+        lines.append('USENET_EXTRA_INDEXERS_B64=' + base64.b64encode(
+            json.dumps(indexer_rows, separators=(',', ':')).encode()).decode())
+    with open(out, 'w', encoding='utf-8') as fh:
+        fh.write('\n'.join(lines) + '\n')
+    summary = f"{len(indexer_rows)} indexer(s)"
+    if display_urls:
+        summary += ": " + ", ".join(display_urls)
+    summary += f"; {len(server_rows)} server(s)"
+    if display_hosts:
+        summary += ": " + ", ".join(display_hosts)
+    print(f"INDEXERS={len(indexer_rows)}")
+    print(f"SERVERS={len(server_rows)}")
+    print(f"SUMMARY={summary}")
+
+
+main()
+PYEOF
+}
+
+validate_aio_indexers_file() {
+  [[ -n "$AIO_INDEXERS_FILE" ]] || return 0
+  [[ -r "$AIO_INDEXERS_FILE" && -s "$AIO_INDEXERS_FILE" ]] || \
+    die "--aio-indexers-file not readable or empty: ${AIO_INDEXERS_FILE}"
+  local staging="" err_file="" conv_out="" err_msg=""
+  staging="$(mktemp)" || die "Cannot create temp file for --aio-indexers-file"
+  chmod 0600 "$staging"
+  err_file="$(mktemp)" || die "Cannot create temp file for --aio-indexers-file"
+  if ! conv_out="$(aio_indexers_file_convert "$AIO_INDEXERS_FILE" "$staging" 2>"$err_file")"; then
+    err_msg="$(cat "$err_file" 2>/dev/null || true)"
+    rm -f "$staging" "$err_file"
+    die "--aio-indexers-file ${AIO_INDEXERS_FILE}: ${err_msg:-validation failed}"
+  fi
+  rm -f "$err_file"
+  AIO_INDEXERS_STAGING_FILE="$staging"
+  AIO_INDEXERS_COUNT="$(printf '%s' "$conv_out" | sed -n 's/^INDEXERS=//p' | head -n1)"
+  AIO_SERVERS_COUNT="$(printf '%s' "$conv_out" | sed -n 's/^SERVERS=//p' | head -n1)"
+  AIO_INDEXERS_SUMMARY="$(printf '%s' "$conv_out" | sed -n 's/^SUMMARY=//p' | head -n1)"
+  log_info "--aio-indexers-file ${AIO_INDEXERS_FILE}: ${AIO_INDEXERS_SUMMARY} (converted to the stack's USENET_EXTRA_* vars; only URLs/hostnames are shown, never API keys or passwords). The extras apply after the stack starts; Usenet must be enabled with a primary server (USENET_HOST/USER/PASS + USENET_ENABLED=true in --aio-env-file) or they are saved to .env but not applied."
+  if [[ -z "$AIO_ENV_FILE" ]]; then
+    log_info "--aio-indexers-file given without --aio-env-file: set the primary Usenet server in --aio-env-file or in the portal's Usenet settings for the extras to apply."
   fi
 }
 
@@ -2282,6 +2591,7 @@ validate_inputs() {
   validate_docktun_admin_password
   validate_aio_compose_file
   validate_aio_env_file
+  validate_aio_indexers_file
   validate_aio_repo_opts
   validate_docker_data_dir
   validate_aio_profiles
@@ -5477,6 +5787,23 @@ lxc_decode_aio_env_file() {
   printf '%s\n' "$tmp_env"
 }
 
+# Decode the base64 --aio-indexers-file staging blob ($AIO_INDEXERS_B64)
+# to a 0600 temp file holding USENET_EXTRA_SERVERS_B64 /
+# USENET_EXTRA_INDEXERS_B64 lines. Prints the temp path, or nothing when
+# there is nothing to decode. The file doubles as the --env-file for the
+# post-start stack-setup run and as the merge source for .env.
+lxc_decode_aio_indexers_file() {
+  [[ -n "${AIO_INDEXERS_B64:-}" ]] || return 0
+  local tmp_idx=""
+  tmp_idx="$(mktemp /tmp/aio-indexers.XXXXXX)" || return 0
+  chmod 0600 "$tmp_idx"
+  if ! base64 -d <<< "$AIO_INDEXERS_B64" > "$tmp_idx" 2>/dev/null; then
+    base64 --decode <<< "$AIO_INDEXERS_B64" > "$tmp_idx" 2>/dev/null || { rm -f "$tmp_idx"; return 0; }
+  fi
+  [[ -s "$tmp_idx" ]] || { rm -f "$tmp_idx"; return 0; }
+  printf '%s\n' "$tmp_idx"
+}
+
 # Merge a KEY=value file ($2) into an .env-format file ($1). The file wins
 # over existing values EXCEPT the 6 generated secret keys, which are never
 # overwritten (they are the stack's saved secrets). Keys absent from the
@@ -5558,6 +5885,9 @@ lxc_prepare_aiostreams() {
     lxc_log_info "[DRY-RUN] Would ensure ${AIO_DIR}/data, ${env_template}, ${env_generated} (non-clobbering), nginx-proxy-streaming.conf.example, check-readiness.sh, and README.md (non-clobbering)"
     if [[ -n "${AIO_ENV_FILE_B64:-}" ]]; then
       lxc_log_info "[DRY-RUN] Would merge --aio-env-file keys into ${env_generated} (values never printed; generated secrets kept)"
+    fi
+    if [[ -n "${AIO_INDEXERS_B64:-}" ]]; then
+      lxc_log_info "[DRY-RUN] Would merge --aio-indexers-file vars into ${env_generated} (URLs/hostnames only, never secrets)"
     fi
     return 0
   fi
@@ -5683,6 +6013,18 @@ lxc_prepare_aiostreams() {
       lxc_merge_aio_env_file "$env_generated" "$env_file"
       [[ -f "${AIO_DIR}/.env" ]] && lxc_merge_aio_env_file "${AIO_DIR}/.env" "$env_file"
       rm -f "$env_file"
+    fi
+  fi
+  # --aio-indexers-file: merge the converted USENET_EXTRA_*_B64 vars the
+  # same way, so a later `cp -n .env.generated .env` carries them and the
+  # portal (and later re-pushes) sees the extras.
+  if [[ -n "${AIO_INDEXERS_B64:-}" ]]; then
+    local idx_file=""
+    idx_file="$(lxc_decode_aio_indexers_file)"
+    if [[ -n "$idx_file" ]]; then
+      lxc_merge_aio_env_file "$env_generated" "$idx_file"
+      [[ -f "${AIO_DIR}/.env" ]] && lxc_merge_aio_env_file "${AIO_DIR}/.env" "$idx_file"
+      rm -f "$idx_file"
     fi
   fi
   if [[ -f "${AIO_DIR}/compose.setup.yml" ]]; then
@@ -6498,8 +6840,87 @@ EOF
 # provisioning. ON by default (AIO_UP=1); --no-aio-up opts out. Best
 # effort: a failed `up -d` only warns, so a stack misconfiguration never
 # fails provisioning.
+# Apply --aio-indexers-file after the stack starts. The extras were already
+# merged into .env, but the initial stack-bootstrap run never sees them —
+# USENET_EXTRA_*_B64 is not in its compose environment list — so re-run
+# the stack's own setup_stack.py via a one-off
+# `docker compose run stack-bootstrap` with the vars in an --env-file.
+# That runs the stack's own code: Prowlarr indexer entries, direct
+# Newznab presets in the AIOStreams config, and the native Usenet
+# provider sync. Warn-only: a failure here never fails provisioning.
+# Prints an AIO_INDEXERS_APPLY_RESULT=<value> marker for the host cheat
+# sheet. $1 = compose file, $2 = decoded staging file (0600, NOT deleted
+# here — the caller owns it).
+lxc_apply_aio_indexers_file() {
+  local compose_file="$1" env_file="$2"
+  [[ -f "$env_file" ]] || return 0
+  local usenet_enabled="" usenet_host=""
+  usenet_enabled="$(grep -E '^USENET_ENABLED=' "${AIO_DIR}/.env" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '[:space:]' || true)"
+  usenet_host="$(grep -E '^USENET_HOST=' "${AIO_DIR}/.env" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '[:space:]' || true)"
+  if [[ "$usenet_enabled" != "true" || -z "$usenet_host" ]]; then
+    lxc_log_warn "--aio-indexers-file saved to .env but Usenet is not enabled with a primary server (USENET_ENABLED=true and USENET_HOST in --aio-env-file); the extra indexers/servers were NOT applied. Enable Usenet and re-run the stack setup, or add them in the portal's Usenet settings."
+    printf 'AIO_INDEXERS_APPLY_RESULT=skipped-usenet-disabled\n'
+    return 0
+  fi
+  if ! docker compose -f "$compose_file" config --services 2>/dev/null | grep -qx "stack-bootstrap"; then
+    lxc_log_warn "--aio-indexers-file saved to .env but the compose file has no stack-bootstrap service; the extra indexers/servers were NOT applied. Add them in the portal's Usenet settings."
+    printf 'AIO_INDEXERS_APPLY_RESULT=skipped-no-bootstrap\n'
+    return 0
+  fi
+  # Wait for the initial stack-bootstrap run (started by `up -d`) to
+  # finish; two setup_stack runs must never overlap.
+  local waited=0 cid="" status=""
+  while (( waited < 900 )); do
+    cid="$(cd "${AIO_DIR}" && docker compose -f "$compose_file" ps -q stack-bootstrap 2>/dev/null | head -n1 || true)"
+    if [[ -z "$cid" ]]; then
+      lxc_log_warn "stack-bootstrap container not found; skipping --aio-indexers-file apply (entries saved to .env)."
+      printf 'AIO_INDEXERS_APPLY_RESULT=skipped-no-container\n'
+      return 0
+    fi
+    status="$(docker inspect -f '{{.State.Status}}' "$cid" 2>/dev/null || true)"
+    if [[ "$status" == "exited" ]]; then break; fi
+    sleep 10
+    waited=$((waited + 10))
+  done
+  if (( waited >= 900 )); then
+    lxc_log_warn "stack-bootstrap is still running after 15 minutes; skipping --aio-indexers-file apply to avoid overlapping setup runs (entries saved to .env)."
+    printf 'AIO_INDEXERS_APPLY_RESULT=skipped-bootstrap-busy\n'
+    return 0
+  fi
+  lxc_log_info "Applying --aio-indexers-file via stack setup (docker compose run stack-bootstrap)..."
+  local run_log="" rc=0
+  run_log="$(mktemp /tmp/aio-indexers-apply.XXXXXX)" || run_log=""
+  if [[ -n "$run_log" ]]; then
+    (cd "${AIO_DIR}" && docker compose -f "$compose_file" run --rm -T --no-deps --env-file "$env_file" stack-bootstrap) 2>&1 | tee "$run_log"
+    rc=${PIPESTATUS[0]}
+  else
+    (cd "${AIO_DIR}" && docker compose -f "$compose_file" run --rm -T --no-deps --env-file "$env_file" stack-bootstrap)
+    rc=$?
+  fi
+  if [[ -n "$run_log" ]]; then
+    local summary_lines=""
+    summary_lines="$(grep -E "Synchronized [0-9]+ native Usenet provider|Configured NZB indexer setting" "$run_log" 2>/dev/null || true)"
+    [[ -n "$summary_lines" ]] && lxc_log_info "$summary_lines"
+    rm -f "$run_log"
+  fi
+  if (( rc == 0 )); then
+    lxc_log_success "--aio-indexers-file applied via stack setup."
+    printf 'AIO_INDEXERS_APPLY_RESULT=ok\n'
+  elif (( rc == 2 )); then
+    lxc_log_warn "Stack setup exited 2 (partial run) while applying --aio-indexers-file; some indexers/servers may not have applied. Check the portal's Usenet settings."
+    printf 'AIO_INDEXERS_APPLY_RESULT=partial\n'
+  else
+    lxc_log_warn "Stack setup exited ${rc} while applying --aio-indexers-file; the entries were saved to .env but may not have applied. Check the portal's Usenet settings."
+    printf 'AIO_INDEXERS_APPLY_RESULT=failed\n'
+  fi
+}
+
 lxc_aio_up() {
   if [[ "${AIO_UP:-0}" != "1" ]]; then
+    if [[ -n "${AIO_INDEXERS_B64:-}" ]]; then
+      lxc_log_info "--aio-indexers-file was merged into .env.generated; auto-start is off, so the extras were NOT applied. Start the stack, then add them in the portal's Usenet settings."
+      printf 'AIO_INDEXERS_APPLY_RESULT=skipped-no-auto-start\n'
+    fi
     return 0
   fi
   if [[ "${DRY_RUN}" == "1" ]]; then
@@ -6541,14 +6962,35 @@ lxc_aio_up() {
       rm -f "$env_file"
     fi
   fi
+  # --aio-indexers-file: same merge for the converted USENET_EXTRA_*_B64
+  # vars. The decoded file is kept until after `up -d`: it doubles as the
+  # --env-file for the post-start stack-setup run that applies them.
+  local idx_env_file=""
+  if [[ -n "${AIO_INDEXERS_B64:-}" ]]; then
+    idx_env_file="$(lxc_decode_aio_indexers_file)"
+    if [[ -n "$idx_env_file" ]]; then
+      lxc_merge_aio_env_file "${AIO_DIR}/.env" "$idx_env_file"
+    fi
+  fi
   if [[ -f "${AIO_DIR}/.env" ]]; then
     chown "$ADMIN_USER:docker" "${AIO_DIR}/.env" 2>/dev/null || true
   fi
   lxc_log_info "auto-start: starting the AIOStreams stack (docker compose up -d)..."
+  local up_ok=0
   if (cd "${AIO_DIR}" && docker compose -f "$compose_file" up -d); then
     lxc_log_success "AIOStreams stack started (auto-start)."
+    up_ok=1
   else
     lxc_log_warn "auto-start: 'docker compose up -d' failed; provisioning is complete but the stack is not running. Check 'docker compose -f ${compose_file} logs' inside the LXC."
+  fi
+  if [[ -n "$idx_env_file" ]]; then
+    if (( up_ok )); then
+      lxc_apply_aio_indexers_file "$compose_file" "$idx_env_file"
+    else
+      lxc_log_info "--aio-indexers-file saved to .env but the stack did not start; the extras were NOT applied. Start the stack and add them in the portal's Usenet settings."
+      printf 'AIO_INDEXERS_APPLY_RESULT=skipped-stack-down\n'
+    fi
+    rm -f "$idx_env_file"
   fi
 }
 
@@ -6619,7 +7061,7 @@ detect_host_nvidia_version() {
 }
 
 stream_lxc_payload() {
-  local resolved_gpu="" host_nv_ver="" aio_compose_b64="" aio_env_file_b64=""
+  local resolved_gpu="" host_nv_ver="" aio_compose_b64="" aio_env_file_b64="" aio_indexers_b64=""
   resolved_gpu="$(resolve_stream_gpu_mode)"
   if (( DO_NVIDIA )) || [[ "$resolved_gpu" == *nvidia* ]]; then
     host_nv_ver="$(detect_host_nvidia_version)"
@@ -6627,6 +7069,11 @@ stream_lxc_payload() {
 
   if [[ -n "$AIO_ENV_FILE" && -r "$AIO_ENV_FILE" ]]; then
     aio_env_file_b64="$(base64 < "$AIO_ENV_FILE" | tr -d '\r\n')"
+  fi
+
+  if [[ -n "$AIO_INDEXERS_STAGING_FILE" && -r "$AIO_INDEXERS_STAGING_FILE" ]]; then
+    aio_indexers_b64="$(base64 < "$AIO_INDEXERS_STAGING_FILE" | tr -d '\r\n')"
+    rm -f "$AIO_INDEXERS_STAGING_FILE"
   fi
 
   if [[ "${DRY_RUN}" == "1" ]]; then
@@ -6638,6 +7085,15 @@ stream_lxc_payload() {
     fi
     if [[ -n "$AIO_ENV_FILE" ]]; then
       log_info "[DRY-RUN] Would stage --aio-env-file ${AIO_ENV_FILE} into the LXC (keys: ${AIO_ENV_FILE_KEYS:-none}; values never printed) and merge it into .env.generated and .env before the stack starts."
+    fi
+    if [[ -n "$AIO_INDEXERS_FILE" ]]; then
+      log_info "[DRY-RUN] Would stage --aio-indexers-file ${AIO_INDEXERS_FILE} into the LXC (${AIO_INDEXERS_SUMMARY:-?}; values never printed) and merge its USENET_EXTRA_*_B64 vars into .env.generated and .env before the stack starts."
+      if (( AIO_UP )); then
+        log_info "[DRY-RUN] Would apply --aio-indexers-file after the stack starts via 'docker compose run --env-file ... stack-bootstrap' (waits for the initial stack-bootstrap run to finish first)."
+      else
+        log_info "[DRY-RUN] Auto-start is off: --aio-indexers-file would be saved to .env.generated but NOT applied (add the extras in the portal's Usenet settings after starting the stack)."
+      fi
+      AIO_INDEXERS_APPLY_RESULT="would apply (dry-run)"
     fi
     return 0
   fi
@@ -6679,6 +7135,7 @@ stream_lxc_payload() {
     [[ -n "$DOCKER_DATA_DIR" ]] && printf 'DOCKER_DATA_DIR=%q\n' "$DOCKER_DATA_DIR"
     [[ -n "$aio_compose_b64" ]] && printf 'AIO_COMPOSE_B64=%q\n' "$aio_compose_b64"
     [[ -n "$aio_env_file_b64" ]] && printf 'AIO_ENV_FILE_B64=%q\n' "$aio_env_file_b64"
+    [[ -n "$aio_indexers_b64" ]] && printf 'AIO_INDEXERS_B64=%q\n' "$aio_indexers_b64"
     [[ -n "$AIO_REPO_URL" ]] && printf 'AIO_REPO_URL=%q\n' "$AIO_REPO_URL"
     [[ -n "$AIO_REPO_BRANCH" ]] && printf 'AIO_REPO_BRANCH=%q\n' "$AIO_REPO_BRANCH"
     [[ -n "$host_nv_ver" ]] && printf 'HOST_NVIDIA_VERSION=%q\n' "$host_nv_ver"
@@ -6694,6 +7151,9 @@ stream_lxc_payload() {
   fi
   if grep -q 'DOCKTUN_ZEROCONF_FALLBACK=port80' "$payload_out" 2>/dev/null; then
     EFFECTIVE_ZEROCONF_FALLBACK="port80"
+  fi
+  if grep -q 'AIO_INDEXERS_APPLY_RESULT=' "$payload_out" 2>/dev/null; then
+    AIO_INDEXERS_APPLY_RESULT="$(grep 'AIO_INDEXERS_APPLY_RESULT=' "$payload_out" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '[:space:]')"
   fi
 }
 
@@ -7089,6 +7549,9 @@ print_post_install_cheat_sheet() {
       printf '  Auto-start        : off (--no-aio-up; start the stack with: docker compose up -d inside %s)\n' "$aio_dir"
     fi
     [[ -n "$AIO_ENV_FILE" ]] && printf '  Keys file         : %s was merged into the project .env (keys: %s) — remove it from the host if you no longer need it there.\n' "$AIO_ENV_FILE" "${AIO_ENV_FILE_KEYS:-?}"
+    if [[ -n "$AIO_INDEXERS_FILE" ]]; then
+      printf '  Indexers file     : %s (%s) — apply: %s\n' "$AIO_INDEXERS_FILE" "${AIO_INDEXERS_SUMMARY:-?}" "$AIO_INDEXERS_APPLY_RESULT"
+    fi
     [[ -n "$DOCKER_DATA_DIR" ]] && printf '  Docker data root  : %s\n' "$DOCKER_DATA_DIR"
   fi
   printf '  Smoke test        : warn-only (a WARN never fails provisioning)\n'
