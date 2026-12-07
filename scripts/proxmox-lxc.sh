@@ -22,9 +22,19 @@ OS_CHOICE="debian12"
 STORAGE=""
 TEMPLATE_STORAGE=""
 CORES="4"
-MEMORY="4096"
+# Sizing defaults: Stage 5 (lxc_prepare_aiostreams) runs unconditionally in
+# lxc_payload_main, so every LXC this script creates is an AIOStreams host
+# and the AIO sizing is the script default (no --aio-* gating needed).
+# The AIOStreams core profile's per-service mem_limit caps sum to ~9.6 GiB
+# (zilean alone 3072 MiB; the anime profile adds ~1.2 GiB), so 8192 MiB is
+# a working default that is still tight under full core load: pass
+# --memory 12288 (16384 with the anime profile) when the host has room.
+# 64 GiB disk leaves headroom over the 48 GiB in the repo quickstart for
+# Docker images + volumes, which grow over time. Swap stays 2048 MiB: it
+# only absorbs overflow, and the sizing problem is RAM/disk, not swap.
+MEMORY="8192"
 SWAP="2048"
-DISK="32"
+DISK="64"
 BRIDGE=""
 VLAN_TAG=""
 MTU_BYTES=""
@@ -313,9 +323,9 @@ Options:
       --storage <name>            Proxmox rootfs storage (default: auto rootdir)
       --template-storage <name>   Proxmox template storage (default: auto vztmpl)
       --cores <n>                 CPU cores (default: 4)
-      --memory <mb>               Memory in MiB (default: 4096)
+      --memory <mb>               Memory in MiB (default: 8192)
       --swap <mb>                 Swap in MiB (default: 2048)
-      --disk <gb>                 Root disk size in GiB (default: 32)
+      --disk <gb>                 Root disk size in GiB (default: 64)
       --bridge <vmbrX>            Proxmox network bridge (default: auto or vmbr0)
       --vlan <tag>                Optional VLAN tag (1-4094) for LXC net0
       --mtu <bytes>               Optional MTU (576-65535) for LXC net0
@@ -1431,6 +1441,13 @@ validate_inputs() {
     [[ "$MEMORY" =~ ^[1-9][0-9]*$ ]] && (( 10#$MEMORY >= 512 )) || die "Invalid --memory '${MEMORY}' (min 512)"
     if (( 10#$MEMORY < 1024 )); then
       log_warn "Memory ${MEMORY} MiB yields /dev/shm < 512 MiB (Proxmox LXC defaults /dev/shm to 50% of RAM); consider >= 1024 MiB for Docker/FFmpeg/Postgres workloads."
+    fi
+    # Only warn on an explicitly requested small value: the 8192 MiB default
+    # is a working size, so a default run stays quiet. Below it, the
+    # AIOStreams core profile's per-service mem_limit caps (~9.6 GiB summed)
+    # exceed the LXC and the stack can starve (OOM kills / capped services).
+    if [[ " ${CREATION_FLAGS_USED[*]} " == *" --memory "* ]] && (( 10#$MEMORY < 8192 )); then
+      log_warn "Memory ${MEMORY} MiB is below the 8192 MiB default: the AIOStreams core profile's per-service mem_limit caps sum to ~9.6 GiB, so a small LXC can starve the stack (OOM kills / capped services). Use the default or pass --memory 12288 (16384 with the anime profile) when the host has room."
     fi
     [[ "$SWAP" =~ ^(0|[1-9][0-9]*)$ ]] || die "Invalid --swap '${SWAP}'"
     [[ "$DISK" =~ ^[1-9][0-9]*$ ]] && (( 10#$DISK >= 4 )) || die "Invalid --disk '${DISK}' (min 4 GiB)"
@@ -4756,6 +4773,21 @@ if [[ -d /dev/shm ]]; then
   (( \${shm_mb:-0} >= 512 )) && ok "/dev/shm size is \${shm_mb} MiB" || warn "/dev/shm size is \${shm_mb:-0} MiB (< 512 MiB)"
 fi
 
+# Root-disk free space: Docker images + volumes grow over time, and a full
+# rootfs breaks pulls, DB writes and the stack itself. Warn below 10 GiB
+# free so there is time to prune or expand the disk. (The host-side check
+# in check_host_storage_and_bridge already warns before creation when the
+# target storage cannot fit the requested --disk size; this one watches
+# the live LXC afterwards.)
+if command -v df >/dev/null 2>&1; then
+  root_free_mb="\$(df -Pm / 2>/dev/null | awk 'NR==2 {print \$4}' || echo 0)"
+  if [[ "\$root_free_mb" =~ ^[0-9]+\$ ]] && (( root_free_mb >= 10240 )); then
+    ok "Root disk has \${root_free_mb} MiB free"
+  else
+    warn "Root disk has \${root_free_mb:-0} MiB free (< 10 GiB); Docker images + volumes grow over time, free space or expand the disk"
+  fi
+fi
+
 if [[ -r /etc/docker/daemon.json ]]; then
   if command -v jq >/dev/null 2>&1; then
     if jq -e '.["default-ulimits"].nofile.Soft == 65536 and .["default-ulimits"].nofile.Hard == 65536' /etc/docker/daemon.json >/dev/null 2>&1; then
@@ -4908,7 +4940,7 @@ This directory is mounted inside the DockTun container as \`/opt/projects/aiostr
 | \`.env.generated\` | Pre-generated \`0600\` env starter containing unique 64-char hex values for \`ADDON_PASSWORD\`, \`SECRET_KEY\`, \`POSTGRES_PASSWORD\`, \`PROWLARR_API_KEY\`, \`POSTERSPLUS_ACCESS_KEY\`, \`STREMTHRU_AUTH\`, \`COMPOSE_PROFILES=core\`, \`INTERNAL_BIND_IP=127.0.0.1\`, \`BASE_URL=https://${AIO_DOMAIN}\`, \`AIOMETADATA_HOST\`, and \`NODE_OPTIONS=--dns-result-order=ipv4first\`. *(Under \`--template-hygiene\`, regenerated cleanly per key on clone first boot.)* |
 | \`.env.template\` | Non-secret reference template (\`REPLACE_WITH_64_HEX_CHARS\` for all 6 secret keys). Safe to keep in Git. |
 | \`nginx-proxy-streaming.conf.example\` | TLS reverse proxy config with \`proxy_buffering off\`, HTTP \`206\` byte-range headers, and WebSocket upgrades (includes Debian 12 Nginx 1.22 \`http2\` note). |
-| \`check-readiness.sh\` | Diagnostic check for \`/dev/net/tun\`, Docker, \`/dev/shm\`, \`nofile=65536\`, DNS, GPU (\`nvidia-smi\`/\`vainfo\`), UFW + \`DOCKER-USER\`, DockTun \`/healthz\`, and port conflicts. |
+| \`check-readiness.sh\` | Diagnostic check for \`/dev/net/tun\`, Docker, \`/dev/shm\`, root-disk free space, \`nofile=65536\`, DNS, GPU (\`nvidia-smi\`/\`vainfo\`), UFW + \`DOCKER-USER\`, DockTun \`/healthz\`, and port conflicts. |
 | \`README.md\` | This directory guide (preserved on re-runs or \`--aio-repo\` clones). |
 
 ## How \`.env\` & Secrets Work (Docker Compose vs. DockTun vs. Docker Run)
@@ -4954,6 +4986,12 @@ This directory is mounted inside the DockTun container as \`/opt/projects/aiostr
             capabilities: [gpu]
   \`\`\`
 - **Optional Wolf / Purah Cloud Gaming**: Mount \`HOST_APPS_STATE_FOLDER\` at the **exact same path** inside and outside Wolf, expose Moonlight host-network ports (\`47984/tcp\`, \`47989/tcp\`, \`48010/tcp\`, \`47998-48200/udp\`, \`5353/udp\`), provision \`--with-wolf-input\`, and restrict access to trusted LAN/WireGuard/Tailscale (\`docker.sock\` is root-equivalent).
+
+## Sizing
+
+- **Defaults**: 4 cores, 8192 MiB RAM, 2048 MiB swap, 64 GiB root disk (override with \`--cores\` / \`--memory\` / \`--swap\` / \`--disk\`).
+- The AIOStreams core profile's per-service \`mem_limit\` caps sum to ~9.6 GiB, so 8 GiB is a working default but tight under full load; pass \`--memory 12288\` (16 GiB with the anime profile) when the host has room. The script warns if you explicitly request less than 8192 MiB.
+- Docker images + volumes grow over time: \`check-readiness.sh\` warns when the root disk has less than 10 GiB free.
 
 ## Quick Launch
 
