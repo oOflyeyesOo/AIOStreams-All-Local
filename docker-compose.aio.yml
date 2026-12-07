@@ -26,6 +26,7 @@ services:
     environment:
       # Empty overrides preserve the appliance's saved settings and inner defaults.
       - AIO_PRECACHE_NEXT_EPISODE=${AIO_PRECACHE_NEXT_EPISODE:-}
+      - USENET_PAR2_REBUILD=${USENET_PAR2_REBUILD:-}
       - ENABLE_DMM=${ENABLE_DMM:-}
       - ZILEAN_ENABLE_SCRAPING=${ZILEAN_ENABLE_SCRAPING:-}
       - ZILEAN_SCRAPE_SCHEDULE=${ZILEAN_SCRAPE_SCHEDULE:-}

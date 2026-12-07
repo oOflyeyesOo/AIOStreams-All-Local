@@ -2916,6 +2916,10 @@ button:hover {{ background: #0369a1; }}
                     "AIO_AUTO_REMOVE_DOWNLOADS", "AIO_PRELOAD_STREAMS", "AIO_AUTOPLAY_METHOD",
                     "AIO_ARE_YOU_STILL_THERE", "AIO_AYST_EPISODES", "AIO_AYST_COOLDOWN_MINUTES",
                     "AIO_RESULT_LIMIT_GLOBAL", "AIO_RESULT_LIMIT_RESOLUTION", "AIO_PREFERRED_RESOLUTION",
+                    "AIO_PRECACHE_FAILOVER",
+                    "AIO_LIVE_TV_ENABLED", "AIO_LIVE_TV_M3U_URL", "AIO_LIVE_TV_XMLTV_URL",
+                    "AIO_LIVE_TV_XTREAM_SERVER", "AIO_LIVE_TV_XTREAM_USERNAME", "AIO_LIVE_TV_XTREAM_PASSWORD",
+                    "USENET_PAR2_REBUILD",
                     "DISCORD_WEBHOOK_URL",
                     "TMDB_API_KEY", "TVDB_API_KEY", "FANART_API_KEY", "MDBLIST_API_KEY", "GEMINI_API_KEY", "RPDB_API_KEY",
                     "REALDEBRID_API_KEY", "TORBOX_API_KEY", "PREMIUMIZE_API_KEY", "ALLDEBRID_API_KEY", "DEBRIDLINK_API_KEY", "EASYDEBRID_API_KEY", "OFFCLOUD_API_KEY", "SEEDR_API_KEY",
@@ -2953,9 +2957,14 @@ button:hover {{ background: #0369a1; }}
                     raise ValueError('Invalid optional-source state')
                 if updates.get('AIO_PRECACHE_NEXT_EPISODE', 'false').lower() not in ('true', 'false', '1', '0'):
                     raise ValueError('Invalid precache state')
-                for key in ('AIO_AUTO_REMOVE_DOWNLOADS', 'AIO_PRELOAD_STREAMS', 'AIO_ARE_YOU_STILL_THERE'):
+                for key in ('AIO_AUTO_REMOVE_DOWNLOADS', 'AIO_PRELOAD_STREAMS', 'AIO_ARE_YOU_STILL_THERE', 'AIO_PRECACHE_FAILOVER', 'AIO_LIVE_TV_ENABLED', 'USENET_PAR2_REBUILD'):
                     if updates.get(key, 'false').lower() not in ('true', 'false', '1', '0'):
                         raise ValueError(f'Invalid {key} state')
+                for key in ('AIO_LIVE_TV_M3U_URL', 'AIO_LIVE_TV_XMLTV_URL', 'AIO_LIVE_TV_XTREAM_SERVER'):
+                    if updates.get(key):
+                        url_parts = urllib.parse.urlsplit(updates[key])
+                        if url_parts.scheme not in ('http', 'https') or not url_parts.hostname or url_parts.username or url_parts.password:
+                            raise ValueError(f'Enter a valid HTTP(S) URL for {key}')
                 if updates.get('AIO_AUTOPLAY_METHOD') and updates['AIO_AUTOPLAY_METHOD'] not in ('off', 'matchingFile', 'matchingIndex', 'firstFile'):
                     raise ValueError('Invalid autoplay method')
                 if updates.get('AIO_PREFERRED_RESOLUTION') and updates['AIO_PREFERRED_RESOLUTION'] not in ('2160p', '1440p', '1080p', '720p'):
@@ -3224,6 +3233,14 @@ button:hover {{ background: #0369a1; }}
                 "AIO_RESULT_LIMIT_GLOBAL": env_vars.get("AIO_RESULT_LIMIT_GLOBAL") or os.environ.get("AIO_RESULT_LIMIT_GLOBAL") or "",
                 "AIO_RESULT_LIMIT_RESOLUTION": env_vars.get("AIO_RESULT_LIMIT_RESOLUTION") or os.environ.get("AIO_RESULT_LIMIT_RESOLUTION") or "",
                 "AIO_PREFERRED_RESOLUTION": env_vars.get("AIO_PREFERRED_RESOLUTION") or os.environ.get("AIO_PREFERRED_RESOLUTION") or "2160p",
+                "AIO_PRECACHE_FAILOVER": env_vars.get("AIO_PRECACHE_FAILOVER") or os.environ.get("AIO_PRECACHE_FAILOVER") or "false",
+                "AIO_LIVE_TV_ENABLED": env_vars.get("AIO_LIVE_TV_ENABLED") or os.environ.get("AIO_LIVE_TV_ENABLED") or "false",
+                "AIO_LIVE_TV_M3U_URL": env_vars.get("AIO_LIVE_TV_M3U_URL") or os.environ.get("AIO_LIVE_TV_M3U_URL") or "",
+                "AIO_LIVE_TV_XMLTV_URL": env_vars.get("AIO_LIVE_TV_XMLTV_URL") or os.environ.get("AIO_LIVE_TV_XMLTV_URL") or "",
+                "AIO_LIVE_TV_XTREAM_SERVER": env_vars.get("AIO_LIVE_TV_XTREAM_SERVER") or os.environ.get("AIO_LIVE_TV_XTREAM_SERVER") or "",
+                "AIO_LIVE_TV_XTREAM_USERNAME": env_vars.get("AIO_LIVE_TV_XTREAM_USERNAME") or os.environ.get("AIO_LIVE_TV_XTREAM_USERNAME") or "",
+                "AIO_LIVE_TV_XTREAM_PASSWORD_SAVED": bool(env_vars.get("AIO_LIVE_TV_XTREAM_PASSWORD")),
+                "USENET_PAR2_REBUILD": env_vars.get("USENET_PAR2_REBUILD") or os.environ.get("USENET_PAR2_REBUILD") or "false",
                 "COMPOSE_PROFILES": env_vars.get("COMPOSE_PROFILES") or os.environ.get("COMPOSE_PROFILES") or "core",
                 "EASYNEWS_USER": env_vars.get("EASYNEWS_USER", ""),
                 "EASYNEWS_PASSWORD_SAVED": bool(env_vars.get("EASYNEWS_PASSWORD")),
@@ -3711,9 +3728,14 @@ button:hover {{ background: #0369a1; }}
                     if norm not in normalized:
                         normalized.append(norm)
                 keys_to_update["COMPOSE_PROFILES"] = ",".join(normalized)
-            for bkey in ('ENABLE_TORRENTIO', 'ENABLE_DMM', 'ZILEAN_ENABLE_SCRAPING', 'ENABLE_REMUXDB', 'JELLYFIN_ENABLED', 'AIO_PRECACHE_NEXT_EPISODE', 'AIO_AUTO_REMOVE_DOWNLOADS', 'AIO_PRELOAD_STREAMS', 'AIO_ARE_YOU_STILL_THERE'):
+            for bkey in ('ENABLE_TORRENTIO', 'ENABLE_DMM', 'ZILEAN_ENABLE_SCRAPING', 'ENABLE_REMUXDB', 'JELLYFIN_ENABLED', 'AIO_PRECACHE_NEXT_EPISODE', 'AIO_AUTO_REMOVE_DOWNLOADS', 'AIO_PRELOAD_STREAMS', 'AIO_ARE_YOU_STILL_THERE', 'AIO_PRECACHE_FAILOVER', 'AIO_LIVE_TV_ENABLED', 'USENET_PAR2_REBUILD'):
                 if bkey in keys_to_update and keys_to_update[bkey].lower() not in ('true', 'false', '1', '0'):
                     raise ValueError(f'{bkey} must be true or false')
+            for ukey in ('AIO_LIVE_TV_M3U_URL', 'AIO_LIVE_TV_XMLTV_URL', 'AIO_LIVE_TV_XTREAM_SERVER'):
+                if keys_to_update.get(ukey):
+                    url_parts = urllib.parse.urlsplit(keys_to_update[ukey])
+                    if url_parts.scheme not in ('http', 'https') or not url_parts.hostname or url_parts.username or url_parts.password:
+                        raise ValueError(f'Enter a valid HTTP(S) URL for {ukey}')
             if keys_to_update.get('AIO_AUTOPLAY_METHOD') and keys_to_update['AIO_AUTOPLAY_METHOD'] not in ('off', 'matchingFile', 'matchingIndex', 'firstFile'):
                 raise ValueError('Invalid autoplay method')
             if keys_to_update.get('AIO_PREFERRED_RESOLUTION') and keys_to_update['AIO_PREFERRED_RESOLUTION'] not in ('2160p', '1440p', '1080p', '720p'):
