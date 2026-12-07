@@ -33,7 +33,7 @@ COPY init/service_inventory.py /init/service_inventory.py
 COPY templates /templates
 COPY tests/check_stack.py tests/check_streams.py tests/check_playback.py /
 
-FROM postgres:16-alpine AS postgres-init
+FROM postgres:19-alpine AS postgres-init
 COPY init/postgres/init-databases.sh /init-databases.sh
 
 
