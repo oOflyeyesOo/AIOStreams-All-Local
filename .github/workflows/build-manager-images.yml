@@ -23,7 +23,12 @@ permissions:
   packages: write
 concurrency:
   group: manager-images-${{ github.ref }}
-  cancel-in-progress: true
+  # Never cancel an in-flight run: a newer push queues behind it instead.
+  # Cancelled runs show as red on the commit they were superseding, so a
+  # push made while the previous run was still going left that commit red
+  # even though its tests passed. Keeping the group serialises runs on the
+  # same branch (publish jobs push image tags, so they must not race).
+  cancel-in-progress: false
 jobs:
   verify:
     runs-on: ubuntu-latest
