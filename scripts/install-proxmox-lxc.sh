@@ -10,21 +10,21 @@
 # asks for hostname, GPU, network, domain, backups, keys file and
 # indexers file, and can build the indexers file entry by entry or open
 # the keys/indexers files in your editor mid-install):
-#   curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.0/scripts/install-proxmox-lxc.sh | bash -s --
+#   curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.1/scripts/install-proxmox-lxc.sh | bash -s --
 # Fully automatic (no prompts; the same choices as flags):
-#   curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.0/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive [--gpu nvidia|intel|amd] [--domain ...] [--aio-env-file keys.env] [--aio-indexers-file indexers.json]
+#   curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.1/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive [--gpu nvidia|intel|amd] [--domain ...] [--aio-env-file keys.env] [--aio-indexers-file indexers.json]
 # Dry run (preview only):
-#   curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.0/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive --dry-run
+#   curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.1/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive --dry-run
 #
 # Env overrides:
 #   PROXMOX_LXC_VERSION  release version, with or without a leading 'v'
-#                        (default: v1.4.0)
+#                        (default: v1.4.1)
 #   PROXMOX_LXC_REPO     owner/repo to download from
 #                        (default: oOflyeyesOo/AIOStreams-All-Local)
 set -euo pipefail
 
 REPO="${PROXMOX_LXC_REPO:-oOflyeyesOo/AIOStreams-All-Local}"
-VERSION="${PROXMOX_LXC_VERSION:-v1.4.0}"
+VERSION="${PROXMOX_LXC_VERSION:-v1.4.1}"
 # Accept the version as "1.1.1", "v1.1.1", or the full tag "proxmox-lxc-v1.1.1".
 VERSION="${VERSION#proxmox-lxc-v}"
 VERSION="${VERSION#v}"
@@ -51,10 +51,29 @@ curl -fsSLO "${BASE}/proxmox-lxc.sh"
 curl -fsSLO "${BASE}/proxmox-lxc.sh.sha256"
 
 echo "Verifying checksum before running anything..."
-if ! bash proxmox-lxc.sh --verify-checksum proxmox-lxc.sh proxmox-lxc.sh.sha256; then
-  echo "ERROR: checksum verification FAILED for proxmox-lxc.sh ${TAG} — refusing to run it." >&2
+# Verify with sha256sum HERE, in this trusted installer — never by
+# executing the downloaded script's own --verify-checksum handler: a
+# tampered download could run code before validation.
+sums_tool=""
+if command -v sha256sum >/dev/null 2>&1; then
+  sums_tool="sha256sum"
+elif command -v shasum >/dev/null 2>&1; then
+  sums_tool="shasum -a 256"
+else
+  echo "ERROR: neither sha256sum nor shasum is available to verify the checksum." >&2
   exit 1
 fi
+expected="$(awk '{b=$2; sub(/^\*/, "", b); n=split(b, p, "/"); if (p[n] == "proxmox-lxc.sh") {print $1; exit}}' proxmox-lxc.sh.sha256 || true)"
+if [[ -z "$expected" ]]; then
+  echo "ERROR: no checksum entry for 'proxmox-lxc.sh' in proxmox-lxc.sh.sha256 — refusing to run it." >&2
+  exit 1
+fi
+actual="$($sums_tool proxmox-lxc.sh | awk '{print $1}')"
+if [[ "$actual" != "$expected" ]]; then
+  echo "ERROR: checksum MISMATCH for proxmox-lxc.sh ${TAG} (expected ${expected}, got ${actual}) — refusing to run it." >&2
+  exit 1
+fi
+echo "Checksum OK: proxmox-lxc.sh matches proxmox-lxc.sh.sha256 (sha256 ${actual})."
 
 # When installed via a pipe, stdin is the installer itself; interactive
 # prompts need the terminal. Reattach stdin to /dev/tty when it can

@@ -41,6 +41,7 @@ try:
         HEALTH_PROBES,
         SERVICE_CONTAINERS,
         SERVICE_PORT_MAP,
+        SERVICE_PROFILES,
         is_service_active,
         parse_compose_profiles,
     )
@@ -53,6 +54,7 @@ except ImportError:
             HEALTH_PROBES,
             SERVICE_CONTAINERS,
             SERVICE_PORT_MAP,
+            SERVICE_PROFILES,
             is_service_active,
             parse_compose_profiles,
         )
@@ -60,6 +62,7 @@ except ImportError:
         HEALTH_PROBES = None
         SERVICE_CONTAINERS = None
         SERVICE_PORT_MAP = None
+        SERVICE_PROFILES = None
         is_service_active = None
         parse_compose_profiles = None
 
@@ -295,6 +298,74 @@ def probe_single_endpoint(endpoint: dict, timeout: float = 3.5) -> dict:
     }
 
 
+def _expected_compose_project() -> str:
+    """Compose project the watchdog's stack belongs to.
+
+    Resolution mirrors how the stack itself names it: AIO_PROJECT_NAME
+    or COMPOSE_PROJECT_NAME from the environment, then from the project
+    .env, else the project directory's basename (Compose's default when
+    no project name is set — the daemon runs with WorkingDirectory set
+    to the project directory, so this is the stack's project).
+    """
+    for key in ("AIO_PROJECT_NAME", "COMPOSE_PROJECT_NAME"):
+        val = os.environ.get(key, "").strip()
+        if val:
+            return val
+        if is_running_in_docker():
+            env_file = Path("/data/.env")
+        else:
+            env_file = Path.cwd() / ".env"
+            if not env_file.is_file():
+                env_file = Path(__file__).resolve().parent.parent / ".env"
+        val = _env_file_value(env_file, key).strip()
+        if val:
+            return val
+    return Path.cwd().name
+
+
+def _approved_compose_services() -> set:
+    """Compose service names the watchdog may restart (the stack's inventory)."""
+    if SERVICE_PROFILES:
+        return set(SERVICE_PROFILES)
+    return set(_WATCHDOG_PROBE_ORDER)
+
+
+def _container_is_managed(container_name: str) -> bool:
+    """True when a container belongs to this stack.
+
+    The container's Compose labels must say so: com.docker.compose.project
+    matches the expected project AND com.docker.compose.service is an
+    approved stack service. Fail closed — any inspect failure, missing
+    labels, or mismatch means "not managed", so the watchdog never
+    restarts a container it cannot positively identify as its own.
+    """
+    try:
+        res = subprocess.run(
+            [
+                "docker", "inspect", "--format",
+                '{{ index .Config.Labels "com.docker.compose.project" }}|'
+                '{{ index .Config.Labels "com.docker.compose.service" }}',
+                container_name,
+            ],
+            capture_output=True, text=True, timeout=10,
+        )
+    except Exception:
+        return False
+    if res.returncode != 0:
+        return False
+    out = res.stdout.strip()
+    if "|" not in out:
+        return False
+    project, service = out.split("|", 1)
+    project = project.strip()
+    service = service.strip()
+    if not project or not service:
+        return False
+    if project != _expected_compose_project():
+        return False
+    return service in _approved_compose_services()
+
+
 def check_memory_pressure(threshold_percent: float = 95.0, auto_restart: bool = False, cooldown_sec: int = 180) -> list:
     """Check running containers for sustained memory pressure and optionally restart."""
     alerts = []
@@ -324,36 +395,55 @@ def check_memory_pressure(threshold_percent: float = 95.0, auto_restart: bool = 
                     if last_r is None or now - last_r >= cooldown_sec:
                         LAST_MEMORY_RESTART[name] = now
                         MEMORY_FAILURES[name] = 0
-                        restarted = restart_container(name)
-                        if restarted:
-                            entry["restarted"] = True
-                            send_discord_alert(
-                                title=f"⚠️ AIO Watchdog: Memory Limit Restart ({name})",
-                                description=f"Container `{name}` sustained {perc}% memory usage for {hits} consecutive checks.\nAutomatic restart executed to relieve memory pressure.",
-                                color=0xE74C3C,
-                                fields=[
-                                    {"name": "Container", "value": name, "inline": True},
-                                    {"name": "RAM Usage", "value": f"{perc}%", "inline": True}
-                                ]
+                        if not _container_is_managed(name):
+                            # Never restart a container the watchdog cannot
+                            # positively identify as its own: another
+                            # project's container (or a plain `docker run`
+                            # container) that happens to share the host must
+                            # not be touched. The pressure is still recorded
+                            # in the entry; the hit count is reset and the
+                            # skip is rate-limited by the same cooldown as a
+                            # restart attempt, so this logs at most once per
+                            # cooldown window. No Discord alert: a skip is
+                            # the safe outcome, not a failure.
+                            entry["restart_skipped_unmanaged"] = True
+                            print(
+                                f"  [!] Skipping memory restart for unmanaged container {name} "
+                                f"({perc}% memory): not in Compose project "
+                                f"'{_expected_compose_project()}' or not an approved service.",
+                                flush=True,
                             )
                         else:
-                            # A failed restart used to be silent: the entry
-                            # recorded nothing and no alert went out, so a
-                            # container stuck over its memory limit looked
-                            # like any other pressure alert. Alert once per
-                            # restart attempt; attempts are already gated by
-                            # the LAST_MEMORY_RESTART cooldown above, and
-                            # send_discord_alert adds its own storm throttle.
-                            entry["restart_failed"] = True
-                            send_discord_alert(
-                                title=f"⚠️ AIO Watchdog: Memory Limit Restart Failed ({name})",
-                                description=f"Container `{name}` sustained {perc}% memory usage for {hits} consecutive checks, but the automatic restart did not succeed.\nThe container may still be over its memory limit — check it manually.",
-                                color=0xE74C3C,
-                                fields=[
-                                    {"name": "Container", "value": name, "inline": True},
-                                    {"name": "RAM Usage", "value": f"{perc}%", "inline": True}
-                                ]
-                            )
+                            restarted = restart_container(name)
+                            if restarted:
+                                entry["restarted"] = True
+                                send_discord_alert(
+                                    title=f"⚠️ AIO Watchdog: Memory Limit Restart ({name})",
+                                    description=f"Container `{name}` sustained {perc}% memory usage for {hits} consecutive checks.\nAutomatic restart executed to relieve memory pressure.",
+                                    color=0xE74C3C,
+                                    fields=[
+                                        {"name": "Container", "value": name, "inline": True},
+                                        {"name": "RAM Usage", "value": f"{perc}%", "inline": True}
+                                    ]
+                                )
+                            else:
+                                # A failed restart used to be silent: the entry
+                                # recorded nothing and no alert went out, so a
+                                # container stuck over its memory limit looked
+                                # like any other pressure alert. Alert once per
+                                # restart attempt; attempts are already gated by
+                                # the LAST_MEMORY_RESTART cooldown above, and
+                                # send_discord_alert adds its own storm throttle.
+                                entry["restart_failed"] = True
+                                send_discord_alert(
+                                    title=f"⚠️ AIO Watchdog: Memory Limit Restart Failed ({name})",
+                                    description=f"Container `{name}` sustained {perc}% memory usage for {hits} consecutive checks, but the automatic restart did not succeed.\nThe container may still be over its memory limit — check it manually.",
+                                    color=0xE74C3C,
+                                    fields=[
+                                        {"name": "Container", "value": name, "inline": True},
+                                        {"name": "RAM Usage", "value": f"{perc}%", "inline": True}
+                                    ]
+                                )
                 alerts.append(entry)
             else:
                 MEMORY_FAILURES[name] = 0
