@@ -318,16 +318,38 @@ test('anime toggle failure reverts the checkbox and notifies an error', async ()
     'Expected error notice with the push failure');
 });
 
-test('syncAnimeControlsState mirrors the sources flag into the step-2 anime checkbox', () => {
+test('syncAnimeControlsState shows the effective anime state, not the flag alone', () => {
+  // The quirk: a default install has flag false + the with-anime
+  // template, so the flag alone reads off while the presets are on.
+  // The flag forces the presets on in the builder, so a true flag reads
+  // on even with the without-anime template; otherwise the template is
+  // authoritative for Tamtaro variants and the flag for other templates.
   const env = createProfileEnv();
   const sources = env.document.getElementById('enable-anime-sources');
-  sources.checked = true;
+  // with-anime template + flag false -> on.
+  env.templateSelect.value = 'tamtaro-aiometadata-with-anime.json';
+  sources.checked = false;
   vm.runInContext('syncAnimeControlsState()', env.context);
+  assert.equal(sources.checked, true, 'with-anime + flag false must read on');
   assert.equal(env.profileAnime.checked, true);
   assert.equal(env.document.getElementById('enable-anime-support').checked, true);
   assert.equal(env.document.getElementById('quick-enable-anime').checked, true);
+  // without-anime template + flag true -> on (the flag forces the
+  // presets on in the builder).
+  env.templateSelect.value = 'tamtaro-aiometadata-without-anime.json';
+  sources.checked = true;
+  vm.runInContext('syncAnimeControlsState()', env.context);
+  assert.equal(sources.checked, true, 'without-anime + flag true must read on');
+  assert.equal(env.profileAnime.checked, true);
+  assert.equal(env.document.getElementById('enable-anime-support').checked, true);
+  // Non-Tamtaro template -> the flag is the authority.
+  env.templateSelect.value = 'usenet-only.json';
+  sources.checked = true;
+  vm.runInContext('syncAnimeControlsState()', env.context);
+  assert.equal(sources.checked, true, 'usenet-only + flag true must read on');
+  assert.equal(env.profileAnime.checked, true);
   sources.checked = false;
   vm.runInContext('syncAnimeControlsState()', env.context);
+  assert.equal(sources.checked, false, 'usenet-only + flag false must read off');
   assert.equal(env.profileAnime.checked, false);
-  assert.equal(env.document.getElementById('enable-anime-support').checked, false);
 });

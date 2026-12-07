@@ -663,9 +663,12 @@ test('navigation labels agree across topbar, mobile nav and keyboard shortcuts',
     ['#integrations', 'Services'], ['#operations', 'Diagnostics'], ['#maintenance', 'Tools']]) {
     anchor(topbar, href, label);
   }
-  // The mobile nav links to five of the six pages; its labels must match.
-  for (const [href, label] of [['#manifest', 'Overview'], ['#setup', 'Setup'], ['#integrations', 'Services'],
-    ['#telemetry', 'Health'], ['#operations', 'Diagnostics']]) {
+  // The mobile nav links to all six pages plus Health; its labels must
+  // match. The row scrolls horizontally on narrow phones (see app.css),
+  // so the full set fits without overflowing the page.
+  for (const [href, label] of [['#manifest', 'Overview'], ['#setup', 'Setup'], ['#player-users', 'Users'],
+    ['#integrations', 'Services'], ['#telemetry', 'Health'], ['#operations', 'Diagnostics'],
+    ['#maintenance', 'Tools']]) {
     anchor(mobile, href, label);
   }
   // Keyboard cheat-sheet: one "Jump to <label> (#hash)" row per key.
@@ -683,6 +686,23 @@ test('navigation labels agree across topbar, mobile nav and keyboard shortcuts',
       `"${old}" must not appear in any nav label`);
   }
   assert.ok(html.includes('>Full Setup</a>'), '"Full Setup" link text must stay');
+});
+
+test('mobile nav scrolls horizontally so all seven links fit a narrow phone', () => {
+  // Seven links (~440px) do not fit a 390px phone, and the Playwright
+  // test forbids horizontal overflow of the page — so only the nav row
+  // scrolls. The nav is position: fixed, so it never adds to the
+  // document's scrollWidth.
+  const mobileBlock = css.slice(css.indexOf('@media (max-width: 600px)'));
+  const navRule = mobileBlock.slice(mobileBlock.indexOf('.mobile-nav {'),
+    mobileBlock.indexOf('}', mobileBlock.indexOf('.mobile-nav {')));
+  assert.ok(navRule.includes('overflow-x: auto'), '.mobile-nav must scroll horizontally at <=600px');
+  assert.ok(navRule.includes('justify-content: flex-start'),
+    '.mobile-nav must not use space-around once it can overflow (it would clip the leftmost links)');
+  assert.ok(mobileBlock.includes('.mobile-nav-link') && mobileBlock.includes('flex-shrink: 0'),
+    '.mobile-nav-link must not shrink at <=600px');
+  assert.ok(css.slice(css.indexOf('.mobile-nav {'), css.indexOf('.mobile-nav-link')).includes('position: fixed'),
+    '.mobile-nav must stay position: fixed so it cannot widen the page');
 });
 
 test('task navigation groups the op-cards and shows the first group', () => {
