@@ -126,7 +126,8 @@ function deriveAiometaHost(baseUrl) {
 
 const SUPPORTED_VALIDATION_PROVIDERS = new Set([
   'tmdb', 'realdebrid', 'premiumize', 'torbox', 'alldebrid', 'debridlink', 'easydebrid', 'nzb',
-  'rpdb', 'fanart', 'mdblist', 'gemini', 'opensubtitles', 'subdl', 'subsource', 'wyzie', 'offcloud', 'seedr'
+  'rpdb', 'fanart', 'mdblist', 'gemini', 'opensubtitles', 'subdl', 'subsource', 'wyzie', 'offcloud', 'seedr',
+  'tvdb'
 ]);
 
 function getProviderCode(key) {
@@ -751,8 +752,16 @@ function syncAnimeControlsState() {
 
   const profileVal = profilesSelect ? normalizeComposeProfilesValue(profilesSelect.value) : 'core';
   const profileOn = isAnimeProfileActive(profileVal);
-  const sourcesOn = Boolean(sourcesToggle?.checked);
   const templateVal = templateSelect?.value || '';
+  // The checkboxes show the EFFECTIVE anime state (see
+  // animeSourcesDisplayOn): the template is authoritative for Tamtaro
+  // variants, the flag for other templates. Write it back to the sources
+  // checkbox too, so all four anime checkboxes agree — a flag-only click
+  // against a Tamtaro template cannot change the presets (the template
+  // wins in the builder), so the toggle that switches the template is
+  // the way to change it.
+  const sourcesOn = animeSourcesDisplayOn(templateVal, sourcesToggle?.checked ? 'true' : 'false');
+  if (sourcesToggle) sourcesToggle.checked = sourcesOn;
   const catalogAnimeOn = templateVal.includes('with-anime');
   const enabled = profileOn || sourcesOn;
 
@@ -904,7 +913,11 @@ async function loadSettings(options) {
     liveTvXtreamSavedEl.hidden = !liveTvXtreamPasswordSaved;
   }
   if (typeof syncLiveTvFields === 'function') syncLiveTvFields();
-  document.getElementById('enable-anime-sources').checked=env.ENABLE_ANIME_SOURCES==='true';
+  // The checkboxes show the EFFECTIVE anime state, not the flag alone
+  // (see animeSourcesDisplayOn): a default install has flag false +
+  // the with-anime template, so the flag alone reads off while the
+  // presets are on.
+  document.getElementById('enable-anime-sources').checked = animeSourcesDisplayOn(env.AIOMETADATA_TEMPLATE, env.ENABLE_ANIME_SOURCES);
   document.getElementById('enable-usenet').checked = env.USENET_ENABLED === 'true';
   for(const [id,key] of [['usenet-host','USENET_HOST'],['usenet-port','USENET_PORT'],['usenet-user','USENET_USER'],['usenet-connections','USENET_CONNECTIONS'],['usenet-priority','USENET_PRIORITY'],['nzb-indexer-url','NZB_INDEXER_URL']])document.getElementById(id).value=env[key]||'';
   document.getElementById('usenet-tls').checked=env.USENET_SSL!=='false';
@@ -3026,13 +3039,34 @@ const SOURCE_PROFILES = {
 // Whether anime sources are effectively on, mirroring the builder: the
 // flag forces them on, the template's anime variant turns them on, and
 // otherwise they default on unless Usenet-only, the flag is off, or the
-// template explicitly says without-anime. (The checkboxes show the flag
-// alone, so on a default install — flag false, with-anime template —
-// they read off while the presets are on; the effective state is what a
+// template explicitly says without-anime. (The checkboxes show the
+// template-authoritative display state — see animeSourcesDisplayOn — so
+// on a default install they read on with the with-anime template even
+// though the flag is false; the builder-effective state is what a
 // profile switch must preserve, not the checkbox.)
 function templateIndicatesAnime(name) {
   const lowered = String(name || '').toLowerCase();
   return lowered.includes('anime') && !lowered.includes('without-anime');
+}
+
+// The anime checkboxes show the EFFECTIVE anime state, not the flag
+// alone: a default install has flag false + the with-anime template, so
+// the flag alone reads off while the presets are on. The flag forces the
+// presets on in the builder (see anime_flag in setup_stack.py), so a
+// true flag reads on even with the without-anime template — that state
+// only arises from a hand-edited .env, since the toggle keeps flag and
+// template in agreement. Otherwise the template is authoritative for
+// Tamtaro variants (with-anime → on, without-anime → off) and the flag
+// is the authority for other templates (usenet-only, grabberhawk).
+// This differs from isAnimeSourcesOn() below, which mirrors the builder
+// (the flag alone forces the presets on) and is what a profile switch
+// must preserve.
+function animeSourcesDisplayOn(template, flag) {
+  if (String(flag || '').toLowerCase() === 'true') return true;
+  const lowered = String(template || '').toLowerCase();
+  if (lowered.includes('without-anime')) return false;
+  if (lowered.includes('anime')) return true;
+  return false;
 }
 
 function isAnimeSourcesOn() {

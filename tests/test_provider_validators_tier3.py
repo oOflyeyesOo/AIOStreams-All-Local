@@ -147,8 +147,92 @@ class Tier3ProviderValidatorTests(unittest.TestCase):
         self.assertIsNotNone(match, "SUPPORTED_VALIDATION_PROVIDERS not found in app.js")
         supported = set(re.findall(r"'([a-z0-9]+)'", match.group(1)))
         # nzb is a special case on both sides (indexer validation, not a
-        # PROVIDER_VALIDATORS entry); usenet is server-only.
-        self.assertEqual(supported, set(portal.PROVIDER_VALIDATORS) | {"nzb"})
+        # PROVIDER_VALIDATORS entry); usenet is server-only. tvdb is a
+        # custom two-step branch in validate_provider, not a table entry.
+        self.assertEqual(supported, set(portal.PROVIDER_VALIDATORS) | {"nzb", "tvdb"})
+
+
+TVDB_FIXTURE_KEY = "tvdb-fixture-key"
+TVDB_FIXTURE_TOKEN = "tvdb-fixture-token"
+
+
+class TvdbValidatorTests(unittest.TestCase):
+    """TVDB: two-step v4 check (POST /login, then GET a known series).
+
+    Endpoints verified against the official TVDB v4 API (thetvdb/v4-api
+    and the official Python client): login takes {"apikey": key} and
+    returns {"data": {"token": ...}}; later calls carry
+    Authorization: Bearer <token>. No live provider is contacted.
+    """
+
+    def _mock_response(self, body):
+        mock_resp = MagicMock()
+        mock_resp.read.return_value = json.dumps(body).encode()
+        mock_resp.__enter__.return_value = mock_resp
+        return mock_resp
+
+    def _mock_login_ok(self, mock_url):
+        mock_url.side_effect = [
+            self._mock_response({"status": "success", "data": {"token": TVDB_FIXTURE_TOKEN}}),
+            self._mock_response({"status": "success", "data": {"id": 121361, "name": "Game of Thrones"}}),
+        ]
+
+    def test_login_and_probe_success_is_valid(self):
+        with patch.object(portal.urllib.request, "urlopen") as mock_url:
+            self._mock_login_ok(mock_url)
+            result = portal.validate_provider("tvdb", TVDB_FIXTURE_KEY)
+        self.assertEqual(result.get("status"), "valid")
+        self.assertEqual(mock_url.call_count, 2)
+        login_req, probe_req = (call[0][0] for call in mock_url.call_args_list)
+        self.assertEqual(login_req.full_url, "https://api4.thetvdb.com/v4/login")
+        self.assertEqual(login_req.get_method(), "POST")
+        self.assertEqual(json.loads(login_req.data), {"apikey": TVDB_FIXTURE_KEY})
+        self.assertEqual(login_req.headers.get("Content-type"), "application/json")
+        self.assertEqual(probe_req.full_url, "https://api4.thetvdb.com/v4/series/121361")
+        self.assertEqual(probe_req.get_method(), "GET")
+        self.assertEqual(probe_req.headers.get("Authorization"), f"Bearer {TVDB_FIXTURE_TOKEN}")
+
+    def test_login_401_is_rejected_without_a_probe(self):
+        with patch.object(portal.urllib.request, "urlopen") as mock_url:
+            mock_url.side_effect = urllib.error.HTTPError(
+                "https://api4.thetvdb.com/v4/login", 401, "Unauthorized", {}, None)
+            result = portal.validate_provider("tvdb", TVDB_FIXTURE_KEY)
+        self.assertEqual(result.get("status"), "rejected")
+        self.assertEqual(mock_url.call_count, 1)
+
+    def test_login_success_with_probe_401_is_rejected(self):
+        with patch.object(portal.urllib.request, "urlopen") as mock_url:
+            mock_url.side_effect = [
+                self._mock_response({"status": "success", "data": {"token": TVDB_FIXTURE_TOKEN}}),
+                urllib.error.HTTPError(
+                    "https://api4.thetvdb.com/v4/series/121361", 401, "Unauthorized", {}, None),
+            ]
+            result = portal.validate_provider("tvdb", TVDB_FIXTURE_KEY)
+        self.assertEqual(result.get("status"), "rejected")
+
+    def test_login_success_with_probe_failure_body_is_rejected(self):
+        with patch.object(portal.urllib.request, "urlopen") as mock_url:
+            mock_url.side_effect = [
+                self._mock_response({"status": "success", "data": {"token": TVDB_FIXTURE_TOKEN}}),
+                self._mock_response({"status": "failure", "data": None, "message": "Not found"}),
+            ]
+            result = portal.validate_provider("tvdb", TVDB_FIXTURE_KEY)
+        self.assertEqual(result.get("status"), "rejected")
+
+    def test_login_without_a_token_is_rejected(self):
+        with patch.object(portal.urllib.request, "urlopen") as mock_url:
+            mock_url.return_value = self._mock_response({"status": "success", "data": {}})
+            result = portal.validate_provider("tvdb", TVDB_FIXTURE_KEY)
+        self.assertEqual(result.get("status"), "rejected")
+        self.assertEqual(mock_url.call_count, 1)
+
+    def test_tvdb_without_a_key_reports_invalid(self):
+        with patch.object(portal, "read_saved_env", return_value={}), \
+                patch.dict(portal.os.environ, {}, clear=False):
+            portal.os.environ.pop("TVDB_API_KEY", None)
+            result = portal.validate_provider("tvdb", None)
+        self.assertEqual(result.get("status"), "invalid")
+        self.assertIn("No credentials configured", result.get("detail", ""))
 
 
 if __name__ == "__main__":

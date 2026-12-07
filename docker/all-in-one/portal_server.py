@@ -544,6 +544,62 @@ def _seedr_access_token(key):
     return key
 
 
+def _tvdb_http_error(error):
+    """Map a TVDB HTTP error onto the shared validation statuses."""
+    if error.code in (401, 403):
+        return {"status": "rejected", "detail": f"TVDB credentials rejected (HTTP {error.code})."}
+    if error.code == 429:
+        return {"status": "rate_limited", "detail": "TVDB rate limit reached (HTTP 429). Please wait a moment."}
+    if error.code >= 500:
+        return {"status": "unavailable", "detail": f"TVDB API temporarily unavailable (HTTP {error.code})."}
+    return {"status": "rejected", "detail": f"TVDB returned HTTP {error.code}."}
+
+
+def _validate_tvdb(clean_key):
+    """Check a TVDB API key with the two-step v4 flow.
+
+    TVDB API v4 (thetvdb/v4-api, official Python client): POST
+    https://api4.thetvdb.com/v4/login with {"apikey": key} (no "pin"
+    unless the key has a subscriber PIN) returns
+    {"data": {"token": ...}}; later calls carry
+    Authorization: Bearer <token>. The probe is a fixed series
+    (121361, Game of Thrones) — a login success followed by a failed
+    probe means the key cannot read data. No live key is ever logged.
+    """
+    login_request = urllib.request.Request(
+        "https://api4.thetvdb.com/v4/login",
+        data=json.dumps({"apikey": clean_key}).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Accept": "application/json",
+                 "User-Agent": "AIO-Local/1.0"},
+        method="POST")
+    try:
+        with urllib.request.urlopen(login_request, timeout=8) as response:
+            login_body = json.load(response)
+    except urllib.error.HTTPError as error:
+        return _tvdb_http_error(error)
+    except (OSError, ValueError, json.JSONDecodeError):
+        return {"status": "unavailable", "detail": "TVDB could not be reached for validation."}
+    login_data = login_body.get("data") if isinstance(login_body, dict) else None
+    token = login_data.get("token") if isinstance(login_data, dict) else None
+    if not isinstance(token, str) or not token.strip():
+        return {"status": "rejected", "detail": "TVDB login did not return a token."}
+    probe_request = urllib.request.Request(
+        "https://api4.thetvdb.com/v4/series/121361",
+        headers={"Accept": "application/json", "User-Agent": "AIO-Local/1.0",
+                 "Authorization": f"Bearer {token}"})
+    try:
+        with urllib.request.urlopen(probe_request, timeout=8) as response:
+            probe_body = json.load(response)
+    except urllib.error.HTTPError as error:
+        return _tvdb_http_error(error)
+    except (OSError, ValueError, json.JSONDecodeError):
+        return {"status": "unavailable", "detail": "TVDB could not be reached for validation."}
+    if (isinstance(probe_body, dict) and probe_body.get("status") != "failure"
+            and isinstance(probe_body.get("data"), dict)):
+        return {"status": "valid", "detail": "Provider accepted the credentials."}
+    return {"status": "rejected", "detail": "Provider rejected the credentials."}
+
+
 def validate_provider(provider, key=None, url=None, indexer_id=None):
     provider = str(provider or "").lower().strip()
     if provider == "usenet":
@@ -564,6 +620,18 @@ def validate_provider(provider, key=None, url=None, indexer_id=None):
     if provider == "nzb":
         from tools.indexer_validation import validate_indexer
         return validate_indexer(read_saved_env(), key, url, indexer_id)
+
+    if provider == "tvdb":
+        # Two-step check (see _validate_tvdb): POST /v4/login for a
+        # bearer token, then GET a known series with that token. The
+        # PROVIDER_VALIDATORS table cannot express a two-step flow, so
+        # TVDB lives here beside the other custom branches (usenet, nzb).
+        if not key or key == "saved":
+            env_vars = read_saved_env()
+            key = env_vars.get("TVDB_API_KEY") or os.environ.get("TVDB_API_KEY")
+        if not isinstance(key, str) or not key.strip():
+            return {"status": "invalid", "detail": "No credentials configured for tvdb."}
+        return _validate_tvdb(key.strip())
 
     if provider not in PROVIDER_VALIDATORS:
         return {"status": "invalid", "detail": "Choose a supported provider."}

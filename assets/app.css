@@ -797,6 +797,16 @@ main {
   .mobile-nav {
     display: flex;
     padding-bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
+    /* Seven links (~440px) do not fit a 390px phone: let only the nav
+       row scroll horizontally. The nav is position: fixed, so it never
+       adds to the document's scrollWidth (the Playwright overflow
+       assertion). space-around would clip the leftmost links once the
+       row overflows, so scroll from the start instead. */
+    justify-content: flex-start;
+    overflow-x: auto;
+  }
+  .mobile-nav-link {
+    flex-shrink: 0;
   }
   .topbar-nav {
     display: none !important;

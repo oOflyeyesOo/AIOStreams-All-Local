@@ -52,7 +52,11 @@ function form(saved){
   vm.runInContext(sharedHelpers,context);
   const state=source.slice(source.indexOf('let settingsEditRevision ='),source.indexOf('async function loadSettings('));
   const dirty=source.match(/function setFormDirty\(dirty\) \{[\s\S]*?\n\}/)[0];
-  vm.runInContext(validation+'\n'+state+'\n'+dirty+'\n'+load+'\n'+submit,context);
+  // loadSettings derives the anime checkbox from the template via
+  // animeSourcesDisplayOn; the helper lives outside loadSettings, so
+  // pull it in like the Live TV sync helpers are pulled in below.
+  const animeDisplay=source.match(/function animeSourcesDisplayOn\(template, flag\) \{[\s\S]*?\n\}/)[0];
+  vm.runInContext(validation+'\n'+state+'\n'+dirty+'\n'+animeDisplay+'\n'+load+'\n'+submit,context);
   return {context,nodes,calls,document};
 }
 
@@ -190,9 +194,10 @@ test('saved keys reveal test button for validating credentials without re-enteri
   assert.equal(env.nodes.get('REALDEBRID_API_KEY-remove').hidden,false);
 });
 
-test('unsupported saved keys like TVDB_API_KEY keep -test hidden while supported provider keys reveal it',async()=>{
+test('unsupported saved keys like TRAKT_CLIENT_ID keep -test hidden while supported provider keys reveal it',async()=>{
   const supportedKeys=[
     'TMDB_API_KEY',
+    'TVDB_API_KEY',
     'REALDEBRID_API_KEY',
     'PREMIUMIZE_API_KEY',
     'TORBOX_API_KEY',
@@ -211,14 +216,14 @@ test('unsupported saved keys like TVDB_API_KEY keep -test hidden while supported
     'OFFCLOUD_API_KEY',
     'SEEDR_API_KEY'
   ];
-  const env=form({configuredKeys:[...supportedKeys,'TVDB_API_KEY']});
-  for(const key of [...supportedKeys,'TVDB_API_KEY']){
+  const env=form({configuredKeys:[...supportedKeys,'TRAKT_CLIENT_ID']});
+  for(const key of [...supportedKeys,'TRAKT_CLIENT_ID']){
     if(!env.context.fields.some(([existing])=>existing===key))env.context.fields.push([key]);
   }
   await vm.runInContext('loadSettings()',env.context);
-  assert.equal(env.nodes.get('TVDB_API_KEY-saved').textContent,'SAVED');
-  assert.equal(env.nodes.get('TVDB_API_KEY-remove').hidden,false);
-  assert.equal(env.nodes.get('TVDB_API_KEY-test').hidden,true);
+  assert.equal(env.nodes.get('TRAKT_CLIENT_ID-saved').textContent,'SAVED');
+  assert.equal(env.nodes.get('TRAKT_CLIENT_ID-remove').hidden,false);
+  assert.equal(env.nodes.get('TRAKT_CLIENT_ID-test').hidden,true);
   for(const key of supportedKeys){
     assert.equal(env.nodes.get(`${key}-test`).hidden,false,`${key}-test should be visible when saved`);
   }
@@ -254,10 +259,10 @@ test('unsupported saved keys like TVDB_API_KEY keep -test hidden while supported
   const validation=source.slice(source.indexOf('const SUPPORTED_VALIDATION_PROVIDERS ='),source.indexOf('function renderFields('));
   const renderFn=source.slice(source.indexOf('function renderFields('),source.indexOf("renderFields('provider-fields'"));
   vm.runInContext(sharedHelpers+'\n'+validation+'\n'+renderFn,renderCtx);
-  renderCtx.renderFields('test-fields',[['REALDEBRID_API_KEY','Real-Debrid','R'],['OPENSUBTITLES_API_KEY','OpenSubtitles subtitles','OS'],['TVDB_API_KEY','TVDB','TV']]);
+  renderCtx.renderFields('test-fields',[['REALDEBRID_API_KEY','Real-Debrid','R'],['OPENSUBTITLES_API_KEY','OpenSubtitles subtitles','OS'],['TRAKT_CLIENT_ID','Trakt client ID','TR']]);
   assert.equal(createdIds.includes('REALDEBRID_API_KEY-test'),true);
   assert.equal(createdIds.includes('OPENSUBTITLES_API_KEY-test'),true);
-  assert.equal(createdIds.includes('TVDB_API_KEY-test'),false);
+  assert.equal(createdIds.includes('TRAKT_CLIENT_ID-test'),false);
 });
 
 test('local access scope configures direct host and port endpoints',async()=>{
@@ -1137,6 +1142,33 @@ test('playback selects fall back to their defaults for unknown saved values',asy
   assert.equal(env.nodes.get('aio-ayst-cooldown-minutes').value,'60');
   assert.equal(env.nodes.get('aio-result-limit-global').value,'');
   assert.equal(env.nodes.get('aio-result-limit-resolution').value,'');
+});
+
+test('loadSettings shows the effective anime state on the sources checkbox',async()=>{
+  // The quirk: a default install has flag false + the with-anime
+  // template, so the flag alone reads off while the presets are on.
+  // The flag forces the presets on in the builder, so a true flag reads
+  // on even with the without-anime template; otherwise the template is
+  // authoritative for Tamtaro variants and the flag for other templates
+  // (usenet-only, grabberhawk).
+  const cases=[
+    ['tamtaro-aiometadata-with-anime.json','false',true],
+    ['tamtaro-aiometadata-without-anime.json','true',true],
+    ['tamtaro-aiometadata-without-anime.json','false',false],
+    ['usenet-only.json','true',true],
+    ['usenet-only.json','false',false],
+    ['grabberhawk.json','true',true],
+  ];
+  for (const [template,flag,expected] of cases) {
+    const env=form({
+      configuredKeys:['PROVIDER_KEY'],
+      AIOMETADATA_TEMPLATE:template,
+      ENABLE_ANIME_SOURCES:flag,
+    });
+    await vm.runInContext('loadSettings()',env.context);
+    assert.equal(env.nodes.get('enable-anime-sources').checked,expected,
+      `${template} + flag ${flag} must read ${expected?'on':'off'}`);
+  }
 });
 
 test('btn-stop-cf-tunnel and btn-restart-cf-tunnel call /api/cloudflare/tunnel and refresh status',async()=>{
