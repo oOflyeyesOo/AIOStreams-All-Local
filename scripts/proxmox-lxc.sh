@@ -19,7 +19,7 @@ CHOWN_MEDIA_DIR="${CHOWN_MEDIA_DIR:-0}"
 
 # Script release version (see --version; releases are cut as tags
 # proxmox-lxc-vX.Y.Z with a published proxmox-lxc.sh.sha256 checksum).
-SCRIPT_VERSION="1.3.0"
+SCRIPT_VERSION="1.4.0"
 # Optional config file (--config); CLI flags always override it.
 CONFIG_FILE=""
 # Optional Docker data-root relocation (--docker-data-dir); empty = Docker default.
@@ -132,6 +132,15 @@ AIO_INDEXERS_APPLY_RESULT="not run"
 # Fail-fast mode (--strict): an NVIDIA driver mismatch or a CPU
 # overcommit dies instead of warning and continuing. Off by default.
 STRICT=0
+# Interactive wizard state: WIZARD_RAN is set once the guided wizard has
+# collected inputs (wizard_confirm runs only then). WIZARD_GIVEN records
+# the settings the user already set on the command line or in --config —
+# the wizard never re-prompts for those.
+WIZARD_RAN=0
+# Set by wizard_validate_indexers_file on success (e.g. "2 indexers,
+# 1 servers: api.nzbgeek.info, www.drunkenslug.com, news.eweka.nl").
+WIZARD_INDEXERS_SUMMARY=""
+declare -A WIZARD_GIVEN=()
 AIO_REPO_URL=""
 AIO_REPO_BRANCH=""
 AIO_DOMAIN="aio.example.com"
@@ -396,13 +405,20 @@ guard, pre-installed DockTun, and AIOStreams readiness.
 Quickstart (one-liner — downloads the pinned release and verifies its
 published checksum before running anything; the stack starts automatically
 after provisioning, so one command leaves a working stack):
-  curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.3.0/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive [--gpu nvidia|intel|amd] [--aio-env-file keys.env] [--aio-indexers-file indexers.json]
+  Interactive (default human path — a wizard asks for hostname, GPU,
+  network, domain, backups, keys file and indexers file, with defaults
+  pre-filled; it can build the indexers file entry by entry or open the
+  keys/indexers files in your editor mid-install):
+  curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.0/scripts/install-proxmox-lxc.sh | bash -s --
+  Fully automatic (no prompts; the same choices as flags):
+  curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.0/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive [--gpu nvidia|intel|amd] [--aio-env-file keys.env] [--aio-indexers-file indexers.json]
   (add --dry-run to preview without changing anything)
 Manual install (inspect the script before running it):
-  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.3.0/scripts/proxmox-lxc.sh
-  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.3.0/scripts/proxmox-lxc.sh.sha256
+  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.0/scripts/proxmox-lxc.sh
+  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.0/scripts/proxmox-lxc.sh.sha256
   bash proxmox-lxc.sh --verify-checksum proxmox-lxc.sh proxmox-lxc.sh.sha256
-  bash proxmox-lxc.sh --non-interactive [--gpu nvidia|intel|amd] [--aio-env-file keys.env] [--aio-indexers-file indexers.json]
+  bash proxmox-lxc.sh
+  (or bash proxmox-lxc.sh --non-interactive [--gpu nvidia|intel|amd] [--aio-env-file keys.env] [--aio-indexers-file indexers.json])
 
 Options:
   --version                     Print the script version and exit
@@ -418,7 +434,7 @@ Options:
                                   checksum mismatch or download failure)
       --config <file>             Load options from a key=value file (see below);
                                   CLI flags always override the file
-  -y, --yes, --non-interactive    Skip interactive prompts; use detected defaults & flags
+  -y, --yes, --non-interactive    Skip the interactive wizard; use detected defaults & flags
       --dry-run                   Preview planned commands and changes without modifying system
       --skip-host-prep            Skip Proxmox host preparation step
       --host-prep-only            Only prepare the Proxmox host (do not create an LXC)
@@ -565,6 +581,33 @@ Options:
       --domain <hostname>         Domain placeholder for AIOStreams BASE_URL/Nginx
                                   (default: aio.example.com)
 
+Interactive wizard (default when no -y/--non-interactive is given and a
+terminal is available; --non-interactive keeps the fully-automatic path
+with no prompts and no behavior change):
+  The wizard asks, in order, for: hostname [media-lxc], CTID [first
+  free], GPU mode [auto (detected: <card>) or auto (no GPU found)],
+  network [dhcp, or static with IP/CIDR + gateway], domain [derived
+  from the LXC IP], daily vzdump backups [off], keys file path
+  [/root/aio-keys.env], indexers/servers file path
+  [/root/aio-indexers.json]. Anything already passed as a flag (or in
+  --config) is not re-asked. Enter accepts each default.
+  Keys file: if the path does not exist, the wizard offers to create it
+  from a template and open it in $EDITOR (default nano, fallback vi),
+  skip it, or use a different path. An existing file is used as-is
+  (key NAMES are shown, never values).
+  Indexers/servers file: if the path does not exist, the wizard offers
+  to BUILD IT entry by entry (one indexer at a time: URL + API key;
+  one server at a time: host, port [563], username, password, TLS [y],
+  connections [10], backup-only [n]; "add another?" after each, up to
+  12 of each), create it from a template and edit it in $EDITOR, skip
+  it, or use a different path. A built file is validated the same way
+  as a hand-written one before continuing.
+  After the prompts, the wizard prints a summary (including the
+  preflight outcome) and asks "Proceed? [Y/n]". Answering "no" exits
+  without creating anything. Without a terminal and without
+  --non-interactive, the run exits with an error instead of waiting
+  on input that can never arrive.
+
 Config file (--config <file>):
   key=value lines, one per key; '#' starts a comment line. CLI flags always
   override the file; unknown keys only warn. Supported keys include the
@@ -589,9 +632,9 @@ Releases (how a version is cut and verified):
   3. Publish the release asset: sha256sum scripts/proxmox-lxc.sh >
      proxmox-lxc.sh.sha256 and attach both files to the GitHub Release.
   4. Verify before running: --verify-checksum <script> <sha256-file>.
-  NOTE: the pinned URLs above point at the proxmox-lxc-v1.3.0 release;
-  they 404 until that release is cut. Until then, use the v1.2.0 release
-  (same repo, replace v1.3.0 with v1.2.0 in the URLs).
+  NOTE: the pinned URLs above point at the proxmox-lxc-v1.4.0 release;
+  they 404 until that release is cut. Until then, use the v1.3.0 release
+  (same repo, replace v1.4.0 with v1.3.0 in the URLs).
   -h, --help                      Show this help message and exit
 EOF
 }
@@ -630,20 +673,20 @@ parse_args() {
       --docker-data-dir) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--docker-data-dir requires a value"; val="$2"; shift; }; DOCKER_DATA_DIR="$val"; shift ;;
       --aio-profiles) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--aio-profiles requires a value"; val="$2"; shift; }; AIO_PROFILES="$val"; shift ;;
       --aio-backup) (( has_eq )) && die "${opt} does not accept a value"; AIO_BACKUP=1; shift ;;
-      --vzdump-daily) (( has_eq )) && die "${opt} does not accept a value"; VZDUMP_DAILY=1; shift ;;
+      --vzdump-daily) (( has_eq )) && die "${opt} does not accept a value"; VZDUMP_DAILY=1; wizard_mark_given vzdump-daily; shift ;;
       --vzdump-storage) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--vzdump-storage requires a value"; val="$2"; shift; }; [[ -n "$val" ]] || die "--vzdump-storage cannot be empty"; VZDUMP_STORAGE="$val"; shift ;;
       --aio-up) (( has_eq )) && die "${opt} does not accept a value"; AIO_UP=1; shift ;;
       --no-aio-up) (( has_eq )) && die "${opt} does not accept a value"; AIO_UP=0; shift ;;
       --strict) (( has_eq )) && die "${opt} does not accept a value"; STRICT=1; shift ;;
-      --aio-env-file) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--aio-env-file requires a file"; val="$2"; shift; }; [[ -n "$val" ]] || die "--aio-env-file cannot be empty"; AIO_ENV_FILE="$val"; shift ;;
-      --aio-indexers-file) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--aio-indexers-file requires a file"; val="$2"; shift; }; [[ -n "$val" ]] || die "--aio-indexers-file cannot be empty"; AIO_INDEXERS_FILE="$val"; shift ;;
+      --aio-env-file) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--aio-env-file requires a file"; val="$2"; shift; }; [[ -n "$val" ]] || die "--aio-env-file cannot be empty"; AIO_ENV_FILE="$val"; wizard_mark_given aio-env-file; shift ;;
+      --aio-indexers-file) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--aio-indexers-file requires a file"; val="$2"; shift; }; [[ -n "$val" ]] || die "--aio-indexers-file cannot be empty"; AIO_INDEXERS_FILE="$val"; wizard_mark_given aio-indexers-file; shift ;;
       --resize-disk) if (( has_eq )); then [[ -n "$val" ]] || die "--resize-disk requires a CTID"; RESIZE_CTID="$val"; [[ "$#" -ge 2 ]] || die "--resize-disk requires <size> (e.g. +32G)"; RESIZE_SIZE="$2"; shift; else [[ "$#" -ge 3 ]] || die "--resize-disk requires <ctid> <size> (e.g. 100 +32G)"; RESIZE_CTID="$2"; RESIZE_SIZE="$3"; shift 2; fi; (( RESIZE_MODE )) && [[ "$RESIZE_CTID" != "${MODE_CTID:-}" ]] && die "Conflicting --resize-disk CTIDs: '${MODE_CTID}' vs '${RESIZE_CTID}'."; RESIZE_MODE=1; MODE_CTID="$RESIZE_CTID"; CTID="$RESIZE_CTID"; shift ;;
       --no-snapshot) (( has_eq )) && die "${opt} does not accept a value"; NO_SNAPSHOT=1; shift ;;
       --provision-only) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--provision-only requires a CTID"; val="$2"; shift; }; [[ -n "$val" ]] || die "--provision-only cannot be empty"; (( PROVISION_ONLY )) && [[ "$MODE_CTID" != "$val" ]] && die "Conflicting --provision-only CTIDs: '${MODE_CTID}' vs '${val}'."; PROVISION_ONLY=1; MODE_CTID="$val"; CTID="$val"; shift ;;
       --doctor) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--doctor requires a CTID"; val="$2"; shift; }; [[ -n "$val" ]] || die "--doctor cannot be empty"; (( DOCTOR_MODE )) && [[ "$MODE_CTID" != "$val" ]] && die "Conflicting --doctor CTIDs: '${MODE_CTID}' vs '${val}'."; DOCTOR_MODE=1; MODE_CTID="$val"; CTID="$val"; shift ;;
       --destroy) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--destroy requires a CTID"; val="$2"; shift; }; [[ -n "$val" ]] || die "--destroy cannot be empty"; (( DESTROY_MODE )) && [[ "$MODE_CTID" != "$val" ]] && die "Conflicting --destroy CTIDs: '${MODE_CTID}' vs '${val}'."; DESTROY_MODE=1; MODE_CTID="$val"; CTID="$val"; shift ;;
-      --ctid) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--ctid requires a value"; val="$2"; shift; }; [[ -n "$val" ]] || die "--ctid cannot be empty"; CLI_CTID="$val"; CTID="$val"; shift ;;
-      --hostname) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--hostname requires a value"; val="$2"; shift; }; HOSTNAME="$val"; CREATION_FLAGS_USED+=("--hostname"); shift ;;
+      --ctid) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--ctid requires a value"; val="$2"; shift; }; [[ -n "$val" ]] || die "--ctid cannot be empty"; CLI_CTID="$val"; CTID="$val"; wizard_mark_given ctid; shift ;;
+      --hostname) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--hostname requires a value"; val="$2"; shift; }; HOSTNAME="$val"; CREATION_FLAGS_USED+=("--hostname"); wizard_mark_given hostname; shift ;;
       --os) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--os requires a value"; val="$2"; shift; }; OS_CHOICE="${val,,}"; CREATION_FLAGS_USED+=("--os"); shift ;;
       --storage) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--storage requires a value"; val="$2"; shift; }; STORAGE="$val"; CREATION_FLAGS_USED+=("--storage"); shift ;;
       --template-storage) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--template-storage requires a value"; val="$2"; shift; }; TEMPLATE_STORAGE="$val"; CREATION_FLAGS_USED+=("--template-storage"); shift ;;
@@ -654,14 +697,14 @@ parse_args() {
       --bridge) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--bridge requires a value"; val="$2"; shift; }; BRIDGE="$val"; CREATION_FLAGS_USED+=("--bridge"); shift ;;
       --vlan) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--vlan requires a value"; val="$2"; shift; }; VLAN_TAG="$val"; CREATION_FLAGS_USED+=("--vlan"); shift ;;
       --mtu) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--mtu requires a value"; val="$2"; shift; }; MTU_BYTES="$val"; CREATION_FLAGS_USED+=("--mtu"); shift ;;
-      --ip) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--ip requires a value"; val="$2"; shift; }; IP_ADDR="$val"; CREATION_FLAGS_USED+=("--ip"); shift ;;
-      --gw) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--gw requires a value"; val="$2"; shift; }; GW_ADDR="$val"; CREATION_FLAGS_USED+=("--gw"); shift ;;
+      --ip) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--ip requires a value"; val="$2"; shift; }; IP_ADDR="$val"; CREATION_FLAGS_USED+=("--ip"); wizard_mark_given ip; shift ;;
+      --gw) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--gw requires a value"; val="$2"; shift; }; GW_ADDR="$val"; CREATION_FLAGS_USED+=("--gw"); wizard_mark_given gw; shift ;;
       --dns) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--dns requires a value"; val="$2"; shift; }; DNS_ADDR="$val"; CREATION_FLAGS_USED+=("--dns"); shift ;;
       --timezone) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--timezone requires a value"; val="$2"; shift; }; AIO_TIMEZONE="$val"; shift ;;
       --ssh-pubkey-file) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--ssh-pubkey-file requires a value"; val="$2"; shift; }; SSH_PUBKEY_FILE="$val"; shift ;;
       --ssh-pubkey) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--ssh-pubkey requires a value"; val="$2"; shift; }; SSH_PUBKEY="$val"; shift ;;
       --admin-user) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--admin-user requires a value"; val="$2"; shift; }; ADMIN_USER="$val"; shift ;;
-      --gpu) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--gpu requires a value"; val="$2"; shift; }; GPU_MODE="${val,,}"; shift ;;
+      --gpu) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--gpu requires a value"; val="$2"; shift; }; GPU_MODE="${val,,}"; wizard_mark_given gpu; shift ;;
       --pci-slot) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--pci-slot requires a value"; val="$2"; shift; }; PCI_SLOT="$val"; shift ;;
       --docktun-port) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--docktun-port requires a value"; val="$2"; shift; }; DOCKTUN_PORT="$val"; shift ;;
       --docktun-dir) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--docktun-dir requires a value"; val="$2"; shift; }; DOCKTUN_DIR="$val"; shift ;;
@@ -674,7 +717,7 @@ parse_args() {
       --aio-compose) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--aio-compose requires a value"; val="$2"; shift; }; AIO_COMPOSE_FILE="$val"; shift ;;
       --aio-repo) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--aio-repo requires a value"; val="$2"; shift; }; AIO_REPO_URL="$val"; shift ;;
       --aio-branch) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--aio-branch requires a value"; val="$2"; shift; }; AIO_REPO_BRANCH="$val"; shift ;;
-      --domain) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--domain requires a value"; val="$2"; shift; }; AIO_DOMAIN="$val"; shift ;;
+      --domain) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--domain requires a value"; val="$2"; shift; }; AIO_DOMAIN="$val"; wizard_mark_given domain; shift ;;
       *) die "Unknown option: $1 (use --help for usage)" ;;
     esac
   done
@@ -710,8 +753,8 @@ load_config_file() {
     fi
     key="${key,,}"
     case "$key" in
-      ctid) CLI_CTID="$val"; CTID="$val" ;;
-      hostname) HOSTNAME="$val"; CREATION_FLAGS_USED+=("--hostname") ;;
+      ctid) CLI_CTID="$val"; CTID="$val"; wizard_mark_given ctid ;;
+      hostname) HOSTNAME="$val"; CREATION_FLAGS_USED+=("--hostname"); wizard_mark_given hostname ;;
       os) OS_CHOICE="${val,,}"; CREATION_FLAGS_USED+=("--os") ;;
       storage) STORAGE="$val"; CREATION_FLAGS_USED+=("--storage") ;;
       template-storage) TEMPLATE_STORAGE="$val"; CREATION_FLAGS_USED+=("--template-storage") ;;
@@ -722,14 +765,14 @@ load_config_file() {
       bridge) BRIDGE="$val"; CREATION_FLAGS_USED+=("--bridge") ;;
       vlan) VLAN_TAG="$val"; CREATION_FLAGS_USED+=("--vlan") ;;
       mtu) MTU_BYTES="$val"; CREATION_FLAGS_USED+=("--mtu") ;;
-      ip) IP_ADDR="$val"; CREATION_FLAGS_USED+=("--ip") ;;
-      gw) GW_ADDR="$val"; CREATION_FLAGS_USED+=("--gw") ;;
+      ip) IP_ADDR="$val"; CREATION_FLAGS_USED+=("--ip"); wizard_mark_given ip ;;
+      gw) GW_ADDR="$val"; CREATION_FLAGS_USED+=("--gw"); wizard_mark_given gw ;;
       dns) DNS_ADDR="$val"; CREATION_FLAGS_USED+=("--dns") ;;
       timezone) AIO_TIMEZONE="$val" ;;
       ssh-pubkey-file) SSH_PUBKEY_FILE="$val" ;;
       ssh-pubkey) SSH_PUBKEY="$val" ;;
       admin-user) ADMIN_USER="$val" ;;
-      gpu) GPU_MODE="${val,,}" ;;
+      gpu) GPU_MODE="${val,,}"; wizard_mark_given gpu ;;
       pci-slot) PCI_SLOT="$val" ;;
       docktun-port) DOCKTUN_PORT="$val" ;;
       docktun-dir) DOCKTUN_DIR="$val" ;;
@@ -744,10 +787,10 @@ load_config_file() {
       aio-repo) AIO_REPO_URL="$val" ;;
       aio-branch) AIO_REPO_BRANCH="$val" ;;
       aio-profiles) AIO_PROFILES="$val" ;;
-      aio-env-file) AIO_ENV_FILE="$val" ;;
-      aio-indexers-file) AIO_INDEXERS_FILE="$val" ;;
+      aio-env-file) AIO_ENV_FILE="$val"; wizard_mark_given aio-env-file ;;
+      aio-indexers-file) AIO_INDEXERS_FILE="$val"; wizard_mark_given aio-indexers-file ;;
       vzdump-storage) VZDUMP_STORAGE="$val" ;;
-      domain) AIO_DOMAIN="$val" ;;
+      domain) AIO_DOMAIN="$val"; wizard_mark_given domain ;;
       non-interactive|dry-run|skip-host-prep|cleanup-on-failure|chown-media-dir|with-fuse|with-wolf-input|with-zeroconf|allow-unconfined-apparmor|template-hygiene|aio-backup|aio-up|no-aio-up|strict|vzdump-daily)
         case "${val,,}" in
           1|true|yes|on)
@@ -763,7 +806,7 @@ load_config_file() {
               allow-unconfined-apparmor) ALLOW_UNCONFINED_APPARMOR=1; CREATION_FLAGS_USED+=("--allow-unconfined-apparmor") ;;
               template-hygiene) TEMPLATE_HYGIENE=1 ;;
               aio-backup) AIO_BACKUP=1 ;;
-              vzdump-daily) VZDUMP_DAILY=1 ;;
+              vzdump-daily) VZDUMP_DAILY=1; wizard_mark_given vzdump-daily ;;
               aio-up) AIO_UP=1 ;;
               no-aio-up) AIO_UP=0 ;;
               strict) STRICT=1 ;;
@@ -1171,6 +1214,70 @@ auto_detect_defaults() {
   resolve_run_host_prep
 }
 
+# --- Interactive wizard helpers -------------------------------------------
+# The wizard is the default human path: it runs when --non-interactive was
+# NOT given and a terminal is available. Flags (or --config) override
+# prompts — anything already set is never re-asked. Every prompt shows
+# the current default in brackets; Enter accepts it. All prompts read
+# from /dev/tty so the wizard also works when the script is piped in
+# (the installer reattaches stdin to /dev/tty first).
+
+wizard_mark_given() { WIZARD_GIVEN["$1"]=1; }
+wizard_was_given() { [[ -n "${WIZARD_GIVEN[$1]:-}" ]]; }
+
+# wizard_choice <prompt> <default-index> <label...> — print a numbered
+# menu to stderr, read a choice from /dev/tty, print the chosen 1-based
+# index to stdout (so callers can capture it). Enter accepts the default.
+wizard_choice() {
+  local prompt="$1" default="$2"
+  shift 2
+  local -a labels=("$@")
+  local i="" ans=""
+  printf '%s\n' "$prompt" >&2
+  for (( i=0; i<${#labels[@]}; i++ )); do
+    printf '  %d) %s\n' "$((i+1))" "${labels[$i]}" >&2
+  done
+  while true; do
+    read -r -p "Choice [${default}]: " ans </dev/tty || die "Input aborted (EOF)."
+    [[ -z "$ans" ]] && ans="$default"
+    if [[ "$ans" =~ ^[0-9]+$ ]] && (( 10#$ans >= 1 && 10#$ans <= ${#labels[@]} )); then
+      printf '%s\n' "$((10#$ans))"
+      return 0
+    fi
+    log_warn "Please enter a number 1-${#labels[@]} (Enter = ${default})."
+  done
+}
+
+# wizard_run_editor <file> — open $EDITOR (default nano, fallback vi) on
+# the terminal and wait for it to exit. Returns the editor's exit status.
+wizard_run_editor() {
+  local file="$1" editor=""
+  editor="${EDITOR:-}"
+  if [[ -z "$editor" ]]; then
+    if command -v nano >/dev/null 2>&1; then editor="nano";
+    elif command -v vi >/dev/null 2>&1; then editor="vi";
+    else log_error "No editor found (set \$EDITOR, or install nano/vi)."; return 1; fi
+  elif ! command -v "$editor" >/dev/null 2>&1; then
+    log_warn "Editor '${editor}' not found; trying nano, then vi."
+    if command -v nano >/dev/null 2>&1; then editor="nano";
+    elif command -v vi >/dev/null 2>&1; then editor="vi";
+    else log_error "No editor found (set \$EDITOR, or install nano/vi)."; return 1; fi
+  fi
+  log_info "Opening ${file} in ${editor} (save and exit to continue)..."
+  if has_controlling_tty; then
+    "$editor" "$file" </dev/tty >/dev/tty 2>&1
+  else
+    "$editor" "$file"
+  fi
+}
+
+# json_quote <value> — print the value as a JSON string literal. Reads
+# from stdin (never argv) so secrets never appear in a process list.
+# Needs python3, same as --aio-indexers-file validation.
+json_quote() {
+  printf '%s' "$1" | python3 -c 'import sys,json; sys.stdout.write(json.dumps(sys.stdin.read()))'
+}
+
 prompt_val() {
   local var_name="${1:?prompt_val requires variable name}"
   local prompt_text="${2:?prompt_val requires prompt text}"
@@ -1322,76 +1429,626 @@ print_summary_banner() {
   printf '%s===========================================%s\n\n' "${_CLR_BOLD}${_CLR_CYAN}" "${_CLR_RESET}"
 }
 
+# wizard_write_keys_template <file> — write a commented KEY=value
+# template with the real key names the stack uses (from .env.example).
+# Everything is commented out: uncomment the keys you have and fill in
+# the value after '='. Written 0600 (it will hold secrets once edited).
+wizard_write_keys_template() {
+  local file="$1"
+  cat > "$file" <<'WIZ_KEYS_EOF' || return 1
+# AIOStreams keys file — created by proxmox-lxc.sh (interactive wizard).
+# Uncomment the keys you have and fill in the value after '='.
+# Lines left commented, or with an empty value, are ignored.
+# Only key names are ever printed by the script — never values.
+# Delete this file from the host after the run if you no longer need it here.
+#
+# Debrid services (uncomment the ones you use):
+#REALDEBRID_API_KEY=
+#PREMIUMIZE_API_KEY=
+#ALLDEBRID_API_KEY=
+#TORBOX_API_KEY=
+#DEBRIDLINK_API_KEY=
+#OFFCLOUD_API_KEY=
+#SEEDR_API_KEY=
+#EASYNEWS_USER=
+#EASYNEWS_PASSWORD=
+#
+# Usenet — primary server (uncomment to enable Usenet):
+#USENET_ENABLED=true
+#USENET_HOST=
+#USENET_PORT=563
+#USENET_SSL=true
+#USENET_USER=
+#USENET_PASS=
+#USENET_CONNECTIONS=10
+#
+# First NZB indexer (further indexers go in the indexers file):
+#NZB_INDEXER_URL=
+#NZB_INDEXER_API_KEY=
+#
+# Metadata, posters, tracking:
+#RPDB_API_KEY=
+#TMDB_API_KEY=
+#TVDB_API_KEY=
+#FANART_API_KEY=
+#MDBLIST_API_KEY=
+#TRAKT_CLIENT_ID=
+#TRAKT_CLIENT_SECRET=
+#
+# Subtitles:
+#OPENSUBTITLES_API_KEY=
+#SUBDL_API_KEY=
+#SUBSOURCE_API_KEY=
+#WYZIE_API_KEY=
+#
+# AI:
+#GEMINI_API_KEY=
+WIZ_KEYS_EOF
+  chmod 0600 "$file" || true
+}
+
+# wizard_write_indexers_template <file> — write an example
+# --aio-indexers-file JSON with one example indexer and one example
+# server. The secrets are EMPTY on purpose: the converter rejects empty
+# API keys/passwords, so an unedited template can never slip through —
+# the wizard re-offers the choices until every entry is filled in.
+# Written 0600.
+wizard_write_indexers_template() {
+  local file="$1"
+  cat > "$file" <<'WIZ_IDX_EOF' || return 1
+{
+  "indexers": [
+    {"url": "https://indexer.example.com", "apiKey": ""}
+  ],
+  "servers": [
+    {"host": "news.example.com", "port": 563, "username": "user", "password": "", "tls": true, "connections": 10, "backupOnly": false}
+  ]
+}
+WIZ_IDX_EOF
+  chmod 0600 "$file" || true
+}
+
+# wizard_validate_indexers_file <file> — validate an indexers file the
+# wizard just wrote or found, using the same converter as
+# validate_aio_indexers_file (but without touching the staging state
+# validate_inputs sets up later). Sets WIZARD_INDEXERS_SUMMARY on
+# success; prints the converter's error on failure. Returns 0/1.
+wizard_validate_indexers_file() {
+  local file="$1" staging="" err_file="" conv_out="" err_msg=""
+  [[ -r "$file" && -s "$file" ]] || { log_error "--aio-indexers-file not readable or empty: ${file}"; return 1; }
+  staging="$(mktemp)" || die "Cannot create temp file for --aio-indexers-file"
+  chmod 0600 "$staging"
+  err_file="$(mktemp)" || die "Cannot create temp file for --aio-indexers-file"
+  if ! conv_out="$(aio_indexers_file_convert "$file" "$staging" 2>"$err_file")"; then
+    err_msg="$(cat "$err_file" 2>/dev/null || true)"
+    rm -f "$staging" "$err_file"
+    log_error "--aio-indexers-file ${file}: ${err_msg:-validation failed}"
+    return 1
+  fi
+  rm -f "$staging" "$err_file"
+  WIZARD_INDEXERS_SUMMARY="$(printf '%s' "$conv_out" | sed -n 's/^SUMMARY=//p' | head -n1)"
+  return 0
+}
+
+# wizard_keys_usenet_hint <file> — warn when a keys file sets a primary
+# Usenet host without enabling Usenet (the extra indexers/servers from
+# --aio-indexers-file only apply when Usenet is enabled).
+wizard_keys_usenet_hint() {
+  local file="$1"
+  if grep -qE '^[[:space:]]*USENET_HOST=' "$file" 2>/dev/null && ! grep -qE '^[[:space:]]*USENET_ENABLED=true' "$file" 2>/dev/null; then
+    log_warn "USENET_HOST is set but USENET_ENABLED=true is not — Usenet (and any extra servers/indexers) will not apply until Usenet is enabled (uncomment USENET_ENABLED=true or enable it in the portal)."
+  fi
+}
+
+# wizard_prompt_gpu — ask for the GPU mode, showing what was detected.
+# A choice that contradicts a detected card is re-asked; when nothing
+# was detected the choice is warned about once and accepted (detection
+# can be blind on some hosts — validate_inputs still has the final say).
+wizard_prompt_gpu() {
+  local desc="no GPU found" input=""
+  [[ -n "$DETECTED_GPU_DESC" ]] && desc="$DETECTED_GPU_DESC"
+  while true; do
+    read -r -p "Shared GPU mode (auto|nvidia|intel|amd|all|none) [auto (detected: ${desc})]: " input </dev/tty || die "Input aborted (EOF)."
+    input="${input,,}"
+    input="${input#"${input%%[![:space:]]*}"}"
+    input="${input%"${input##*[![:space:]]}"}"
+    [[ -z "$input" ]] && input="auto"
+    case "$input" in
+      auto|nvidia|intel|amd|all|none) ;;
+      *) log_warn "Please enter auto, nvidia, intel, amd, all, or none."; continue ;;
+    esac
+    if [[ "$input" != "auto" && "$input" != "all" && "$input" != "none" && -n "${DETECTED_GPU_VENDOR:-}" && "$input" != "$DETECTED_GPU_VENDOR" ]]; then
+      log_warn "The detected GPU is ${DETECTED_GPU_VENDOR} (${desc}); '${input}' does not match it. Choose 'auto' to use the detected GPU, or 'none' for CPU-only."
+      continue
+    fi
+    if [[ "$input" != "auto" && "$input" != "all" && "$input" != "none" && -z "${DETECTED_GPU_VENDOR:-}" ]]; then
+      log_warn "No GPU was detected on this host; '${input}' may fail validation later. Use 'auto' or 'none' unless you know the card is present."
+    fi
+    GPU_MODE="$input"
+    break
+  done
+  detect_gpus_via_lspci
+  resolve_effective_gpus
+}
+
+# wizard_prompt_gateway — prompt for the IPv4 gateway until it validates.
+wizard_prompt_gateway() {
+  local gw=""
+  while true; do
+    read -r -p "IPv4 gateway: " gw </dev/tty || die "Input aborted (EOF)."
+    if is_valid_ipv4 "$gw"; then
+      GW_ADDR="$gw"
+      return 0
+    fi
+    log_warn "Not a valid IPv4 address."
+  done
+}
+
+# wizard_prompt_network — DHCP (default) or static. A static choice
+# prompts for the CIDR (validated) and then the gateway. When --ip was
+# given on the command line, only a missing gateway is prompted for.
+wizard_prompt_network() {
+  if wizard_was_given ip; then
+    if [[ "${IP_ADDR,,}" != "dhcp" ]] && ! wizard_was_given gw; then
+      wizard_prompt_gateway
+    fi
+    return 0
+  fi
+  local choice="" cidr=""
+  while true; do
+    read -r -p "Network [dhcp|static] [dhcp]: " choice </dev/tty || die "Input aborted (EOF)."
+    choice="${choice,,}"
+    choice="${choice#"${choice%%[![:space:]]*}"}"
+    choice="${choice%"${choice##*[![:space:]]}"}"
+    case "$choice" in
+      ""|dhcp)
+        IP_ADDR="dhcp"
+        GW_ADDR=""
+        return 0
+        ;;
+      static)
+        break
+        ;;
+      *)
+        log_warn "Please enter 'dhcp' or 'static'."
+        ;;
+    esac
+  done
+  while true; do
+    read -r -p "Static IPv4 CIDR (e.g. 192.168.1.50/24): " cidr </dev/tty || die "Input aborted (EOF)."
+    if is_valid_ipv4_cidr "$cidr"; then
+      IP_ADDR="$cidr"
+      break
+    fi
+    log_warn "Not a valid IPv4 CIDR (e.g. 192.168.1.50/24)."
+  done
+  wizard_prompt_gateway
+}
+
+# wizard_prompt_domain — Enter leaves the aio.example.com placeholder,
+# which the script derives from the LXC IP later.
+wizard_prompt_domain() {
+  local input=""
+  read -r -p "Domain (Enter = derive from LXC IP) [derived from LXC IP]: " input </dev/tty || die "Input aborted (EOF)."
+  input="${input#"${input%%[![:space:]]*}"}"
+  input="${input%"${input##*[![:space:]]}"}"
+  if [[ -n "$input" ]]; then
+    AIO_DOMAIN="$input"
+  fi
+}
+
+# wizard_keys_file_step — resolve the keys file: use an existing one
+# (showing key NAMES, never values), or offer template+editor / skip /
+# a different path when it does not exist yet (or has no usable keys).
+wizard_keys_file_step() {
+  local path="" input="" keys="" choice=""
+  if wizard_was_given aio-env-file; then
+    path="$AIO_ENV_FILE"
+  else
+    read -r -p "Keys file path (Enter = /root/aio-keys.env, 'none' = skip) [/root/aio-keys.env]: " input </dev/tty || die "Input aborted (EOF)."
+    input="${input#"${input%%[![:space:]]*}"}"
+    input="${input%"${input##*[![:space:]]}"}"
+    case "${input,,}" in
+      "")
+        path="/root/aio-keys.env"
+        ;;
+      none|skip|no)
+        AIO_ENV_FILE=""
+        log_info "No keys file — keys can be added later in the Setup Portal."
+        return 0
+        ;;
+      *)
+        path="$input"
+        ;;
+    esac
+  fi
+  while true; do
+    if [[ -f "$path" ]]; then
+      if [[ -r "$path" && -s "$path" ]]; then
+        keys="$(aio_env_file_key_names "$path")"
+        if [[ -n "$keys" ]]; then
+          AIO_ENV_FILE="$path"
+          log_info "Keys file ${path}: found keys ${keys} (values are never printed)."
+          wizard_keys_usenet_hint "$path"
+          return 0
+        fi
+        log_warn "Keys file ${path} has no KEY=value entries; nothing will be merged."
+      else
+        log_warn "Keys file ${path} is not readable or is empty."
+      fi
+    else
+      log_info "Keys file ${path} does not exist yet."
+    fi
+    local edit_label="Create it from a template and edit it now (opens \$EDITOR)"
+    [[ -f "$path" ]] && edit_label="Edit it now (opens \$EDITOR)"
+    choice="$(wizard_choice "Keys file — what would you like to do?" "1" \
+      "$edit_label" \
+      "Skip it (add keys later in the Setup Portal)" \
+      "Use a different path")"
+    case "$choice" in
+      1)
+        if [[ ! -f "$path" ]]; then
+          if ! wizard_write_keys_template "$path"; then
+            log_warn "Could not write ${path}."
+            continue
+          fi
+        fi
+        if ! wizard_run_editor "$path"; then
+          log_warn "Editor exited with an error; checking the file anyway."
+        fi
+        keys="$(aio_env_file_key_names "$path" 2>/dev/null || true)"
+        if [[ -n "$keys" ]]; then
+          AIO_ENV_FILE="$path"
+          log_info "Keys file ${path}: found keys ${keys} (values are never printed)."
+          wizard_keys_usenet_hint "$path"
+          return 0
+        fi
+        log_warn "No keys found in ${path} — uncomment the keys you have and fill in their values."
+        continue
+        ;;
+      2)
+        AIO_ENV_FILE=""
+        log_info "Skipped keys file — keys can be added later in the Setup Portal."
+        return 0
+        ;;
+      3)
+        read -r -p "Keys file path: " path </dev/tty || die "Input aborted (EOF)."
+        path="${path#"${path%%[![:space:]]*}"}"
+        path="${path%"${path##*[![:space:]]}"}"
+        if [[ -z "$path" ]]; then
+          log_warn "Empty path — keeping the previous path."
+          continue
+        fi
+        case "${path,,}" in
+          none|skip|no)
+            AIO_ENV_FILE=""
+            log_info "Skipped keys file — keys can be added later in the Setup Portal."
+            return 0
+            ;;
+        esac
+        continue
+        ;;
+    esac
+  done
+}
+
+# wizard_build_indexers_file <file> — prompt for indexers (URL + API
+# key) and then Usenet servers (host, port, user, password, TLS,
+# connections, backup-only), one entry at a time, asking after each
+# whether to add another. Writes the --aio-indexers-file JSON (0600)
+# with the exact schema validate_aio_indexers_file expects; secrets are
+# JSON-escaped via python3 reading stdin (never argv). Returns 0 when a
+# file with at least one entry was written, 1 when nothing was added.
+wizard_build_indexers_file() {
+  local file="$1"
+  command -v python3 >/dev/null 2>&1 || { log_error "--aio-indexers-file needs python3 on this host to validate the JSON file"; return 1; }
+  local -a idx_json=() srv_json=()
+  local url="" key="" host="" port="" user="" pw="" tls="" conns="" backup="" first=1 item=""
+  log_info "Add NZB indexers (up to 12). Leave the URL empty when done."
+  while (( ${#idx_json[@]} < 12 )); do
+    WIZ_BUILD_KEY=""
+    read -r -p "Indexer $(( ${#idx_json[@]} + 1 )) URL (empty = done): " url </dev/tty || die "Input aborted (EOF)."
+    url="${url#"${url%%[![:space:]]*}"}"
+    url="${url%"${url##*[![:space:]]}"}"
+    [[ -z "$url" ]] && break
+    prompt_val WIZ_BUILD_KEY "Indexer API key" "" 1
+    key="$WIZ_BUILD_KEY"
+    WIZ_BUILD_KEY=""
+    if [[ -z "$key" ]]; then
+      log_warn "Empty API key — entry skipped."
+      continue
+    fi
+    idx_json+=("{\"url\": $(json_quote "$url"), \"apiKey\": $(json_quote "$key")}")
+    key=""
+    if (( ${#idx_json[@]} >= 12 )); then
+      log_info "12 indexers reached (the limit)."
+      break
+    fi
+    if ! prompt_yn "Add another indexer?" "n"; then
+      break
+    fi
+  done
+  log_info "Now Usenet servers (up to 12). Leave the host empty when done."
+  while (( ${#srv_json[@]} < 12 )); do
+    WIZ_BUILD_USER=""
+    WIZ_BUILD_PASS=""
+    read -r -p "Server $(( ${#srv_json[@]} + 1 )) host (empty = done): " host </dev/tty || die "Input aborted (EOF)."
+    host="${host#"${host%%[![:space:]]*}"}"
+    host="${host%"${host##*[![:space:]]}"}"
+    [[ -z "$host" ]] && break
+    while true; do
+      read -r -p "  Port [563]: " port </dev/tty || die "Input aborted (EOF)."
+      [[ -z "$port" ]] && port="563"
+      if [[ "$port" =~ ^[0-9]+$ ]] && (( 10#$port >= 1 && 10#$port <= 65535 )); then
+        break
+      fi
+      log_warn "Port must be 1-65535."
+    done
+    prompt_val WIZ_BUILD_USER "  Username" ""
+    user="$WIZ_BUILD_USER"
+    WIZ_BUILD_USER=""
+    prompt_val WIZ_BUILD_PASS "  Password" "" 1
+    pw="$WIZ_BUILD_PASS"
+    WIZ_BUILD_PASS=""
+    if [[ -z "$user" || -z "$pw" ]]; then
+      log_warn "Username and password are required — entry skipped."
+      continue
+    fi
+    if prompt_yn "  Use TLS?" "y"; then tls="true"; else tls="false"; fi
+    while true; do
+      read -r -p "  Connections [10]: " conns </dev/tty || die "Input aborted (EOF)."
+      [[ -z "$conns" ]] && conns="10"
+      if [[ "$conns" =~ ^[0-9]+$ ]] && (( 10#$conns >= 1 && 10#$conns <= 1000 )); then
+        break
+      fi
+      log_warn "Connections must be 1-1000."
+    done
+    if prompt_yn "  Backup-only server?" "n"; then backup="true"; else backup="false"; fi
+    srv_json+=("{\"host\": $(json_quote "$host"), \"port\": $((10#$port)), \"username\": $(json_quote "$user"), \"password\": $(json_quote "$pw"), \"tls\": $tls, \"connections\": $((10#$conns)), \"backupOnly\": $backup}")
+    host=""; user=""; pw=""
+    if (( ${#srv_json[@]} >= 12 )); then
+      log_info "12 servers reached (the limit)."
+      break
+    fi
+    if ! prompt_yn "Add another server?" "n"; then
+      break
+    fi
+  done
+  if (( ${#idx_json[@]} == 0 && ${#srv_json[@]} == 0 )); then
+    log_warn "Nothing was added — no file written."
+    return 1
+  fi
+  {
+    printf '{\n  "indexers": ['
+    first=1
+    for item in "${idx_json[@]}"; do
+      if (( first )); then first=0; else printf ','; fi
+      printf '\n    %s' "$item"
+    done
+    printf '\n  ],\n  "servers": ['
+    first=1
+    for item in "${srv_json[@]}"; do
+      if (( first )); then first=0; else printf ','; fi
+      printf '\n    %s' "$item"
+    done
+    printf '\n  ]\n}\n'
+  } > "$file" || { log_error "Could not write ${file}."; return 1; }
+  chmod 0600 "$file" || true
+  log_info "Wrote ${file}: ${#idx_json[@]} indexer(s), ${#srv_json[@]} server(s)."
+  return 0
+}
+
+# wizard_indexers_file_step — resolve the indexers/servers file: use an
+# existing one (showing counts + hostnames/URLs, never secrets), or
+# offer build-it-interactively / template+editor / skip / a different
+# path when it does not exist yet. A file that fails validation is
+# re-offered so the user can fix it in the editor or rebuild it.
+wizard_indexers_file_step() {
+  local path="" input="" choice=""
+  if wizard_was_given aio-indexers-file; then
+    path="$AIO_INDEXERS_FILE"
+  else
+    read -r -p "Indexers/servers file path (Enter = /root/aio-indexers.json, 'none' = skip) [/root/aio-indexers.json]: " input </dev/tty || die "Input aborted (EOF)."
+    input="${input#"${input%%[![:space:]]*}"}"
+    input="${input%"${input##*[![:space:]]}"}"
+    case "${input,,}" in
+      "")
+        path="/root/aio-indexers.json"
+        ;;
+      none|skip|no)
+        AIO_INDEXERS_FILE=""
+        log_info "No indexers file — indexers can be added later in Prowlarr or the portal."
+        return 0
+        ;;
+      *)
+        path="$input"
+        ;;
+    esac
+  fi
+  while true; do
+    if [[ -f "$path" ]]; then
+      if wizard_validate_indexers_file "$path"; then
+        AIO_INDEXERS_FILE="$path"
+        log_info "Indexers file ${path}: ${WIZARD_INDEXERS_SUMMARY}."
+        return 0
+      fi
+      log_warn "Indexers file ${path} failed validation (see above) — fix it or choose again."
+    else
+      log_info "Indexers file ${path} does not exist yet."
+    fi
+    local build_label="Build it now, entry by entry (indexers, then Usenet servers)"
+    local edit_label="Create it from a template and edit it now (opens \$EDITOR)"
+    if [[ -f "$path" ]]; then
+      build_label="Build it again from scratch (overwrites the file)"
+      edit_label="Edit it now (opens \$EDITOR)"
+    fi
+    choice="$(wizard_choice "Indexers/servers file — what would you like to do?" "1" \
+      "$build_label" \
+      "$edit_label" \
+      "Skip it" \
+      "Use a different path")"
+    case "$choice" in
+      1)
+        if wizard_build_indexers_file "$path"; then
+          if wizard_validate_indexers_file "$path"; then
+            AIO_INDEXERS_FILE="$path"
+            log_info "Indexers file ${path}: ${WIZARD_INDEXERS_SUMMARY}."
+            return 0
+          fi
+          log_warn "The file did not pass validation — fix it in the editor or rebuild it."
+        fi
+        continue
+        ;;
+      2)
+        if [[ ! -f "$path" ]]; then
+          if ! wizard_write_indexers_template "$path"; then
+            log_warn "Could not write ${path}."
+            continue
+          fi
+          log_info "Replace the example URL/host and fill in every API key/password; entries with an empty key or password will be rejected."
+        fi
+        if ! wizard_run_editor "$path"; then
+          log_warn "Editor exited with an error; checking the file anyway."
+        fi
+        if wizard_validate_indexers_file "$path"; then
+          AIO_INDEXERS_FILE="$path"
+          log_info "Indexers file ${path}: ${WIZARD_INDEXERS_SUMMARY}."
+          return 0
+        fi
+        log_warn "The file did not pass validation — fix it in the editor or rebuild it."
+        continue
+        ;;
+      3)
+        AIO_INDEXERS_FILE=""
+        log_info "Skipped indexers file."
+        return 0
+        ;;
+      4)
+        read -r -p "Indexers/servers file path: " path </dev/tty || die "Input aborted (EOF)."
+        path="${path#"${path%%[![:space:]]*}"}"
+        path="${path%"${path##*[![:space:]]}"}"
+        if [[ -z "$path" ]]; then
+          log_warn "Empty path — keeping the previous path."
+          continue
+        fi
+        case "${path,,}" in
+          none|skip|no)
+            AIO_INDEXERS_FILE=""
+            log_info "Skipped indexers file."
+            return 0
+            ;;
+        esac
+        continue
+        ;;
+    esac
+  done
+}
+
 run_interactive_wizard() {
-  if [[ "${NON_INTERACTIVE:-0}" == "1" || "$DOCTOR_MODE" == "1" || "$PROVISION_ONLY" == "1" || "$LIST_MODE" == "1" || "$DESTROY_MODE" == "1" ]]; then
+  if [[ "${NON_INTERACTIVE:-0}" == "1" || "$DOCTOR_MODE" == "1" || "$PROVISION_ONLY" == "1" || "$LIST_MODE" == "1" || "$DESTROY_MODE" == "1" || "$RESIZE_MODE" == "1" ]]; then
     return 0
   fi
 
   if ! has_controlling_tty; then
-    die "No controlling TTY available; pass --non-interactive (-y|--yes) with CLI flags."
+    die "No controlling TTY available; pass --non-interactive (-y|--yes) with CLI flags, or run from a terminal."
+  fi
+
+  # Host preparation only: there is nothing to provision, so just
+  # confirm and return (the guided prompts are all LXC settings).
+  if [[ "$HOST_PREP_ONLY" == "1" ]]; then
+    print_summary_banner
+    if ! prompt_yn "Proceed with host preparation?" "y"; then
+      log_info "Aborted by user (nothing was created)."
+      exit 0
+    fi
+    return 0
   fi
 
   print_summary_banner
+  log_info "Interactive setup — press Enter to accept each default, or type a value."
 
-  local choice=""
-  while true; do
-    read -r -p "Proceed with these defaults? [Y]es / [c]ustomize / [n]o [Y]: " choice </dev/tty || die "Input aborted (EOF)."
-    choice="${choice,,}"
-    case "$choice" in
-      ""|y|yes|e|express)
-        return 0
-        ;;
-      n|no|q)
-        die "Aborted by user."
-        ;;
-      c|customize)
-        if [[ "$HOST_PREP_ONLY" != "1" ]]; then
-          prompt_val CTID "CTID" "$CTID"
-          prompt_val HOSTNAME "Hostname" "$HOSTNAME"
-          prompt_val OS_CHOICE "OS (debian12|debian13|ubuntu2404)" "$OS_CHOICE"
-          OS_CHOICE="${OS_CHOICE,,}"
-          prompt_val CORES "CPU cores" "$CORES"
-          prompt_val MEMORY "Memory (MiB)" "$MEMORY"
-          prompt_val DISK "Disk size (GiB)" "$DISK"
-          prompt_val IP_ADDR "IPv4 CIDR or 'dhcp'" "$IP_ADDR"
-          if [[ "${IP_ADDR,,}" != "dhcp" ]]; then
-            prompt_val GW_ADDR "IPv4 gateway" "$GW_ADDR"
-          else
-            IP_ADDR="dhcp"
-            GW_ADDR=""
-          fi
-          prompt_val GPU_MODE "Shared GPU mode (auto|nvidia|intel|amd|all|none)" "$GPU_MODE"
-          GPU_MODE="${GPU_MODE,,}"
-          if [[ "$GPU_MODE" != "none" ]] && (( DETECTED_GPU_COUNT > 1 )); then
-            prompt_val PCI_SLOT "PCI slot (blank for auto/all)" "$PCI_SLOT"
-          fi
-          if [[ -n "$PCI_SLOT" ]]; then
-            PCI_SLOT="$(normalize_pci_slot "$PCI_SLOT")"
-          fi
-          prompt_val DOCKTUN_PORT "DockTun dashboard port" "$DOCKTUN_PORT"
-          local wolf_default="n"
-          (( WITH_WOLF_INPUT )) && wolf_default="y"
-          if prompt_yn "Enable Wolf game-streaming input passthrough?" "$wolf_default"; then
-            WITH_WOLF_INPUT=1
-          else
-            WITH_WOLF_INPUT=0
-          fi
-          detect_gpus_via_lspci
-          resolve_effective_gpus
-          detect_host_prep_status
-          resolve_run_host_prep
-        fi
-        print_summary_banner
-        if ! prompt_yn "Proceed?" "y"; then
-          die "Aborted by user."
-        fi
-        return 0
-        ;;
-      *)
-        log_warn "Please enter 'Y' (yes), 'c' (customize), or 'n' (no)."
-        ;;
-    esac
-  done
+  local _host_default="$HOSTNAME" _ctid_default="$CTID"
+  if ! wizard_was_given hostname; then
+    while true; do
+      prompt_val HOSTNAME "Hostname" "$HOSTNAME"
+      if [[ "$HOSTNAME" =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$ ]]; then
+        break
+      fi
+      log_warn "Invalid hostname '${HOSTNAME}' (letters, digits, hyphens; must start and end with a letter or digit)."
+      HOSTNAME="$_host_default"
+    done
+  fi
+
+  if ! wizard_was_given ctid; then
+    while true; do
+      prompt_val CTID "CTID" "$CTID"
+      if [[ "$CTID" =~ ^[1-9][0-9]*$ ]] && (( 10#$CTID >= 100 )); then
+        break
+      fi
+      log_warn "Invalid CTID '${CTID}' (must be an integer >= 100 without leading zeros)."
+      CTID="$_ctid_default"
+    done
+  fi
+
+  if ! wizard_was_given gpu; then
+    wizard_prompt_gpu
+  fi
+
+  wizard_prompt_network
+
+  if ! wizard_was_given domain; then
+    wizard_prompt_domain
+  fi
+
+  if ! wizard_was_given vzdump-daily; then
+    if prompt_yn "Install daily whole-container (vzdump) backups?" "n"; then
+      VZDUMP_DAILY=1
+    else
+      VZDUMP_DAILY=0
+    fi
+  fi
+
+  wizard_keys_file_step
+  wizard_indexers_file_step
+
+  WIZARD_RAN=1
+}
+
+# wizard_confirm — final summary + confirmation, after validate_inputs
+# has run (so the preflight outcome is known: validate_inputs dies on
+# failure, so reaching here means it passed). Only runs when the guided
+# wizard collected inputs (WIZARD_RAN=1). A "no" exits 0 — the LXC was
+# never created, so nothing needs cleaning up.
+wizard_confirm() {
+  [[ "${WIZARD_RAN:-0}" == "1" ]] || return 0
+  local key_count=0
+  print_summary_banner
+  if [[ -n "$AIO_ENV_FILE" ]]; then
+    if [[ -n "${AIO_ENV_FILE_KEYS:-}" ]]; then
+      key_count="$(printf '%s' "$AIO_ENV_FILE_KEYS" | awk -F', ' '{print NF}')"
+    fi
+    printf '  Keys file         : %s (%s key(s))\n' "$AIO_ENV_FILE" "$key_count"
+  else
+    printf '  Keys file         : none (add keys later in the Setup Portal)\n'
+  fi
+  if [[ -n "$AIO_INDEXERS_FILE" ]]; then
+    printf '  Indexers file     : %s (%s)\n' "$AIO_INDEXERS_FILE" "${WIZARD_INDEXERS_SUMMARY:-?}"
+  else
+    printf '  Indexers file     : none\n'
+  fi
+  if (( VZDUMP_DAILY )); then
+    printf '  Backups           : daily vzdump (storage %s)\n' "${VZDUMP_STORAGE:-auto}"
+  elif (( AIO_BACKUP )); then
+    printf '  Backups           : daily project backup (vzdump off)\n'
+  else
+    printf '  Backups           : off\n'
+  fi
+  printf '  Preflight         : passed (warnings, if any, were shown above)\n'
+  printf '\n'
+  if ! prompt_yn "Proceed?" "y"; then
+    log_info "Aborted by user — nothing was created."
+    exit 0
+  fi
 }
 
 # ============================================================================
@@ -8337,6 +8994,7 @@ main() {
   auto_detect_defaults
   run_interactive_wizard
   validate_inputs
+  wizard_confirm
 
   if (( RUN_HOST_PREP )); then
     run_host_preparation
