@@ -246,7 +246,15 @@ def send_discord_alert(title: str, description: str, color: int = 0x3498DB, fiel
 
 
 def probe_single_endpoint(endpoint: dict, timeout: float = 3.5) -> dict:
-    """Probe a single service endpoint and return latency and health status."""
+    """Probe a single service endpoint and return latency and health status.
+
+    Every result carries an explicit "status": "healthy" (an expected code
+    was received), "unhealthy" (wrong code, timeout, or connection
+    failure), or — for services the watchdog never probed this pass —
+    "unknown" (see probe_all_services(), which reports those separately
+    under "unknown_services"). The "healthy" boolean is kept so existing
+    consumers keep working; "status" is the authoritative reading.
+    """
     url = endpoint["url"]
     expected = endpoint["expected_code"]
     if isinstance(expected, int):
@@ -279,6 +287,7 @@ def probe_single_endpoint(endpoint: dict, timeout: float = 3.5) -> dict:
         "container": endpoint["container"],
         "url": url,
         "healthy": healthy,
+        "status": "healthy" if healthy else "unhealthy",
         "status_code": status_code,
         "latency_ms": elapsed_ms,
         "error": error_msg,
@@ -321,6 +330,24 @@ def check_memory_pressure(threshold_percent: float = 95.0, auto_restart: bool = 
                             send_discord_alert(
                                 title=f"⚠️ AIO Watchdog: Memory Limit Restart ({name})",
                                 description=f"Container `{name}` sustained {perc}% memory usage for {hits} consecutive checks.\nAutomatic restart executed to relieve memory pressure.",
+                                color=0xE74C3C,
+                                fields=[
+                                    {"name": "Container", "value": name, "inline": True},
+                                    {"name": "RAM Usage", "value": f"{perc}%", "inline": True}
+                                ]
+                            )
+                        else:
+                            # A failed restart used to be silent: the entry
+                            # recorded nothing and no alert went out, so a
+                            # container stuck over its memory limit looked
+                            # like any other pressure alert. Alert once per
+                            # restart attempt; attempts are already gated by
+                            # the LAST_MEMORY_RESTART cooldown above, and
+                            # send_discord_alert adds its own storm throttle.
+                            entry["restart_failed"] = True
+                            send_discord_alert(
+                                title=f"⚠️ AIO Watchdog: Memory Limit Restart Failed ({name})",
+                                description=f"Container `{name}` sustained {perc}% memory usage for {hits} consecutive checks, but the automatic restart did not succeed.\nThe container may still be over its memory limit — check it manually.",
                                 color=0xE74C3C,
                                 fields=[
                                     {"name": "Container", "value": name, "inline": True},
@@ -379,6 +406,7 @@ def get_zilean_stats() -> dict:
             elapsed = round((time.monotonic() - start) * 1000.0, 1)
             return {
                 "healthy": resp.status == 200,
+                "status": "healthy" if resp.status == 200 else "unhealthy",
                 "status_code": resp.status,
                 "latency_ms": elapsed,
                 "engine": "DMM Hash Search (Active)"
@@ -387,6 +415,7 @@ def get_zilean_stats() -> dict:
         elapsed = round((time.monotonic() - start) * 1000.0, 1)
         return {
             "healthy": False,
+            "status": "unhealthy",
             "status_code": 0,
             "latency_ms": elapsed,
             "error": str(e),
@@ -411,6 +440,7 @@ def probe_all_services(auto_restart: bool = False, max_failures: int = 3, cooldo
     results = []
     total_healthy = 0
     restarts_triggered = []
+    restarts_failed = []
     recovered = []
     now = time.monotonic()
 
@@ -419,7 +449,7 @@ def probe_all_services(auto_restart: bool = False, max_failures: int = 3, cooldo
         svc = probe["service"]
         cnt = probe["container"]
 
-        if probe["healthy"]:
+        if probe["status"] == "healthy":
             total_healthy += 1
             if FAILURE_COUNTS.get(svc, 0) >= max_failures:
                 # Was previously marked failing, now recovered!
@@ -457,20 +487,52 @@ def probe_all_services(auto_restart: bool = False, max_failures: int = 3, cooldo
                                 {"name": "Consecutive Failures", "value": str(failures), "inline": True}
                             ]
                         )
+                    else:
+                        # A failed restart used to be silent: no alert, no
+                        # record, so a container the watchdog could not
+                        # restart looked like any other degraded service.
+                        # Alert once per restart attempt; attempts are
+                        # already gated by the LAST_RESTART cooldown above
+                        # (one attempt per cooldown window per container),
+                        # and send_discord_alert adds its own storm
+                        # throttle, so a flapping service cannot spam the
+                        # webhook.
+                        restarts_failed.append(cnt)
+                        send_discord_alert(
+                            title=f"⚠️ AIO Watchdog Alert: Restart Failed ({svc})",
+                            description=f"Service `{svc}` ({cnt}) failed {failures} consecutive health probes, but the automatic restart did not succeed.\nLast error: {probe['error'] or 'Timeout'}",
+                            color=0xE74C3C,
+                            fields=[
+                                {"name": "Container", "value": cnt, "inline": True},
+                                {"name": "Error", "value": probe["error"] or "Timeout", "inline": True},
+                                {"name": "Consecutive Failures", "value": str(failures), "inline": True}
+                            ]
+                        )
                 else:
                     remaining = int(cooldown_sec - (now - last_r))
                     probe["cooldown_remaining_sec"] = remaining
 
         results.append(probe)
 
+    # Services in the inventory that were not probed this pass — not
+    # host-exposed in host mode, or inactive for the active Compose
+    # profile. Their health is unknown to the watchdog, not healthy and
+    # not failed; report them explicitly instead of leaving them absent.
+    probed_services = {p["service"] for p in results}
+    unknown_services = [
+        {"service": service, "status": "unknown"}
+        for service in _WATCHDOG_PROBE_ORDER
+        if service not in probed_services
+    ]
+
     mem_alerts = check_memory_pressure(threshold_percent=mem_threshold, auto_restart=auto_restart) if check_memory else []
     prowlarr_idx = check_prowlarr_indexers()
     zilean_probe = next((p for p in results if p.get("service") == "zilean"), None)
     if zilean_probe is not None:
         zilean_stats = {
-            "healthy": zilean_probe.get("healthy", False),
-            "status": "online" if zilean_probe.get("healthy") else (f"HTTP {zilean_probe.get('status_code', 0)}" if zilean_probe.get("status_code") else "offline"),
-            "message": "Zilean DMM cache responding" if zilean_probe.get("healthy") else (zilean_probe.get("error") or "Non-200 response")
+            "healthy": zilean_probe.get("status") == "healthy",
+            "status": zilean_probe.get("status", "unknown"),
+            "message": "Zilean DMM cache responding" if zilean_probe.get("status") == "healthy" else (zilean_probe.get("error") or "Non-200 response")
         }
     else:
         zilean_stats = get_zilean_stats()
@@ -483,8 +545,10 @@ def probe_all_services(auto_restart: bool = False, max_failures: int = 3, cooldo
         "unhealthy_count": len(endpoints) - total_healthy,
         "overall_status": "healthy" if total_healthy == len(endpoints) else "degraded",
         "restarts_triggered": restarts_triggered,
+        "restarts_failed": restarts_failed,
         "recovered": recovered,
         "services": results,
+        "unknown_services": unknown_services,
         "memory_alerts": mem_alerts,
         "indexer_health": prowlarr_idx,
         "zilean_stats": zilean_stats
@@ -494,7 +558,10 @@ def probe_all_services(auto_restart: bool = False, max_failures: int = 3, cooldo
         "timestamp": timestamp,
         "healthy_count": total_healthy,
         "total_services": len(endpoints),
-        "restarts_triggered": len(restarts_triggered)
+        "restarts_triggered": len(restarts_triggered),
+        "restarts_failed": len(restarts_failed),
+        "services": [{"service": p["service"], "status": p["status"]} for p in results],
+        "unknown_services": [u["service"] for u in unknown_services]
     })
     if len(PROBE_HISTORY) > MAX_HISTORY:
         PROBE_HISTORY.pop(0)
@@ -503,14 +570,40 @@ def probe_all_services(auto_restart: bool = False, max_failures: int = 3, cooldo
 
 
 def get_watchdog_telemetry() -> dict:
-    """Retrieve summarized watchdog telemetry for the portal."""
+    """Retrieve summarized watchdog telemetry for the portal.
+
+    "services" covers every inventoried service with its last-known
+    status: probed services carry their last probe status
+    ("healthy"/"unhealthy"), services never probed carry "unknown", so a
+    consumer can tell "never probed" apart from "probed and failing".
+    With no probe history at all the overall reading is "unknown", not
+    "degraded" — 0/0 healthy is an absence of data, not a failure.
+    """
     latest = PROBE_HISTORY[-1] if PROBE_HISTORY else None
+    if latest is not None:
+        probed = {s["service"]: s["status"] for s in latest.get("services", [])}
+        services = [
+            {"service": service, "status": probed.get(service, "unknown")}
+            for service in _WATCHDOG_PROBE_ORDER
+        ]
+        overall = (
+            "healthy"
+            if latest["healthy_count"] == latest["total_services"]
+            else "degraded"
+        )
+    else:
+        services = [
+            {"service": service, "status": "unknown"}
+            for service in _WATCHDOG_PROBE_ORDER
+        ]
+        overall = "unknown"
     return {
         "status": "active",
         "last_probe": latest["timestamp"] if latest else None,
         "healthy_count": latest["healthy_count"] if latest else 0,
         "total_services": latest["total_services"] if latest else 0,
-        "overall": "healthy" if (latest and latest["healthy_count"] == latest["total_services"]) else "degraded",
+        "overall": overall,
+        "services": services,
         "failure_counts": dict(FAILURE_COUNTS),
         "indexer_health": PROBE_HISTORY[-1].get("indexer_health") if PROBE_HISTORY else check_prowlarr_indexers(),
         "zilean_stats": PROBE_HISTORY[-1].get("zilean_stats") if PROBE_HISTORY else get_zilean_stats(),
@@ -568,12 +661,14 @@ def main():
             print(header)
             print("-" * 75)
             for s in summary["services"]:
-                status_str = "✓ HEALTHY" if s["healthy"] else "✗ DEGRADED"
+                status_str = "✓ HEALTHY" if s["status"] == "healthy" else "✗ DEGRADED"
                 code_str = str(s["status_code"]) if s["status_code"] else "ERR"
                 lat_str = f"{s['latency_ms']} ms"
                 print(f"{s['service']:<16} {status_str:<10} {lat_str:<12} {code_str:<8} {s['url']}")
                 if s["error"]:
                     print(f"    ↳ Error: {s['error']}")
+            if summary["unknown_services"]:
+                print(f"UNKNOWN: {', '.join(u['service'] for u in summary['unknown_services'])} (not probed this pass)")
             print("=" * 75)
             print(f"SUMMARY: {summary['healthy_count']} / {summary['total_services']} services operational ({summary['overall_status'].upper()})\n")
 

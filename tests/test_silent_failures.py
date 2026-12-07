@@ -167,7 +167,7 @@ class UpdateEnvFileCheckedTests(SilentFailuresBase):
             with patch.object(bootstrap, "update_env_file", return_value=False), \
                     patch.dict(os.environ, {"AIO_PASSWORD_PREVIOUS": "old-password"}), \
                     contextlib.redirect_stdout(out):
-                self.assertIsNone(bootstrap.main([]))
+                self.assertEqual(bootstrap.main([]), 0)
             self.assertIn("could not clear AIO_PASSWORD_PREVIOUS", out.getvalue())
 
 
@@ -289,17 +289,18 @@ class SectionSummaryTests(SilentFailuresBase):
         with stack:
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
-                self.assertIsNone(bootstrap.main([]))
+                self.assertEqual(bootstrap.main([]), 0)
             self.assertIn("Section summary: all sections completed.", out.getvalue())
 
-    def test_failed_section_is_named_and_exit_stays_zero(self):
+    def test_failed_section_is_named_and_exits_two(self):
+        # Phase 2: a partial run exits 2 (was 0 in Phase 1).
         stack, patched = self._run_main()
         usenet_sync = patched[8]
         usenet_sync.side_effect = RuntimeError("fixture usenet failure")
         with stack:
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
-                self.assertIsNone(bootstrap.main([]))
+                self.assertEqual(bootstrap.main([]), 2)
             self.assertIn(
                 "Section summary: 1 section(s) did not complete: Usenet sync.",
                 out.getvalue())
@@ -311,8 +312,20 @@ class SectionSummaryTests(SilentFailuresBase):
         with stack:
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
-                self.assertIsNone(bootstrap.main([]))
+                self.assertEqual(bootstrap.main([]), 2)
             self.assertIn("Prowlarr (unreachable)", out.getvalue())
+
+    def test_unprovisioned_profile_still_exits_one(self):
+        # Phase 2 only changes the partial-run exit: a profile that was
+        # never provisioned still exits 1, not 2.
+        stack, patched = self._run_main()
+        configure = patched[1]
+        configure.return_value = {}
+        with stack:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(bootstrap.main([]), 1)
+            self.assertIn("AIOStreams profile was not provisioned.", out.getvalue())
 
 
 class DoctorTests(unittest.TestCase):

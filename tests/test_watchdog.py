@@ -6,6 +6,7 @@ against a local HTTP server, and the restart-threshold logic in
 probe_all_services() with all side effects mocked out.
 """
 
+import contextlib
 import http.server
 import os
 from pathlib import Path
@@ -127,6 +128,7 @@ class ProbeSingleEndpointTests(unittest.TestCase):
     def test_200_is_healthy(self):
         result = watchdog.probe_single_endpoint(self._endpoint("/ok", [200]))
         self.assertTrue(result["healthy"])
+        self.assertEqual(result["status"], "healthy")
         self.assertEqual(result["status_code"], 200)
 
     def test_401_is_healthy_when_expected(self):
@@ -134,17 +136,20 @@ class ProbeSingleEndpointTests(unittest.TestCase):
         # a 401 proves the service is responding.
         result = watchdog.probe_single_endpoint(self._endpoint("/auth", [200, 401]))
         self.assertTrue(result["healthy"])
+        self.assertEqual(result["status"], "healthy")
         self.assertEqual(result["status_code"], 401)
 
     def test_unexpected_code_is_unhealthy(self):
         result = watchdog.probe_single_endpoint(self._endpoint("/missing", [200]))
         self.assertFalse(result["healthy"])
+        self.assertEqual(result["status"], "unhealthy")
         self.assertEqual(result["status_code"], 404)
         self.assertEqual(result["error"], "HTTP 404")
 
     def test_500_is_unhealthy(self):
         result = watchdog.probe_single_endpoint(self._endpoint("/error", [200]))
         self.assertFalse(result["healthy"])
+        self.assertEqual(result["status"], "unhealthy")
         self.assertEqual(result["status_code"], 500)
 
     def test_connection_refused_is_unhealthy(self):
@@ -156,6 +161,7 @@ class ProbeSingleEndpointTests(unittest.TestCase):
             | {"url": f"http://127.0.0.1:{closed_port}/ok"}
         )
         self.assertFalse(result["healthy"])
+        self.assertEqual(result["status"], "unhealthy")
         self.assertEqual(result["status_code"], 0)
         self.assertTrue(result["error"])
 
@@ -164,6 +170,7 @@ class ProbeSingleEndpointTests(unittest.TestCase):
             self._endpoint("/slow", [200]), timeout=0.2
         )
         self.assertFalse(result["healthy"])
+        self.assertEqual(result["status"], "unhealthy")
         self.assertTrue(result["error"])
 
 
@@ -195,6 +202,7 @@ class RestartThresholdTests(unittest.TestCase):
                 "container": endpoint["container"],
                 "url": endpoint["url"],
                 "healthy": healthy,
+                "status": "healthy" if healthy else "unhealthy",
                 "status_code": 200 if healthy else 500,
                 "latency_ms": 1.0,
                 "error": "" if healthy else "HTTP 500",
@@ -284,6 +292,7 @@ class RestartThresholdTests(unittest.TestCase):
                 "container": ep["container"],
                 "url": ep["url"],
                 "healthy": ep["service"] == "svc-b",
+                "status": "healthy" if ep["service"] == "svc-b" else "unhealthy",
                 "status_code": 200 if ep["service"] == "svc-b" else 500,
                 "latency_ms": 1.0,
                 "error": "" if ep["service"] == "svc-b" else "HTTP 500",
@@ -302,6 +311,257 @@ class RestartThresholdTests(unittest.TestCase):
         summary, _restarts, _alerts = self._run(failing_healthy=True)
         self.assertEqual(summary["recovered"], ["svc-a"])
         self.assertEqual(watchdog.FAILURE_COUNTS.get("svc-a"), 0)
+
+
+class ProbeStatusTests(unittest.TestCase):
+    """B12: every probe result carries an explicit status.
+
+    A failed probe used to be a bare {"healthy": False, "status_code": 0}
+    — indistinguishable from "never probed". Services the watchdog never
+    probes (not host-exposed, or inactive for the profile) were simply
+    absent. Both now say so explicitly.
+    """
+
+    def setUp(self):
+        watchdog.FAILURE_COUNTS.clear()
+        watchdog.LAST_RESTART.clear()
+        watchdog.PROBE_HISTORY.clear()
+        watchdog.DISCORD_ALERT_HISTORY.clear()
+        watchdog.THROTTLED_ALERTS_COUNT = 0
+
+    def _healthy_probe(self, endpoint):
+        return {
+            "service": endpoint["service"],
+            "container": endpoint["container"],
+            "url": endpoint["url"],
+            "healthy": True,
+            "status": "healthy",
+            "status_code": 200,
+            "latency_ms": 1.0,
+            "error": "",
+            "critical": False,
+        }
+
+    def test_unprobed_services_report_unknown(self):
+        with (
+            mock.patch.dict(os.environ, {"COMPOSE_PROFILES": "core"}),
+            mock.patch.object(watchdog, "is_running_in_docker", return_value=False),
+            mock.patch.object(
+                watchdog, "probe_single_endpoint", side_effect=self._healthy_probe
+            ),
+            mock.patch.object(
+                watchdog,
+                "check_prowlarr_indexers",
+                return_value={"total_indexers": 0, "healthy_indexers": 0, "degraded_indexers": []},
+            ),
+        ):
+            summary = watchdog.probe_all_services(auto_restart=False, check_memory=False)
+        unknown = {u["service"]: u["status"] for u in summary["unknown_services"]}
+        # lumiere-db is not host-exposed; anime-kitsu and jikan-api are
+        # inactive on the core profile — none of them was probed.
+        self.assertEqual(unknown["lumiere-db"], "unknown")
+        self.assertEqual(unknown["anime-kitsu"], "unknown")
+        self.assertEqual(unknown["jikan-api"], "unknown")
+        self.assertNotIn("aiostreams", unknown)
+        self.assertNotIn("zilean", unknown)
+        self.assertTrue(all(s["status"] == "healthy" for s in summary["services"]))
+        self.assertEqual(summary["healthy_count"], len(summary["services"]))
+
+    def test_telemetry_with_no_history_is_unknown_not_degraded(self):
+        with (
+            mock.patch.object(
+                watchdog,
+                "check_prowlarr_indexers",
+                return_value={"total_indexers": 0, "healthy_indexers": 0, "degraded_indexers": []},
+            ),
+            mock.patch.object(
+                watchdog,
+                "get_zilean_stats",
+                return_value={"healthy": False, "status": "unhealthy"},
+            ),
+        ):
+            telemetry = watchdog.get_watchdog_telemetry()
+        # 0/0 with no probe ever run is an absence of data, not a failure.
+        self.assertEqual(telemetry["overall"], "unknown")
+        self.assertIsNone(telemetry["last_probe"])
+        self.assertEqual(
+            {s["service"] for s in telemetry["services"]},
+            set(watchdog._WATCHDOG_PROBE_ORDER),
+        )
+        self.assertTrue(all(s["status"] == "unknown" for s in telemetry["services"]))
+
+    def test_telemetry_after_probe_mixes_known_and_unknown(self):
+        with (
+            mock.patch.dict(os.environ, {"COMPOSE_PROFILES": "core"}),
+            mock.patch.object(watchdog, "is_running_in_docker", return_value=False),
+            mock.patch.object(
+                watchdog, "probe_single_endpoint", side_effect=self._healthy_probe
+            ),
+            mock.patch.object(
+                watchdog,
+                "check_prowlarr_indexers",
+                return_value={"total_indexers": 0, "healthy_indexers": 0, "degraded_indexers": []},
+            ),
+        ):
+            watchdog.probe_all_services(auto_restart=False, check_memory=False)
+            telemetry = watchdog.get_watchdog_telemetry()
+        by_service = {s["service"]: s["status"] for s in telemetry["services"]}
+        self.assertEqual(by_service["aiostreams"], "healthy")
+        self.assertEqual(by_service["zilean"], "healthy")
+        self.assertEqual(by_service["lumiere-db"], "unknown")
+        self.assertEqual(by_service["anime-kitsu"], "unknown")
+        self.assertEqual(telemetry["overall"], "healthy")
+
+
+class RestartFailureAlertTests(unittest.TestCase):
+    """B13: a failed restart sends an alert (once per cooldown window)."""
+
+    def setUp(self):
+        watchdog.FAILURE_COUNTS.clear()
+        watchdog.LAST_RESTART.clear()
+        watchdog.PROBE_HISTORY.clear()
+        watchdog.DISCORD_ALERT_HISTORY.clear()
+        watchdog.THROTTLED_ALERTS_COUNT = 0
+        watchdog.MEMORY_FAILURES.clear()
+        watchdog.LAST_MEMORY_RESTART.clear()
+        self.failing = {
+            "service": "svc-a",
+            "container": "svc-a",
+            "url": "http://svc-a:1/",
+            "expected_code": [200],
+            "critical": False,
+        }
+        self.healthy = {
+            "service": "svc-b",
+            "container": "svc-b",
+            "url": "http://svc-b:1/",
+            "expected_code": [200],
+            "critical": False,
+        }
+
+    def _run(self, restart_ok, alerts, monotonic_values=None):
+        def fake_probe(endpoint):
+            healthy = endpoint["service"] == "svc-b"
+            return {
+                "service": endpoint["service"],
+                "container": endpoint["container"],
+                "url": endpoint["url"],
+                "healthy": healthy,
+                "status": "healthy" if healthy else "unhealthy",
+                "status_code": 200 if healthy else 500,
+                "latency_ms": 1.0,
+                "error": "" if healthy else "HTTP 500",
+                "critical": False,
+            }
+
+        restarts = []
+        patches = [
+            mock.patch.object(
+                watchdog,
+                "get_service_endpoints",
+                return_value=[self.failing, self.healthy],
+            ),
+            mock.patch.object(
+                watchdog, "probe_single_endpoint", side_effect=fake_probe
+            ),
+            mock.patch.object(
+                watchdog,
+                "restart_container",
+                side_effect=lambda c: restarts.append(c) or restart_ok,
+            ),
+            mock.patch.object(
+                watchdog,
+                "send_discord_alert",
+                side_effect=lambda **k: alerts.append(k) or True,
+            ),
+            mock.patch.object(
+                watchdog,
+                "check_prowlarr_indexers",
+                return_value={"total_indexers": 0, "healthy_indexers": 0, "degraded_indexers": []},
+            ),
+            mock.patch.object(
+                watchdog, "get_zilean_stats", return_value={"healthy": False, "status": "unhealthy"}
+            ),
+        ]
+        if monotonic_values is not None:
+            patches.append(
+                mock.patch.object(
+                    watchdog.time, "monotonic", side_effect=list(monotonic_values)
+                )
+            )
+        with contextlib.ExitStack() as stack:
+            for p in patches:
+                stack.enter_context(p)
+            summary = watchdog.probe_all_services(
+                auto_restart=True, max_failures=3, check_memory=False
+            )
+        return summary, restarts
+
+    def _failed_alerts(self, alerts):
+        return [a for a in alerts if "Restart Failed" in a.get("title", "")]
+
+    def test_failed_restart_sends_one_alert(self):
+        alerts = []
+        for _ in range(3):
+            summary, _restarts = self._run(restart_ok=False, alerts=alerts)
+        failed = self._failed_alerts(alerts)
+        self.assertEqual(len(failed), 1)
+        self.assertIn("svc-a", failed[0]["title"])
+        self.assertIn("HTTP 500", failed[0]["description"])
+        self.assertEqual(summary["restarts_failed"], ["svc-a"])
+        self.assertEqual(summary["restarts_triggered"], [])
+
+    def test_failed_restart_alert_is_cooldown_limited(self):
+        # Four runs inside one cooldown window: the restart is attempted
+        # (and fails) once, so exactly one alert goes out.
+        alerts = []
+        for _ in range(4):
+            self._run(restart_ok=False, alerts=alerts)
+        self.assertEqual(len(self._failed_alerts(alerts)), 1)
+
+    def test_failed_restart_alerts_again_after_cooldown(self):
+        alerts = []
+        # One monotonic() call per probe_all_services run: the first
+        # attempt happens at t=60, the next runs are still inside the
+        # 120s cooldown, and t=200 is past it.
+        for t in [60.0, 60.0, 60.0, 60.0, 200.0]:
+            self._run(restart_ok=False, alerts=alerts, monotonic_values=[t])
+        self.assertEqual(len(self._failed_alerts(alerts)), 2)
+
+    def test_successful_restart_sends_no_failure_alert(self):
+        alerts = []
+        for _ in range(3):
+            summary, _restarts = self._run(restart_ok=True, alerts=alerts)
+        self.assertEqual(self._failed_alerts(alerts), [])
+        self.assertEqual(summary["restarts_triggered"], ["svc-a"])
+        self.assertEqual(summary["restarts_failed"], [])
+        triggered = [a for a in alerts if "Restart Triggered" in a.get("title", "")]
+        self.assertEqual(len(triggered), 1)
+
+    def test_memory_restart_failure_alerts_once_per_cooldown(self):
+        alerts = []
+        stats = mock.Mock(
+            return_value=mock.Mock(returncode=0, stdout="aio-aiostreams\t99.0\n", stderr="")
+        )
+        with (
+            mock.patch.object(watchdog.subprocess, "run", stats),
+            mock.patch.object(watchdog, "restart_container", return_value=False),
+            mock.patch.object(
+                watchdog,
+                "send_discord_alert",
+                side_effect=lambda **k: alerts.append(k) or True,
+            ),
+        ):
+            # Three consecutive hits trigger the restart attempt (which
+            # fails); the fourth run is inside the 180s cooldown.
+            entries = [
+                watchdog.check_memory_pressure(threshold_percent=95.0, auto_restart=True)
+                for _ in range(4)
+            ]
+        failed = self._failed_alerts(alerts)
+        self.assertEqual(len(failed), 1)
+        self.assertIn("aio-aiostreams", failed[0]["title"])
+        self.assertTrue(entries[2][0].get("restart_failed"))
 
 
 if __name__ == "__main__":

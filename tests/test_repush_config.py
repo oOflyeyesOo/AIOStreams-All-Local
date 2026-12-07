@@ -78,7 +78,7 @@ class RepushConfigTests(unittest.TestCase):
             patched = [stack.enter_context(m) for m in mocks]
             (wait_aiostreams, configure, wait_prowlarr, _auth, _flaresolverr,
              _indexers, _tune, _usenet_indexer, usenet_sync, metadata, diagnostics) = patched
-            self.assertIsNone(bootstrap.main([]))
+            self.assertEqual(bootstrap.main([]), 0)
             configure.assert_called_once()
             wait_prowlarr.assert_called_once()
             usenet_sync.assert_called_once()
