@@ -2,9 +2,9 @@
 # install-proxmox-lxc.sh — one-line installer for proxmox-lxc.sh.
 #
 # Downloads the pinned release plus its published checksum, verifies the
-# checksum BEFORE running anything as root, then execs the verified script
-# with your arguments. The script stays in the current directory, so later
-# runs and --self-update work from there.
+# checksum BEFORE running anything as root, then runs the verified script
+# with your arguments from a private temporary directory. Rerun this
+# installer for subsequent runs; no downloaded executable is left behind.
 #
 # Interactive (default human path — no args starts the wizard, which
 # asks for hostname, GPU, network, domain, backups, keys file and
@@ -46,9 +46,16 @@ Preview (dry run, changes nothing):
 EOF
 fi
 
+umask 077
+stage_dir="$(mktemp -d "${TMPDIR:-/tmp}/aio-lxc-install.XXXXXXXX")"
+trap 'rm -rf -- "$stage_dir"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+script_path="${stage_dir}/proxmox-lxc.sh"
+checksum_path="${stage_dir}/proxmox-lxc.sh.sha256"
 echo "Downloading proxmox-lxc.sh ${TAG} from ${REPO}..."
-curl -fsSLO "${BASE}/proxmox-lxc.sh"
-curl -fsSLO "${BASE}/proxmox-lxc.sh.sha256"
+curl -fsSL -o "$script_path" "${BASE}/proxmox-lxc.sh"
+curl -fsSL -o "$checksum_path" "${BASE}/proxmox-lxc.sh.sha256"
 
 echo "Verifying checksum before running anything..."
 # Verify with sha256sum HERE, in this trusted installer — never by
@@ -63,12 +70,12 @@ else
   echo "ERROR: neither sha256sum nor shasum is available to verify the checksum." >&2
   exit 1
 fi
-expected="$(awk '{b=$2; sub(/^\*/, "", b); n=split(b, p, "/"); if (p[n] == "proxmox-lxc.sh") {print $1; exit}}' proxmox-lxc.sh.sha256 || true)"
-if [[ -z "$expected" ]]; then
+expected="$(awk '{b=$2; sub(/^\*/, "", b); n=split(b, p, "/"); if (p[n] == "proxmox-lxc.sh") {print $1; exit}}' "$checksum_path" || true)"
+if [[ ! "$expected" =~ ^[[:xdigit:]]{64}$ ]]; then
   echo "ERROR: no checksum entry for 'proxmox-lxc.sh' in proxmox-lxc.sh.sha256 — refusing to run it." >&2
   exit 1
 fi
-actual="$($sums_tool proxmox-lxc.sh | awk '{print $1}')"
+actual="$($sums_tool "$script_path" | awk '{print $1}')"
 if [[ "$actual" != "$expected" ]]; then
   echo "ERROR: checksum MISMATCH for proxmox-lxc.sh ${TAG} (expected ${expected}, got ${actual}) — refusing to run it." >&2
   exit 1
@@ -80,7 +87,7 @@ echo "Checksum OK: proxmox-lxc.sh matches proxmox-lxc.sh.sha256 (sha256 ${actual
 # actually be opened — a plain -r test is not enough, since /dev/tty may
 # exist but have no controlling terminal behind it (open then fails).
 if : 2>/dev/null < /dev/tty; then
-  exec bash proxmox-lxc.sh "$@" < /dev/tty
+  bash "$script_path" "$@" < /dev/tty
 else
-  exec bash proxmox-lxc.sh "$@"
+  bash "$script_path" "$@"
 fi
