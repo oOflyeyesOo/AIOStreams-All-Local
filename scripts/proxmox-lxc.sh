@@ -19,7 +19,7 @@ CHOWN_MEDIA_DIR="${CHOWN_MEDIA_DIR:-0}"
 
 # Script release version (see --version; releases are cut as tags
 # proxmox-lxc-vX.Y.Z with a published proxmox-lxc.sh.sha256 checksum).
-SCRIPT_VERSION="1.0.0"
+SCRIPT_VERSION="1.1.0"
 # Optional config file (--config); CLI flags always override it.
 CONFIG_FILE=""
 # Optional Docker data-root relocation (--docker-data-dir); empty = Docker default.
@@ -30,6 +30,18 @@ AIO_PROFILES="core"
 # (--aio-up) after provisioning; both off by default.
 AIO_BACKUP=0
 AIO_UP=0
+# Optional whole-container vzdump backup timer on the host (--vzdump-daily,
+# --vzdump-storage); off by default. Empty storage = first backup-capable
+# storage found at install time.
+VZDUMP_DAILY=0
+VZDUMP_STORAGE=""
+# Standalone update modes (--check-update / --self-update); both exit
+# before any provisioning.
+CHECK_UPDATE_MODE=0
+SELF_UPDATE_MODE=0
+# GitHub repo that publishes the proxmox-lxc-v* releases (used by
+# --check-update / --self-update).
+UPDATE_REPO="oOflyeyesOo/docktun"
 # --resize-disk target (<ctid> <size>, e.g. 100 +32G).
 RESIZE_CTID=""
 RESIZE_SIZE=""
@@ -124,6 +136,19 @@ DETECTED_INTEL=0
 DETECTED_AMD=0
 DETECTED_GPU_COUNT=0
 DETECTED_INTEL_DRIVER=""
+DETECTED_GPU_DESC=""
+DETECTED_GPU_VENDOR=""
+# Resolved vzdump storage (set by install_host_vzdump_timer); the cheat
+# sheet prints it when set.
+VZDUMP_STORAGE_RESOLVED=""
+# Host NVIDIA driver version captured by the preflight (validate_nvidia_
+# driver_match); reused by the smoke test to compare against the version
+# inside the LXC. Empty when the mode is not NVIDIA.
+HOST_NVIDIA_DRIVER_VERSION=""
+SMOKE_DOCKER="not run"
+SMOKE_GPU="not run"
+SMOKE_GPU_VER="not run"
+SMOKE_PORTAL="not run"
 DO_NVIDIA=0
 DO_INTEL=0
 DO_AMD=0
@@ -335,8 +360,8 @@ shared GPU passthrough (NVIDIA/Intel/AMD), security hardening, Docker CE + ZFS
 guard, pre-installed DockTun, and AIOStreams readiness.
 
 Quickstart (verified install — recommended):
-  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/docktun/proxmox-lxc-v1.0.0/scripts/proxmox-lxc.sh
-  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/docktun/proxmox-lxc-v1.0.0/scripts/proxmox-lxc.sh.sha256
+  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/docktun/proxmox-lxc-v1.1.0/scripts/proxmox-lxc.sh
+  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/docktun/proxmox-lxc-v1.1.0/scripts/proxmox-lxc.sh.sha256
   bash proxmox-lxc.sh --verify-checksum proxmox-lxc.sh proxmox-lxc.sh.sha256
   bash proxmox-lxc.sh --non-interactive --dry-run
 Quick one-liner (unverified — no checksum check; use only from a network you trust):
@@ -347,6 +372,13 @@ Options:
       --verify-checksum <script> <sha256-file>
                                   Verify a downloaded script against its published
                                   .sha256 checksum file and exit (0 = OK)
+      --check-update              Compare this script's version with the latest
+                                  proxmox-lxc-v* release and exit (never fails
+                                  when offline — it only warns)
+      --self-update               Download the latest proxmox-lxc-v* release,
+                                  verify its published .sha256 checksum, and
+                                  replace this script file with it (refuses on
+                                  checksum mismatch or download failure)
       --config <file>             Load options from a key=value file (see below);
                                   CLI flags always override the file
   -y, --yes, --non-interactive    Skip interactive prompts; use detected defaults & flags
@@ -377,7 +409,13 @@ Options:
       --ssh-pubkey <key>          SSH public key string to authorize
       --admin-user <name>         Non-root sudo/docker user (default: mediaadmin)
       --gpu <auto|nvidia|intel|amd|all|none>
-                                  Shared GPU mode (default: auto)
+                                  Shared GPU mode (default: auto — detects the
+                                  host GPU via lspci, falling back to
+                                  /dev/dri render nodes; auto uses whatever
+                                  was detected and says so, an explicit
+                                  vendor that does not match the detected
+                                  hardware fails before creation, or warns
+                                  in --dry-run; none skips passthrough)
       --pci-slot <slot>           Target GPU PCI slot on multi-GPU hosts (e.g. 0000:01:00.0)
       --docktun-port <port>       DockTun dashboard port (default: 8081; 8080 collides
                                   with stremthru and Wolf Den — both default to 8080)
@@ -404,9 +442,21 @@ Options:
       --aio-backup                Install a daily backup timer for the AIOStreams
                                   project inside the LXC (timestamped tar.gz in
                                   <aio-dir>/backups, 7-day retention)
+      --vzdump-daily              Install a daily whole-container backup timer
+                                  on the Proxmox host (vzdump snapshot, zstd,
+                                  keeps 7 backups) for this LXC; see
+                                  --vzdump-storage for the target storage
+      --vzdump-storage <name>     Proxmox storage for --vzdump-daily backups
+                                  (default: first backup-capable storage found;
+                                  validated via pvesm at install time)
       --aio-up                    After provisioning, run 'docker compose up -d' for
                                   the staged AIOStreams project (best effort; runs
                                   env-init or copies .env.generated first)
+                                  Disk watching is always installed inside the LXC
+                                  (aio-disk-watch.timer, hourly): it alerts at 85%
+                                  (warn) / 95% (critical) disk usage via the stack's
+                                  DISCORD_WEBHOOK_URL from the project .env, and
+                                  stays quiet when no webhook is configured.
       --resize-disk <ctid> <size> Grow an existing LXC's root disk (e.g. 100 +32G)
       --no-snapshot               With --destroy: skip the pre-destroy snapshot even
                                   when snapshots are supported; also confirms a
@@ -432,13 +482,16 @@ Config file (--config <file>):
   long-option names without '--' (ctid, hostname, os, storage, cores,
   memory, swap, disk, bridge, vlan, mtu, ip, gw, dns, timezone,
   ssh-pubkey-file, admin-user, gpu, docktun-port, docker-data-dir,
-  media-dir, domain, aio-compose, aio-repo, aio-branch, aio-profiles)
+  media-dir, domain, aio-compose, aio-repo, aio-branch, aio-profiles,
+  vzdump-storage)
   and booleans (non-interactive, dry-run, skip-host-prep, cleanup-on-failure,
   chown-media-dir, with-fuse, with-wolf-input, with-zeroconf, no-zeroconf,
-  allow-unconfined-apparmor, template-hygiene, aio-backup, aio-up).
+  allow-unconfined-apparmor, template-hygiene, aio-backup, aio-up,
+  vzdump-daily).
   Booleans accept true/false, 1/0, yes/no, on/off. Mode flags (--destroy,
   --doctor, --list, --resize-disk, --verify-checksum, --host-prep-only,
-  --provision-only) are NOT read from the file; pass them on the CLI.
+  --provision-only, --check-update, --self-update) are NOT read from the
+  file; pass them on the CLI.
   The file may hold secrets (docktun-admin-password) — keep it mode 0600.
 
 Releases (how a version is cut and verified):
@@ -447,10 +500,11 @@ Releases (how a version is cut and verified):
   3. Publish the release asset: sha256sum scripts/proxmox-lxc.sh >
      proxmox-lxc.sh.sha256 and attach both files to the GitHub Release.
   4. Verify before running: --verify-checksum <script> <sha256-file>.
-  NOTE: no published checksum exists yet for the current version — the
-  first versioned release (v1.0.0) has not been cut. Until one exists,
-  prefer the verified-install commands above (which pin a tagged release)
-  over the unpinned main-branch one-liner.
+  NOTE: no published checksum exists yet for the current version — v1.1.0
+  has not been cut, so the pinned URLs above will 404 until it is. Until
+  then, use the v1.0.0 release the same way (replace v1.1.0 with v1.0.0
+  in the URLs), or the unpinned main-branch one-liner on a network you
+  trust.
   -h, --help                      Show this help message and exit
 EOF
 }
@@ -483,10 +537,14 @@ parse_args() {
       -h|--help) (( has_eq )) && die "${opt} does not accept a value"; usage; exit 0 ;;
       --version) (( has_eq )) && die "${opt} does not accept a value"; printf 'proxmox-lxc.sh %s\n' "$SCRIPT_VERSION"; exit 0 ;;
       --verify-checksum) if (( has_eq )); then [[ -n "$val" ]] || die "--verify-checksum requires a script path"; VERIFY_SCRIPT="$val"; [[ "$#" -ge 2 ]] || die "--verify-checksum requires a .sha256 file"; VERIFY_SUMS="$2"; shift; else [[ "$#" -ge 3 ]] || die "--verify-checksum requires <script> <sha256-file>"; VERIFY_SCRIPT="$2"; VERIFY_SUMS="$3"; shift 2; fi; VERIFY_MODE=1; shift ;;
+      --check-update) (( has_eq )) && die "${opt} does not accept a value"; CHECK_UPDATE_MODE=1; shift ;;
+      --self-update) (( has_eq )) && die "${opt} does not accept a value"; SELF_UPDATE_MODE=1; shift ;;
       --config) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--config requires a file"; val="$2"; shift; }; [[ -n "$val" ]] || die "--config cannot be empty"; CONFIG_FILE="$val"; shift ;;
       --docker-data-dir) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--docker-data-dir requires a value"; val="$2"; shift; }; DOCKER_DATA_DIR="$val"; shift ;;
       --aio-profiles) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--aio-profiles requires a value"; val="$2"; shift; }; AIO_PROFILES="$val"; shift ;;
       --aio-backup) (( has_eq )) && die "${opt} does not accept a value"; AIO_BACKUP=1; shift ;;
+      --vzdump-daily) (( has_eq )) && die "${opt} does not accept a value"; VZDUMP_DAILY=1; shift ;;
+      --vzdump-storage) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--vzdump-storage requires a value"; val="$2"; shift; }; [[ -n "$val" ]] || die "--vzdump-storage cannot be empty"; VZDUMP_STORAGE="$val"; shift ;;
       --aio-up) (( has_eq )) && die "${opt} does not accept a value"; AIO_UP=1; shift ;;
       --resize-disk) if (( has_eq )); then [[ -n "$val" ]] || die "--resize-disk requires a CTID"; RESIZE_CTID="$val"; [[ "$#" -ge 2 ]] || die "--resize-disk requires <size> (e.g. +32G)"; RESIZE_SIZE="$2"; shift; else [[ "$#" -ge 3 ]] || die "--resize-disk requires <ctid> <size> (e.g. 100 +32G)"; RESIZE_CTID="$2"; RESIZE_SIZE="$3"; shift 2; fi; (( RESIZE_MODE )) && [[ "$RESIZE_CTID" != "${MODE_CTID:-}" ]] && die "Conflicting --resize-disk CTIDs: '${MODE_CTID}' vs '${RESIZE_CTID}'."; RESIZE_MODE=1; MODE_CTID="$RESIZE_CTID"; CTID="$RESIZE_CTID"; shift ;;
       --no-snapshot) (( has_eq )) && die "${opt} does not accept a value"; NO_SNAPSHOT=1; shift ;;
@@ -595,8 +653,9 @@ load_config_file() {
       aio-repo) AIO_REPO_URL="$val" ;;
       aio-branch) AIO_REPO_BRANCH="$val" ;;
       aio-profiles) AIO_PROFILES="$val" ;;
+      vzdump-storage) VZDUMP_STORAGE="$val" ;;
       domain) AIO_DOMAIN="$val" ;;
-      non-interactive|dry-run|skip-host-prep|cleanup-on-failure|chown-media-dir|with-fuse|with-wolf-input|with-zeroconf|allow-unconfined-apparmor|template-hygiene|aio-backup|aio-up)
+      non-interactive|dry-run|skip-host-prep|cleanup-on-failure|chown-media-dir|with-fuse|with-wolf-input|with-zeroconf|allow-unconfined-apparmor|template-hygiene|aio-backup|aio-up|vzdump-daily)
         case "${val,,}" in
           1|true|yes|on)
             case "$key" in
@@ -611,6 +670,7 @@ load_config_file() {
               allow-unconfined-apparmor) ALLOW_UNCONFINED_APPARMOR=1; CREATION_FLAGS_USED+=("--allow-unconfined-apparmor") ;;
               template-hygiene) TEMPLATE_HYGIENE=1 ;;
               aio-backup) AIO_BACKUP=1 ;;
+              vzdump-daily) VZDUMP_DAILY=1 ;;
               aio-up) AIO_UP=1 ;;
             esac
             ;;
@@ -630,7 +690,7 @@ load_config_file() {
           *) log_warn "Ignoring invalid boolean value for '${key}' in config file ${file}: ${val}" ;;
         esac
         ;;
-      host-prep-only|provision-only|doctor|list|destroy|resize-disk|verify-checksum|config|help|version)
+      host-prep-only|provision-only|doctor|list|destroy|resize-disk|verify-checksum|check-update|self-update|config|help|version)
         log_warn "Ignoring '${key}' in config file ${file}: mode flags are not read from the file; pass them on the command line." ;;
       *) log_warn "Unknown key '${key}' in config file ${file}; ignoring." ;;
     esac
@@ -778,14 +838,46 @@ get_pci_kernel_driver() {
   printf '%s\n' "$drv"
 }
 
+# Fallback when lspci is missing (or found no GPU): identify the host GPU
+# from the DRM render nodes. /sys/class/drm/renderD*/device/vendor holds
+# the PCI vendor ID (0x10de NVIDIA, 0x8086 Intel, 0x1002 AMD). Only sets
+# the vendor flags when the vendor is readable; a render node with an
+# unreadable vendor leaves detection empty rather than guessing.
+detect_gpus_via_drm() {
+  local node="" vendor=""
+  for node in /sys/class/drm/renderD*; do
+    [[ -e "$node/device/vendor" ]] || continue
+    vendor="$(tr -d '[:space:]' < "$node/device/vendor" 2>/dev/null || true)"
+    case "${vendor,,}" in
+      0x10de) DETECTED_NVIDIA=1 ;;
+      0x8086) DETECTED_INTEL=1 ;;
+      0x1002) DETECTED_AMD=1 ;;
+      *) continue ;;
+    esac
+    DETECTED_GPU_COUNT=$((DETECTED_GPU_COUNT + 1))
+    if [[ -z "$DETECTED_GPU_VENDOR" ]]; then
+      case "${vendor,,}" in
+        0x10de) DETECTED_GPU_VENDOR="nvidia" ;;
+        0x8086) DETECTED_GPU_VENDOR="intel" ;;
+        0x1002) DETECTED_GPU_VENDOR="amd" ;;
+      esac
+      DETECTED_GPU_DESC="$(basename "$node") (${DETECTED_GPU_VENDOR}, via /dev/dri — lspci not available)"
+    fi
+  done
+  return 0
+}
+
 detect_gpus_via_lspci() {
   DETECTED_NVIDIA=0
   DETECTED_INTEL=0
   DETECTED_AMD=0
   DETECTED_GPU_COUNT=0
   DETECTED_INTEL_DRIVER=""
+  DETECTED_GPU_DESC=""
+  DETECTED_GPU_VENDOR=""
 
   if ! command -v lspci >/dev/null 2>&1; then
+    detect_gpus_via_drm
     return 0
   fi
 
@@ -808,6 +900,12 @@ detect_gpus_via_lspci() {
   fi
 
   if [[ -z "$gpu_lines" ]]; then
+    # lspci ran but found no GPU-class device; the DRM render nodes may
+    # still see one (e.g. a device lspci's class filter missed). Only
+    # when no explicit PCI slot scopes the search.
+    if [[ -z "$PCI_SLOT" ]]; then
+      detect_gpus_via_drm
+    fi
     return 0
   fi
 
@@ -833,6 +931,37 @@ detect_gpus_via_lspci() {
       ' || true)"
     fi
     DETECTED_INTEL_DRIVER="${kdrv//[[:space:]]/}"
+  fi
+
+  # Preferred device for reporting: on a multi-GPU host, the first discrete
+  # GPU wins (a "3D controller" or a dGPU name scores above an integrated
+  # one); ties fall to the first lspci line. The passthrough wiring still
+  # uses all detected vendors for --gpu auto — this only picks which card
+  # the log lines name.
+  if [[ -n "$gpu_lines" ]]; then
+    local best_score=-99 best_line="" best_vendor=""
+    local line="" lvendor="" lscore=0
+    while IFS= read -r line; do
+      [[ -n "$line" ]] || continue
+      lvendor=""
+      case "$line" in
+        *"[10de:"*|*"NVIDIA"*) lvendor="nvidia" ;;
+        *"[8086:"*|*"Intel"*) lvendor="intel" ;;
+        *"[1002:"*|*"AMD"*|*"Advanced Micro Devices"*) lvendor="amd" ;;
+      esac
+      [[ -n "$lvendor" ]] || continue
+      lscore=0
+      [[ "$line" == *"3D controller"* ]] && lscore=$((lscore + 2))
+      [[ "$line" =~ (GeForce|RTX|Quadro|Arc|Radeon\ RX|Radeon\ Pro|Navi) ]] && lscore=$((lscore + 2))
+      [[ "$line" =~ (UHD|Iris\ Xe|HD\ Graphics) ]] && lscore=$((lscore - 1))
+      if (( lscore > best_score )); then
+        best_score="$lscore"; best_line="$line"; best_vendor="$lvendor"
+      fi
+    done <<< "$gpu_lines"
+    if [[ -n "$best_line" ]]; then
+      DETECTED_GPU_VENDOR="$best_vendor"
+      DETECTED_GPU_DESC="${best_line##*\]: }"
+    fi
   fi
   return 0
 }
@@ -1574,6 +1703,389 @@ validate_early_cli_inputs() {
   validate_extra_mounts
 }
 
+# Fail fast before LXC creation: host RAM must cover the requested LXC
+# memory plus a 2048 MiB host reserve, and the rootfs storage must have
+# the requested disk plus a 2 GiB margin. Fatal in real mode, report-only
+# in dry-run (a dry-run must stay usable off-host, where pvesm does not
+# exist). Called at the end of validate_inputs, which already returns
+# early for every mode that does not create (--destroy, --resize-disk,
+# --doctor, --list, --host-prep-only); --verify-checksum, --version and
+# --help return in main() before validate_inputs runs. --provision-only
+# reaches here too, so the checks apply to it as well.
+preflight_creation_resources() {
+  local reserve_mib=2048 margin_mib=2048
+  # --- RAM (MemAvailable, falling back to `free -m`) ---
+  local avail_mib="" mem_kb=""
+  if [[ -r /proc/meminfo ]]; then
+    mem_kb="$(awk '/^MemAvailable:/ {print $2; exit}' /proc/meminfo 2>/dev/null || true)"
+    [[ "$mem_kb" =~ ^[0-9]+$ ]] && avail_mib=$(( mem_kb / 1024 ))
+  fi
+  if [[ -z "$avail_mib" ]] && command -v free >/dev/null 2>&1; then
+    avail_mib="$(free -m 2>/dev/null | awk '/^Mem:/ {print $7; exit}' || true)"
+  fi
+  if [[ -n "$avail_mib" && "$MEMORY" =~ ^[0-9]+$ ]]; then
+    local need_mib=$(( 10#$MEMORY + reserve_mib ))
+    if (( avail_mib >= need_mib )); then
+      log_info "Host preflight: ${avail_mib} MiB RAM available covers LXC memory ${MEMORY} MiB + ${reserve_mib} MiB host reserve."
+    elif [[ "${DRY_RUN}" == "1" ]]; then
+      log_warn "[DRY-RUN] Host preflight: only ${avail_mib} MiB RAM available, but LXC memory ${MEMORY} MiB + ${reserve_mib} MiB host reserve needs ${need_mib} MiB — a live run would fail here."
+    else
+      die "Host preflight: only ${avail_mib} MiB RAM available, but LXC memory ${MEMORY} MiB + ${reserve_mib} MiB host reserve needs ${need_mib} MiB. Pass a smaller --memory or free host RAM."
+    fi
+  elif [[ -z "$avail_mib" ]]; then
+    log_info "Host preflight: could not read host free RAM; skipping RAM check."
+  fi
+  # --- Storage (pvesm status, Available column is KiB — same parse as
+  # check_host_storage_and_bridge) ---
+  if ! command -v pvesm >/dev/null 2>&1; then
+    log_info "Host preflight: pvesm not present; rootfs storage free-space check skipped (run on a Proxmox host to check it)."
+    return 0
+  fi
+  local stor_line="" stor_status="" stor_avail_kb=""
+  stor_line="$(pvesm status -content rootdir 2>/dev/null | awk -v s="$STORAGE" 'NR>1 && $1 == s {print $3, $6; exit}' || true)"
+  read -r stor_status stor_avail_kb <<< "$stor_line"
+  if [[ -z "$stor_status" ]]; then
+    log_info "Host preflight: storage '${STORAGE}' not found in 'pvesm status'; free-space check skipped."
+    return 0
+  fi
+  if [[ "$stor_avail_kb" =~ ^[0-9]+$ && "$DISK" =~ ^[0-9]+$ ]]; then
+    local stor_avail_mib=$(( stor_avail_kb / 1024 ))
+    local stor_need_mib=$(( 10#$DISK * 1024 + margin_mib ))
+    if (( stor_avail_mib >= stor_need_mib )); then
+      log_info "Host preflight: storage '${STORAGE}' has ${stor_avail_mib} MiB free, covering disk ${DISK} GiB + ${margin_mib} MiB margin."
+    elif [[ "${DRY_RUN}" == "1" ]]; then
+      log_warn "[DRY-RUN] Host preflight: storage '${STORAGE}' has only ${stor_avail_mib} MiB free, but disk ${DISK} GiB + ${margin_mib} MiB margin needs ${stor_need_mib} MiB — a live run would fail here."
+    else
+      die "Host preflight: storage '${STORAGE}' has only ${stor_avail_mib} MiB free, but disk ${DISK} GiB + ${margin_mib} MiB margin needs ${stor_need_mib} MiB. Free space or pass a smaller --disk."
+    fi
+  fi
+}
+
+# GPU selection check: --gpu auto uses whatever was detected (and says
+# so); an explicit vendor that does not match the detected hardware is a
+# hard error in real mode — it would silently provision an LXC with no
+# usable passthrough, which only shows up later as CPU transcoding — and
+# a warning in dry-run. --gpu none and --gpu all skip this (all means
+# "every detected vendor", so it cannot mismatch).
+validate_gpu_detection() {
+  local detected_desc=""
+  if [[ -n "$DETECTED_GPU_DESC" ]]; then
+    detected_desc="$DETECTED_GPU_DESC"
+  elif (( ${DETECTED_GPU_COUNT:-0} > 0 )); then
+    detected_desc="${DETECTED_GPU_COUNT} GPU(s) detected"
+  else
+    detected_desc="no GPU"
+  fi
+  case "$GPU_MODE" in
+    auto)
+      if (( ${DETECTED_NVIDIA:-0} || ${DETECTED_INTEL:-0} || ${DETECTED_AMD:-0} )); then
+        log_info "GPU auto-detect: using ${detected_desc}."
+      else
+        log_info "GPU auto-detect: no GPU found on this host; proceeding without GPU passthrough."
+      fi
+      ;;
+    nvidia|intel|amd)
+      local want_flag=0
+      case "$GPU_MODE" in
+        nvidia) want_flag="${DETECTED_NVIDIA:-0}" ;;
+        intel) want_flag="${DETECTED_INTEL:-0}" ;;
+        amd) want_flag="${DETECTED_AMD:-0}" ;;
+      esac
+      if (( ! want_flag )); then
+        local msg="--gpu ${GPU_MODE} requested, but the host has ${detected_desc}."
+        if [[ "${DRY_RUN}" == "1" ]]; then
+          log_warn "[DRY-RUN] GPU mismatch: ${msg} A live run would fail here."
+        else
+          die "GPU mismatch: ${msg} Pass --gpu auto (or the matching vendor) or fix the host GPU."
+        fi
+      fi
+      ;;
+    all|none) ;;
+  esac
+}
+
+# Download a Debian Packages index ($1, .gz or plain) to a temp file and
+# print its path (the name keeps the .gz suffix when the URL has one, so
+# the matcher below knows whether to zcat it). Returns 2 when the download
+# fails (offline, or no curl) — the caller treats that as "cannot tell",
+# never as a failure. The caller removes the file.
+fetch_packages_index() {
+  local url="$1"
+  local tmp=""
+  command -v curl >/dev/null 2>&1 || return 2
+  tmp="$(mktemp)" || return 2
+  if [[ "$url" == *.gz ]]; then
+    mv -f "$tmp" "${tmp}.gz" || { rm -f "$tmp"; return 2; }
+    tmp="${tmp}.gz"
+  fi
+  if ! curl -fsSL --max-time 20 -o "$tmp" "$url" 2>/dev/null; then
+    rm -f "$tmp"
+    return 2
+  fi
+  printf '%s\n' "$tmp"
+}
+
+# Check whether a downloaded Packages file ($1) contains package $2 at a
+# version whose upstream part starts with $3 (the host driver version),
+# following the same rule as the payload's lxc_apt_exact_version_spec: the
+# version (epoch stripped) must start with the host version followed by -,
+# ~, + or end. Returns 0 = found, 1 = absent, 2 = cannot parse (a .gz
+# file without zcat).
+packages_file_has_version() {
+  local file="$1" pkg="$2" host_ver="$3"
+  local awk_prog='
+    BEGIN { gsub(/\./, "\\.", v) }
+    /^Package: / { cur=$2 }
+    /^Version: / {
+      if (cur == pkg) {
+        ver=$2; sub(/^[0-9]+:/, "", ver)
+        if (ver ~ ("^" v "([-~+]|$)")) { found=1 }
+      }
+    }
+    END { exit !found }
+  '
+  if [[ "$file" == *.gz ]]; then
+    command -v zcat >/dev/null 2>&1 || return 2
+    zcat "$file" 2>/dev/null | awk -v pkg="$pkg" -v v="$host_ver" "$awk_prog"
+  else
+    awk -v pkg="$pkg" -v v="$host_ver" "$awk_prog" "$file"
+  fi
+}
+
+# Check one repo index (Packages base URL without suffix; $1) for an
+# exact-match compute package and utils package at host driver version $2
+# — the two package families the payload requires (have_compute &&
+# have_utils), with the payload's exact candidate order:
+#   compute: libnvidia-compute-<major>, libnvidia-compute, libcuda1
+#   utils:   nvidia-utils-<major>, nvidia-utils, nvidia-smi
+# The fallbacks matter: the CUDA repo carries no libnvidia-compute /
+# nvidia-utils at all, and Debian non-free carries neither either — in
+# practice the match comes from libcuda1 + nvidia-smi (e.g. 535.261.03 in
+# bookworm non-free, 570.172.08 in the CUDA repo). The index is downloaded
+# once and all candidates are checked against it. Returns 0 = both
+# present, 1 = fetched but at least one absent, 2 = could not fetch.
+nvidia_repo_has_exact_packages() {
+  local base_url="$1" host_ver="$2"
+  local major="${host_ver%%.*}"
+  local suffix=".gz"
+  command -v zcat >/dev/null 2>&1 || suffix=""
+  local url="${base_url}/Packages${suffix}"
+  local idx=""
+  idx="$(fetch_packages_index "$url")" || return 2
+  local pkg="" rc=1
+  for pkg in "libnvidia-compute-${major}" "libnvidia-compute" "libcuda1"; do
+    if packages_file_has_version "$idx" "$pkg" "$host_ver"; then rc=0; break; fi
+  done
+  if (( rc != 0 )); then
+    rm -f "$idx"
+    return 1
+  fi
+  rc=1
+  for pkg in "nvidia-utils-${major}" "nvidia-utils" "nvidia-smi"; do
+    if packages_file_has_version "$idx" "$pkg" "$host_ver"; then rc=0; break; fi
+  done
+  rm -f "$idx"
+  return "$rc"
+}
+
+# NVIDIA driver-version match. There is no pinned version: the payload
+# installs userspace packages whose version must exactly match the host
+# driver (lxc_apt_exact_version_spec), from the CUDA repo for the guest OS
+# plus Debian non-free for Debian guests. Check BEFORE creation that those
+# repos actually carry exact-match userspace packages
+# (libnvidia-compute/libcuda1 + nvidia-utils/nvidia-smi) for the host
+# driver version; if they do not, the payload would die after pct create. Fatal in real mode, report-only in dry-run; skipped when the
+# mode is not NVIDIA, and skipped (INFO) when the host driver version
+# cannot be read or the repo indexes cannot be fetched (the payload
+# re-checks at provision time, so an offline preflight never blocks a run
+# that could still work).
+validate_nvidia_driver_match() {
+  local want_nvidia=0
+  case "$GPU_MODE" in
+    nvidia|all) want_nvidia=1 ;;
+    auto) (( ${DETECTED_NVIDIA:-0} )) && want_nvidia=1 ;;
+  esac
+  (( want_nvidia )) || return 0
+
+  # Host driver version: nvidia-smi first, /proc/driver/nvidia/version
+  # second (same parse as the payload's lxc_setup_nvidia).
+  local host_ver=""
+  if command -v nvidia-smi >/dev/null 2>&1; then
+    host_ver="$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
+  fi
+  if [[ -z "$host_ver" && -r "${HOST_NVIDIA_PROC_VERSION_FILE:-/proc/driver/nvidia/version}" ]]; then
+    local content=""
+    content="$(cat "${HOST_NVIDIA_PROC_VERSION_FILE:-/proc/driver/nvidia/version}" 2>/dev/null || true)"
+    if [[ "$content" =~ Kernel[[:space:]]+Module([[:space:]]+for[[:space:]]+[^[:space:]]+)?[[:space:]]+([0-9]+(\.[0-9]+)+) ]]; then
+      host_ver="${BASH_REMATCH[2]}"
+    fi
+  fi
+  if [[ -z "$host_ver" ]]; then
+    local msg="--gpu ${GPU_MODE} selected, but no working NVIDIA driver version could be read on the host (nvidia-smi and /proc/driver/nvidia/version both unavailable)."
+    if [[ "${DRY_RUN}" == "1" ]]; then
+      log_warn "[DRY-RUN] NVIDIA driver match: ${msg} A live run would fail here."
+    else
+      die "NVIDIA driver match: ${msg} Install/load the host NVIDIA driver first."
+    fi
+    return 0
+  fi
+  HOST_NVIDIA_DRIVER_VERSION="$host_ver"
+
+  # Guest OS -> CUDA repo (same mapping as the payload's lxc_setup_nvidia).
+  local cuda_repo="debian12" deb_codename="bookworm"
+  case "${OS_CHOICE,,}" in
+    debian13) cuda_repo="debian13"; deb_codename="trixie" ;;
+    ubuntu2404) cuda_repo="ubuntu2404"; deb_codename="" ;;
+    ubuntu2204) cuda_repo="ubuntu2204"; deb_codename="" ;;
+    *) cuda_repo="debian12"; deb_codename="bookworm" ;;
+  esac
+  local -a repo_bases=()
+  repo_bases+=("https://developer.download.nvidia.com/compute/cuda/repos/${cuda_repo}/x86_64")
+  if [[ -n "$deb_codename" ]]; then
+    repo_bases+=("https://deb.debian.org/debian/dists/${deb_codename}/non-free/binary-amd64")
+  fi
+  local base="" rc=0 checked=0 found=0 found_base=""
+  for base in "${repo_bases[@]}"; do
+    rc=0
+    nvidia_repo_has_exact_packages "$base" "$host_ver" || rc=$?
+    if (( rc == 0 )); then found=1; found_base="$base"; break; fi
+    if (( rc == 1 )); then checked=1; fi
+    # rc == 2: fetch failed — do not count as a check, try the next repo.
+  done
+  if (( found )); then
+    log_info "NVIDIA driver match: host driver ${host_ver} has exact-match userspace packages in ${found_base}."
+    return 0
+  fi
+  if (( ! checked )); then
+    log_info "NVIDIA driver match: could not fetch the CUDA/Debian package indexes (offline?); skipping the userspace check — the payload re-checks at provision time."
+    return 0
+  fi
+  local deb_suffix=""
+  [[ -n "$deb_codename" ]] && deb_suffix=" or Debian ${deb_codename} non-free"
+  local msg="host driver ${host_ver} has no exact-match userspace packages (libnvidia-compute/libcuda1 + nvidia-utils/nvidia-smi) in the CUDA repo for ${cuda_repo}${deb_suffix} — the payload would fail after creating the LXC. Update the host driver to a version with matching userspace packages, or install the host driver from the CUDA repo."
+  if [[ "${DRY_RUN}" == "1" ]]; then
+    log_warn "[DRY-RUN] NVIDIA driver match: ${msg} A live run would fail here."
+  else
+    die "NVIDIA driver match: ${msg}"
+  fi
+}
+
+# More fail-fast preflight (same creation-modes-only, same real-mode-die /
+# dry-run-warn split as preflight_creation_resources; called beside it at
+# the end of validate_inputs): the bridge must exist, a static IP must be
+# free on the LAN, :80 must be free when zeroconf is on, the host should
+# have at least as many CPU cores as requested (warn-only — Proxmox allows
+# overcommit), and the endpoints the run needs must be reachable.
+preflight_creation_network() {
+  # --- Bridge exists (/sys/class/net, plus OVS fallback — same check as
+  # check_host_storage_and_bridge, which only runs it in real mode) ---
+  if [[ -n "$BRIDGE" ]]; then
+    if [[ -d "/sys/class/net/${BRIDGE}" ]] || { command -v ovs-vsctl >/dev/null 2>&1 && ovs-vsctl br-exists "$BRIDGE" >/dev/null 2>&1; }; then
+      log_info "Host preflight: bridge '${BRIDGE}' exists."
+    else
+      local msg="bridge '${BRIDGE}' does not exist on this host (checked /sys/class/net/${BRIDGE} and ovs-vsctl)."
+      if [[ "${DRY_RUN}" == "1" ]]; then
+        log_warn "[DRY-RUN] Host preflight: ${msg} A live run would fail here."
+      else
+        die "Host preflight: ${msg} Pass an existing bridge with --bridge."
+      fi
+    fi
+  fi
+  # --- Static IP free on the LAN (arping first, else a short ping) ---
+  if [[ "${IP_ADDR,,}" != "dhcp" ]]; then
+    local bare_ip="${IP_ADDR%/*}" ip_conflict=0
+    if command -v arping >/dev/null 2>&1; then
+      local arp_rc=0
+      arping -c 2 -w 3 -I "$BRIDGE" "$bare_ip" >/dev/null 2>&1 || arp_rc=$?
+      if (( arp_rc == 0 )); then
+        ip_conflict=1
+      elif (( arp_rc == 1 )); then
+        log_info "Host preflight: static IP ${bare_ip} got no ARP reply (appears free)."
+      else
+        log_info "Host preflight: could not ARP-check ${bare_ip} (arping exit ${arp_rc}); skipping the IP-conflict check."
+      fi
+    elif command -v ping >/dev/null 2>&1; then
+      local ping_rc=0
+      ping -c 1 -W 2 "$bare_ip" >/dev/null 2>&1 || ping_rc=$?
+      if (( ping_rc == 0 )); then
+        ip_conflict=1
+      elif (( ping_rc == 1 )); then
+        log_info "Host preflight: static IP ${bare_ip} did not answer ping (appears free)."
+      else
+        log_info "Host preflight: could not ping-check ${bare_ip} (ping exit ${ping_rc}); skipping the IP-conflict check."
+      fi
+    else
+      log_info "Host preflight: neither arping nor ping is available; static-IP conflict check skipped."
+    fi
+    if (( ip_conflict )); then
+      local msg="static IP ${bare_ip} already answers on the LAN."
+      if [[ "${DRY_RUN}" == "1" ]]; then
+        log_warn "[DRY-RUN] Host preflight: ${msg} A live run would fail here."
+      else
+        die "Host preflight: ${msg} Pick a free IP with --ip."
+      fi
+    fi
+  fi
+  # --- Port 80 free when zeroconf is on (docktun-zeroconf binds :80) ---
+  if (( WITH_ZEROCONF )); then
+    local port80_listener=""
+    if command -v ss >/dev/null 2>&1; then
+      port80_listener="$(ss -tln 2>/dev/null | awk '$1 == "LISTEN" && $4 ~ /:80$/ {print $4; exit}' || true)"
+    fi
+    if [[ -z "$port80_listener" ]]; then
+      # Fallback (no ss): /proc/net/tcp{,6} LISTEN sockets (state 0A)
+      # whose local port is 0050.
+      port80_listener="$(awk '$2 ~ /:0050$/ && $4 == "0A" {print $2; exit}' /proc/net/tcp /proc/net/tcp6 2>/dev/null || true)"
+    fi
+    if [[ -n "$port80_listener" ]]; then
+      local msg="something is already listening on host :80 (${port80_listener}); docktun-zeroconf binds :80."
+      if [[ "${DRY_RUN}" == "1" ]]; then
+        log_warn "[DRY-RUN] Host preflight: ${msg} A live run would fail here."
+      else
+        die "Host preflight: ${msg} Stop it, or pass --no-zeroconf."
+      fi
+    else
+      log_info "Host preflight: host :80 is free (zeroconf can bind it)."
+    fi
+  fi
+  # --- CPU cores (warn-only: Proxmox allows overcommit) ---
+  local host_cores=""
+  if command -v nproc >/dev/null 2>&1; then
+    host_cores="$(nproc 2>/dev/null || true)"
+  elif [[ -r /proc/cpuinfo ]]; then
+    host_cores="$(grep -c '^processor' /proc/cpuinfo 2>/dev/null || true)"
+  fi
+  if [[ "$host_cores" =~ ^[0-9]+$ && "$CORES" =~ ^[0-9]+$ ]] && (( 10#$host_cores < 10#$CORES )); then
+    log_warn "Host preflight: host has ${host_cores} CPU core(s) but ${CORES} were requested — Proxmox allows overcommit, so this only warns (expect slower builds/transcodes)."
+  elif [[ -n "$host_cores" ]]; then
+    log_info "Host preflight: host has ${host_cores} CPU core(s); ${CORES} requested."
+  fi
+  # --- Internet reachable (endpoints this run actually needs) ---
+  if command -v curl >/dev/null 2>&1; then
+    local -a endpoints=("https://raw.githubusercontent.com" "https://download.proxmox.com")
+    local -a failed=()
+    local ep="" code=""
+    for ep in "${endpoints[@]}"; do
+      code="$(curl -sSI --max-time 8 -o /dev/null -w '%{http_code}' "$ep" 2>/dev/null || true)"
+      if [[ -z "$code" || "$code" == "000" ]]; then
+        failed+=("$ep")
+      fi
+    done
+    if (( ${#failed[@]} > 0 )); then
+      local msg="cannot reach ${failed[*]} — the run needs them (template mirror / GitHub raw)."
+      if [[ "${DRY_RUN}" == "1" ]]; then
+        log_warn "[DRY-RUN] Host preflight: ${msg} A live run would fail here."
+      else
+        die "Host preflight: ${msg} Check host DNS/network first."
+      fi
+    else
+      log_info "Host preflight: template/GitHub endpoints reachable."
+    fi
+  else
+    log_info "Host preflight: curl not found; internet-reachability check skipped."
+  fi
+}
+
 validate_inputs() {
   validate_mode_flags
 
@@ -1756,6 +2268,14 @@ validate_inputs() {
       die "CTID ${CTID} already exists in Proxmox cluster."
     fi
   fi
+
+  # Creation-gated preflight: runs for create and --provision-only only
+  # (every other mode returned above). Detection already ran in
+  # auto_detect_defaults before this point.
+  preflight_creation_resources
+  preflight_creation_network
+  validate_gpu_detection
+  validate_nvidia_driver_match
 
   resolve_effective_gpus
 }
@@ -3080,6 +3600,8 @@ DOCKER_DATA_DIR="${DOCKER_DATA_DIR:-}"
 AIO_PROFILES="${AIO_PROFILES:-core}"
 AIO_BACKUP="${AIO_BACKUP:-0}"
 AIO_UP="${AIO_UP:-0}"
+VZDUMP_DAILY="${VZDUMP_DAILY:-0}"
+VZDUMP_STORAGE="${VZDUMP_STORAGE:-}"
 SCRIPT_VERSION="${SCRIPT_VERSION:-unknown}"
 OS_ID=""
 OS_VERSION_ID=""
@@ -5202,6 +5724,8 @@ EOF
 
   local backup_state="not enabled for this LXC (re-run with --aio-backup to install a daily backup timer)"
   (( AIO_BACKUP )) && backup_state="enabled for this LXC — daily aio-backup.timer, keeps 7 days of archives in ./backups"
+  local vzdump_state="not enabled for this LXC (re-run with --vzdump-daily to install a daily whole-container vzdump timer on the Proxmox host)"
+  (( VZDUMP_DAILY )) && vzdump_state="enabled for this LXC — daily vzdump timer on the Proxmox host (snapshot mode, zstd, keeps 7 backups on storage '${VZDUMP_STORAGE:-auto}')"
   local autostart_state="off"
   (( AIO_UP )) && autostart_state="on — 'docker compose up -d' runs after provisioning"
 
@@ -5286,7 +5810,9 @@ This directory is mounted inside the DockTun container as \`/opt/projects/aiostr
 ## Watchdog & Backups
 
 - **Watchdog**: the stack watchdog (\`tools/watchdog.py\` in the AIOStreams repo) is wired as the systemd unit \`aio-watchdog.service\` (starts when \`tools/watchdog.py\` exists in this directory; restarts on failure). It probes the stack's HTTP endpoints and restarts unhealthy containers. Check it with \`systemctl status aio-watchdog\`.
+- **Disk watch**: \`aio-disk-watch.timer\` (hourly) checks \`/\` and the Docker data dir and alerts at 85% (warn) / 95% (critical) via the stack's \`DISCORD_WEBHOOK_URL\` from the project \`.env\` (at most once per day per level); quiet when no webhook is set. Check it with \`systemctl status aio-disk-watch.timer\`.
 - **Backups**: ${backup_state}. The backup script is \`/usr/local/bin/aio-backup.sh\` (timestamped \`aiostreams-<date>.tar.gz\` in \`./backups\`, 7-day retention; archives are \`0600\` because they contain \`.env\` secrets). Restore by stopping the stack and extracting an archive over this directory.
+- **Whole-container backups**: ${vzdump_state}. A vzdump backup captures the entire LXC (OS + Docker volumes); restore with \`pct restore <ctid> <archive> --storage <storage>\` on the Proxmox host.
 - **Auto-start**: ${autostart_state}.
 
 ## Security Notes
@@ -5603,6 +6129,132 @@ EOF
   systemctl enable --now aio-backup.timer || systemctl enable aio-backup.timer || true
 }
 
+# Always-on disk watching (aio-disk-watch.timer, hourly): alerts at 85%
+# (warn) / 95% (critical) disk usage via the stack's DISCORD_WEBHOOK_URL,
+# read fresh from the project .env on every run (so a webhook added later
+# via the portal is picked up). Quiet when no webhook is configured — the
+# script exits 0 silently — and the unit only starts once the project .env
+# exists (ConditionPathExists), same pattern as the watchdog unit. Alerts
+# at most once per day per level (state in /var/lib/aio-disk-watch), so a
+# full disk does not spam the channel hourly.
+lxc_install_aio_disk_watch() {
+  lxc_log_info "Installing disk-usage watch (aio-disk-watch.timer, hourly)..."
+  lxc_write_file "/usr/local/bin/aio-disk-watch.sh" 0755 <<EOF
+#!/usr/bin/env bash
+set -uo pipefail
+# Hourly disk-usage watch for the AIOStreams LXC. Alerts at 85% (warn) /
+# 95% (critical) via the stack's DISCORD_WEBHOOK_URL. Exits 0 silently when
+# no webhook is configured.
+AIO_DIR="${AIO_DIR}"
+WARN_PCT=85
+CRIT_PCT=95
+STATE_DIR="/var/lib/aio-disk-watch"
+mkdir -p "\$STATE_DIR" 2>/dev/null || STATE_DIR="/run/aio-disk-watch"
+mkdir -p "\$STATE_DIR" 2>/dev/null || true
+STATE_FILE="\${STATE_DIR}/state"
+
+webhook="\${DISCORD_WEBHOOK_URL:-}"
+if [[ -z "\$webhook" && -f "\${AIO_DIR}/.env" ]]; then
+  line=""
+  while IFS= read -r line || [[ -n "\$line" ]]; do
+    [[ "\$line" == DISCORD_WEBHOOK_URL=* ]] || continue
+    webhook="\${line#DISCORD_WEBHOOK_URL=}"
+    break
+  done < "\${AIO_DIR}/.env"
+fi
+# Strip surrounding whitespace and one layer of quotes.
+webhook="\${webhook#"\${webhook%%[![:space:]]*}"}"
+webhook="\${webhook%"\${webhook##*[![:space:]]}"}"
+webhook="\${webhook%\"}"
+webhook="\${webhook#\"}"
+webhook="\${webhook%\'}"
+webhook="\${webhook#\'}"
+[[ -n "\$webhook" ]] || exit 0
+
+docker_root="/var/lib/docker"
+if command -v docker >/dev/null 2>&1; then
+  docker_root="\$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || true)"
+  [[ -n "\$docker_root" ]] || docker_root="/var/lib/docker"
+fi
+
+level="ok"
+details=""
+seen=""
+for mnt in / "\$docker_root"; do
+  [[ " \$seen " == *" \$mnt "* ]] && continue
+  seen="\$seen \$mnt"
+  [[ -d "\$mnt" ]] || continue
+  pct="\$(df -P "\$mnt" 2>/dev/null | awk 'NR==2 {sub(/%/,"",\$5); print \$5}' || true)"
+  [[ "\$pct" =~ ^[0-9]+\$ ]] || continue
+  if (( pct >= CRIT_PCT )); then this="critical"
+  elif (( pct >= WARN_PCT )); then this="warn"
+  else this="ok"
+  fi
+  details="\${details}\${mnt} at \${pct}% (\${this}); "
+  if [[ "\$this" == "critical" ]]; then level="critical"
+  elif [[ "\$this" == "warn" && "\$level" != "critical" ]]; then level="warn"
+  fi
+done
+if [[ "\$level" == "ok" ]]; then
+  printf 'ok:%s\n' "\$(date +%F)" > "\$STATE_FILE" 2>/dev/null || true
+  exit 0
+fi
+
+today="\$(date +%F)"
+prev_level=""
+prev_date=""
+if [[ -r "\$STATE_FILE" ]]; then
+  IFS=: read -r prev_level prev_date < "\$STATE_FILE" || true
+fi
+if [[ "\$prev_level" == "\$level" && "\$prev_date" == "\$today" ]]; then
+  exit 0
+fi
+
+if [[ "\$level" == "critical" ]]; then color=15158332; else color=15844367; fi
+host="\$(hostname 2>/dev/null || echo unknown)"
+desc="Disk usage \${level} on \${host}: \${details}Thresholds: warn \${WARN_PCT}%, critical \${CRIT_PCT}%."
+payload="\$(printf '{"embeds":[{"title":"Disk usage alert (%s) — %s","description":"%s","color":%s}]}' "\$level" "\$host" "\$desc" "\$color")"
+curl -fsSL --max-time 10 -X POST -H 'Content-Type: application/json' -d "\$payload" "\$webhook" >/dev/null 2>&1 || true
+printf '%s:%s\n' "\$level" "\$today" > "\$STATE_FILE" 2>/dev/null || true
+exit 0
+EOF
+
+  lxc_write_file "/etc/systemd/system/aio-disk-watch.service" 0644 <<EOF
+[Unit]
+Description=Disk usage watch (alerts at 85%/95% via DISCORD_WEBHOOK_URL)
+After=docker.service
+ConditionPathExists=${AIO_DIR}/.env
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/aio-disk-watch.sh
+EOF
+
+  lxc_write_file "/etc/systemd/system/aio-disk-watch.timer" 0644 <<'EOF'
+[Unit]
+Description=Hourly disk usage watch
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+
+  if [[ "${DRY_RUN}" == "1" ]]; then
+    lxc_run_cmd systemctl enable aio-disk-watch.timer
+    return 0
+  fi
+  if ! command -v systemctl >/dev/null 2>&1; then
+    lxc_log_warn "systemctl not available; aio-disk-watch.timer written but not enabled."
+    return 0
+  fi
+  systemctl daemon-reload || true
+  systemctl enable --now aio-disk-watch.timer || systemctl enable aio-disk-watch.timer || true
+}
+
 # Optional auto-start (--aio-up): bring the staged AIOStreams project up
 # after provisioning. Best effort: a failed `up -d` only warns, so a stack
 # misconfiguration never fails provisioning.
@@ -5657,6 +6309,7 @@ lxc_payload_main() {
   lxc_prepare_aiostreams
   lxc_install_aio_watchdog_unit
   lxc_install_aio_backup
+  lxc_install_aio_disk_watch
   lxc_aio_up
   lxc_apply_template_hygiene
   lxc_log_success "Inner LXC provisioning complete."
@@ -5754,6 +6407,8 @@ stream_lxc_payload() {
     printf 'AIO_PROFILES=%q\n' "$AIO_PROFILES"
     printf 'AIO_BACKUP=%q\n' "$AIO_BACKUP"
     printf 'AIO_UP=%q\n' "$AIO_UP"
+    printf 'VZDUMP_DAILY=%q\n' "$VZDUMP_DAILY"
+    printf 'VZDUMP_STORAGE=%q\n' "$VZDUMP_STORAGE"
     printf 'SCRIPT_VERSION=%q\n' "$SCRIPT_VERSION"
     [[ -n "$DOCKER_DATA_DIR" ]] && printf 'DOCKER_DATA_DIR=%q\n' "$DOCKER_DATA_DIR"
     [[ -n "$aio_compose_b64" ]] && printf 'AIO_COMPOSE_B64=%q\n' "$aio_compose_b64"
@@ -5955,6 +6610,121 @@ EOF
     log_warn "Could not set Proxmox container notes (--description) for CT ${CTID}."
 }
 
+# Warn-only post-provision smoke test. Results land in SMOKE_* for the
+# cheat sheet; a WARN never fails provisioning (the stack may still be
+# starting, and Docker's first start can be slow). Dry-run prints the
+# commands instead of running them.
+run_post_provision_smoke_test() {
+  SMOKE_DOCKER="SKIP (not run)"
+  SMOKE_GPU="SKIP (not run)"
+  SMOKE_GPU_VER="SKIP (not run)"
+  SMOKE_PORTAL="SKIP (not run)"
+  local lxc_ip=""
+  lxc_ip="$(resolve_ct_display_ip "$CTID" 2>/dev/null || true)"
+  local docker_cmd="pct exec ${CTID} -- docker info"
+  local gpu_cmd="" gpu_label=""
+  if (( DO_NVIDIA )); then
+    gpu_cmd="pct exec ${CTID} -- nvidia-smi -L"
+    gpu_label="nvidia-smi"
+  fi
+  if (( DO_INTEL || DO_AMD )); then
+    if [[ -n "$gpu_cmd" ]]; then
+      gpu_cmd="${gpu_cmd} && pct exec ${CTID} -- test -e /dev/dri/renderD128"
+      gpu_label="${gpu_label} + /dev/dri/renderD128"
+    else
+      gpu_cmd="pct exec ${CTID} -- test -e /dev/dri/renderD128"
+      gpu_label="/dev/dri/renderD128"
+    fi
+  fi
+  local portal_url="http://${lxc_ip}:8088/"
+  local portal_cmd="curl -fsS -o /dev/null --max-time 5 ${portal_url}"
+  if [[ "${DRY_RUN}" == "1" ]]; then
+    log_info "[DRY-RUN] Post-provision smoke test (warn-only) would run:"
+    log_info "[DRY-RUN]   ${docker_cmd}"
+    if [[ -n "$gpu_cmd" ]]; then
+      log_info "[DRY-RUN]   ${gpu_cmd}"
+    else
+      log_info "[DRY-RUN]   GPU check skipped (--gpu none)"
+    fi
+    if (( DO_NVIDIA )); then
+      log_info "[DRY-RUN]   host: nvidia-smi --query-gpu=driver_version --format=csv,noheader"
+      log_info "[DRY-RUN]   pct exec ${CTID} -- nvidia-smi --query-gpu=driver_version --format=csv,noheader"
+      log_info "[DRY-RUN]   (host vs LXC driver versions must match; a mismatch only warns)"
+    fi
+    log_info "[DRY-RUN]   ${portal_cmd}"
+    SMOKE_DOCKER="SKIP (dry-run)"
+    SMOKE_GPU="SKIP (dry-run)"
+    SMOKE_GPU_VER="SKIP (dry-run)"
+    SMOKE_PORTAL="SKIP (dry-run)"
+    return 0
+  fi
+  local timeout_prefix=""
+  command -v timeout >/dev/null 2>&1 && timeout_prefix="timeout 20"
+  # Docker responds inside the LXC.
+  if $timeout_prefix pct exec "$CTID" -- docker info >/dev/null 2>&1; then
+    SMOKE_DOCKER="PASS"
+    log_info "Smoke test: docker responds inside CT ${CTID}."
+  else
+    SMOKE_DOCKER="WARN: docker did not respond (may still be starting)"
+    log_warn "Smoke test: docker did not respond inside CT ${CTID} (it may still be starting — check with: pct exec ${CTID} -- docker info)."
+  fi
+  # GPU device present per the selected mode (skipped for --gpu none).
+  if [[ -z "$gpu_cmd" ]]; then
+    SMOKE_GPU="SKIP (--gpu none)"
+  else
+    local gpu_ok=1
+    if (( DO_NVIDIA )) && ! $timeout_prefix pct exec "$CTID" -- nvidia-smi -L >/dev/null 2>&1; then gpu_ok=0; fi
+    if (( DO_INTEL || DO_AMD )) && ! $timeout_prefix pct exec "$CTID" -- test -e /dev/dri/renderD128; then gpu_ok=0; fi
+    if (( gpu_ok )); then
+      SMOKE_GPU="PASS (${gpu_label})"
+      log_info "Smoke test: GPU device present inside CT ${CTID} (${gpu_label})."
+    else
+      SMOKE_GPU="WARN: GPU device not found (${gpu_label}) — check passthrough"
+      log_warn "Smoke test: GPU device not found inside CT ${CTID} (${gpu_label}); check the passthrough config."
+    fi
+  fi
+  # NVIDIA driver version inside the LXC must match the host's (the payload
+  # installs exact-match userspace for the host driver at provision time, so
+  # a mismatch here means the host driver changed afterwards — warn-only).
+  if (( DO_NVIDIA )); then
+    local host_ver="${HOST_NVIDIA_DRIVER_VERSION:-}"
+    if [[ -z "$host_ver" ]] && command -v nvidia-smi >/dev/null 2>&1; then
+      host_ver="$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
+    fi
+    local lxc_ver=""
+    lxc_ver="$($timeout_prefix pct exec "$CTID" -- nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
+    if [[ -z "$host_ver" || -z "$lxc_ver" ]]; then
+      SMOKE_GPU_VER="SKIP (could not read a driver version)"
+    elif [[ "$host_ver" == "$lxc_ver" ]]; then
+      SMOKE_GPU_VER="PASS (host ${host_ver} = LXC ${lxc_ver})"
+      log_info "Smoke test: NVIDIA driver version matches (host ${host_ver} = LXC ${lxc_ver})."
+    else
+      SMOKE_GPU_VER="WARN: driver version mismatch (host ${host_ver}, LXC ${lxc_ver})"
+      log_warn "Smoke test: NVIDIA driver version mismatch (host ${host_ver}, LXC ${lxc_ver}) — the LXC userspace was installed for the host driver at provision time; re-provision or align the host driver."
+    fi
+  else
+    SMOKE_GPU_VER="SKIP (not NVIDIA)"
+  fi
+  # Setup Portal responds on :8088 (from the host). The stack is usually
+  # not deployed yet at this point, so a WARN here is expected until the
+  # first `docker compose up -d` (or --aio-up).
+  if ! command -v curl >/dev/null 2>&1; then
+    SMOKE_PORTAL="SKIP (curl not found)"
+  elif [[ -z "$lxc_ip" || "$lxc_ip" == "<lxc-ip>" ]]; then
+    SMOKE_PORTAL="SKIP (LXC IP unknown)"
+  else
+    local portal_code=""
+    portal_code="$(curl -fsS -o /dev/null -w '%{http_code}' --max-time 5 "$portal_url" 2>/dev/null || true)"
+    if [[ "$portal_code" == "200" ]]; then
+      SMOKE_PORTAL="PASS (HTTP 200)"
+      log_info "Smoke test: Setup Portal responds on ${portal_url} (HTTP 200)."
+    else
+      SMOKE_PORTAL="WARN: no response on :8088 (stack may still be starting or not deployed yet)"
+      log_warn "Smoke test: Setup Portal did not respond on ${portal_url} (HTTP ${portal_code:-none}); the stack may still be starting, or is not deployed yet."
+    fi
+  fi
+}
+
 print_post_install_cheat_sheet() {
   local lxc_ip="" docktun_port="" zc_active="" setup_token=""
   lxc_ip="$(resolve_ct_display_ip "$CTID")"
@@ -6007,10 +6777,17 @@ print_post_install_cheat_sheet() {
     printf '    3. Re-verify anytime: pct exec %s -- %s/check-readiness.sh\n' "$CTID" "$aio_dir"
     printf '    4. Reverse proxy & directory guide: %s/nginx-proxy-streaming.conf.example (https://%s) | %s/README.md\n' "$aio_dir" "$AIO_DOMAIN" "$aio_dir"
     printf '  Watchdog          : aio-watchdog.service (systemctl status aio-watchdog inside the LXC)\n'
+    printf '  Disk watch        : aio-disk-watch.timer, hourly (alerts at 85%%/95%% via DISCORD_WEBHOOK_URL; quiet when unset)\n'
     (( AIO_BACKUP )) && printf '  Backups           : daily aio-backup.timer (archives in %s/backups, 7-day retention)\n' "$aio_dir"
+    (( VZDUMP_DAILY )) && printf '  Whole-CT backup   : daily vzdump-lxc-%s.timer (snapshot, zstd, maxfiles 7, storage %s)\n' "$CTID" "${VZDUMP_STORAGE_RESOLVED:-${VZDUMP_STORAGE:-auto}}"
     (( AIO_UP )) && printf '  Auto-start        : on (docker compose up -d ran after provisioning)\n'
     [[ -n "$DOCKER_DATA_DIR" ]] && printf '  Docker data root  : %s\n' "$DOCKER_DATA_DIR"
   fi
+  printf '  Smoke test        : warn-only (a WARN never fails provisioning)\n'
+  printf '    docker          : %s\n' "${SMOKE_DOCKER}"
+  printf '    gpu             : %s\n' "${SMOKE_GPU}"
+  printf '    gpu driver      : %s\n' "${SMOKE_GPU_VER}"
+  printf '    portal          : %s\n' "${SMOKE_PORTAL}"
   printf '%s=====================================================%s\n\n' "${_CLR_BOLD}${_CLR_GREEN}" "${_CLR_RESET}"
 }
 
@@ -6130,7 +6907,9 @@ create_and_provision_lxc() {
   if [[ "${DRY_RUN}" != "1" ]]; then
     PROVISION_SUCCEEDED=1
   fi
+  run_post_provision_smoke_test
   update_lxc_notes
+  install_host_vzdump_timer
 
   if (( TEMPLATE_HYGIENE )); then
     log_warn "Template hygiene applied. To convert CT ${CTID} into a template: pct stop ${CTID} && pct template ${CTID}"
@@ -6226,7 +7005,9 @@ run_provision_only() {
 
   wait_lxc_net_ready
   stream_lxc_payload
+  run_post_provision_smoke_test
   update_lxc_notes
+  install_host_vzdump_timer
   print_post_install_cheat_sheet
   log_success "LXC ${CTID} re-provisioned successfully."
 }
@@ -6415,6 +7196,197 @@ storage_supports_lxc_snapshot() {
 
 # Verify a downloaded script against its published .sha256 file.
 # Exits 0 on match, 1 on mismatch or missing entry (main() propagates it).
+# Latest proxmox-lxc-v* release tag of the docktun repo (GitHub releases
+# API, newest first). Prints the tag (e.g. proxmox-lxc-v1.1.0) or nothing.
+# Returns 1 when the API cannot be reached or no such release exists.
+# Unauthenticated API calls are rate-limited to 60/hour — fine for a
+# manual check.
+latest_proxmox_lxc_release_tag() {
+  local api_url="https://api.github.com/repos/${UPDATE_REPO}/releases?per_page=30"
+  local body=""
+  command -v curl >/dev/null 2>&1 || return 1
+  body="$(curl -fsSL --max-time 10 "$api_url" 2>/dev/null || true)"
+  [[ -n "$body" ]] || return 1
+  local tag=""
+  tag="$(grep -o '"tag_name": *"proxmox-lxc-v[0-9][^"]*"' <<< "$body" 2>/dev/null | sed 's/.*"proxmox-lxc-v//; s/"//' | sort -V | tail -n1 || true)"
+  [[ -n "$tag" ]] || return 1
+  printf 'proxmox-lxc-v%s\n' "$tag"
+}
+
+# --check-update: compare SCRIPT_VERSION with the latest proxmox-lxc-v*
+# release. Never dies on failure (offline / API error only warns) and
+# always exits 0 — it is a check, not a gate.
+run_check_update_mode() {
+  local latest=""
+  latest="$(latest_proxmox_lxc_release_tag || true)"
+  if [[ -z "$latest" ]]; then
+    log_warn "Could not reach the GitHub releases API for ${UPDATE_REPO} (offline or rate-limited); cannot check for updates."
+    log_info "Current version: proxmox-lxc.sh ${SCRIPT_VERSION}."
+    return 0
+  fi
+  local latest_ver="${latest#proxmox-lxc-v}"
+  if [[ "$latest_ver" == "$SCRIPT_VERSION" ]]; then
+    log_success "Up to date: proxmox-lxc.sh ${SCRIPT_VERSION} is the latest release (${latest})."
+  elif [[ "$(printf '%s\n%s\n' "$SCRIPT_VERSION" "$latest_ver" | sort -V | tail -n1)" == "$latest_ver" ]]; then
+    log_info "Update available: latest release is ${latest}, you are on ${SCRIPT_VERSION}."
+    log_info "Run 'bash proxmox-lxc.sh --self-update' to update (checksum-verified), or download it manually:"
+    log_info "  curl -fsSLO https://raw.githubusercontent.com/${UPDATE_REPO}/${latest}/scripts/proxmox-lxc.sh"
+  else
+    log_info "You are ahead of the latest release: ${SCRIPT_VERSION} vs ${latest} (unreleased development version?)."
+  fi
+  return 0
+}
+
+# --self-update: replace this script file ($0) with the latest
+# proxmox-lxc-v* release, verifying the published .sha256 checksum BEFORE
+# replacing anything. Dies on download failure, checksum mismatch, or when
+# the script was not run from a file (e.g. curl|bash — there is no file to
+# replace). The replacement is a same-directory rename (atomic), so the
+# running process keeps its own inode.
+run_self_update_mode() {
+  if [[ "${DRY_RUN}" == "1" ]]; then
+    log_info "[DRY-RUN] Would check the latest proxmox-lxc-v* release of ${UPDATE_REPO}, download its proxmox-lxc.sh + proxmox-lxc.sh.sha256, verify the checksum, and replace ${SCRIPT_SOURCE:-$0} with the new version."
+    return 0
+  fi
+  local self_path="${SCRIPT_SOURCE:-$0}"
+  [[ -f "$self_path" ]] || die "--self-update needs a script file to replace, but '${self_path}' is not a regular file (were you running via curl|bash? Download the script first, then run --self-update on the file)."
+  grep -q '^SCRIPT_VERSION=' "$self_path" || die "--self-update refuses: '${self_path}' does not look like proxmox-lxc.sh (no SCRIPT_VERSION line)."
+  local latest=""
+  latest="$(latest_proxmox_lxc_release_tag || true)"
+  [[ -n "$latest" ]] || die "--self-update could not reach the GitHub releases API for ${UPDATE_REPO} (offline or rate-limited); cannot determine the latest release."
+  local latest_ver="${latest#proxmox-lxc-v}"
+  if [[ "$latest_ver" == "$SCRIPT_VERSION" ]]; then
+    log_success "Already on the latest release: proxmox-lxc.sh ${SCRIPT_VERSION}."
+    return 0
+  fi
+  if [[ "$(printf '%s\n%s\n' "$SCRIPT_VERSION" "$latest_ver" | sort -V | tail -n1)" != "$latest_ver" ]]; then
+    log_info "You are ahead of the latest release (${SCRIPT_VERSION} vs ${latest}); --self-update never downgrades."
+    return 0
+  fi
+  local sums_tool=""
+  if command -v sha256sum >/dev/null 2>&1; then
+    sums_tool="sha256sum"
+  elif command -v shasum >/dev/null 2>&1; then
+    sums_tool="shasum -a 256"
+  else
+    die "--self-update needs sha256sum or shasum to verify the download."
+  fi
+  local self_dir="" tmp_dir=""
+  self_dir="$(dirname -- "$self_path")"
+  tmp_dir="$(mktemp -d "${self_dir}/.self-update.XXXXXX")" || die "Could not create a temporary directory next to ${self_path}."
+  log_info "Downloading ${latest} (current ${SCRIPT_VERSION})..."
+  if ! curl -fsSL --max-time 60 -o "${tmp_dir}/proxmox-lxc.sh" "https://raw.githubusercontent.com/${UPDATE_REPO}/${latest}/scripts/proxmox-lxc.sh" 2>/dev/null; then
+    rm -rf "$tmp_dir"
+    die "--self-update failed to download proxmox-lxc.sh for ${latest}."
+  fi
+  if ! curl -fsSL --max-time 30 -o "${tmp_dir}/proxmox-lxc.sh.sha256" "https://raw.githubusercontent.com/${UPDATE_REPO}/${latest}/scripts/proxmox-lxc.sh.sha256" 2>/dev/null; then
+    rm -rf "$tmp_dir"
+    die "--self-update failed to download proxmox-lxc.sh.sha256 for ${latest}."
+  fi
+  # Verify the checksum BEFORE replacing anything (same logic as
+  # --verify-checksum).
+  local expected="" actual=""
+  expected="$(awk '{b=$2; sub(/^\*/, "", b); n=split(b, p, "/"); if (p[n] == "proxmox-lxc.sh") {print $1; exit}}' "${tmp_dir}/proxmox-lxc.sh.sha256" || true)"
+  [[ -n "$expected" ]] || { rm -rf "$tmp_dir"; die "--self-update: no checksum entry for 'proxmox-lxc.sh' in the downloaded .sha256 file."; }
+  actual="$($sums_tool "${tmp_dir}/proxmox-lxc.sh" | awk '{print $1}')"
+  if [[ "$actual" != "$expected" ]]; then
+    rm -rf "$tmp_dir"
+    die "--self-update: checksum MISMATCH for ${latest} (expected ${expected}, got ${actual}); refusing to replace the script."
+  fi
+  mv -f "${tmp_dir}/proxmox-lxc.sh" "$self_path" || { rm -rf "$tmp_dir"; die "--self-update could not replace ${self_path}."; }
+  chmod +x "$self_path" || true
+  rm -rf "$tmp_dir" || true
+  local new_ver=""
+  new_ver="$(grep -m1 '^SCRIPT_VERSION=' "$self_path" | sed 's/^SCRIPT_VERSION="//; s/"$//' || true)"
+  log_success "Updated proxmox-lxc.sh ${SCRIPT_VERSION} -> ${new_ver:-${latest_ver}} (checksum verified)."
+}
+
+# Install a daily whole-container vzdump backup timer on the Proxmox host
+# (--vzdump-daily). Opt-in; the existing --aio-backup project-dir backup is
+# untouched. The timer runs `vzdump <ctid> --mode snapshot --compress zstd
+# --maxfiles 7 --storage <storage>`. Storage resolution: --vzdump-storage
+# if given (validated via pvesm at install time — a missing/non-backup
+# storage only warns), else the first active backup-capable storage, else
+# the rootfs storage if it supports backups. No backup-capable storage at
+# all means the timer is skipped with a warning. Called after provisioning
+# succeeds (create and --provision-only); dry-run prints the timer and the
+# commands that would be installed.
+install_host_vzdump_timer() {
+  if (( ! VZDUMP_DAILY )); then
+    return 0
+  fi
+  local storage="${VZDUMP_STORAGE:-}"
+  if [[ -n "$storage" ]]; then
+    VZDUMP_STORAGE_RESOLVED="$storage"
+    if command -v pvesm >/dev/null 2>&1; then
+      if ! pvesm status -content backup 2>/dev/null | awk -v s="$storage" 'NR>1 && $1 == s {found=1; exit} END {exit !found}'; then
+        log_warn "--vzdump-storage '${storage}' does not exist or does not support 'backup' content (pvesm status -content backup); the timer will still be installed with it, but vzdump will fail until the storage is fixed."
+      fi
+    else
+      log_info "pvesm not present; --vzdump-storage '${storage}' could not be validated (run on a Proxmox host to check it)."
+    fi
+  else
+    if command -v pvesm >/dev/null 2>&1; then
+      storage="$(pvesm status -content backup 2>/dev/null | awk 'NR>1 && $3 == "active" {print $1; exit}' || true)"
+      if [[ -z "$storage" ]]; then
+        # No active backup storage: fall back to the rootfs storage if it
+        # supports backups at all.
+        if pvesm status -content backup 2>/dev/null | awk -v s="$STORAGE" 'NR>1 && $1 == s {found=1; exit} END {exit !found}'; then
+          storage="$STORAGE"
+        fi
+      fi
+    fi
+    if [[ -z "$storage" ]]; then
+      if [[ "${DRY_RUN}" == "1" ]]; then
+        storage="<auto: first backup-capable storage>"
+        log_info "[DRY-RUN] No backup-capable storage could be resolved here; the timer would use the first backup-capable storage found on the host."
+      else
+        log_warn "No backup-capable storage found on this host (pvesm status -content backup is empty); skipping the vzdump timer. Pass --vzdump-storage <name> with a backup-capable storage."
+        return 0
+      fi
+    else
+      VZDUMP_STORAGE_RESOLVED="$storage"
+      log_info "vzdump backups will use storage '${storage}'."
+    fi
+  fi
+  local unit="vzdump-lxc-${CTID}"
+  local service_content="[Unit]
+Description=Daily whole-container backup (vzdump) for LXC ${CTID}
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/vzdump ${CTID} --mode snapshot --compress zstd --maxfiles 7 --storage ${storage}
+"
+  local timer_content="[Unit]
+Description=Daily whole-container backup (vzdump) for LXC ${CTID}
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+"
+  if [[ "${DRY_RUN}" == "1" ]]; then
+    log_info "[DRY-RUN] Would install host timer ${unit}.timer (daily vzdump snapshot, zstd, maxfiles 7, storage ${storage}):"
+    log_info "[DRY-RUN]   /etc/systemd/system/${unit}.service: ExecStart=/usr/bin/vzdump ${CTID} --mode snapshot --compress zstd --maxfiles 7 --storage ${storage}"
+    log_info "[DRY-RUN]   /etc/systemd/system/${unit}.timer: OnCalendar=daily, RandomizedDelaySec=1h, Persistent=true"
+    run_cmd systemctl enable "${unit}.timer"
+    return 0
+  fi
+  if ! command -v vzdump >/dev/null 2>&1; then
+    log_warn "'vzdump' not found on this host; skipping the vzdump timer."
+    return 0
+  fi
+  write_file_managed "/etc/systemd/system/${unit}.service" 0644 "$service_content"
+  write_file_managed "/etc/systemd/system/${unit}.timer" 0644 "$timer_content"
+  systemctl daemon-reload || true
+  systemctl enable --now "${unit}.timer" || systemctl enable "${unit}.timer" || true
+  log_success "Installed daily whole-container backup timer ${unit}.timer (vzdump snapshot, zstd, maxfiles 7, storage ${storage})."
+}
+
 run_verify_checksum_mode() {
   [[ -f "$VERIFY_SCRIPT" ]] || die "Script file not found: $VERIFY_SCRIPT"
   [[ -f "$VERIFY_SUMS" ]] || die "Checksum file not found: $VERIFY_SUMS"
@@ -6541,6 +7513,18 @@ main() {
   # --verify-checksum needs no root and no Proxmox host; run it first.
   if (( VERIFY_MODE )); then
     run_verify_checksum_mode
+    return $?
+  fi
+
+  # --check-update / --self-update are standalone modes like
+  # --verify-checksum: no root, no Proxmox host, return before validation.
+  if (( CHECK_UPDATE_MODE )); then
+    run_check_update_mode
+    return $?
+  fi
+
+  if (( SELF_UPDATE_MODE )); then
+    run_self_update_mode
     return $?
   fi
 
