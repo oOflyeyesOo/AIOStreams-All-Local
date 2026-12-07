@@ -7,19 +7,19 @@
 # runs and --self-update work from there.
 #
 # Dry run (preview only):
-#   curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.2.0/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive --dry-run
+#   curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.3.0/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive --dry-run
 # Real run (the stack starts automatically after provisioning):
-#   curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.2.0/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive [--gpu nvidia|intel|amd] [--domain ...] [--aio-env-file keys.env]
+#   curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.3.0/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive [--gpu nvidia|intel|amd] [--domain ...] [--aio-env-file keys.env] [--aio-indexers-file indexers.json]
 #
 # Env overrides:
 #   PROXMOX_LXC_VERSION  release version, with or without a leading 'v'
-#                        (default: v1.2.0)
+#                        (default: v1.3.0)
 #   PROXMOX_LXC_REPO     owner/repo to download from
 #                        (default: oOflyeyesOo/AIOStreams-All-Local)
 set -euo pipefail
 
 REPO="${PROXMOX_LXC_REPO:-oOflyeyesOo/AIOStreams-All-Local}"
-VERSION="${PROXMOX_LXC_VERSION:-v1.2.0}"
+VERSION="${PROXMOX_LXC_VERSION:-v1.3.0}"
 # Accept the version as "1.1.1", "v1.1.1", or the full tag "proxmox-lxc-v1.1.1".
 VERSION="${VERSION#proxmox-lxc-v}"
 VERSION="${VERSION#v}"
@@ -31,7 +31,7 @@ if [[ "$#" -eq 0 ]]; then
 Usage: install-proxmox-lxc.sh <proxmox-lxc.sh arguments>
 
 Real run (the stack starts automatically after provisioning):
-  curl -fsSL ${BASE}/install-proxmox-lxc.sh | bash -s -- --non-interactive [--gpu nvidia|intel|amd] [--domain ...] [--aio-env-file keys.env]
+  curl -fsSL ${BASE}/install-proxmox-lxc.sh | bash -s -- --non-interactive [--gpu nvidia|intel|amd] [--domain ...] [--aio-env-file keys.env] [--aio-indexers-file indexers.json]
 
 Preview (dry run, changes nothing):
   curl -fsSL ${BASE}/install-proxmox-lxc.sh | bash -s -- --non-interactive --dry-run
