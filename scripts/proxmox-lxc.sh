@@ -19,7 +19,7 @@ CHOWN_MEDIA_DIR="${CHOWN_MEDIA_DIR:-0}"
 
 # Script release version (see --version; releases are cut as tags
 # proxmox-lxc-vX.Y.Z with a published proxmox-lxc.sh.sha256 checksum).
-SCRIPT_VERSION="1.4.1"
+SCRIPT_VERSION="1.4.2"
 # Optional config file (--config); CLI flags always override it.
 CONFIG_FILE=""
 # Optional Docker data-root relocation (--docker-data-dir); empty = Docker default.
