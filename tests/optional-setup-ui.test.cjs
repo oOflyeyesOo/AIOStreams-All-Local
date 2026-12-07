@@ -190,7 +190,7 @@ test('saved keys reveal test button for validating credentials without re-enteri
   assert.equal(env.nodes.get('REALDEBRID_API_KEY-remove').hidden,false);
 });
 
-test('unsupported saved keys like OPENSUBTITLES_API_KEY keep -test hidden while supported provider keys reveal it',async()=>{
+test('unsupported saved keys like TVDB_API_KEY keep -test hidden while supported provider keys reveal it',async()=>{
   const supportedKeys=[
     'TMDB_API_KEY',
     'REALDEBRID_API_KEY',
@@ -199,16 +199,26 @@ test('unsupported saved keys like OPENSUBTITLES_API_KEY keep -test hidden while 
     'ALLDEBRID_API_KEY',
     'DEBRIDLINK_API_KEY',
     'EASYDEBRID_API_KEY',
-    'NZB_INDEXER_API_KEY'
+    'NZB_INDEXER_API_KEY',
+    'RPDB_API_KEY',
+    'FANART_API_KEY',
+    'MDBLIST_API_KEY',
+    'GEMINI_API_KEY',
+    'OPENSUBTITLES_API_KEY',
+    'SUBDL_API_KEY',
+    'SUBSOURCE_API_KEY',
+    'WYZIE_API_KEY',
+    'OFFCLOUD_API_KEY',
+    'SEEDR_API_KEY'
   ];
-  const env=form({configuredKeys:[...supportedKeys,'OPENSUBTITLES_API_KEY']});
-  for(const key of [...supportedKeys,'OPENSUBTITLES_API_KEY']){
+  const env=form({configuredKeys:[...supportedKeys,'TVDB_API_KEY']});
+  for(const key of [...supportedKeys,'TVDB_API_KEY']){
     if(!env.context.fields.some(([existing])=>existing===key))env.context.fields.push([key]);
   }
   await vm.runInContext('loadSettings()',env.context);
-  assert.equal(env.nodes.get('OPENSUBTITLES_API_KEY-saved').textContent,'SAVED');
-  assert.equal(env.nodes.get('OPENSUBTITLES_API_KEY-remove').hidden,false);
-  assert.equal(env.nodes.get('OPENSUBTITLES_API_KEY-test').hidden,true);
+  assert.equal(env.nodes.get('TVDB_API_KEY-saved').textContent,'SAVED');
+  assert.equal(env.nodes.get('TVDB_API_KEY-remove').hidden,false);
+  assert.equal(env.nodes.get('TVDB_API_KEY-test').hidden,true);
   for(const key of supportedKeys){
     assert.equal(env.nodes.get(`${key}-test`).hidden,false,`${key}-test should be visible when saved`);
   }
@@ -244,9 +254,10 @@ test('unsupported saved keys like OPENSUBTITLES_API_KEY keep -test hidden while 
   const validation=source.slice(source.indexOf('const SUPPORTED_VALIDATION_PROVIDERS ='),source.indexOf('function renderFields('));
   const renderFn=source.slice(source.indexOf('function renderFields('),source.indexOf("renderFields('provider-fields'"));
   vm.runInContext(sharedHelpers+'\n'+validation+'\n'+renderFn,renderCtx);
-  renderCtx.renderFields('test-fields',[['REALDEBRID_API_KEY','Real-Debrid','R'],['OPENSUBTITLES_API_KEY','OpenSubtitles subtitles','OS']]);
+  renderCtx.renderFields('test-fields',[['REALDEBRID_API_KEY','Real-Debrid','R'],['OPENSUBTITLES_API_KEY','OpenSubtitles subtitles','OS'],['TVDB_API_KEY','TVDB','TV']]);
   assert.equal(createdIds.includes('REALDEBRID_API_KEY-test'),true);
-  assert.equal(createdIds.includes('OPENSUBTITLES_API_KEY-test'),false);
+  assert.equal(createdIds.includes('OPENSUBTITLES_API_KEY-test'),true);
+  assert.equal(createdIds.includes('TVDB_API_KEY-test'),false);
 });
 
 test('local access scope configures direct host and port endpoints',async()=>{

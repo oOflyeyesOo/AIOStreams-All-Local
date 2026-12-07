@@ -125,7 +125,8 @@ function deriveAiometaHost(baseUrl) {
 }
 
 const SUPPORTED_VALIDATION_PROVIDERS = new Set([
-  'tmdb', 'realdebrid', 'premiumize', 'torbox', 'alldebrid', 'debridlink', 'easydebrid', 'nzb'
+  'tmdb', 'realdebrid', 'premiumize', 'torbox', 'alldebrid', 'debridlink', 'easydebrid', 'nzb',
+  'rpdb', 'fanart', 'mdblist', 'gemini', 'opensubtitles', 'subdl', 'subsource', 'wyzie', 'offcloud', 'seedr'
 ]);
 
 function getProviderCode(key) {
@@ -146,6 +147,9 @@ function supportsSavedKeyValidation(key) {
 
 function renderFields(id, values) {
   const target = document.getElementById(id);
+  const wrappers = [];
+  let showAllBtn = null;
+  let expanded = false;
   if (values.length > 3) {
     const picker = document.createElement('select');
     picker.setAttribute('aria-label', 'Choose a service');
@@ -165,10 +169,19 @@ function renderFields(id, values) {
       }
     });
     target.append(picker);
+    showAllBtn = document.createElement('button');
+    showAllBtn.type = 'button';
+    showAllBtn.id = `${id}-show-all`;
+    showAllBtn.className = 'show-all-keys';
+    showAllBtn.textContent = 'Show all keys';
+    showAllBtn.setAttribute('aria-expanded', 'false');
+    showAllBtn.title = 'Show every key in this group';
+    target.append(showAllBtn);
   }
   for (const [key,label,icon] of values) {
     const wrapper = document.createElement('label');
     wrapper.hidden = values.length > 3 && key !== values[0][0];
+    wrappers.push([key, wrapper]);
     wrapper.htmlFor = key;
     const title = document.createElement('span');
     title.className = 'field-label';
@@ -233,6 +246,18 @@ function renderFields(id, values) {
     input.placeholder = key.endsWith('_URL') ? 'Paste configured manifest URL' : 'Paste API key'; input.autocomplete = 'off'; input.spellcheck = false;
     input.setAttribute('aria-label', label);
     wrapper.append(title,input); target.append(wrapper);
+  }
+  if (showAllBtn) {
+    showAllBtn.addEventListener('click', () => {
+      expanded = !expanded;
+      for (const [key, wrapper] of wrappers) {
+        // Collapse back to the default view: the first field, plus any
+        // field with a saved key (loadSettings reveals those).
+        wrapper.hidden = !expanded && key !== values[0][0] && !savedKeys.has(key);
+      }
+      showAllBtn.textContent = expanded ? 'Hide extra keys' : 'Show all keys';
+      showAllBtn.setAttribute('aria-expanded', String(expanded));
+    });
   }
 }
 renderFields('provider-fields',providers);
