@@ -155,7 +155,9 @@ def dump_postgres(dump_file: Path) -> bool:
             chunks.append(result.stdout)
         dump_file.write_bytes(b"\n".join(chunks))
         return True
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        # RuntimeError: postgres_container() found zero (stack stopped) or several
+        # database containers. Fall back to a partial backup instead of crashing.
         return False
 
 
@@ -282,8 +284,31 @@ def create_backup(output_dir: Path = None, root: Path = None, include_cache: boo
     return archive_path
 
 
+def _newest_complete_archive(archives):
+    """Return the newest archive whose integrity sidecar says it is complete.
+
+    `archives` must be sorted newest first. Archives with a missing, stale or
+    unreadable sidecar are never treated as complete.
+    """
+    for archive in archives:
+        try:
+            data = json.loads(archive.with_suffix(archive.suffix + ".json").read_text(encoding="utf-8"))
+            if (data.get("archive") == archive.name
+                    and data.get("sizeBytes") == archive.stat().st_size
+                    and data.get("complete") is True):
+                return archive
+        except (OSError, ValueError, TypeError, AttributeError):
+            continue
+    return None
+
+
 def prune_backups(output_dir: Path = None, keep_last: int = 5, root: Path = None) -> dict:
-    """Prune older backups beyond keep_last, removing both the .tar.gz and .json metadata sidecars."""
+    """Prune older backups beyond keep_last, removing both the .tar.gz and .json metadata sidecars.
+
+    The newest *complete* backup is always retained, even when newer partial
+    backups (for example taken while Postgres was down) would push it past
+    keep_last. Otherwise a run of partial backups could delete the last good one.
+    """
     if output_dir is None:
         if root is None:
             root = get_project_root()
@@ -293,11 +318,12 @@ def prune_backups(output_dir: Path = None, keep_last: int = 5, root: Path = None
         return {"retained": [], "pruned": [], "keep_last": keep_last, "total_on_disk": 0}
 
     archives = sorted(output_dir.glob("aio-backup-*.tar.gz"), key=lambda p: p.stat().st_mtime, reverse=True)
+    protected = _newest_complete_archive(archives) if keep_last > 0 else None
     retained = []
     pruned = []
 
     for i, archive in enumerate(archives):
-        if i < keep_last:
+        if i < keep_last or archive == protected:
             retained.append(archive.name)
         else:
             pruned.append(archive.name)
