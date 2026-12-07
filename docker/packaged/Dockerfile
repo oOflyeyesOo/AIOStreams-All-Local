@@ -25,7 +25,7 @@ COPY docker/aiostreams/entrypoint.sh /entrypoint.sh
 COPY docker/aiostreams/wait-for-prowlarr.js /wait-for-prowlarr.js
 COPY templates/builtin /app/resources/templates
 
-FROM python:3.11-alpine AS bootstrap
+FROM python:3.15-alpine AS bootstrap
 COPY init/bootstrap /init
 COPY tools/usenet_config.py /init/tools/usenet_config.py
 COPY tools/env_secrets.py /init/tools/env_secrets.py
