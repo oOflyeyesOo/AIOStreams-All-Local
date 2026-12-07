@@ -7,19 +7,19 @@
 # runs and --self-update work from there.
 #
 # Dry run (preview only):
-#   curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.1.1/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive --dry-run
-# Real run:
-#   curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.1.1/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive [--gpu nvidia|intel|amd] [--domain ...]
+#   curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.2.0/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive --dry-run
+# Real run (the stack starts automatically after provisioning):
+#   curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.2.0/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive [--gpu nvidia|intel|amd] [--domain ...] [--aio-env-file keys.env]
 #
 # Env overrides:
 #   PROXMOX_LXC_VERSION  release version, with or without a leading 'v'
-#                        (default: v1.1.1)
+#                        (default: v1.2.0)
 #   PROXMOX_LXC_REPO     owner/repo to download from
 #                        (default: oOflyeyesOo/AIOStreams-All-Local)
 set -euo pipefail
 
 REPO="${PROXMOX_LXC_REPO:-oOflyeyesOo/AIOStreams-All-Local}"
-VERSION="${PROXMOX_LXC_VERSION:-v1.1.1}"
+VERSION="${PROXMOX_LXC_VERSION:-v1.2.0}"
 # Accept the version as "1.1.1", "v1.1.1", or the full tag "proxmox-lxc-v1.1.1".
 VERSION="${VERSION#proxmox-lxc-v}"
 VERSION="${VERSION#v}"
@@ -30,11 +30,11 @@ if [[ "$#" -eq 0 ]]; then
   cat <<EOF
 Usage: install-proxmox-lxc.sh <proxmox-lxc.sh arguments>
 
-Dry run (preview only):
-  curl -fsSL ${BASE}/install-proxmox-lxc.sh | bash -s -- --non-interactive --dry-run
+Real run (the stack starts automatically after provisioning):
+  curl -fsSL ${BASE}/install-proxmox-lxc.sh | bash -s -- --non-interactive [--gpu nvidia|intel|amd] [--domain ...] [--aio-env-file keys.env]
 
-Real run:
-  curl -fsSL ${BASE}/install-proxmox-lxc.sh | bash -s -- --non-interactive [--gpu nvidia|intel|amd] [--domain ...]
+Preview (dry run, changes nothing):
+  curl -fsSL ${BASE}/install-proxmox-lxc.sh | bash -s -- --non-interactive --dry-run
 
 The installer downloads proxmox-lxc.sh + proxmox-lxc.sh.sha256 for ${TAG},
 verifies the checksum, and then runs the verified script.
