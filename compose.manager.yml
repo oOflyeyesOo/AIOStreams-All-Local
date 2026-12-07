@@ -895,7 +895,6 @@ services:
       '
     environment:
     - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres_supersecret_db_pass_2026}
-    - POSTGRES_HOST_AUTH_METHOD=trust
     volumes:
     - postgres-data:/var/lib/postgresql/data
     healthcheck:
