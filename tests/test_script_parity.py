@@ -10,8 +10,14 @@ too: setup.ps1's menu item 1 ("Open Setup Portal", $ListenPort) and
 setup.sh's cli_wizard are each other's only, by design.
 """
 
+import base64
+import hashlib
+import os
 from pathlib import Path
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 
 
@@ -93,6 +99,290 @@ class ScriptParityTests(unittest.TestCase):
             extract_portal_urls(sample),
             [("AIOMetadata", "http://localhost:4006")],
         )
+
+
+def _find_working_bash() -> str | None:
+    """Return a bash executable capable of running POSIX shell scripts, or None."""
+    candidates = []
+    which_bash = shutil.which("bash")
+    if which_bash:
+        candidates.append(which_bash)
+    git_bash = Path(r"C:\Program Files\Git\bin\bash.exe")
+    if git_bash.is_file():
+        candidates.append(str(git_bash))
+    for candidate in candidates:
+        try:
+            probe = subprocess.run(
+                [candidate, "-c", "true"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            if probe.returncode == 0:
+                return candidate
+        except OSError:
+            continue
+    return None
+
+
+class ProxmoxLxcScriptTests(unittest.TestCase):
+    """Regression tests for scripts/proxmox-lxc.sh and its checksum."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.script_path = ROOT / "scripts" / "proxmox-lxc.sh"
+        cls.sha_path = ROOT / "scripts" / "proxmox-lxc.sh.sha256"
+        cls.script_text = cls.script_path.read_text(encoding="utf-8")
+        cls.bash = _find_working_bash()
+
+    def _run_bash(self, body: str, cwd: Path | None = None, env: dict[str, str] | None = None):
+        if not self.bash:
+            self.skipTest("No working bash executable available")
+        merged_env = os.environ.copy()
+        if env:
+            merged_env.update(env)
+        return subprocess.run(
+            [self.bash, "-c", body],
+            cwd=cwd or ROOT,
+            env=merged_env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+    def _source_outer_and_payload_script(self) -> str:
+        """Return bash code that loads both host and inner LXC functions without running main."""
+        outer = re.sub(r'^main "\$@"\s*$', ':', self.script_text, count=1, flags=re.MULTILINE)
+        return outer
+
+    def test_checksum_matches_proxmox_lxc_script(self):
+        actual = hashlib.sha256(self.script_path.read_bytes()).hexdigest()
+        sha_line = self.sha_path.read_text(encoding="utf-8").strip()
+        self.assertEqual(sha_line, f"{actual}  proxmox-lxc.sh")
+        if self.bash:
+            result = self._run_bash(
+                'bash scripts/proxmox-lxc.sh --verify-checksum '
+                'scripts/proxmox-lxc.sh scripts/proxmox-lxc.sh.sha256'
+            )
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+
+    def test_bash_syntax_and_compose_run_flags(self):
+        if self.bash:
+            syntax = subprocess.run(
+                [self.bash, "-n", str(self.script_path)],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(syntax.returncode, 0, syntax.stderr)
+        self.assertIn("ps --all -q stack-bootstrap", self.script_text)
+        self.assertIn("--env-from-file", self.script_text)
+        self.assertNotRegex(
+            self.script_text,
+            r"docker compose[^\n]*\brun\b[^\n]*--env-file\b",
+        )
+
+    def test_cleanup_removes_aio_indexers_staging_file(self):
+        if not self.bash:
+            self.skipTest("No working bash executable available")
+        with tempfile.TemporaryDirectory() as directory:
+            tmp_dir = Path(directory)
+            loader = tmp_dir / "loader.sh"
+            loader.write_text(self._source_outer_and_payload_script(), encoding="utf-8", newline="\n")
+            staging = tmp_dir / "staging.env"
+            staging.write_text("USENET_EXTRA_SERVERS_B64=Zml4dHVyZQ==\n", encoding="utf-8", newline="\n")
+            res = self._run_bash(
+                f'source ./loader.sh\n'
+                f'AIO_INDEXERS_STAGING_FILE=./staging.env\n'
+                f'cleanup\n'
+                f'[[ ! -e ./staging.env ]]\n',
+                cwd=tmp_dir,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+            self.assertFalse(staging.exists())
+
+    def test_lxc_read_env_value_strips_quotes_and_inline_comments(self):
+        if not self.bash:
+            self.skipTest("No working bash executable available")
+        with tempfile.TemporaryDirectory() as directory:
+            tmp_dir = Path(directory)
+            loader = tmp_dir / "loader.sh"
+            loader.write_text(self._source_outer_and_payload_script(), encoding="utf-8", newline="\n")
+            env_file = tmp_dir / ".env"
+            env_file.write_text(
+                'USENET_ENABLED="true" # enabled\n'
+                "USENET_HOST='news.fixture.invalid' # primary\n"
+                'EMPTY_HASH= # comment only\n'
+                'export SPACED_KEY = true # exported\n',
+                encoding="utf-8",
+                newline="\n",
+            )
+            res = self._run_bash(
+                'source ./loader.sh\n'
+                'eval "$(emit_lxc_payload | sed \'s/^lxc_payload_main "\\$@"/:/\')"\n'
+                'printf "E=%s|H=%s|Z=%s|S=%s\\n" '
+                '"$(lxc_read_env_value ./.env USENET_ENABLED)" '
+                '"$(lxc_read_env_value ./.env USENET_HOST)" '
+                '"$(lxc_read_env_value ./.env EMPTY_HASH)" '
+                '"$(lxc_read_env_value ./.env SPACED_KEY)"\n',
+                cwd=tmp_dir,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+            self.assertIn("E=true|H=news.fixture.invalid|Z=|S=true", res.stdout)
+
+    def test_lxc_apply_aio_indexers_file_handles_exited_and_missing_container(self):
+        if not self.bash:
+            self.skipTest("No working bash executable available")
+        with tempfile.TemporaryDirectory() as directory:
+            tmp_dir = Path(directory)
+            loader = tmp_dir / "loader.sh"
+            loader.write_text(self._source_outer_and_payload_script(), encoding="utf-8", newline="\n")
+            aio_dir = tmp_dir / "aio"
+            aio_dir.mkdir()
+            (aio_dir / "compose.yml").write_text("services: {}\n", encoding="utf-8")
+            (aio_dir / ".env").write_text(
+                'USENET_ENABLED="true" # quoted\n'
+                'USENET_HOST="news.fixture.invalid" # primary\n',
+                encoding="utf-8",
+                newline="\n",
+            )
+            idx_env = tmp_dir / "idx.env"
+            idx_env.write_text("USENET_EXTRA_SERVERS_B64=Zml4dHVyZQ==\n", encoding="utf-8", newline="\n")
+
+            bin_dir = tmp_dir / "bin"
+            bin_dir.mkdir()
+            docker_calls = tmp_dir / "docker.calls"
+            docker_mock = bin_dir / "docker"
+            docker_mock.write_text(
+                '#!/usr/bin/env bash\n'
+                'echo "$*" >> "$MOCK_DOCKER_LOG"\n'
+                'if [[ "$1" == "inspect" ]]; then\n'
+                '  echo "exited"\n'
+                '  exit 0\n'
+                'fi\n'
+                'if [[ "$1" == "compose" ]]; then\n'
+                '  shift\n'
+                '  while [[ "$#" -gt 0 ]]; do\n'
+                '    case "$1" in\n'
+                '      -f) shift 2 ;;\n'
+                '      config) echo "stack-bootstrap"; exit 0 ;;\n'
+                '      ps)\n'
+                '        if [[ "$*" == *"--all"* && "${MOCK_PS_EMPTY:-0}" != "1" ]]; then\n'
+                '          echo "cid123"\n'
+                '        fi\n'
+                '        exit 0 ;;\n'
+                '      run)\n'
+                '        for a in "$@"; do\n'
+                '          [[ "$a" == "--env-file" ]] && exit 64\n'
+                '        done\n'
+                '        exit 0 ;;\n'
+                '      *) shift ;;\n'
+                '    esac\n'
+                '  done\n'
+                'fi\n'
+                'exit 0\n',
+                encoding="utf-8",
+                newline="\n",
+            )
+            if os.name != "nt":
+                docker_mock.chmod(0o755)
+
+            for ps_empty, label in (("0", "exited-container"), ("1", "missing-container")):
+                with self.subTest(case=label):
+                    docker_calls.unlink(missing_ok=True)
+                    res = self._run_bash(
+                        f'export PATH="$PWD/bin:$PATH"\n'
+                        f'export MOCK_DOCKER_LOG="$PWD/docker.calls"\n'
+                        f'export MOCK_PS_EMPTY={ps_empty}\n'
+                        f'source ./loader.sh\n'
+                        f'eval "$(emit_lxc_payload | sed \'s/^lxc_payload_main "\\$@"/:/\')"\n'
+                        f'AIO_DIR="$PWD/aio"\n'
+                        f'lxc_apply_aio_indexers_file "$PWD/aio/compose.yml" "$PWD/idx.env"\n',
+                        cwd=tmp_dir,
+                    )
+                    self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+                    self.assertIn("AIO_INDEXERS_APPLY_RESULT=ok", res.stdout)
+                    calls = docker_calls.read_text(encoding="utf-8")
+                    self.assertIn("ps --all -q stack-bootstrap", calls)
+                    self.assertIn("--env-from-file", calls)
+                    self.assertNotIn("--env-file", calls)
+
+    def test_lxc_aio_up_applies_domain_and_profiles_after_env_init(self):
+        if not self.bash:
+            self.skipTest("No working bash executable available")
+        with tempfile.TemporaryDirectory() as directory:
+            tmp_dir = Path(directory)
+            loader = tmp_dir / "loader.sh"
+            loader.write_text(self._source_outer_and_payload_script(), encoding="utf-8", newline="\n")
+            aio_dir = tmp_dir / "aio"
+            aio_dir.mkdir()
+            (aio_dir / "compose.yml").write_text("services: {}\n", encoding="utf-8")
+            (aio_dir / "compose.setup.yml").write_text("services: {}\n", encoding="utf-8")
+            (aio_dir / ".env.example").write_text(
+                "COMPOSE_PROFILES=core\n"
+                "BASE_URL=https://aio.yourdomain.com\n"
+                "AIOMETADATA_HOST=https://aiometa.yourdomain.com\n"
+                "ADDON_PASSWORD=\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+
+            bin_dir = tmp_dir / "bin"
+            bin_dir.mkdir()
+            docker_mock = bin_dir / "docker"
+            docker_mock.write_text(
+                '#!/usr/bin/env bash\n'
+                'if [[ "$1" == "compose" && "$*" == *"env-init"* ]]; then\n'
+                '  cp .env.example .env\n'
+                '  exit 0\n'
+                'fi\n'
+                'exit 0\n',
+                encoding="utf-8",
+                newline="\n",
+            )
+            if os.name != "nt":
+                docker_mock.chmod(0o755)
+
+            res = self._run_bash(
+                'export PATH="$PWD/bin:$PATH"\n'
+                'source ./loader.sh\n'
+                'eval "$(emit_lxc_payload | sed \'s/^lxc_payload_main "\\$@"/:/\')"\n'
+                'AIO_DIR="$PWD/aio"\n'
+                'AIO_UP=1\n'
+                'DRY_RUN=0\n'
+                'AIO_DOMAIN="stream.fixture.invalid"\n'
+                'AIO_PROFILES="core,anime"\n'
+                'lxc_aio_up\n',
+                cwd=tmp_dir,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+            env_text = (aio_dir / ".env").read_text(encoding="utf-8")
+            self.assertIn("COMPOSE_PROFILES=core,anime\n", env_text)
+            self.assertIn("BASE_URL=https://stream.fixture.invalid\n", env_text)
+            self.assertIn("AIOMETADATA_HOST=https://aiometa.fixture.invalid\n", env_text)
+
+            # Explicit --aio-env-file overrides the provisioned domain/profile defaults.
+            (aio_dir / ".env").unlink()
+            override_b64 = base64.b64encode(b"BASE_URL=https://override.fixture.invalid\n").decode()
+            res2 = self._run_bash(
+                f'export PATH="$PWD/bin:$PATH"\n'
+                f'source ./loader.sh\n'
+                f'eval "$(emit_lxc_payload | sed \'s/^lxc_payload_main "\\$@"/:/\')"\n'
+                f'AIO_DIR="$PWD/aio"\n'
+                f'AIO_UP=1\n'
+                f'DRY_RUN=0\n'
+                f'AIO_DOMAIN="stream.fixture.invalid"\n'
+                f'AIO_PROFILES="scrapers"\n'
+                f'AIO_ENV_FILE_B64="{override_b64}"\n'
+                f'lxc_aio_up\n',
+                cwd=tmp_dir,
+            )
+            self.assertEqual(res2.returncode, 0, res2.stderr + res2.stdout)
+            env_text2 = (aio_dir / ".env").read_text(encoding="utf-8")
+            self.assertIn("COMPOSE_PROFILES=scrapers\n", env_text2)
+            self.assertIn("BASE_URL=https://override.fixture.invalid\n", env_text2)
+            self.assertIn("AIOMETADATA_HOST=https://aiometa.fixture.invalid\n", env_text2)
 
 
 if __name__ == "__main__":

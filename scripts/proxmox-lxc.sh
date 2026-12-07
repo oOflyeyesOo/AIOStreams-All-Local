@@ -242,6 +242,9 @@ cleanup() {
   if [[ -n "${TMP_WORK_DIR:-}" && -d "${TMP_WORK_DIR}" ]]; then
     rm -rf "${TMP_WORK_DIR}"
   fi
+  if [[ -n "${AIO_INDEXERS_STAGING_FILE:-}" ]]; then
+    rm -f "${AIO_INDEXERS_STAGING_FILE}"
+  fi
   if [[ -n "${CREATED_CTID:-}" && "${PROVISION_SUCCEEDED:-0}" != "1" ]]; then
     if (( CLEANUP_ON_FAILURE )); then
       log_warn "Provisioning failed mid-run; destroying partial LXC ${CREATED_CTID} (--cleanup-on-failure)..."
@@ -6410,6 +6413,32 @@ lxc_generate_hex_secret() {
   lxc_die "Neither openssl nor od is available to generate SECRET_KEY."
 }
 
+lxc_resolve_aio_urls() {
+  local _lru_out_base="$1" _lru_out_meta="$2"
+  local _lru_meta="" _lru_base=""
+  if [[ "$AIO_DOMAIN" == "aio.example.com" ]]; then
+    # No real domain given: use the LXC's detected IP so the first-boot URLs
+    # actually work instead of pointing at the placeholder domain. Falls back
+    # to the placeholder when the IP cannot be detected (or is loopback).
+    local _lru_ip=""
+    _lru_ip="$(lxc_detect_primary_ip)"
+    if [[ -n "$_lru_ip" && "$_lru_ip" != "127.0.0.1" ]]; then
+      _lru_base="http://${_lru_ip}:3001"
+      _lru_meta="http://${_lru_ip}:4005"
+    fi
+  fi
+  if [[ -z "$_lru_base" ]]; then
+    _lru_base="https://${AIO_DOMAIN}"
+    if [[ "$AIO_DOMAIN" == *.*.* ]]; then
+      _lru_meta="https://aiometa.${AIO_DOMAIN#*.}"
+    else
+      _lru_meta="https://aiometa.${AIO_DOMAIN}"
+    fi
+  fi
+  printf -v "$_lru_out_base" '%s' "$_lru_base"
+  printf -v "$_lru_out_meta" '%s' "$_lru_meta"
+}
+
 lxc_render_aio_env() {
   local mode_or_val="$1"
   local addon_pw="" secret_key="" pg_pw="" prowl_key="" posters_key="" strem_auth=""
@@ -6429,25 +6458,7 @@ lxc_render_aio_env() {
     strem_auth="$mode_or_val"
   fi
   local aiometa_host="" base_url=""
-  if [[ "$AIO_DOMAIN" == "aio.example.com" ]]; then
-    # No real domain given: use the LXC's detected IP so the first-boot URLs
-    # actually work instead of pointing at the placeholder domain. Falls back
-    # to the placeholder when the IP cannot be detected (or is loopback).
-    local detected_ip=""
-    detected_ip="$(lxc_detect_primary_ip)"
-    if [[ -n "$detected_ip" && "$detected_ip" != "127.0.0.1" ]]; then
-      base_url="http://${detected_ip}:3001"
-      aiometa_host="http://${detected_ip}:4005"
-    fi
-  fi
-  if [[ -z "$base_url" ]]; then
-    base_url="https://${AIO_DOMAIN}"
-    if [[ "$AIO_DOMAIN" == *.*.* ]]; then
-      aiometa_host="https://aiometa.${AIO_DOMAIN#*.}"
-    else
-      aiometa_host="https://aiometa.${AIO_DOMAIN}"
-    fi
-  fi
+  lxc_resolve_aio_urls base_url aiometa_host
   cat <<EOF
 # AIOStreams / AIOStreams-All-Local Environment Template
 # For source / docker-compose.aio.yml checkouts with compose.setup.yml:
@@ -6501,8 +6512,8 @@ lxc_decode_aio_env_file() {
 # Decode the base64 --aio-indexers-file staging blob ($AIO_INDEXERS_B64)
 # to a 0600 temp file holding USENET_EXTRA_SERVERS_B64 /
 # USENET_EXTRA_INDEXERS_B64 lines. Prints the temp path, or nothing when
-# there is nothing to decode. The file doubles as the --env-file for the
-# post-start stack-setup run and as the merge source for .env.
+# there is nothing to decode. The file doubles as the --env-from-file for
+# the post-start stack-setup run and as the merge source for .env.
 lxc_decode_aio_indexers_file() {
   [[ -n "${AIO_INDEXERS_B64:-}" ]] || return 0
   local tmp_idx=""
@@ -6522,7 +6533,7 @@ lxc_decode_aio_indexers_file() {
 # key names are. The target keeps its owner and permissions: the merged
 # content is copied over the existing file instead of replacing it.
 lxc_merge_aio_env_file() {
-  local target="$1" src="$2"
+  local target="$1" src="$2" source_label="${3:---aio-env-file}"
   [[ -f "$target" && -f "$src" ]] || return 0
   local -a merged_keys=()
   local line="" key="" val="" lineno=0
@@ -6535,7 +6546,7 @@ lxc_merge_aio_env_file() {
       line="${BASH_REMATCH[1]}"
     fi
     if [[ "$line" != *=* ]]; then
-      lxc_log_warn "Skipping malformed line ${lineno} in --aio-env-file (no '='); only the line number is shown, never its content."
+      lxc_log_warn "Skipping malformed line ${lineno} in ${source_label} (no '='); only the line number is shown, never its content."
       continue
     fi
     key="${line%%=*}"
@@ -6543,17 +6554,17 @@ lxc_merge_aio_env_file() {
     key="${key#"${key%%[![:space:]]*}"}"
     key="${key%"${key##*[![:space:]]}"}"
     if [[ ! "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
-      lxc_log_warn "Skipping malformed key on line ${lineno} in --aio-env-file."
+      lxc_log_warn "Skipping malformed key on line ${lineno} in ${source_label}."
       continue
     fi
     case "$key" in
       ADDON_PASSWORD|SECRET_KEY|POSTGRES_PASSWORD|PROWLARR_API_KEY|POSTERSPLUS_ACCESS_KEY|STREMTHRU_AUTH)
-        lxc_log_info "Keeping generated secret '${key}' (the --aio-env-file value for a generated secret is ignored)."
+        lxc_log_info "Keeping generated secret '${key}' (the ${source_label} value for a generated secret is ignored)."
         continue
         ;;
     esac
     local tmp_merged=""
-    tmp_merged="$(mktemp "${target}.merge.XXXXXX")" || lxc_die "Cannot create temp file for --aio-env-file merge."
+    tmp_merged="$(mktemp "${target}.merge.XXXXXX")" || lxc_die "Cannot create temp file for ${source_label} merge."
     # Replace every active (non-comment) line for the key, or append it.
     # Values pass via the environment so awk never re-interprets backslash
     # escapes in them (awk -v would).
@@ -6574,7 +6585,7 @@ lxc_merge_aio_env_file() {
     [[ " ${merged_keys[*]} " == *" ${key} "* ]] || merged_keys+=("$key")
   done < "$src"
   if (( ${#merged_keys[@]} > 0 )); then
-    lxc_log_info "Merged ${#merged_keys[@]} key(s) from --aio-env-file into ${target}: ${merged_keys[*]}"
+    lxc_log_info "Merged ${#merged_keys[@]} key(s) from ${source_label} into ${target}: ${merged_keys[*]}"
   fi
 }
 
@@ -7565,41 +7576,70 @@ EOF
 # merged into .env, but the initial stack-bootstrap run never sees them —
 # USENET_EXTRA_*_B64 is not in its compose environment list — so re-run
 # the stack's own setup_stack.py via a one-off
-# `docker compose run stack-bootstrap` with the vars in an --env-file.
+# `docker compose run stack-bootstrap` with the vars in --env-from-file.
 # That runs the stack's own code: Prowlarr indexer entries, direct
 # Newznab presets in the AIOStreams config, and the native Usenet
 # provider sync. Warn-only: a failure here never fails provisioning.
 # Prints an AIO_INDEXERS_APPLY_RESULT=<value> marker for the host cheat
 # sheet. $1 = compose file, $2 = decoded staging file (0600, NOT deleted
 # here — the caller owns it).
+
+# Read the last active (non-comment) assignment for $2 from .env file $1,
+# stripping surrounding whitespace, matching quotes, and trailing inline
+# comments (# preceded by whitespace).
+lxc_read_env_value() {
+  local env_file="$1" key="$2"
+  [[ -f "$env_file" ]] || return 0
+  local line="" val=""
+  line="$(grep -E "^[[:space:]]*(export[[:space:]]+)?${key}[[:space:]]*=" "$env_file" 2>/dev/null | tail -n1 || true)"
+  [[ -n "$line" ]] || return 0
+  val="${line#*=}"
+  val="${val%$'\r'}"
+  val="${val#"${val%%[![:space:]]*}"}"
+  val="${val%"${val##*[![:space:]]}"}"
+  if [[ "$val" =~ ^\"(([^\"\\]|\\.)*)\"([[:space:]]*#.*)?$ ]]; then
+    val="${BASH_REMATCH[1]}"
+  elif [[ "$val" =~ ^\'([^\']*)\'([[:space:]]*#.*)?$ ]]; then
+    val="${BASH_REMATCH[1]}"
+  else
+    val="${val%%[[:space:]]#*}"
+    if [[ "$val" == \#* ]]; then
+      val=""
+    fi
+    val="${val#"${val%%[![:space:]]*}"}"
+    val="${val%"${val##*[![:space:]]}"}"
+  fi
+  printf '%s' "$val"
+}
+
 lxc_apply_aio_indexers_file() {
   local compose_file="$1" env_file="$2"
   [[ -f "$env_file" ]] || return 0
   local usenet_enabled="" usenet_host=""
-  usenet_enabled="$(grep -E '^USENET_ENABLED=' "${AIO_DIR}/.env" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '[:space:]' || true)"
-  usenet_host="$(grep -E '^USENET_HOST=' "${AIO_DIR}/.env" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '[:space:]' || true)"
+  usenet_enabled="$(lxc_read_env_value "${AIO_DIR}/.env" "USENET_ENABLED" | tr '[:upper:]' '[:lower:]')"
+  usenet_host="$(lxc_read_env_value "${AIO_DIR}/.env" "USENET_HOST")"
   if [[ "$usenet_enabled" != "true" || -z "$usenet_host" ]]; then
     lxc_log_warn "--aio-indexers-file saved to .env but Usenet is not enabled with a primary server (USENET_ENABLED=true and USENET_HOST in --aio-env-file); the extra indexers/servers were NOT applied. Enable Usenet and re-run the stack setup, or add them in the portal's Usenet settings."
     printf 'AIO_INDEXERS_APPLY_RESULT=skipped-usenet-disabled\n'
     return 0
   fi
-  if ! docker compose -f "$compose_file" config --services 2>/dev/null | grep -qx "stack-bootstrap"; then
+  if ! (cd "${AIO_DIR}" && docker compose -f "$compose_file" config --services 2>/dev/null) | grep -qx "stack-bootstrap"; then
     lxc_log_warn "--aio-indexers-file saved to .env but the compose file has no stack-bootstrap service; the extra indexers/servers were NOT applied. Add them in the portal's Usenet settings."
     printf 'AIO_INDEXERS_APPLY_RESULT=skipped-no-bootstrap\n'
     return 0
   fi
-  # Wait for the initial stack-bootstrap run (started by `up -d`) to
-  # finish; two setup_stack runs must never overlap.
+  # Wait for any initial stack-bootstrap run (started by `up -d`) to
+  # finish; two setup_stack runs must never overlap. Use --all so exited
+  # one-shot stack-bootstrap containers are detected; if none exists, run
+  # stack-bootstrap directly.
   local waited=0 cid="" status=""
   while (( waited < 900 )); do
-    cid="$(cd "${AIO_DIR}" && docker compose -f "$compose_file" ps -q stack-bootstrap 2>/dev/null | head -n1 || true)"
+    cid="$(cd "${AIO_DIR}" && docker compose -f "$compose_file" ps --all -q stack-bootstrap 2>/dev/null | head -n1 || true)"
     if [[ -z "$cid" ]]; then
-      lxc_log_warn "stack-bootstrap container not found; skipping --aio-indexers-file apply (entries saved to .env)."
-      printf 'AIO_INDEXERS_APPLY_RESULT=skipped-no-container\n'
-      return 0
+      break
     fi
     status="$(docker inspect -f '{{.State.Status}}' "$cid" 2>/dev/null || true)"
-    if [[ "$status" == "exited" ]]; then break; fi
+    if [[ "$status" == "exited" || "$status" == "dead" || -z "$status" ]]; then break; fi
     sleep 10
     waited=$((waited + 10))
   done
@@ -7612,10 +7652,10 @@ lxc_apply_aio_indexers_file() {
   local run_log="" rc=0
   run_log="$(mktemp /tmp/aio-indexers-apply.XXXXXX)" || run_log=""
   if [[ -n "$run_log" ]]; then
-    (cd "${AIO_DIR}" && docker compose -f "$compose_file" run --rm -T --no-deps --env-file "$env_file" stack-bootstrap) 2>&1 | tee "$run_log"
+    (cd "${AIO_DIR}" && docker compose -f "$compose_file" run --rm -T --no-deps --env-from-file "$env_file" stack-bootstrap) 2>&1 | tee "$run_log"
     rc=${PIPESTATUS[0]}
   else
-    (cd "${AIO_DIR}" && docker compose -f "$compose_file" run --rm -T --no-deps --env-file "$env_file" stack-bootstrap)
+    (cd "${AIO_DIR}" && docker compose -f "$compose_file" run --rm -T --no-deps --env-from-file "$env_file" stack-bootstrap)
     rc=$?
   fi
   if [[ -n "$run_log" ]]; then
@@ -7664,6 +7704,24 @@ lxc_aio_up() {
         lxc_log_warn "auto-start: env-init failed; skipping auto-start."
         return 0
       fi
+      # env-init creates .env from .env.example (without reading .env.generated),
+      # so apply the provisioned domain URLs and Compose profiles before
+      # merging --aio-env-file (which can still override them).
+      local base_url="" aiometa_host="" defaults_file=""
+      lxc_resolve_aio_urls base_url aiometa_host
+      defaults_file="$(mktemp /tmp/aio-env-defaults.XXXXXX)" || defaults_file=""
+      if [[ -n "$defaults_file" ]]; then
+        chmod 0600 "$defaults_file"
+        {
+          printf 'COMPOSE_PROFILES=%s\n' "${AIO_PROFILES:-core}"
+          printf 'BASE_URL=%s\n' "$base_url"
+          printf 'AIOMETADATA_HOST=%s\n' "$aiometa_host"
+        } > "$defaults_file"
+        lxc_merge_aio_env_file "${AIO_DIR}/.env" "$defaults_file" "provisioned settings"
+        rm -f "$defaults_file"
+      else
+        lxc_log_warn "auto-start: could not create temp file to apply AIO_DOMAIN/AIO_PROFILES to ${AIO_DIR}/.env."
+      fi
     elif [[ -f "${AIO_DIR}/.env.generated" ]]; then
       cp -n "${AIO_DIR}/.env.generated" "${AIO_DIR}/.env"
       chmod 0600 "${AIO_DIR}/.env"
@@ -7685,12 +7743,12 @@ lxc_aio_up() {
   fi
   # --aio-indexers-file: same merge for the converted USENET_EXTRA_*_B64
   # vars. The decoded file is kept until after `up -d`: it doubles as the
-  # --env-file for the post-start stack-setup run that applies them.
+  # --env-from-file for the post-start stack-setup run that applies them.
   local idx_env_file=""
   if [[ -n "${AIO_INDEXERS_B64:-}" ]]; then
     idx_env_file="$(lxc_decode_aio_indexers_file)"
     if [[ -n "$idx_env_file" ]]; then
-      lxc_merge_aio_env_file "${AIO_DIR}/.env" "$idx_env_file"
+      lxc_merge_aio_env_file "${AIO_DIR}/.env" "$idx_env_file" "--aio-indexers-file"
     fi
   fi
   if [[ -f "${AIO_DIR}/.env" ]]; then
@@ -7795,6 +7853,7 @@ stream_lxc_payload() {
   if [[ -n "$AIO_INDEXERS_STAGING_FILE" && -r "$AIO_INDEXERS_STAGING_FILE" ]]; then
     aio_indexers_b64="$(base64 < "$AIO_INDEXERS_STAGING_FILE" | tr -d '\r\n')"
     rm -f "$AIO_INDEXERS_STAGING_FILE"
+    AIO_INDEXERS_STAGING_FILE=""
   fi
 
   if [[ "${DRY_RUN}" == "1" ]]; then
@@ -7810,7 +7869,7 @@ stream_lxc_payload() {
     if [[ -n "$AIO_INDEXERS_FILE" ]]; then
       log_info "[DRY-RUN] Would stage --aio-indexers-file ${AIO_INDEXERS_FILE} into the LXC (${AIO_INDEXERS_SUMMARY:-?}; values never printed) and merge its USENET_EXTRA_*_B64 vars into .env.generated and .env before the stack starts."
       if (( AIO_UP )); then
-        log_info "[DRY-RUN] Would apply --aio-indexers-file after the stack starts via 'docker compose run --env-file ... stack-bootstrap' (waits for the initial stack-bootstrap run to finish first)."
+        log_info "[DRY-RUN] Would apply --aio-indexers-file after the stack starts via 'docker compose run --env-from-file ... stack-bootstrap' (waits for any initial stack-bootstrap run to finish first)."
       else
         log_info "[DRY-RUN] Auto-start is off: --aio-indexers-file would be saved to .env.generated but NOT applied (add the extras in the portal's Usenet settings after starting the stack)."
       fi
