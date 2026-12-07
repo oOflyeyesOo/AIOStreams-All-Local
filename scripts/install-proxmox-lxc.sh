@@ -10,21 +10,21 @@
 # asks for hostname, GPU, network, domain, backups, keys file and
 # indexers file, and can build the indexers file entry by entry or open
 # the keys/indexers files in your editor mid-install):
-#   curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.1/scripts/install-proxmox-lxc.sh | bash -s --
+#   curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.2/scripts/install-proxmox-lxc.sh | bash -s --
 # Fully automatic (no prompts; the same choices as flags):
-#   curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.1/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive [--gpu nvidia|intel|amd] [--domain ...] [--aio-env-file keys.env] [--aio-indexers-file indexers.json]
+#   curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.2/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive [--gpu nvidia|intel|amd] [--domain ...] [--aio-env-file keys.env] [--aio-indexers-file indexers.json]
 # Dry run (preview only):
-#   curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.1/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive --dry-run
+#   curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.2/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive --dry-run
 #
 # Env overrides:
 #   PROXMOX_LXC_VERSION  release version, with or without a leading 'v'
-#                        (default: v1.4.1)
+#                        (default: v1.4.2)
 #   PROXMOX_LXC_REPO     owner/repo to download from
 #                        (default: oOflyeyesOo/AIOStreams-All-Local)
 set -euo pipefail
 
 REPO="${PROXMOX_LXC_REPO:-oOflyeyesOo/AIOStreams-All-Local}"
-VERSION="${PROXMOX_LXC_VERSION:-v1.4.1}"
+VERSION="${PROXMOX_LXC_VERSION:-v1.4.2}"
 # Accept the version as "1.1.1", "v1.1.1", or the full tag "proxmox-lxc-v1.1.1".
 VERSION="${VERSION#proxmox-lxc-v}"
 VERSION="${VERSION#v}"
