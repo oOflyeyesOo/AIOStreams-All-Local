@@ -64,6 +64,36 @@ except ImportError:
         parse_compose_profiles = None
 
 
+try:
+    from tools.env_secrets import parse_env_line
+except ImportError:
+    # Standalone runs without the repo root on sys.path (the init import
+    # above inserts it when reachable); without the shared parser the
+    # single-key lookups below fall back to the previous inline split.
+    parse_env_line = None
+
+
+def _env_file_value(env_file, key):
+    """Read one key from a .env file with the shared parser.
+
+    Returns "" when the file is missing, unreadable, or lacks the key.
+    """
+    if not env_file.is_file():
+        return ""
+    try:
+        lines = env_file.read_text(encoding="utf-8").splitlines()
+    except Exception:
+        return ""
+    for line in lines:
+        if parse_env_line is not None:
+            parsed = parse_env_line(line)
+            if parsed is not None and parsed[0] == key:
+                return parsed[1]
+        elif line.strip().startswith(f"{key}="):
+            return line.split("=", 1)[1].strip().strip('"').strip("'")
+    return ""
+
+
 def is_running_in_docker() -> bool:
     """Detect whether this process is running inside a Docker container."""
     return Path("/.dockerenv").is_file() or os.environ.get("IN_DOCKER") == "1"
@@ -96,14 +126,7 @@ def get_service_endpoints() -> list:
         env_file = Path("/data/.env") if in_docker else (Path.cwd() / ".env")
         if not env_file.is_file():
             env_file = Path(__file__).resolve().parent.parent / ".env"
-        if env_file.is_file():
-            try:
-                for line in env_file.read_text(encoding="utf-8").splitlines():
-                    if line.strip().startswith("COMPOSE_PROFILES="):
-                        raw_profiles = line.split("=", 1)[1].strip().strip('"\'')
-                        break
-            except Exception:
-                pass
+        raw_profiles = _env_file_value(env_file, "COMPOSE_PROFILES") or raw_profiles
     profiles = parse_compose_profiles(raw_profiles) if parse_compose_profiles else None
 
     if HEALTH_PROBES is None or SERVICE_PORT_MAP is None:
@@ -164,15 +187,7 @@ def get_webhook_url() -> str:
     if not env_file.is_file():
         script_dir = Path(__file__).resolve().parent.parent
         env_file = script_dir / ".env"
-    if env_file.is_file():
-        try:
-            for line in env_file.read_text(encoding="utf-8").splitlines():
-                line = line.strip()
-                if line.startswith("DISCORD_WEBHOOK_URL="):
-                    return line.split("=", 1)[1].strip().strip('"').strip("'")
-        except Exception:
-            pass
-    return ""
+    return _env_file_value(env_file, "DISCORD_WEBHOOK_URL")
 
 
 def send_discord_alert(title: str, description: str, color: int = 0x3498DB, fields: list = None) -> bool:

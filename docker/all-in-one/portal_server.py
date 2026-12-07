@@ -410,11 +410,17 @@ def diagnostics_snapshot():
         "status": "ready" if reachable else "attention",
         "detail": f"{reachable}/{sum(item.get('enabled',True) for item in integrations)} enabled application services reachable",
     })
+    setup = setup_snapshot()
+    # Setup warnings (e.g. the controller's "SubSense could not start"
+    # warning) lived only in the setup job logs, which the Diagnostics tab
+    # never rendered; surface them explicitly in the diagnostics output.
+    warnings = [line for line in setup.get("logs", []) if "warning:" in str(line).lower()]
     return {
         "checks": checks,
         "configuredKeys": sorted(key for key, value in configured.items() if value),
         "integrations": integrations,
-        "setup": setup_snapshot(),
+        "setup": setup,
+        "warnings": warnings,
     }
 
 
@@ -448,6 +454,12 @@ def generate_diagnostics_report():
     for item in diag.get("integrations", []):
         st = "ONLINE" if item.get("reachable") else "OFFLINE / UNREACHABLE"
         lines.append(f"• {item.get('name')} ({item.get('group', 'Core')}): {st}")
+    if diag.get("warnings"):
+        lines.append("")
+        lines.append("4. SETUP WARNINGS")
+        lines.append("-" * 35)
+        for warning in diag["warnings"]:
+            lines.append(f"• {warning}")
     lines.append("")
     lines.append("=" * 60)
     lines.append("END OF REPORT — All credentials strictly redacted.")
@@ -1178,6 +1190,9 @@ def proxy_config(kind, base_url, origin_url=None):
 
 def save_env_updates(updates):
     """Serialize concurrent portal writes and replace the file only when complete."""
+    # Local import follows this file's convention for tools/* helpers.
+    from tools.env_secrets import parse_env_line
+
     with ENV_LOCK:
         for k, v in updates.items():
             if not re.fullmatch(r"[A-Za-z0-9_]+", str(k)):
@@ -1212,7 +1227,12 @@ def save_env_updates(updates):
                 lines = source.read().splitlines()
         result, found = [], set()
         for line in lines:
-            key = line.strip().lstrip("#").strip().split("=", 1)[0]
+            # The key comes from the shared parser (it also strips an
+            # "export " prefix and surrounding quotes); the fallback keeps
+            # the old behaviour for lines without "=" (e.g. a bare key).
+            stripped = line.strip().lstrip("#").strip()
+            parsed = parse_env_line(stripped)
+            key = parsed[0] if parsed is not None else stripped.split("=", 1)[0]
             if key in updates:
                 if key not in found:
                     result.append(f"{key}={updates[key]}")
@@ -3128,22 +3148,17 @@ button:hover {{ background: #0369a1; }}
             pass
 
     def handle_api_status(self, env_only=False):
+        # Local import follows this file's convention for tools/* helpers.
+        from tools.env_secrets import parse_env_text
+
         try:
             env_vars = {}
             if os.path.isfile(ENV_PATH):
                 with open(ENV_PATH, "r", encoding="utf-8", errors="ignore") as f:
-                    for line in f:
-                        line = line.strip()
-                        if line and not line.startswith("#") and "=" in line:
-                            k, v = line.split("=", 1)
-                            env_vars[k.strip()] = v.strip()
+                    env_vars = parse_env_text(f)
             elif os.path.isfile(ENV_EXAMPLE_PATH):
                 with open(ENV_EXAMPLE_PATH, "r", encoding="utf-8", errors="ignore") as f:
-                    for line in f:
-                        line = line.strip()
-                        if line and not line.startswith("#") and "=" in line:
-                            k, v = line.split("=", 1)
-                            env_vars[k.strip()] = v.strip()
+                    env_vars = parse_env_text(f)
 
             now = time.monotonic()
             if not env_only and (now - _STATUS_PROBE_CACHE["timestamp"] < 5.0):
@@ -3337,6 +3352,11 @@ button:hover {{ background: #0369a1; }}
             except ValueError as e:
                 self.json_response({"success": False, "error": str(e)}, 400)
                 return
+            except OSError as e:
+                # A failed .env write used to escape this handler entirely
+                # (dropped connection, no JSON error); surface it instead.
+                self.json_response({"success": False, "error": f"Could not save settings to .env: {e}"}, 500)
+                return
         script = os.path.join(WEB_ROOT, "init", "bootstrap", "setup_stack.py")
         if not os.path.isfile(script):
             script = os.path.join(os.path.dirname(__file__), "..", "..", "init", "bootstrap", "setup_stack.py")
@@ -3408,14 +3428,13 @@ button:hover {{ background: #0369a1; }}
                     except Exception:
                         pass
 
+            # Local import follows this file's convention for tools/* helpers.
+            from tools.env_secrets import parse_env_text
+
             env_vars = {}
             if os.path.isfile(ENV_PATH):
                 with open(ENV_PATH, "r", encoding="utf-8", errors="ignore") as f:
-                    for line in f:
-                        line = line.strip()
-                        if line and not line.startswith("#") and "=" in line:
-                            k, v = line.split("=", 1)
-                            env_vars[k.strip()] = v.strip().strip('"').strip("'")
+                    env_vars = parse_env_text(f)
 
             request_host = self.headers.get("Host", "localhost")
             base_url = dashboard_origin(

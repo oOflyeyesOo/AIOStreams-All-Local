@@ -157,7 +157,6 @@ def log_command(arguments, step, timeout=900):
 
 def apply():
     temporary = None
-    subtitle_warning = None
     try:
         own = command_json(['docker', 'inspect', os.environ['HOSTNAME']])[0]
         project, host_root = project_identity(own)
@@ -210,7 +209,11 @@ def apply():
                 subtitle_up = ['up', '-d', '--no-deps', '--no-build', '--wait', '--wait-timeout', '30']
                 log_command(run + subtitle_up + ['subsense'], 'Starting optional SubSense subtitles', timeout=90)
             except (RuntimeError, OSError) as error:
-                subtitle_warning = f'Warning: {error}. Setup can continue without SubSense.'
+                # Log it now, not only on the success path at the end of
+                # apply(): if a later step fails, the warning used to be
+                # dropped with it and never reached the portal diagnostics.
+                with LOCK:
+                    JOB['logs'].append(redact(f'Warning: {error}. Setup can continue without SubSense.'))
         log_command(run + ['run', '--rm', '--no-deps', 'stack-bootstrap'],
                     'Connecting indexers, metadata, subtitles and players')
         aio = rendered['services'].get('aiostreams', {}).get('environment', {})
@@ -227,8 +230,6 @@ def apply():
                 Path(temporary).write_text(json.dumps(rendered))
                 log_command(run + up + ['aiostreams'], 'Refreshing AIOStreams player links')
         with LOCK:
-            if subtitle_warning:
-                JOB['logs'].append(redact(subtitle_warning))
             JOB.update(status='complete', step='Your manifest is ready', exit_code=0)
     except Exception as error:
         with LOCK:

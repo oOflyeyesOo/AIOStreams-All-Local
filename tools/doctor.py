@@ -34,17 +34,21 @@ def is_in_docker() -> bool:
 
 
 def read_env_file() -> dict:
+    # Parsed with the shared parser (tools/env_secrets.py); first
+    # occurrence wins, matching the previous setdefault behaviour, and a
+    # bad first candidate no longer stops the search for the next one.
+    from tools.env_secrets import parse_env_line
+
     env = dict(os.environ)
     for cand in [Path.cwd() / ".env", Path(__file__).resolve().parent.parent / ".env"]:
         if cand.is_file():
             try:
                 for line in cand.read_text(encoding="utf-8").splitlines():
-                    line = line.strip()
-                    if line and not line.startswith("#") and "=" in line:
-                        k, v = line.split("=", 1)
-                        env.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+                    parsed = parse_env_line(line)
+                    if parsed is not None:
+                        env.setdefault(parsed[0], parsed[1])
             except Exception:
-                pass
+                continue
             break
     return env
 
@@ -218,9 +222,13 @@ def run_diagnostics() -> dict:
     debrid_res = check_debrid(env)
     ep_res = check_endpoints()
 
+    # The Postgres socket can answer while the required databases are
+    # missing (or the database listing itself failed); reporting READY
+    # then was a false positive. The databases must actually be present.
     all_healthy = (
         docker_res.get("status") == "ok"
         and pg_res.get("status") == "ok"
+        and pg_res.get("dbs_ok")
         and redis_res.get("status") == "ok"
     )
 
