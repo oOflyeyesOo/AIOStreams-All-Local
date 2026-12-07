@@ -12,8 +12,33 @@ PROVISION_ONLY="${PROVISION_ONLY:-0}"
 DOCTOR_MODE="${DOCTOR_MODE:-0}"
 LIST_MODE="${LIST_MODE:-0}"
 DESTROY_MODE="${DESTROY_MODE:-0}"
+RESIZE_MODE="${RESIZE_MODE:-0}"
+VERIFY_MODE="${VERIFY_MODE:-0}"
 CLEANUP_ON_FAILURE="${CLEANUP_ON_FAILURE:-0}"
 CHOWN_MEDIA_DIR="${CHOWN_MEDIA_DIR:-0}"
+
+# Script release version (see --version; releases are cut as tags
+# proxmox-lxc-vX.Y.Z with a published proxmox-lxc.sh.sha256 checksum).
+SCRIPT_VERSION="1.0.0"
+# Optional config file (--config); CLI flags always override it.
+CONFIG_FILE=""
+# Optional Docker data-root relocation (--docker-data-dir); empty = Docker default.
+DOCKER_DATA_DIR=""
+# Compose profiles staged into .env.generated (--aio-profiles); default core.
+AIO_PROFILES="core"
+# Optional AIOStreams project backup timer (--aio-backup) and auto-start
+# (--aio-up) after provisioning; both off by default.
+AIO_BACKUP=0
+AIO_UP=0
+# --resize-disk target (<ctid> <size>, e.g. 100 +32G).
+RESIZE_CTID=""
+RESIZE_SIZE=""
+# --destroy: skip the pre-destroy snapshot (only meaningful when snapshots
+# are unavailable; interactive confirmation still applies).
+NO_SNAPSHOT=0
+# --verify-checksum <script> <sha256-file>.
+VERIFY_SCRIPT=""
+VERIFY_SUMS=""
 
 # Provisioning defaults (auto-detected values fill empty fields before prompts/execution)
 CTID=""
@@ -47,9 +72,10 @@ ADMIN_USER="mediaadmin"
 GPU_MODE="auto"
 PCI_SLOT=""
 # Default 8081 (not 8080): the AIOStreams core stack publishes stremthru on
-# 127.0.0.1:8080, and Docker treats 0.0.0.0:8080 as overlapping, so DockTun on
-# 8080 would make stremthru fail to start. Stage 5 always stages the
-# AIOStreams project, so 8081 is the safe default; --docktun-port overrides.
+# 127.0.0.1:8080, and Wolf Den also defaults to 8080; Docker treats
+# 0.0.0.0:8080 as overlapping, so DockTun on 8080 would make either service
+# fail to start. Stage 5 always stages the AIOStreams project, so 8081 is
+# the safe default; --docktun-port overrides.
 DOCKTUN_PORT="8081"
 DOCKTUN_DIR="/opt/docktun"
 DOCKTUN_IMAGE="${DOCKTUN_IMAGE:-ghcr.io/ooflyeyesoo/docktun:latest}"
@@ -308,10 +334,21 @@ Single-file Proxmox VE 8/9 host preparer and unprivileged LXC provisioner with
 shared GPU passthrough (NVIDIA/Intel/AMD), security hardening, Docker CE + ZFS
 guard, pre-installed DockTun, and AIOStreams readiness.
 
-Quickstart:
+Quickstart (verified install — recommended):
+  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/docktun/proxmox-lxc-v1.0.0/scripts/proxmox-lxc.sh
+  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/docktun/proxmox-lxc-v1.0.0/scripts/proxmox-lxc.sh.sha256
+  bash proxmox-lxc.sh --verify-checksum proxmox-lxc.sh proxmox-lxc.sh.sha256
+  bash proxmox-lxc.sh --non-interactive --dry-run
+Quick one-liner (unverified — no checksum check; use only from a network you trust):
   bash -c "$(curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/docktun/main/scripts/proxmox-lxc.sh)"
 
 Options:
+  --version                     Print the script version and exit
+      --verify-checksum <script> <sha256-file>
+                                  Verify a downloaded script against its published
+                                  .sha256 checksum file and exit (0 = OK)
+      --config <file>             Load options from a key=value file (see below);
+                                  CLI flags always override the file
   -y, --yes, --non-interactive    Skip interactive prompts; use detected defaults & flags
       --dry-run                   Preview planned commands and changes without modifying system
       --skip-host-prep            Skip Proxmox host preparation step
@@ -330,6 +367,9 @@ Options:
       --vlan <tag>                Optional VLAN tag (1-4094) for LXC net0
       --mtu <bytes>               Optional MTU (576-65535) for LXC net0
       --ip <cidr|dhcp>            IPv4 CIDR (e.g. 192.168.1.50/24) or dhcp (default: dhcp)
+                                  DHCP is convenient, but a static IP (or DHCP
+                                  reservation) keeps the LXC address — and the
+                                  BASE_URL derived from it — stable
       --gw <ip>                   IPv4 gateway (used with static --ip)
       --dns <ip>                  DNS nameserver IP (default: 1.1.1.1)
       --timezone <tz>             IANA timezone inside LXC (default: host timezone)
@@ -339,8 +379,12 @@ Options:
       --gpu <auto|nvidia|intel|amd|all|none>
                                   Shared GPU mode (default: auto)
       --pci-slot <slot>           Target GPU PCI slot on multi-GPU hosts (e.g. 0000:01:00.0)
-      --docktun-port <port>       DockTun dashboard port (default: 8081; 8080 collides with the AIOStreams core stack's stremthru)
+      --docktun-port <port>       DockTun dashboard port (default: 8081; 8080 collides
+                                  with stremthru and Wolf Den — both default to 8080)
       --docktun-dir <dir>         DockTun directory inside LXC (default: /opt/docktun)
+      --docker-data-dir <dir>     Relocate Docker's data root inside the LXC
+                                  (daemon.json data-root; default: Docker default
+                                  /var/lib/docker)
       --docktun-admin-user <user> Optional pre-seeded DockTun admin username
       --docktun-admin-password <pw>
                                   Optional pre-seeded DockTun admin password (12-72 bytes)
@@ -354,6 +398,20 @@ Options:
       --aio-compose <host_file>   Optional host compose YAML pre-staged into AIOStreams dir if absent
       --aio-repo <git_url>        Optional HTTPS/SSH Git URL cloned into AIOStreams dir if absent
       --aio-branch <ref>          Optional Git branch or tag for --aio-repo
+      --aio-profiles <list>       Compose profiles to stage (comma-separated, e.g.
+                                  core,anime; default: core). Known: core, anime,
+                                  anime-db, scrapers, tunnel, all, test
+      --aio-backup                Install a daily backup timer for the AIOStreams
+                                  project inside the LXC (timestamped tar.gz in
+                                  <aio-dir>/backups, 7-day retention)
+      --aio-up                    After provisioning, run 'docker compose up -d' for
+                                  the staged AIOStreams project (best effort; runs
+                                  env-init or copies .env.generated first)
+      --resize-disk <ctid> <size> Grow an existing LXC's root disk (e.g. 100 +32G)
+      --no-snapshot               With --destroy: skip the pre-destroy snapshot even
+                                  when snapshots are supported; also confirms a
+                                  non-interactive destroy when snapshots are NOT
+                                  available (interactive runs still ask)
       --with-fuse                 Enable fuse=1 feature on the LXC
       --with-wolf-input           Configure uinput/uhid & input passthrough for Wolf/Purah
       --with-zeroconf             Enable docktun-zeroconf mDNS (*.local, port 80; default: on)
@@ -367,6 +425,32 @@ Options:
       --destroy <ctid>            Stop, unlock, and purge an existing LXC (plus per-CTID prestart hook)
       --domain <hostname>         Domain placeholder for AIOStreams BASE_URL/Nginx
                                   (default: aio.example.com)
+
+Config file (--config <file>):
+  key=value lines, one per key; '#' starts a comment line. CLI flags always
+  override the file; unknown keys only warn. Supported keys include the
+  long-option names without '--' (ctid, hostname, os, storage, cores,
+  memory, swap, disk, bridge, vlan, mtu, ip, gw, dns, timezone,
+  ssh-pubkey-file, admin-user, gpu, docktun-port, docker-data-dir,
+  media-dir, domain, aio-compose, aio-repo, aio-branch, aio-profiles)
+  and booleans (non-interactive, dry-run, skip-host-prep, cleanup-on-failure,
+  chown-media-dir, with-fuse, with-wolf-input, with-zeroconf, no-zeroconf,
+  allow-unconfined-apparmor, template-hygiene, aio-backup, aio-up).
+  Booleans accept true/false, 1/0, yes/no, on/off. Mode flags (--destroy,
+  --doctor, --list, --resize-disk, --verify-checksum, --host-prep-only,
+  --provision-only) are NOT read from the file; pass them on the CLI.
+  The file may hold secrets (docktun-admin-password) — keep it mode 0600.
+
+Releases (how a version is cut and verified):
+  1. Bump SCRIPT_VERSION near the top of the script.
+  2. Tag the commit: git tag -a proxmox-lxc-vX.Y.Z -m "proxmox-lxc.sh vX.Y.Z".
+  3. Publish the release asset: sha256sum scripts/proxmox-lxc.sh >
+     proxmox-lxc.sh.sha256 and attach both files to the GitHub Release.
+  4. Verify before running: --verify-checksum <script> <sha256-file>.
+  NOTE: no published checksum exists yet for the current version — the
+  first versioned release (v1.0.0) has not been cut. Until one exists,
+  prefer the verified-install commands above (which pin a tagged release)
+  over the unpinned main-branch one-liner.
   -h, --help                      Show this help message and exit
 EOF
 }
@@ -397,6 +481,15 @@ parse_args() {
       --allow-unconfined-apparmor) (( has_eq )) && die "${opt} does not accept a value"; ALLOW_UNCONFINED_APPARMOR=1; CREATION_FLAGS_USED+=("--allow-unconfined-apparmor"); shift ;;
       --template-hygiene) (( has_eq )) && die "${opt} does not accept a value"; TEMPLATE_HYGIENE=1; shift ;;
       -h|--help) (( has_eq )) && die "${opt} does not accept a value"; usage; exit 0 ;;
+      --version) (( has_eq )) && die "${opt} does not accept a value"; printf 'proxmox-lxc.sh %s\n' "$SCRIPT_VERSION"; exit 0 ;;
+      --verify-checksum) if (( has_eq )); then [[ -n "$val" ]] || die "--verify-checksum requires a script path"; VERIFY_SCRIPT="$val"; [[ "$#" -ge 2 ]] || die "--verify-checksum requires a .sha256 file"; VERIFY_SUMS="$2"; shift; else [[ "$#" -ge 3 ]] || die "--verify-checksum requires <script> <sha256-file>"; VERIFY_SCRIPT="$2"; VERIFY_SUMS="$3"; shift 2; fi; VERIFY_MODE=1; shift ;;
+      --config) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--config requires a file"; val="$2"; shift; }; [[ -n "$val" ]] || die "--config cannot be empty"; CONFIG_FILE="$val"; shift ;;
+      --docker-data-dir) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--docker-data-dir requires a value"; val="$2"; shift; }; DOCKER_DATA_DIR="$val"; shift ;;
+      --aio-profiles) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--aio-profiles requires a value"; val="$2"; shift; }; AIO_PROFILES="$val"; shift ;;
+      --aio-backup) (( has_eq )) && die "${opt} does not accept a value"; AIO_BACKUP=1; shift ;;
+      --aio-up) (( has_eq )) && die "${opt} does not accept a value"; AIO_UP=1; shift ;;
+      --resize-disk) if (( has_eq )); then [[ -n "$val" ]] || die "--resize-disk requires a CTID"; RESIZE_CTID="$val"; [[ "$#" -ge 2 ]] || die "--resize-disk requires <size> (e.g. +32G)"; RESIZE_SIZE="$2"; shift; else [[ "$#" -ge 3 ]] || die "--resize-disk requires <ctid> <size> (e.g. 100 +32G)"; RESIZE_CTID="$2"; RESIZE_SIZE="$3"; shift 2; fi; (( RESIZE_MODE )) && [[ "$RESIZE_CTID" != "${MODE_CTID:-}" ]] && die "Conflicting --resize-disk CTIDs: '${MODE_CTID}' vs '${RESIZE_CTID}'."; RESIZE_MODE=1; MODE_CTID="$RESIZE_CTID"; CTID="$RESIZE_CTID"; shift ;;
+      --no-snapshot) (( has_eq )) && die "${opt} does not accept a value"; NO_SNAPSHOT=1; shift ;;
       --provision-only) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--provision-only requires a CTID"; val="$2"; shift; }; [[ -n "$val" ]] || die "--provision-only cannot be empty"; (( PROVISION_ONLY )) && [[ "$MODE_CTID" != "$val" ]] && die "Conflicting --provision-only CTIDs: '${MODE_CTID}' vs '${val}'."; PROVISION_ONLY=1; MODE_CTID="$val"; CTID="$val"; shift ;;
       --doctor) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--doctor requires a CTID"; val="$2"; shift; }; [[ -n "$val" ]] || die "--doctor cannot be empty"; (( DOCTOR_MODE )) && [[ "$MODE_CTID" != "$val" ]] && die "Conflicting --doctor CTIDs: '${MODE_CTID}' vs '${val}'."; DOCTOR_MODE=1; MODE_CTID="$val"; CTID="$val"; shift ;;
       --destroy) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--destroy requires a CTID"; val="$2"; shift; }; [[ -n "$val" ]] || die "--destroy cannot be empty"; (( DESTROY_MODE )) && [[ "$MODE_CTID" != "$val" ]] && die "Conflicting --destroy CTIDs: '${MODE_CTID}' vs '${val}'."; DESTROY_MODE=1; MODE_CTID="$val"; CTID="$val"; shift ;;
@@ -436,6 +529,112 @@ parse_args() {
       *) die "Unknown option: $1 (use --help for usage)" ;;
     esac
   done
+}
+
+# ============================================================================
+# Config file support (--config <file>)
+# ============================================================================
+
+# Load key=value options from a config file. main() calls this before
+# parse_args so CLI flags always override the file. Unknown keys only warn
+# (never die) so a newer config file keeps working with an older script.
+load_config_file() {
+  local file="$1"
+  [[ -r "$file" ]] || die "Config file not readable: $file"
+  local line="" key="" val="" raw=""
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    # Trim leading/trailing whitespace; skip blank lines and comment lines.
+    raw="${line#"${line%%[![:space:]]*}"}"
+    raw="${raw%"${raw##*[![:space:]]}"}"
+    [[ -z "$raw" || "$raw" == \#* ]] && continue
+    [[ "$raw" == *=* ]] || { log_warn "Ignoring malformed line in config file ${file}: ${line}"; continue; }
+    key="${raw%%=*}"
+    val="${raw#*=}"
+    key="${key%"${key##*[![:space:]]}"}"
+    key="${key#"${key%%[![:space:]]*}"}"
+    val="${val#"${val%%[![:space:]]*}"}"
+    val="${val%"${val##*[![:space:]]}"}"
+    # Strip one layer of matching surrounding quotes from the value.
+    if (( ${#val} >= 2 )); then
+      if [[ "${val:0:1}" == '"' && "${val: -1}" == '"' ]]; then val="${val:1:${#val}-2}"; fi
+      if [[ "${val:0:1}" == "'" && "${val: -1}" == "'" ]]; then val="${val:1:${#val}-2}"; fi
+    fi
+    key="${key,,}"
+    case "$key" in
+      ctid) CLI_CTID="$val"; CTID="$val" ;;
+      hostname) HOSTNAME="$val"; CREATION_FLAGS_USED+=("--hostname") ;;
+      os) OS_CHOICE="${val,,}"; CREATION_FLAGS_USED+=("--os") ;;
+      storage) STORAGE="$val"; CREATION_FLAGS_USED+=("--storage") ;;
+      template-storage) TEMPLATE_STORAGE="$val"; CREATION_FLAGS_USED+=("--template-storage") ;;
+      cores) CORES="$val"; CREATION_FLAGS_USED+=("--cores") ;;
+      memory) MEMORY="$val"; CREATION_FLAGS_USED+=("--memory") ;;
+      swap) SWAP="$val"; CREATION_FLAGS_USED+=("--swap") ;;
+      disk) DISK="$val"; CREATION_FLAGS_USED+=("--disk") ;;
+      bridge) BRIDGE="$val"; CREATION_FLAGS_USED+=("--bridge") ;;
+      vlan) VLAN_TAG="$val"; CREATION_FLAGS_USED+=("--vlan") ;;
+      mtu) MTU_BYTES="$val"; CREATION_FLAGS_USED+=("--mtu") ;;
+      ip) IP_ADDR="$val"; CREATION_FLAGS_USED+=("--ip") ;;
+      gw) GW_ADDR="$val"; CREATION_FLAGS_USED+=("--gw") ;;
+      dns) DNS_ADDR="$val"; CREATION_FLAGS_USED+=("--dns") ;;
+      timezone) AIO_TIMEZONE="$val" ;;
+      ssh-pubkey-file) SSH_PUBKEY_FILE="$val" ;;
+      ssh-pubkey) SSH_PUBKEY="$val" ;;
+      admin-user) ADMIN_USER="$val" ;;
+      gpu) GPU_MODE="${val,,}" ;;
+      pci-slot) PCI_SLOT="$val" ;;
+      docktun-port) DOCKTUN_PORT="$val" ;;
+      docktun-dir) DOCKTUN_DIR="$val" ;;
+      docktun-admin-user) DOCKTUN_ADMIN_USER="$val" ;;
+      docktun-admin-password) DOCKTUN_ADMIN_PASSWORD="$val" ;;
+      lan-subnets) LAN_SUBNETS="$val" ;;
+      media-dir) MEDIA_DIR="$val"; CREATION_FLAGS_USED+=("--media-dir") ;;
+      docker-data-dir) DOCKER_DATA_DIR="$val" ;;
+      mount) EXTRA_MOUNTS+=("$val"); CREATION_FLAGS_USED+=("--mount") ;;
+      startup) STARTUP_SPEC="$val"; CREATION_FLAGS_USED+=("--startup") ;;
+      aio-compose) AIO_COMPOSE_FILE="$val" ;;
+      aio-repo) AIO_REPO_URL="$val" ;;
+      aio-branch) AIO_REPO_BRANCH="$val" ;;
+      aio-profiles) AIO_PROFILES="$val" ;;
+      domain) AIO_DOMAIN="$val" ;;
+      non-interactive|dry-run|skip-host-prep|cleanup-on-failure|chown-media-dir|with-fuse|with-wolf-input|with-zeroconf|allow-unconfined-apparmor|template-hygiene|aio-backup|aio-up)
+        case "${val,,}" in
+          1|true|yes|on)
+            case "$key" in
+              non-interactive) NON_INTERACTIVE=1 ;;
+              dry-run) DRY_RUN=1 ;;
+              skip-host-prep) SKIP_HOST_PREP=1 ;;
+              cleanup-on-failure) CLEANUP_ON_FAILURE=1 ;;
+              chown-media-dir) CHOWN_MEDIA_DIR=1; CREATION_FLAGS_USED+=("--chown-media-dir") ;;
+              with-fuse) WITH_FUSE=1; CREATION_FLAGS_USED+=("--with-fuse") ;;
+              with-wolf-input) WITH_WOLF_INPUT=1; CREATION_FLAGS_USED+=("--with-wolf-input") ;;
+              with-zeroconf) WITH_ZEROCONF=1 ;;
+              allow-unconfined-apparmor) ALLOW_UNCONFINED_APPARMOR=1; CREATION_FLAGS_USED+=("--allow-unconfined-apparmor") ;;
+              template-hygiene) TEMPLATE_HYGIENE=1 ;;
+              aio-backup) AIO_BACKUP=1 ;;
+              aio-up) AIO_UP=1 ;;
+            esac
+            ;;
+          0|false|no|off)
+            case "$key" in
+              with-zeroconf) WITH_ZEROCONF=0 ;;
+              *) : ;;  # false is the default for every other boolean
+            esac
+            ;;
+          *) log_warn "Ignoring invalid boolean value for '${key}' in config file ${file}: ${val}" ;;
+        esac
+        ;;
+      no-zeroconf)
+        case "${val,,}" in
+          1|true|yes|on) WITH_ZEROCONF=0 ;;
+          0|false|no|off) WITH_ZEROCONF=1 ;;
+          *) log_warn "Ignoring invalid boolean value for '${key}' in config file ${file}: ${val}" ;;
+        esac
+        ;;
+      host-prep-only|provision-only|doctor|list|destroy|resize-disk|verify-checksum|config|help|version)
+        log_warn "Ignoring '${key}' in config file ${file}: mode flags are not read from the file; pass them on the command line." ;;
+      *) log_warn "Unknown key '${key}' in config file ${file}; ignoring." ;;
+    esac
+  done < "$file"
 }
 
 # ============================================================================
@@ -866,8 +1065,13 @@ print_summary_banner() {
       "$ADMIN_USER" "$ssh_desc" "$( (( ALLOW_UNCONFINED_APPARMOR )) && echo 'unconfined (opt-in)' || echo 'confined (default)' )"
     printf '  GPU & Extras  : mode=%s (%s)%s, wolf=%s, fuse=%s\n' \
       "$GPU_MODE" "$gpu_desc" "${PCI_SLOT:+ slot=${PCI_SLOT}}" "$wolf_desc" "$WITH_FUSE"
-    printf '  DockTun / AIO : port=%s, mDNS=%s, dir=%s, domain=%s%s%s\n' \
-      "$DOCKTUN_PORT" "$mdns_desc" "$DOCKTUN_DIR" "$AIO_DOMAIN" "${AIO_COMPOSE_FILE:+ compose=${AIO_COMPOSE_FILE}}" "${AIO_REPO_URL:+ repo=${AIO_REPO_URL}${AIO_REPO_BRANCH:+ (${AIO_REPO_BRANCH})}}"
+    printf '  DockTun / AIO : port=%s, mDNS=%s, dir=%s, domain=%s%s%s%s\n' \
+      "$DOCKTUN_PORT" "$mdns_desc" "$DOCKTUN_DIR" "$AIO_DOMAIN" "${AIO_COMPOSE_FILE:+ compose=${AIO_COMPOSE_FILE}}" "${AIO_REPO_URL:+ repo=${AIO_REPO_URL}${AIO_REPO_BRANCH:+ (${AIO_REPO_BRANCH})}}" "${AIO_PROFILES:+ profiles=${AIO_PROFILES}}"
+    local aio_opts=""
+    [[ -n "$DOCKER_DATA_DIR" ]] && aio_opts+="docker-data-dir=${DOCKER_DATA_DIR} "
+    (( AIO_BACKUP )) && aio_opts+="backup=daily "
+    (( AIO_UP )) && aio_opts+="auto-start=on "
+    [[ -n "$aio_opts" ]] && printf '  AIO Options   : %s\n' "${aio_opts% }"
   fi
   printf '%s===========================================%s\n\n' "${_CLR_BOLD}${_CLR_CYAN}" "${_CLR_RESET}"
 }
@@ -1118,8 +1322,9 @@ validate_mode_flags() {
   (( DOCTOR_MODE )) && mode_count=$((mode_count + 1))
   (( LIST_MODE )) && mode_count=$((mode_count + 1))
   (( DESTROY_MODE )) && mode_count=$((mode_count + 1))
+  (( RESIZE_MODE )) && mode_count=$((mode_count + 1))
   if (( mode_count > 1 )); then
-    die "--host-prep-only, --provision-only, --doctor, --list, and --destroy cannot be combined."
+    die "--host-prep-only, --provision-only, --doctor, --list, --destroy, and --resize-disk cannot be combined."
   fi
 }
 
@@ -1230,6 +1435,48 @@ validate_media_dir() {
       fi
     fi
   fi
+}
+
+# --docker-data-dir: absolute path inside the LXC; it is written verbatim
+# into /etc/docker/daemon.json (data-root), so it must not contain anything
+# that breaks the JSON merge (control characters, quotes) or traverse out.
+validate_docker_data_dir() {
+  [[ -n "$DOCKER_DATA_DIR" ]] || return 0
+  [[ "$DOCKER_DATA_DIR" == /* ]] || die "Invalid --docker-data-dir '${DOCKER_DATA_DIR}' (must be an absolute path)"
+  if [[ "$DOCKER_DATA_DIR" =~ [[:cntrl:]\"\\] ]]; then
+    die "Invalid --docker-data-dir '${DOCKER_DATA_DIR}' (control characters, quotes and backslashes are not allowed)"
+  fi
+  if [[ "$DOCKER_DATA_DIR" =~ (^|/)\.\.?(/|$) ]]; then
+    die "Invalid --docker-data-dir '${DOCKER_DATA_DIR}' (path traversal '.' or '..' segments are not allowed)"
+  fi
+  if [[ "$DOCKER_DATA_DIR" == "/" ]]; then
+    die "Invalid --docker-data-dir '/': the Docker data root cannot be the filesystem root"
+  fi
+}
+
+# --aio-profiles: comma-separated compose profile names from the repo's
+# known set (docker-compose.yml profiles, normalized by
+# init/service_inventory.py parse_compose_profiles).
+validate_aio_profiles() {
+  [[ -n "$AIO_PROFILES" ]] || die "--aio-profiles cannot be empty"
+  local -a profs=()
+  local p="" seen=""
+  IFS=',' read -ra profs <<< "$AIO_PROFILES"
+  for p in "${profs[@]}"; do
+    p="${p#"${p%%[![:space:]]*}"}"
+    p="${p%"${p##*[![:space:]]}"}"
+    case "$p" in
+      core|anime|anime-db|scrapers|tunnel|all|test) ;;
+      *) die "Invalid profile '${p}' in --aio-profiles '${AIO_PROFILES}' (expected: core, anime, anime-db, scrapers, tunnel, all, test)" ;;
+    esac
+    case " $seen " in
+      *" $p "*) die "Duplicate profile '${p}' in --aio-profiles '${AIO_PROFILES}'" ;;
+    esac
+    seen+="$p "
+  done
+  # Normalize (strip spaces) so the staged env is canonical.
+  AIO_PROFILES="$(printf '%s' "$AIO_PROFILES" | tr -d '[:space:]')"
+  [[ -n "$AIO_PROFILES" ]] || die "--aio-profiles cannot be empty"
 }
 
 validate_timezone_value() {
@@ -1347,9 +1594,14 @@ validate_inputs() {
     return 0
   fi
 
+  if (( RESIZE_MODE )); then
+    [[ "$RESIZE_SIZE" =~ ^\+[0-9]+[GM]$ ]] || die "Invalid --resize-disk size '${RESIZE_SIZE}' (expected a growth amount, e.g. +32G or +512M)"
+    return 0
+  fi
+
   [[ "$DOCKTUN_PORT" =~ ^[1-9][0-9]*$ ]] && (( 10#$DOCKTUN_PORT >= 1 && 10#$DOCKTUN_PORT <= 65535 )) || die "Invalid --docktun-port '${DOCKTUN_PORT}'"
   if [[ "$DOCKTUN_PORT" == "8080" ]]; then
-    log_warn "--docktun-port 8080 collides with the AIOStreams core stack (stremthru publishes 127.0.0.1:8080; Docker treats 0.0.0.0:8080 as overlapping), so stremthru will fail to start if you run the AIOStreams stack in this LXC. Use the default 8081 or pass --docktun-port 8081."
+    log_warn "--docktun-port 8080 collides with the AIOStreams core stack (stremthru publishes 127.0.0.1:8080) and with Wolf Den (also defaults to 8080); Docker treats 0.0.0.0:8080 as overlapping either way, so the other service will fail to start if you run it in this LXC. Use the default 8081 or pass --docktun-port 8081."
   fi
   validate_docktun_dir
   [[ "$ADMIN_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "Invalid --admin-user '${ADMIN_USER}' (must be a valid Linux username)"
@@ -1375,6 +1627,8 @@ validate_inputs() {
   validate_docktun_admin_password
   validate_aio_compose_file
   validate_aio_repo_opts
+  validate_docker_data_dir
+  validate_aio_profiles
   [[ "$AIO_DOMAIN" =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$ ]] || \
     die "Invalid --domain '${AIO_DOMAIN}' (expected valid hostname)"
 
@@ -1485,6 +1739,7 @@ validate_inputs() {
       fi
     else
       IP_ADDR="dhcp"
+      log_info "DHCP in use: the LXC address can change on a lease renewal, which also moves the BASE_URL derived from it. For a stable setup, prefer a static IP (--ip <cidr> --gw <gw>) or a DHCP reservation for this LXC."
     fi
     if [[ -n "$GW_ADDR" ]]; then
       is_valid_ipv4 "$GW_ADDR" || die "Invalid --gw '${GW_ADDR}'; expected valid IPv4 address."
@@ -2803,7 +3058,7 @@ set -euo pipefail
 DRY_RUN="${DRY_RUN:-0}"
 ADMIN_USER="${ADMIN_USER:-mediaadmin}"
 SSH_PUBKEY="${SSH_PUBKEY:-}"
-# 8081 default: see host-side DOCKTUN_PORT (stremthru:8080 collision).
+# 8081 default: see host-side DOCKTUN_PORT (stremthru:8080 + Wolf Den:8080 collisions).
 DOCKTUN_PORT="${DOCKTUN_PORT:-8081}"
 DOCKTUN_DIR="${DOCKTUN_DIR:-/opt/docktun}"
 DOCKTUN_IMAGE="${DOCKTUN_IMAGE:-ghcr.io/ooflyeyesoo/docktun:latest}"
@@ -2821,6 +3076,11 @@ AIO_DIR="${AIO_DIR:-${DOCKTUN_DIR}/projects/aiostreams}"
 AIO_COMPOSE_B64="${AIO_COMPOSE_B64:-}"
 AIO_REPO_URL="${AIO_REPO_URL:-}"
 AIO_REPO_BRANCH="${AIO_REPO_BRANCH:-}"
+DOCKER_DATA_DIR="${DOCKER_DATA_DIR:-}"
+AIO_PROFILES="${AIO_PROFILES:-core}"
+AIO_BACKUP="${AIO_BACKUP:-0}"
+AIO_UP="${AIO_UP:-0}"
+SCRIPT_VERSION="${SCRIPT_VERSION:-unknown}"
 OS_ID=""
 OS_VERSION_ID=""
 OS_CODENAME=""
@@ -3777,6 +4037,15 @@ lxc_install_docker() {
     lxc_merge_daemon_json '.["storage-driver"] = "overlay2"'
   fi
 
+  # Relocate Docker's data root (--docker-data-dir), merged into daemon.json
+  # alongside the storage-driver key, before Docker first starts.
+  if [[ -n "${DOCKER_DATA_DIR:-}" ]]; then
+    local data_root_json=""
+    data_root_json="$(printf '%s' "$DOCKER_DATA_DIR" | jq -Rs .)"
+    lxc_merge_daemon_json ".[\"data-root\"] = ${data_root_json}"
+    lxc_log_info "Docker data root set to ${DOCKER_DATA_DIR} (daemon.json data-root)."
+  fi
+
   if [[ "${DRY_RUN}" == "1" ]]; then
     lxc_run_cmd usermod -aG docker "$ADMIN_USER"
     lxc_run_cmd systemctl daemon-reload
@@ -4314,7 +4583,7 @@ lxc_install_docktun() {
   fi
 
   if [[ "$DOCKTUN_PORT" == "8080" ]]; then
-    lxc_log_warn "DockTun is on port 8080, which collides with the AIOStreams core stack: stremthru publishes 127.0.0.1:8080 and Docker treats 0.0.0.0:8080 as overlapping, so stremthru will fail to start if you run the AIOStreams stack in this LXC. Keeping INTERNAL_BIND_IP=127.0.0.1 does NOT prevent this - only moving DockTun's port does. Re-run with --docktun-port 8081."
+    lxc_log_warn "DockTun is on port 8080, which collides with the AIOStreams core stack (stremthru publishes 127.0.0.1:8080) and with Wolf Den (also defaults to 8080); Docker treats 0.0.0.0:8080 as overlapping, so the other service will fail to start if you run it in this LXC. Keeping INTERNAL_BIND_IP=127.0.0.1 does NOT prevent this - only moving DockTun's port does. Re-run with --docktun-port 8081."
   fi
 
   if [[ "${DRY_RUN}" != "1" ]] && lxc_port_in_use "$DOCKTUN_PORT"; then
@@ -4499,7 +4768,7 @@ lxc_render_aio_env() {
 # Or for standalone/DockTun stacks: cp -n .env.generated .env && chmod 0600 .env
 # Note: Never rotate SECRET_KEY or POSTGRES_PASSWORD after data/ has been initialized.
 
-COMPOSE_PROFILES=core
+COMPOSE_PROFILES=${AIO_PROFILES:-core}
 
 # Required Secrets (generated uniquely per key; do NOT use default 'admin')
 ADDON_PASSWORD=${addon_pw}
@@ -4884,6 +5153,21 @@ else
   warn "DockTun /healthz did not respond"
 fi
 
+# Stack HTTP endpoints: the services, not just the host. These WARN (never
+# FAIL) — on a fresh LXC the stack may not be deployed yet, and readiness
+# must not block provisioning on a stack that was never started.
+if command -v curl >/dev/null 2>&1; then
+  http_status() { curl -s -o /dev/null -w '%{http_code}' --max-time 2 "\$1" 2>/dev/null || true; }
+  aio_code="\$(http_status http://127.0.0.1:3001/api/v1/status)"
+  if [[ "\$aio_code" == "200" || "\$aio_code" == "401" ]]; then ok "AIOStreams :3001 /api/v1/status responded HTTP \$aio_code"; else warn "AIOStreams :3001 /api/v1/status did not respond (HTTP \$aio_code)"; fi
+  meta_code="\$(http_status http://127.0.0.1:4005/health/live)"
+  if [[ "\$meta_code" == "200" ]]; then ok "AIOMetadata :4005 /health/live responded HTTP 200"; else warn "AIOMetadata :4005 /health/live did not respond (HTTP \$meta_code)"; fi
+  portal_code="\$(http_status http://127.0.0.1:8088/)"
+  if [[ "\$portal_code" == "200" ]]; then ok "Setup Portal :8088 / responded HTTP 200"; else warn "Setup Portal :8088 / did not respond (HTTP \$portal_code)"; fi
+else
+  warn "curl not installed; skipping stack HTTP endpoint checks"
+fi
+
 check_ports=(3001 4005 8088 51820 "\${DOCKTUN_PORT}")
 if [[ "\${DOCKTUN_PORT}" != "8080" ]]; then
   check_ports=(8080 "\${check_ports[@]}")
@@ -4916,6 +5200,11 @@ echo "=== Summary: \${PASS_COUNT} passed, \${WARN_COUNT} warnings, \${FAIL_COUNT
 exit 0
 EOF
 
+  local backup_state="not enabled for this LXC (re-run with --aio-backup to install a daily backup timer)"
+  (( AIO_BACKUP )) && backup_state="enabled for this LXC — daily aio-backup.timer, keeps 7 days of archives in ./backups"
+  local autostart_state="off"
+  (( AIO_UP )) && autostart_state="on — 'docker compose up -d' runs after provisioning"
+
   if [[ -f "$aio_readme" ]]; then
     lxc_log_info "Preserving existing ${aio_readme}."
   else
@@ -4930,17 +5219,17 @@ This directory is mounted inside the DockTun container as \`/opt/projects/aiostr
 |---|---|---|
 | \`compose.yml\` *(or \`compose.yaml\`)* | **Yes** | Your AIOStreams / media Docker Compose stack (keep **only one** compose file here; pre-staged automatically if you passed \`--aio-compose\` or \`--aio-repo\`). |
 | \`.env\` | **Yes** | Runtime environment secrets. Copy from \`.env.generated\` (\`cp -n .env.generated .env && chmod 0600 .env\`), then add any upstream/provider tokens. **Never commit \`.env\` or \`.env.generated\`.** |
-| Extra app config files *(optional)* | Optional | Place stack config files under \`./\` or \`./data/\`. Host-mapped media from Proxmox is mounted at \`/mnt/media\` (and any custom \`--mount\` targets). |
+| Extra app config files *(optional)* | Optional | Place stack config files under \`./\` or \`./data/\`. Host-mapped media from Proxmox is mounted at \`/mnt/media\` (and any custom \`--mount\` targets). **Note:** \`--media-dir\` is mounted at \`/mnt/media\` but is NOT consumed by the compose by default (the compose uses Docker volumes / its own paths) — map it explicitly in your compose file if a service should read it. |
 
 ## Files Already Created Here by \`proxmox-lxc.sh\`
 
 | File / Folder | Purpose |
 |---|---|
 | \`data/\` | Persistent application data directory (\`chmod 2775\`, owned by \`${ADMIN_USER}:docker\` when initially empty). |
-| \`.env.generated\` | Pre-generated \`0600\` env starter containing unique 64-char hex values for \`ADDON_PASSWORD\`, \`SECRET_KEY\`, \`POSTGRES_PASSWORD\`, \`PROWLARR_API_KEY\`, \`POSTERSPLUS_ACCESS_KEY\`, \`STREMTHRU_AUTH\`, \`COMPOSE_PROFILES=core\`, \`INTERNAL_BIND_IP=127.0.0.1\`, \`BASE_URL=https://${AIO_DOMAIN}\`, \`AIOMETADATA_HOST\`, and \`NODE_OPTIONS=--dns-result-order=ipv4first\`. *(Under \`--template-hygiene\`, regenerated cleanly per key on clone first boot.)* |
+| \`.env.generated\` | Pre-generated \`0600\` env starter containing unique 64-char hex values for \`ADDON_PASSWORD\`, \`SECRET_KEY\`, \`POSTGRES_PASSWORD\`, \`PROWLARR_API_KEY\`, \`POSTERSPLUS_ACCESS_KEY\`, \`STREMTHRU_AUTH\`, \`COMPOSE_PROFILES=${AIO_PROFILES:-core}\`, \`INTERNAL_BIND_IP=127.0.0.1\`, \`BASE_URL=https://${AIO_DOMAIN}\`, \`AIOMETADATA_HOST\`, and \`NODE_OPTIONS=--dns-result-order=ipv4first\`. *(Under \`--template-hygiene\`, regenerated cleanly per key on clone first boot.)* |
 | \`.env.template\` | Non-secret reference template (\`REPLACE_WITH_64_HEX_CHARS\` for all 6 secret keys). Safe to keep in Git. |
 | \`nginx-proxy-streaming.conf.example\` | TLS reverse proxy config with \`proxy_buffering off\`, HTTP \`206\` byte-range headers, and WebSocket upgrades (includes Debian 12 Nginx 1.22 \`http2\` note). |
-| \`check-readiness.sh\` | Diagnostic check for \`/dev/net/tun\`, Docker, \`/dev/shm\`, root-disk free space, \`nofile=65536\`, DNS, GPU (\`nvidia-smi\`/\`vainfo\`), UFW + \`DOCKER-USER\`, DockTun \`/healthz\`, and port conflicts. |
+| \`check-readiness.sh\` | Diagnostic check for \`/dev/net/tun\`, Docker, \`/dev/shm\`, root-disk free space, \`nofile=65536\`, DNS, GPU (\`nvidia-smi\`/\`vainfo\`), UFW + \`DOCKER-USER\`, DockTun \`/healthz\`, stack HTTP endpoints (AIOStreams \`:3001\`, AIOMetadata \`:4005\`, portal \`:8088\` — warn only, the stack may not be deployed yet), and port conflicts. |
 | \`README.md\` | This directory guide (preserved on re-runs or \`--aio-repo\` clones). |
 
 ## How \`.env\` & Secrets Work (Docker Compose vs. DockTun vs. Docker Run)
@@ -4962,7 +5251,7 @@ This directory is mounted inside the DockTun container as \`/opt/projects/aiostr
     docktun:
       external: true
   \`\`\`
-- **Port \`8080\` & \`80\` Collisions**: DockTun runs on host port \`${DOCKTUN_PORT}\` (and ZeroConf \`http://docktun.local\` binds \`:80\` + \`5353/udp\` when enabled). The AIOStreams core stack publishes \`stremthru\` on \`127.0.0.1:8080\`, which Docker treats as overlapping with DockTun's port — if DockTun is on \`8080\`, \`stremthru\` will fail to start. Keeping \`INTERNAL_BIND_IP=127.0.0.1\` does NOT prevent this; only moving DockTun's port does (the script now defaults to \`8081\`; override with \`--docktun-port\`).
+- **Port \`8080\` & \`80\` Collisions**: DockTun runs on host port \`${DOCKTUN_PORT}\` (and ZeroConf \`http://docktun.local\` binds \`:80\` + \`5353/udp\` when enabled). The AIOStreams core stack publishes \`stremthru\` on \`127.0.0.1:8080\`, which Docker treats as overlapping with DockTun's port — if DockTun is on \`8080\`, \`stremthru\` will fail to start. The same applies to Wolf Den, which also defaults to \`8080\`. Keeping \`INTERNAL_BIND_IP=127.0.0.1\` does NOT prevent this; only moving DockTun's port does (the script now defaults to \`8081\`; override with \`--docktun-port\`).
 
 ## Shared GPU Compose Snippets (Host-Driven, Current LXC Mode: \`${GPU_MODE}\`)
 
@@ -4992,6 +5281,24 @@ This directory is mounted inside the DockTun container as \`/opt/projects/aiostr
 - **Defaults**: 4 cores, 8192 MiB RAM, 2048 MiB swap, 64 GiB root disk (override with \`--cores\` / \`--memory\` / \`--swap\` / \`--disk\`).
 - The AIOStreams core profile's per-service \`mem_limit\` caps sum to ~9.6 GiB, so 8 GiB is a working default but tight under full load; pass \`--memory 12288\` (16 GiB with the anime profile) when the host has room. The script warns if you explicitly request less than 8192 MiB.
 - Docker images + volumes grow over time: \`check-readiness.sh\` warns when the root disk has less than 10 GiB free.
+- **Growing the disk later**: \`bash proxmox-lxc.sh --resize-disk <ctid> +<N>G\` (e.g. \`+32G\`) grows the root disk on the Proxmox host; the filesystem usually grows on next container start (confirm with \`df -h /\`). Growing needs free space on the storage — check with \`pvesm status\`.
+
+## Watchdog & Backups
+
+- **Watchdog**: the stack watchdog (\`tools/watchdog.py\` in the AIOStreams repo) is wired as the systemd unit \`aio-watchdog.service\` (starts when \`tools/watchdog.py\` exists in this directory; restarts on failure). It probes the stack's HTTP endpoints and restarts unhealthy containers. Check it with \`systemctl status aio-watchdog\`.
+- **Backups**: ${backup_state}. The backup script is \`/usr/local/bin/aio-backup.sh\` (timestamped \`aiostreams-<date>.tar.gz\` in \`./backups\`, 7-day retention; archives are \`0600\` because they contain \`.env\` secrets). Restore by stopping the stack and extracting an archive over this directory.
+- **Auto-start**: ${autostart_state}.
+
+## Security Notes
+
+- **DockTun admin is docker.sock root-equivalent**: anyone who can reach the DockTun dashboard (port \`${DOCKTUN_PORT}\`) can run arbitrary containers as root on this LXC. Keep it on a trusted LAN / behind a VPN; do not expose it to the internet.
+- **fail2ban covers sshd only**: the host fail2ban jail is \`99-sshd.local\`; it does not rate-limit DockTun, the AIOStreams portal, or any other web dashboard. Do not rely on it to protect web UIs.
+- **WAN exposure**: AIOStreams \`:3001\`, AIOMetadata \`:4005\` and the portal \`:8088\` publish on 0.0.0.0 by default; UFW + DOCKER-USER are the only network controls in front of them. Put them behind a reverse proxy / VPN if the host is reachable from the internet.
+
+## Releases & Verified Install
+
+- This LXC was provisioned by \`proxmox-lxc.sh\` version \`${SCRIPT_VERSION:-unknown}\` (\`proxmox-lxc.sh --version\` on the host prints the script's version). Releases are cut as tags \`proxmox-lxc-vX.Y.Z\` with a published \`proxmox-lxc.sh.sha256\` checksum — see \`--help\` on the host for the full procedure.
+- Verify a download before running it: \`bash proxmox-lxc.sh --verify-checksum proxmox-lxc.sh proxmox-lxc.sh.sha256\` (exit 0 = OK, 1 = mismatch). NOTE: no published checksum exists yet for the current version — the first versioned release (v1.0.0) has not been cut, so until one exists, prefer the pinned tagged release in \`--help\` over the unpinned main-branch one-liner.
 
 ## Quick Launch
 
@@ -5191,6 +5498,154 @@ EOF
   return 0
 }
 
+# Wire the stack watchdog (tools/watchdog.py) as a systemd unit so it
+# actually runs. The unit is always installed; it only starts when the
+# watchdog script exists (ConditionPathExists), so a fresh LXC without a
+# deployed stack stays quiet until the stack lands.
+lxc_install_aio_watchdog_unit() {
+  lxc_log_info "Installing AIOStreams watchdog systemd unit (aio-watchdog.service)..."
+  lxc_write_file "/etc/systemd/system/aio-watchdog.service" 0644 <<EOF
+[Unit]
+Description=AIOStreams stack watchdog (health probes + self-healing restarts)
+After=docker.service
+Requires=docker.service
+ConditionPathExists=${AIO_DIR}/tools/watchdog.py
+
+[Service]
+Type=simple
+WorkingDirectory=${AIO_DIR}
+ExecStart=/usr/bin/python3 ${AIO_DIR}/tools/watchdog.py --daemon --interval 60
+Restart=on-failure
+RestartSec=30s
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+  if [[ "${DRY_RUN}" == "1" ]]; then
+    lxc_run_cmd systemctl enable aio-watchdog.service
+    return 0
+  fi
+  if ! command -v systemctl >/dev/null 2>&1; then
+    lxc_log_warn "systemctl not available; aio-watchdog.service written but not enabled."
+    return 0
+  fi
+  if ! command -v python3 >/dev/null 2>&1; then
+    lxc_apt_install --no-install-recommends python3 || lxc_log_warn "Failed to install python3; the watchdog unit needs it to run."
+  fi
+  systemctl daemon-reload || true
+  if [[ -f "${AIO_DIR}/tools/watchdog.py" ]]; then
+    systemctl enable --now aio-watchdog.service || systemctl enable aio-watchdog.service || true
+  else
+    # Stack not deployed yet: enable so it starts on next boot once the
+    # script exists (ConditionPathExists keeps it quiet until then).
+    systemctl enable aio-watchdog.service || true
+    lxc_log_info "Watchdog script not present yet (${AIO_DIR}/tools/watchdog.py); aio-watchdog.service enabled, will start once the stack is deployed."
+  fi
+}
+
+# Install the daily AIOStreams project backup (--aio-backup): a timestamped
+# tar.gz of the project directory in <aio-dir>/backups, 7-day retention.
+lxc_install_aio_backup() {
+  if [[ "${AIO_BACKUP:-0}" != "1" ]]; then
+    return 0
+  fi
+  lxc_log_info "Installing daily AIOStreams project backup timer (aio-backup.timer)..."
+  lxc_write_file "/usr/local/bin/aio-backup.sh" 0755 <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+# Backs up the AIOStreams project directory (compose + .env + data) to a
+# timestamped archive. Run by aio-backup.timer daily. Archives are 0600:
+# they contain .env secrets. Keep 7 days of archives.
+AIO_DIR="${AIO_DIR}"
+BACKUP_DIR="\${AIO_DIR}/backups"
+stamp="\$(date +%Y%m%d-%H%M%S)"
+mkdir -p "\$BACKUP_DIR"
+archive="\${BACKUP_DIR}/aiostreams-\${stamp}.tar.gz"
+tar -czf "\$archive" -C "\$AIO_DIR" --exclude='./backups' .
+chmod 0600 "\$archive"
+find "\$BACKUP_DIR" -maxdepth 1 -name 'aiostreams-*.tar.gz' -mtime +7 -delete
+printf 'AIOStreams backup written to %s\n' "\$archive"
+EOF
+
+  lxc_write_file "/etc/systemd/system/aio-backup.service" 0644 <<'EOF'
+[Unit]
+Description=Back up the AIOStreams project directory (daily archive)
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/aio-backup.sh
+EOF
+
+  lxc_write_file "/etc/systemd/system/aio-backup.timer" 0644 <<'EOF'
+[Unit]
+Description=Daily AIOStreams project backup
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+
+  if [[ "${DRY_RUN}" == "1" ]]; then
+    lxc_run_cmd systemctl enable aio-backup.timer
+    return 0
+  fi
+  if ! command -v systemctl >/dev/null 2>&1; then
+    lxc_log_warn "systemctl not available; aio-backup.timer written but not enabled."
+    return 0
+  fi
+  systemctl daemon-reload || true
+  systemctl enable --now aio-backup.timer || systemctl enable aio-backup.timer || true
+}
+
+# Optional auto-start (--aio-up): bring the staged AIOStreams project up
+# after provisioning. Best effort: a failed `up -d` only warns, so a stack
+# misconfiguration never fails provisioning.
+lxc_aio_up() {
+  if [[ "${AIO_UP:-0}" != "1" ]]; then
+    return 0
+  fi
+  if [[ "${DRY_RUN}" == "1" ]]; then
+    lxc_log_info "[DRY-RUN] Would run 'docker compose up -d' for the staged AIOStreams project in ${AIO_DIR} (env-init / .env.generated copy first if .env is missing)."
+    return 0
+  fi
+  local compose_file=""
+  compose_file="$(lxc_find_existing_compose "${AIO_DIR}" 2>/dev/null || true)"
+  if [[ -z "$compose_file" ]]; then
+    lxc_log_warn "--aio-up requested but no compose file found in ${AIO_DIR}; skipping auto-start (stage one with --aio-compose or --aio-repo)."
+    return 0
+  fi
+  if [[ ! -f "${AIO_DIR}/.env" ]]; then
+    if [[ -f "${AIO_DIR}/compose.setup.yml" ]]; then
+      lxc_log_info "--aio-up: generating .env via env-init..."
+      if ! (cd "${AIO_DIR}" && SETUP_UID="$(id -u "$ADMIN_USER" 2>/dev/null || echo 1000)" SETUP_GID="$(id -g "$ADMIN_USER" 2>/dev/null || echo 1000)" docker compose -f compose.setup.yml --profile setup run --rm env-init); then
+        lxc_log_warn "--aio-up: env-init failed; skipping auto-start."
+        return 0
+      fi
+    elif [[ -f "${AIO_DIR}/.env.generated" ]]; then
+      cp -n "${AIO_DIR}/.env.generated" "${AIO_DIR}/.env"
+      chmod 0600 "${AIO_DIR}/.env"
+    else
+      lxc_log_warn "--aio-up: no .env, compose.setup.yml or .env.generated in ${AIO_DIR}; skipping auto-start."
+      return 0
+    fi
+  fi
+  if [[ -f "${AIO_DIR}/.env" ]]; then
+    chown "$ADMIN_USER:docker" "${AIO_DIR}/.env" 2>/dev/null || true
+  fi
+  lxc_log_info "--aio-up: starting the AIOStreams stack (docker compose up -d)..."
+  if (cd "${AIO_DIR}" && docker compose -f "$compose_file" up -d); then
+    lxc_log_success "AIOStreams stack started (--aio-up)."
+  else
+    lxc_log_warn "--aio-up: 'docker compose up -d' failed; provisioning is complete but the stack is not running. Check 'docker compose -f ${compose_file} logs' inside the LXC."
+  fi
+}
+
 lxc_payload_main() {
   if [[ "${DRY_RUN}" != "1" && "${EUID:-$(id -u)}" -ne 0 ]]; then
     lxc_die "Inner LXC payload must run as root."
@@ -5200,6 +5655,9 @@ lxc_payload_main() {
   lxc_setup_gpu
   lxc_install_docktun
   lxc_prepare_aiostreams
+  lxc_install_aio_watchdog_unit
+  lxc_install_aio_backup
+  lxc_aio_up
   lxc_apply_template_hygiene
   lxc_log_success "Inner LXC provisioning complete."
 }
@@ -5293,6 +5751,11 @@ stream_lxc_payload() {
     printf 'PVE_MAJOR=%q\n' "${PVE_MAJOR:-}"
     printf 'PVE_MINOR=%q\n' "${PVE_MINOR:-}"
     printf 'TEMPLATE_HYGIENE=%q\n' "$TEMPLATE_HYGIENE"
+    printf 'AIO_PROFILES=%q\n' "$AIO_PROFILES"
+    printf 'AIO_BACKUP=%q\n' "$AIO_BACKUP"
+    printf 'AIO_UP=%q\n' "$AIO_UP"
+    printf 'SCRIPT_VERSION=%q\n' "$SCRIPT_VERSION"
+    [[ -n "$DOCKER_DATA_DIR" ]] && printf 'DOCKER_DATA_DIR=%q\n' "$DOCKER_DATA_DIR"
     [[ -n "$aio_compose_b64" ]] && printf 'AIO_COMPOSE_B64=%q\n' "$aio_compose_b64"
     [[ -n "$AIO_REPO_URL" ]] && printf 'AIO_REPO_URL=%q\n' "$AIO_REPO_URL"
     [[ -n "$AIO_REPO_BRANCH" ]] && printf 'AIO_REPO_BRANCH=%q\n' "$AIO_REPO_BRANCH"
@@ -5513,6 +5976,7 @@ print_post_install_cheat_sheet() {
   fi
 
   local aio_dir="${DOCKTUN_DIR}/projects/aiostreams"
+  local profile_flags="--profile ${AIO_PROFILES//,/ --profile }"
   printf '\n%s=== Post-Install Cheat Sheet (CT %s / %s) ===%s\n' "${_CLR_BOLD}${_CLR_GREEN}" "$CTID" "$HOSTNAME" "${_CLR_RESET}"
   printf '  SSH Access        : ssh %s@%s\n' "$ADMIN_USER" "$lxc_ip"
   printf '  Proxmox Console   : pct enter %s\n' "$CTID"
@@ -5523,7 +5987,7 @@ print_post_install_cheat_sheet() {
     printf '  Security Note     : "%s" is in the docker group (root-equivalent on this LXC).\n' "$ADMIN_USER"
     printf '  AIOStreams Setup  :\n'
     printf '    1. On booted clone: .env.generated is auto-created with unique secrets; run: cd %s && cp -n .env.generated .env && chmod 0600 .env (or use compose.setup.yml env-init)\n' "$aio_dir"
-    printf '    2. Deploy via DockTun UI (/opt/projects/aiostreams) or docker compose --profile core up -d\n'
+    printf '    2. Deploy via DockTun UI (/opt/projects/aiostreams) or docker compose %s up -d\n' "$profile_flags"
     printf '    3. Verify on booted clone: %s/check-readiness.sh\n' "$aio_dir"
     printf '    4. Reverse proxy & directory guide: %s/nginx-proxy-streaming.conf.example (https://%s) | %s/README.md\n' "$aio_dir" "$AIO_DOMAIN" "$aio_dir"
     printf '  Template Convert  : pct stop %s && pct template %s\n' "$CTID" "$CTID"
@@ -5539,9 +6003,13 @@ print_post_install_cheat_sheet() {
     printf '  Security Note     : "%s" is in the docker group (root-equivalent on this LXC).\n' "$ADMIN_USER"
     printf '  AIOStreams Setup  :\n'
     printf '    1. pct exec %s -- bash -lc '\''cd %s && if [ -f compose.setup.yml ]; then SETUP_UID="\$(id -u)" SETUP_GID="\$(id -g)" docker compose -f compose.setup.yml --profile setup run --rm env-init; else cp -n .env.generated .env && chmod 0600 .env; fi'\''\n' "$CTID" "$aio_dir"
-    printf '    2. Deploy via DockTun UI (/opt/projects/aiostreams) or docker compose --profile core up -d\n'
+    printf '    2. Deploy via DockTun UI (/opt/projects/aiostreams) or docker compose %s up -d\n' "$profile_flags"
     printf '    3. Re-verify anytime: pct exec %s -- %s/check-readiness.sh\n' "$CTID" "$aio_dir"
     printf '    4. Reverse proxy & directory guide: %s/nginx-proxy-streaming.conf.example (https://%s) | %s/README.md\n' "$aio_dir" "$AIO_DOMAIN" "$aio_dir"
+    printf '  Watchdog          : aio-watchdog.service (systemctl status aio-watchdog inside the LXC)\n'
+    (( AIO_BACKUP )) && printf '  Backups           : daily aio-backup.timer (archives in %s/backups, 7-day retention)\n' "$aio_dir"
+    (( AIO_UP )) && printf '  Auto-start        : on (docker compose up -d ran after provisioning)\n'
+    [[ -n "$DOCKER_DATA_DIR" ]] && printf '  Docker data root  : %s\n' "$DOCKER_DATA_DIR"
   fi
   printf '%s=====================================================%s\n\n' "${_CLR_BOLD}${_CLR_GREEN}" "${_CLR_RESET}"
 }
@@ -5766,7 +6234,7 @@ run_provision_only() {
 run_doctor_mode() {
   log_info "Running --doctor health inspection on LXC ${CTID}..."
   if [[ "${DRY_RUN}" == "1" ]]; then
-    log_info "[DRY-RUN] Would inspect 'pct config ${CTID}' (unprivileged, keyctl, nesting, TUN, GPU), check inner /dev/net/tun & GPU/input permissions, run ${DOCKTUN_DIR}/projects/aiostreams/check-readiness.sh, and detect actual DockTun port"
+    log_info "[DRY-RUN] Would inspect 'pct config ${CTID}' (unprivileged, keyctl, nesting, TUN, GPU), check inner /dev/net/tun & GPU/input permissions, run ${DOCKTUN_DIR}/projects/aiostreams/check-readiness.sh (incl. stack HTTP endpoints AIOStreams :3001, AIOMetadata :4005, portal :8088), and detect actual DockTun port"
     return 0
   fi
 
@@ -5852,6 +6320,18 @@ run_doctor_mode() {
       pct exec "$CTID" -- ip6tables -S DOCKER-USER || doc_fail=1
     fi
     pct exec "$CTID" -- docker exec docktun curl -fsS http://127.0.0.1:3001/healthz >/dev/null || doc_fail=1
+    # Stack HTTP endpoints (the same three check-readiness.sh probes, run
+    # directly when the readiness script is missing). Warn-only: unlike
+    # DockTun, the stack may legitimately not be deployed yet.
+    local ep_name="" ep_url="" ep_codes="" ep_code=""
+    for ep in "AIOStreams|http://127.0.0.1:3001/api/v1/status|200 401" "AIOMetadata|http://127.0.0.1:4005/health/live|200" "Setup Portal|http://127.0.0.1:8088/|200"; do
+      ep_name="${ep%%|*}"; ep_url="${ep#*|}"; ep_url="${ep_url%%|*}"; ep_codes="${ep##*|}"
+      ep_code="$(pct exec "$CTID" -- curl -s -o /dev/null -w '%{http_code}' --max-time 2 "$ep_url" 2>/dev/null || true)"
+      case " $ep_codes " in
+        *" $ep_code "*) log_success "${ep_name} endpoint ${ep_url} responded HTTP ${ep_code}" ;;
+        *) log_warn "${ep_name} endpoint ${ep_url} did not respond (HTTP ${ep_code:-000}; stack may not be deployed yet)" ;;
+      esac
+    done
   fi
 
   local lxc_ip="" actual_port="" zc_active=""
@@ -5912,9 +6392,78 @@ run_list_mode() {
   return 0
 }
 
+# Print the storage name holding a CT's rootfs (from `pct config`), or nothing.
+ct_rootfs_storage() {
+  local ctid="$1"
+  pct config "$ctid" 2>/dev/null | awk -F': ' '/^rootfs:/ {split($2, p, ":"); print p[1]; exit}' || true
+}
+
+# LXC snapshots work on ZFS, LVM-thin, Ceph RBD and BTRFS. They do NOT work
+# on dir, NFS, CIFS, thick LVM or iSCSI-backed storage.
+storage_supports_lxc_snapshot() {
+  local storage="$1"
+  [[ -n "$storage" ]] || return 1
+  local stype=""
+  if command -v pvesm >/dev/null 2>&1; then
+    stype="$(pvesm status 2>/dev/null | awk -v s="$storage" 'NR>1 && $1 == s {print $2; exit}' || true)"
+  fi
+  case "$stype" in
+    zfspool|lvmthin|rbd|btrfs) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Verify a downloaded script against its published .sha256 file.
+# Exits 0 on match, 1 on mismatch or missing entry (main() propagates it).
+run_verify_checksum_mode() {
+  [[ -f "$VERIFY_SCRIPT" ]] || die "Script file not found: $VERIFY_SCRIPT"
+  [[ -f "$VERIFY_SUMS" ]] || die "Checksum file not found: $VERIFY_SUMS"
+  local sums_tool=""
+  if command -v sha256sum >/dev/null 2>&1; then
+    sums_tool="sha256sum"
+  elif command -v shasum >/dev/null 2>&1; then
+    sums_tool="shasum -a 256"
+  else
+    die "Neither sha256sum nor shasum is available to verify the checksum."
+  fi
+  local script_base="" expected="" actual=""
+  script_base="$(basename -- "$VERIFY_SCRIPT")"
+  expected="$(awk -v f="$script_base" '{b=$2; sub(/^\*/, "", b); n=split(b, p, "/"); if (p[n] == f) {print $1; exit}}' "$VERIFY_SUMS" || true)"
+  [[ -n "$expected" ]] || die "No checksum entry for '${script_base}' in ${VERIFY_SUMS}"
+  actual="$($sums_tool "$VERIFY_SCRIPT" | awk '{print $1}')"
+  if [[ "$actual" == "$expected" ]]; then
+    log_success "Checksum OK: ${VERIFY_SCRIPT} matches ${VERIFY_SUMS} (sha256 ${actual})."
+    return 0
+  fi
+  log_error "Checksum MISMATCH for ${VERIFY_SCRIPT}: expected ${expected}, got ${actual}. Do NOT run it."
+  return 1
+}
+
+# Grow an existing LXC's root disk (pct resize only grows; --resize-disk
+# takes a growth amount like +32G).
+run_resize_mode() {
+  log_info "Growing LXC ${CTID} root disk by ${RESIZE_SIZE}..."
+  if [[ "${DRY_RUN}" == "1" ]]; then
+    run_cmd pct resize "$CTID" rootfs "$RESIZE_SIZE"
+    return 0
+  fi
+
+  command -v pct >/dev/null 2>&1 || die "'pct' command not found; --resize-disk must be run on a Proxmox VE host."
+  local status_out=""
+  status_out="$(pct status "$CTID" 2>/dev/null || true)"
+  [[ -n "$status_out" ]] || die "CTID ${CTID} does not exist in Proxmox."
+
+  if ! pct resize "$CTID" rootfs "$RESIZE_SIZE"; then
+    die "Failed to resize LXC ${CTID} root disk by ${RESIZE_SIZE} (storage full, or the storage does not support online growth — stop the container first and retry)."
+  fi
+  log_success "Resized LXC ${CTID} root disk by ${RESIZE_SIZE}. The filesystem usually grows on next container start; confirm with 'pct exec ${CTID} -- df -h /'."
+}
+
 run_destroy_mode() {
   log_info "Destroying LXC ${CTID}..."
   if [[ "${DRY_RUN}" == "1" ]]; then
+    log_info "[DRY-RUN] Would take a pre-destroy snapshot 'pre-destroy-<timestamp>' first if the rootfs storage supports LXC snapshots (ZFS/LVM-thin/Ceph/BTRFS); otherwise warn and require explicit confirmation (or --no-snapshot in non-interactive mode)."
+    run_cmd pct snapshot "$CTID" "pre-destroy-YYYYMMDD-HHMMSS" --description "Auto snapshot before --destroy"
     run_cmd pct stop "$CTID"
     run_cmd pct unlock "$CTID"
     run_cmd pct destroy "$CTID" --purge
@@ -5927,13 +6476,39 @@ run_destroy_mode() {
   status_out="$(pct status "$CTID" 2>/dev/null || true)"
   [[ -n "$status_out" ]] || die "CTID ${CTID} does not exist in Proxmox."
 
+  # Snapshot-before-destroy: take it BEFORE the confirmation prompt, so the
+  # user knows whether a rollback exists when they confirm.
+  local snap_name="" snap_taken=0 snap_available=0 rootfs_storage=""
+  rootfs_storage="$(ct_rootfs_storage "$CTID")"
+  if (( NO_SNAPSHOT == 0 )) && storage_supports_lxc_snapshot "$rootfs_storage"; then
+    snap_available=1
+    snap_name="pre-destroy-$(date +%Y%m%d-%H%M%S)"
+    if pct snapshot "$CTID" "$snap_name" --description "Auto snapshot before --destroy" >/dev/null 2>&1; then
+      snap_taken=1
+      log_success "Pre-destroy snapshot '${snap_name}' taken (storage ${rootfs_storage}). Roll back with: pct rollback ${CTID} ${snap_name}"
+    else
+      log_warn "Snapshot '${snap_name}' failed on storage '${rootfs_storage}'; proceeding without one."
+    fi
+  elif (( NO_SNAPSHOT == 0 )); then
+    log_warn "Storage '${rootfs_storage:-unknown}' does not support LXC snapshots (needs ZFS/LVM-thin/Ceph/BTRFS); destroying LXC ${CTID} is unrecoverable."
+  fi
+
+  local confirm_prompt="Stop and permanently purge LXC ${CTID} and all its data?"
+  if (( snap_taken )); then
+    confirm_prompt="Stop and permanently purge LXC ${CTID} and all its data? (Snapshot '${snap_name}' exists as a rollback.)"
+  elif (( snap_available == 0 )); then
+    confirm_prompt="Stop and permanently purge LXC ${CTID} and all its data? (WARNING: no snapshot is possible on this storage — this cannot be undone.)"
+  fi
+
   if [[ "${NON_INTERACTIVE:-0}" != "1" ]]; then
     if ! has_controlling_tty; then
       die "No controlling TTY available for --destroy confirmation; pass -y/--yes."
     fi
-    if ! prompt_yn "Stop and permanently purge LXC ${CTID} and all its data?" "n"; then
+    if ! prompt_yn "$confirm_prompt" "n"; then
       die "Aborted by user."
     fi
+  elif (( snap_taken == 0 && snap_available == 0 && NO_SNAPSHOT == 0 )); then
+    die "Refusing non-interactive destroy of LXC ${CTID} without a snapshot: storage '${rootfs_storage:-unknown}' does not support LXC snapshots. Pass --no-snapshot to confirm you accept unrecoverable destruction."
   fi
 
   if ! destroy_ct_with_cleanup "$CTID"; then
@@ -5946,7 +6521,28 @@ main() {
   trap cleanup EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
+
+  # --config is loaded before parse_args so CLI flags always override it.
+  local _arg="" _prev="" _cfg=""
+  for _arg in "$@"; do
+    if [[ "$_prev" == "--config" ]]; then _cfg="$_arg"; break; fi
+    case "$_arg" in
+      --config=*) _cfg="${_arg#--config=}" ;;
+      --config) _prev="--config" ;;
+    esac
+  done
+  if [[ -n "$_cfg" ]]; then
+    load_config_file "$_cfg"
+    CONFIG_FILE="$_cfg"
+  fi
+
   parse_args "$@"
+
+  # --verify-checksum needs no root and no Proxmox host; run it first.
+  if (( VERIFY_MODE )); then
+    run_verify_checksum_mode
+    return $?
+  fi
 
   if [[ "${DRY_RUN}" != "1" ]]; then
     require_root
@@ -5964,6 +6560,12 @@ main() {
   if (( DESTROY_MODE )); then
     validate_inputs
     run_destroy_mode
+    return 0
+  fi
+
+  if (( RESIZE_MODE )); then
+    validate_inputs
+    run_resize_mode
     return 0
   fi
 
