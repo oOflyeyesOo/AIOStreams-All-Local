@@ -19,7 +19,7 @@ CHOWN_MEDIA_DIR="${CHOWN_MEDIA_DIR:-0}"
 
 # Script release version (see --version; releases are cut as tags
 # proxmox-lxc-vX.Y.Z with a published proxmox-lxc.sh.sha256 checksum).
-SCRIPT_VERSION="1.4.0"
+SCRIPT_VERSION="1.4.1"
 # Optional config file (--config); CLI flags always override it.
 CONFIG_FILE=""
 # Optional Docker data-root relocation (--docker-data-dir); empty = Docker default.
@@ -32,11 +32,6 @@ AIO_PROFILES="core"
 # out (and --aio-up is accepted as a no-op for backward compatibility).
 AIO_BACKUP=0
 AIO_UP=1
-# Optional whole-container vzdump backup timer on the host (--vzdump-daily,
-# --vzdump-storage); off by default. Empty storage = first backup-capable
-# storage found at install time.
-VZDUMP_DAILY=0
-VZDUMP_STORAGE=""
 # Standalone update modes (--check-update / --self-update); both exit
 # before any provisioning.
 CHECK_UPDATE_MODE=0
@@ -176,9 +171,6 @@ DETECTED_GPU_COUNT=0
 DETECTED_INTEL_DRIVER=""
 DETECTED_GPU_DESC=""
 DETECTED_GPU_VENDOR=""
-# Resolved vzdump storage (set by install_host_vzdump_timer); the cheat
-# sheet prints it when set.
-VZDUMP_STORAGE_RESOLVED=""
 # Host NVIDIA driver version captured by the preflight (validate_nvidia_
 # driver_match); reused by the smoke test to compare against the version
 # inside the LXC. Empty when the mode is not NVIDIA.
@@ -409,13 +401,13 @@ after provisioning, so one command leaves a working stack):
   network, domain, backups, keys file and indexers file, with defaults
   pre-filled; it can build the indexers file entry by entry or open the
   keys/indexers files in your editor mid-install):
-  curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.0/scripts/install-proxmox-lxc.sh | bash -s --
+  curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.1/scripts/install-proxmox-lxc.sh | bash -s --
   Fully automatic (no prompts; the same choices as flags):
-  curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.0/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive [--gpu nvidia|intel|amd] [--aio-env-file keys.env] [--aio-indexers-file indexers.json]
+  curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.1/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive [--gpu nvidia|intel|amd] [--aio-env-file keys.env] [--aio-indexers-file indexers.json]
   (add --dry-run to preview without changing anything)
 Manual install (inspect the script before running it):
-  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.0/scripts/proxmox-lxc.sh
-  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.0/scripts/proxmox-lxc.sh.sha256
+  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.1/scripts/proxmox-lxc.sh
+  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.1/scripts/proxmox-lxc.sh.sha256
   bash proxmox-lxc.sh --verify-checksum proxmox-lxc.sh proxmox-lxc.sh.sha256
   bash proxmox-lxc.sh
   (or bash proxmox-lxc.sh --non-interactive [--gpu nvidia|intel|amd] [--aio-env-file keys.env] [--aio-indexers-file indexers.json])
@@ -498,13 +490,6 @@ Options:
       --aio-backup                Install a daily backup timer for the AIOStreams
                                   project inside the LXC (timestamped tar.gz in
                                   <aio-dir>/backups, 7-day retention)
-      --vzdump-daily              Install a daily whole-container backup timer
-                                  on the Proxmox host (vzdump snapshot, zstd,
-                                  keeps 7 backups) for this LXC; see
-                                  --vzdump-storage for the target storage
-      --vzdump-storage <name>     Proxmox storage for --vzdump-daily backups
-                                  (default: first backup-capable storage found;
-                                  validated via pvesm at install time)
       --aio-up                    After provisioning, run 'docker compose up -d' for
                                   the staged AIOStreams project (best effort; runs
                                   env-init or copies .env.generated first).
@@ -585,12 +570,15 @@ Interactive wizard (default when no -y/--non-interactive is given and a
 terminal is available; --non-interactive keeps the fully-automatic path
 with no prompts and no behavior change):
   The wizard asks, in order, for: hostname [media-lxc], CTID [first
-  free], GPU mode [auto (detected: <card>) or auto (no GPU found)],
-  network [dhcp, or static with IP/CIDR + gateway], domain [derived
-  from the LXC IP], daily vzdump backups [off], keys file path
+  free], OS template [debian12], CPU cores [4], memory in MiB [8192],
+  root disk in GiB [64], GPU mode [auto (detected: <card>) or auto (no
+  GPU found)], network [dhcp, or static with IP/CIDR + gateway], domain
+  [derived from the LXC IP], daily project backup [off], keys file path
   [/root/aio-keys.env], indexers/servers file path
   [/root/aio-indexers.json]. Anything already passed as a flag (or in
-  --config) is not re-asked. Enter accepts each default.
+  --config) is not re-asked. Enter accepts each default. A memory value
+  below 8192 MiB warns (the core profile's per-service caps sum to
+  ~9.6 GiB) and the summary's "Proceed?" is the confirmation.
   Keys file: if the path does not exist, the wizard offers to create it
   from a template and open it in $EDITOR (default nano, fallback vi),
   skip it, or use a different path. An existing file is used as-is
@@ -615,11 +603,11 @@ Config file (--config <file>):
   memory, swap, disk, bridge, vlan, mtu, ip, gw, dns, timezone,
   ssh-pubkey-file, admin-user, gpu, docktun-port, docker-data-dir,
   media-dir, domain, aio-compose, aio-repo, aio-branch, aio-profiles,
-  aio-env-file, aio-indexers-file, vzdump-storage)
+  aio-env-file, aio-indexers-file)
   and booleans (non-interactive, dry-run, skip-host-prep, cleanup-on-failure,
   chown-media-dir, with-fuse, with-wolf-input, with-zeroconf, no-zeroconf,
   allow-unconfined-apparmor, template-hygiene, aio-backup, aio-up,
-  no-aio-up, strict, vzdump-daily).
+  no-aio-up, strict).
   Booleans accept true/false, 1/0, yes/no, on/off. Mode flags (--destroy,
   --doctor, --list, --resize-disk, --verify-checksum, --host-prep-only,
   --provision-only, --check-update, --self-update) are NOT read from the
@@ -632,9 +620,9 @@ Releases (how a version is cut and verified):
   3. Publish the release asset: sha256sum scripts/proxmox-lxc.sh >
      proxmox-lxc.sh.sha256 and attach both files to the GitHub Release.
   4. Verify before running: --verify-checksum <script> <sha256-file>.
-  NOTE: the pinned URLs above point at the proxmox-lxc-v1.4.0 release;
-  they 404 until that release is cut. Until then, use the v1.3.0 release
-  (same repo, replace v1.4.0 with v1.3.0 in the URLs).
+  NOTE: the pinned URLs above point at the proxmox-lxc-v1.4.1 release;
+  they 404 until that release is cut. Until then, use the v1.4.0 release
+  (same repo, replace v1.4.1 with v1.4.0 in the URLs).
   -h, --help                      Show this help message and exit
 EOF
 }
@@ -672,9 +660,7 @@ parse_args() {
       --config) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--config requires a file"; val="$2"; shift; }; [[ -n "$val" ]] || die "--config cannot be empty"; CONFIG_FILE="$val"; shift ;;
       --docker-data-dir) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--docker-data-dir requires a value"; val="$2"; shift; }; DOCKER_DATA_DIR="$val"; shift ;;
       --aio-profiles) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--aio-profiles requires a value"; val="$2"; shift; }; AIO_PROFILES="$val"; shift ;;
-      --aio-backup) (( has_eq )) && die "${opt} does not accept a value"; AIO_BACKUP=1; shift ;;
-      --vzdump-daily) (( has_eq )) && die "${opt} does not accept a value"; VZDUMP_DAILY=1; wizard_mark_given vzdump-daily; shift ;;
-      --vzdump-storage) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--vzdump-storage requires a value"; val="$2"; shift; }; [[ -n "$val" ]] || die "--vzdump-storage cannot be empty"; VZDUMP_STORAGE="$val"; shift ;;
+      --aio-backup) (( has_eq )) && die "${opt} does not accept a value"; AIO_BACKUP=1; wizard_mark_given aio-backup; shift ;;
       --aio-up) (( has_eq )) && die "${opt} does not accept a value"; AIO_UP=1; shift ;;
       --no-aio-up) (( has_eq )) && die "${opt} does not accept a value"; AIO_UP=0; shift ;;
       --strict) (( has_eq )) && die "${opt} does not accept a value"; STRICT=1; shift ;;
@@ -687,13 +673,13 @@ parse_args() {
       --destroy) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--destroy requires a CTID"; val="$2"; shift; }; [[ -n "$val" ]] || die "--destroy cannot be empty"; (( DESTROY_MODE )) && [[ "$MODE_CTID" != "$val" ]] && die "Conflicting --destroy CTIDs: '${MODE_CTID}' vs '${val}'."; DESTROY_MODE=1; MODE_CTID="$val"; CTID="$val"; shift ;;
       --ctid) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--ctid requires a value"; val="$2"; shift; }; [[ -n "$val" ]] || die "--ctid cannot be empty"; CLI_CTID="$val"; CTID="$val"; wizard_mark_given ctid; shift ;;
       --hostname) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--hostname requires a value"; val="$2"; shift; }; HOSTNAME="$val"; CREATION_FLAGS_USED+=("--hostname"); wizard_mark_given hostname; shift ;;
-      --os) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--os requires a value"; val="$2"; shift; }; OS_CHOICE="${val,,}"; CREATION_FLAGS_USED+=("--os"); shift ;;
+      --os) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--os requires a value"; val="$2"; shift; }; OS_CHOICE="${val,,}"; CREATION_FLAGS_USED+=("--os"); wizard_mark_given os; shift ;;
       --storage) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--storage requires a value"; val="$2"; shift; }; STORAGE="$val"; CREATION_FLAGS_USED+=("--storage"); shift ;;
       --template-storage) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--template-storage requires a value"; val="$2"; shift; }; TEMPLATE_STORAGE="$val"; CREATION_FLAGS_USED+=("--template-storage"); shift ;;
-      --cores) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--cores requires a value"; val="$2"; shift; }; CORES="$val"; CREATION_FLAGS_USED+=("--cores"); shift ;;
-      --memory) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--memory requires a value"; val="$2"; shift; }; MEMORY="$val"; CREATION_FLAGS_USED+=("--memory"); shift ;;
+      --cores) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--cores requires a value"; val="$2"; shift; }; CORES="$val"; CREATION_FLAGS_USED+=("--cores"); wizard_mark_given cores; shift ;;
+      --memory) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--memory requires a value"; val="$2"; shift; }; MEMORY="$val"; CREATION_FLAGS_USED+=("--memory"); wizard_mark_given memory; shift ;;
       --swap) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--swap requires a value"; val="$2"; shift; }; SWAP="$val"; CREATION_FLAGS_USED+=("--swap"); shift ;;
-      --disk) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--disk requires a value"; val="$2"; shift; }; DISK="$val"; CREATION_FLAGS_USED+=("--disk"); shift ;;
+      --disk) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--disk requires a value"; val="$2"; shift; }; DISK="$val"; CREATION_FLAGS_USED+=("--disk"); wizard_mark_given disk; shift ;;
       --bridge) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--bridge requires a value"; val="$2"; shift; }; BRIDGE="$val"; CREATION_FLAGS_USED+=("--bridge"); shift ;;
       --vlan) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--vlan requires a value"; val="$2"; shift; }; VLAN_TAG="$val"; CREATION_FLAGS_USED+=("--vlan"); shift ;;
       --mtu) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--mtu requires a value"; val="$2"; shift; }; MTU_BYTES="$val"; CREATION_FLAGS_USED+=("--mtu"); shift ;;
@@ -755,13 +741,13 @@ load_config_file() {
     case "$key" in
       ctid) CLI_CTID="$val"; CTID="$val"; wizard_mark_given ctid ;;
       hostname) HOSTNAME="$val"; CREATION_FLAGS_USED+=("--hostname"); wizard_mark_given hostname ;;
-      os) OS_CHOICE="${val,,}"; CREATION_FLAGS_USED+=("--os") ;;
+      os) OS_CHOICE="${val,,}"; CREATION_FLAGS_USED+=("--os"); wizard_mark_given os ;;
       storage) STORAGE="$val"; CREATION_FLAGS_USED+=("--storage") ;;
       template-storage) TEMPLATE_STORAGE="$val"; CREATION_FLAGS_USED+=("--template-storage") ;;
-      cores) CORES="$val"; CREATION_FLAGS_USED+=("--cores") ;;
-      memory) MEMORY="$val"; CREATION_FLAGS_USED+=("--memory") ;;
+      cores) CORES="$val"; CREATION_FLAGS_USED+=("--cores"); wizard_mark_given cores ;;
+      memory) MEMORY="$val"; CREATION_FLAGS_USED+=("--memory"); wizard_mark_given memory ;;
       swap) SWAP="$val"; CREATION_FLAGS_USED+=("--swap") ;;
-      disk) DISK="$val"; CREATION_FLAGS_USED+=("--disk") ;;
+      disk) DISK="$val"; CREATION_FLAGS_USED+=("--disk"); wizard_mark_given disk ;;
       bridge) BRIDGE="$val"; CREATION_FLAGS_USED+=("--bridge") ;;
       vlan) VLAN_TAG="$val"; CREATION_FLAGS_USED+=("--vlan") ;;
       mtu) MTU_BYTES="$val"; CREATION_FLAGS_USED+=("--mtu") ;;
@@ -789,9 +775,8 @@ load_config_file() {
       aio-profiles) AIO_PROFILES="$val" ;;
       aio-env-file) AIO_ENV_FILE="$val"; wizard_mark_given aio-env-file ;;
       aio-indexers-file) AIO_INDEXERS_FILE="$val"; wizard_mark_given aio-indexers-file ;;
-      vzdump-storage) VZDUMP_STORAGE="$val" ;;
       domain) AIO_DOMAIN="$val"; wizard_mark_given domain ;;
-      non-interactive|dry-run|skip-host-prep|cleanup-on-failure|chown-media-dir|with-fuse|with-wolf-input|with-zeroconf|allow-unconfined-apparmor|template-hygiene|aio-backup|aio-up|no-aio-up|strict|vzdump-daily)
+      non-interactive|dry-run|skip-host-prep|cleanup-on-failure|chown-media-dir|with-fuse|with-wolf-input|with-zeroconf|allow-unconfined-apparmor|template-hygiene|aio-backup|aio-up|no-aio-up|strict)
         case "${val,,}" in
           1|true|yes|on)
             case "$key" in
@@ -805,8 +790,7 @@ load_config_file() {
               with-zeroconf) WITH_ZEROCONF=1 ;;
               allow-unconfined-apparmor) ALLOW_UNCONFINED_APPARMOR=1; CREATION_FLAGS_USED+=("--allow-unconfined-apparmor") ;;
               template-hygiene) TEMPLATE_HYGIENE=1 ;;
-              aio-backup) AIO_BACKUP=1 ;;
-              vzdump-daily) VZDUMP_DAILY=1; wizard_mark_given vzdump-daily ;;
+              aio-backup) AIO_BACKUP=1; wizard_mark_given aio-backup ;;
               aio-up) AIO_UP=1 ;;
               no-aio-up) AIO_UP=0 ;;
               strict) STRICT=1 ;;
@@ -1968,6 +1952,8 @@ run_interactive_wizard() {
   log_info "Interactive setup — press Enter to accept each default, or type a value."
 
   local _host_default="$HOSTNAME" _ctid_default="$CTID"
+  local _os_default="$OS_CHOICE" _cores_default="$CORES"
+  local _memory_default="$MEMORY" _disk_default="$DISK"
   if ! wizard_was_given hostname; then
     while true; do
       prompt_val HOSTNAME "Hostname" "$HOSTNAME"
@@ -1990,6 +1976,56 @@ run_interactive_wizard() {
     done
   fi
 
+  if ! wizard_was_given os; then
+    while true; do
+      prompt_val OS_CHOICE "OS template (debian12|debian13|ubuntu2404)" "$OS_CHOICE"
+      case "${OS_CHOICE,,}" in
+        debian12|debian13|ubuntu2404) OS_CHOICE="${OS_CHOICE,,}"; break ;;
+        *) log_warn "Invalid OS '${OS_CHOICE}' (expected debian12, debian13, or ubuntu2404)."; OS_CHOICE="$_os_default" ;;
+      esac
+    done
+  fi
+
+  if ! wizard_was_given cores; then
+    while true; do
+      prompt_val CORES "CPU cores" "$CORES"
+      if [[ "$CORES" =~ ^[1-9][0-9]*$ ]] && (( 10#$CORES >= 1 )); then
+        break
+      fi
+      log_warn "Invalid cores '${CORES}' (must be an integer >= 1)."
+      CORES="$_cores_default"
+    done
+  fi
+
+  if ! wizard_was_given memory; then
+    while true; do
+      prompt_val MEMORY "Memory (MiB)" "$MEMORY"
+      if [[ "$MEMORY" =~ ^[1-9][0-9]*$ ]] && (( 10#$MEMORY >= 512 )); then
+        # Mirror the P0 rule (validate_inputs): a value below 8192 MiB
+        # warns here, at the prompt, and the summary's "Proceed?" is the
+        # confirmation. The value is accepted, never silently and never
+        # fatal — the default (8192) never warns.
+        if (( 10#$MEMORY < 8192 )); then
+          log_warn "Memory ${MEMORY} MiB is below the 8192 MiB default: the AIOStreams core profile's per-service mem_limit caps sum to ~9.6 GiB, so a small LXC can starve the stack (OOM kills / capped services). Use the default or pass --memory 12288 (16384 with the anime profile) when the host has room."
+        fi
+        break
+      fi
+      log_warn "Invalid memory '${MEMORY}' (must be an integer >= 512 MiB)."
+      MEMORY="$_memory_default"
+    done
+  fi
+
+  if ! wizard_was_given disk; then
+    while true; do
+      prompt_val DISK "Root disk (GiB)" "$DISK"
+      if [[ "$DISK" =~ ^[1-9][0-9]*$ ]] && (( 10#$DISK >= 4 )); then
+        break
+      fi
+      log_warn "Invalid disk '${DISK}' (must be an integer >= 4 GiB)."
+      DISK="$_disk_default"
+    done
+  fi
+
   if ! wizard_was_given gpu; then
     wizard_prompt_gpu
   fi
@@ -2000,11 +2036,11 @@ run_interactive_wizard() {
     wizard_prompt_domain
   fi
 
-  if ! wizard_was_given vzdump-daily; then
-    if prompt_yn "Install daily whole-container (vzdump) backups?" "n"; then
-      VZDUMP_DAILY=1
+  if ! wizard_was_given aio-backup; then
+    if prompt_yn "Install daily project backup (aio-backup.timer, keeps 7 days of archives)?" "n"; then
+      AIO_BACKUP=1
     else
-      VZDUMP_DAILY=0
+      AIO_BACKUP=0
     fi
   fi
 
@@ -2036,10 +2072,8 @@ wizard_confirm() {
   else
     printf '  Indexers file     : none\n'
   fi
-  if (( VZDUMP_DAILY )); then
-    printf '  Backups           : daily vzdump (storage %s)\n' "${VZDUMP_STORAGE:-auto}"
-  elif (( AIO_BACKUP )); then
-    printf '  Backups           : daily project backup (vzdump off)\n'
+  if (( AIO_BACKUP )); then
+    printf '  Backups           : daily project backup (aio-backup.timer, 7-day retention)\n'
   else
     printf '  Backups           : off\n'
   fi
@@ -2207,6 +2241,15 @@ validate_docktun_dir() {
   if [[ "$DOCKTUN_DIR" =~ [[:space:][:cntrl:]:,%] || "$DOCKTUN_DIR" == *'$'* ]]; then
     die "Invalid --docktun-dir '${DOCKTUN_DIR}' (whitespace, control chars, ':', ',', '\$', and '%' are not allowed)"
   fi
+  # The path is embedded in generated shell scripts (via %q), systemd
+  # units, and compose YAML: quotes, backticks, '#', and backslashes
+  # could break out of those contexts even after %q, so reject them
+  # outright (a case pattern, not a regex class — the escaping is exact).
+  case "$DOCKTUN_DIR" in
+    *\"*|*\`*|*\'*|*#*|*\\*)
+      die "Invalid --docktun-dir '${DOCKTUN_DIR}' (quotes, backticks, '#', and backslashes are not allowed)"
+      ;;
+  esac
   if [[ "$DOCKTUN_DIR" =~ (^|/)\.\.?(/|$) ]]; then
     die "Invalid --docktun-dir '${DOCKTUN_DIR}' (path traversal '.' or '..' segments are not allowed)"
   fi
@@ -2613,6 +2656,13 @@ validate_media_dir() {
   if [[ "$MEDIA_DIR" =~ [[:cntrl:]=] ]]; then
     die "Invalid --media-dir '${MEDIA_DIR}' (control characters and '=' are not allowed)"
   fi
+  # The path reaches pct mount arguments and compose volumes; quotes,
+  # backticks, '$', '#', and backslashes could alter those contexts.
+  case "$MEDIA_DIR" in
+    *\"*|*\`*|*\$*|*\'*|*#*|*\\*)
+      die "Invalid --media-dir '${MEDIA_DIR}' (quotes, backticks, '\$', '#', and backslashes are not allowed)"
+      ;;
+  esac
   if [[ "$MEDIA_DIR" =~ (^|/)\.\.?(/|$) ]]; then
     die "Invalid --media-dir '${MEDIA_DIR}' (path traversal '.' or '..' segments are not allowed)"
   fi
@@ -2646,6 +2696,12 @@ validate_docker_data_dir() {
   if [[ "$DOCKER_DATA_DIR" =~ [[:cntrl:]\"\\] ]]; then
     die "Invalid --docker-data-dir '${DOCKER_DATA_DIR}' (control characters, quotes and backslashes are not allowed)"
   fi
+  # It is JSON-encoded into daemon.json and %q-quoted into the payload,
+  # so quotes are already safe there — but backticks, '$', and single
+  # quotes are rejected anyway so the value is safe in every context.
+  case "$DOCKER_DATA_DIR" in
+    *\`*|*\$*|*\'*) die "Invalid --docker-data-dir '${DOCKER_DATA_DIR}' (backticks, '\$', and single quotes are not allowed)" ;;
+  esac
   if [[ "$DOCKER_DATA_DIR" =~ (^|/)\.\.?(/|$) ]]; then
     die "Invalid --docker-data-dir '${DOCKER_DATA_DIR}' (path traversal '.' or '..' segments are not allowed)"
   fi
@@ -4711,8 +4767,6 @@ DOCKER_DATA_DIR="${DOCKER_DATA_DIR:-}"
 AIO_PROFILES="${AIO_PROFILES:-core}"
 AIO_BACKUP="${AIO_BACKUP:-0}"
 AIO_UP="${AIO_UP:-0}"
-VZDUMP_DAILY="${VZDUMP_DAILY:-0}"
-VZDUMP_STORAGE="${VZDUMP_STORAGE:-}"
 SCRIPT_VERSION="${SCRIPT_VERSION:-unknown}"
 OS_ID=""
 OS_VERSION_ID=""
@@ -6122,7 +6176,7 @@ EOF
       - docktun-data:/app/data
       - docktun-cloudflared:/etc/cloudflared
       - docktun-wireguard:/app/data/wireguard
-      - ${DOCKTUN_DIR}/projects:/opt/projects
+      - $(lxc_yaml_compose_scalar "${DOCKTUN_DIR}/projects:/opt/projects")
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3001/healthz"]
       interval: 30s
@@ -6962,8 +7016,6 @@ EOF
 
   local backup_state="not enabled for this LXC (re-run with --aio-backup to install a daily backup timer)"
   (( AIO_BACKUP )) && backup_state="enabled for this LXC — daily aio-backup.timer, keeps 7 days of archives in ./backups"
-  local vzdump_state="not enabled for this LXC (re-run with --vzdump-daily to install a daily whole-container vzdump timer on the Proxmox host)"
-  (( VZDUMP_DAILY )) && vzdump_state="enabled for this LXC — daily vzdump timer on the Proxmox host (snapshot mode, zstd, keeps 7 backups on storage '${VZDUMP_STORAGE:-auto}')"
   local autostart_state="off (--no-aio-up; start the stack with 'docker compose up -d' inside the project directory)"
   (( AIO_UP )) && autostart_state="on — 'docker compose up -d' runs after provisioning"
 
@@ -7050,7 +7102,6 @@ This directory is mounted inside the DockTun container as \`/opt/projects/aiostr
 - **Watchdog**: the stack watchdog (\`tools/watchdog.py\` in the AIOStreams repo) is wired as the systemd unit \`aio-watchdog.service\` (starts when \`tools/watchdog.py\` exists in this directory; restarts on failure). It probes the stack's HTTP endpoints and restarts unhealthy containers. Check it with \`systemctl status aio-watchdog\`.
 - **Disk watch**: \`aio-disk-watch.timer\` (hourly) checks \`/\` and the Docker data dir and alerts at 85% (warn) / 95% (critical) via the stack's \`DISCORD_WEBHOOK_URL\` from the project \`.env\` (at most once per day per level); quiet when no webhook is set. Check it with \`systemctl status aio-disk-watch.timer\`.
 - **Backups**: ${backup_state}. The backup script is \`/usr/local/bin/aio-backup.sh\` (timestamped \`aiostreams-<date>.tar.gz\` in \`./backups\`, 7-day retention; archives are \`0600\` because they contain \`.env\` secrets). Restore by stopping the stack and extracting an archive over this directory.
-- **Whole-container backups**: ${vzdump_state}. A vzdump backup captures the entire LXC (OS + Docker volumes); restore with \`pct restore <ctid> <archive> --storage <storage>\` on the Proxmox host.
 - **Auto-start**: ${autostart_state}.
 
 ## Security Notes
@@ -7273,12 +7324,12 @@ lxc_install_aio_watchdog_unit() {
 Description=AIOStreams stack watchdog (health probes + self-healing restarts)
 After=docker.service
 Requires=docker.service
-ConditionPathExists=${AIO_DIR}/tools/watchdog.py
+ConditionPathExists="${AIO_DIR}/tools/watchdog.py"
 
 [Service]
 Type=simple
-WorkingDirectory=${AIO_DIR}
-ExecStart=/usr/bin/python3 ${AIO_DIR}/tools/watchdog.py --daemon --interval 60
+WorkingDirectory="${AIO_DIR}"
+ExecStart=/usr/bin/python3 "${AIO_DIR}/tools/watchdog.py" --daemon --interval 60
 Restart=on-failure
 RestartSec=30s
 
@@ -7315,19 +7366,30 @@ lxc_install_aio_backup() {
     return 0
   fi
   lxc_log_info "Installing daily AIOStreams project backup timer (aio-backup.timer)..."
+  # The archive holds .env secrets, so it must be private from the
+  # moment it exists: umask 077, a 0700 backup directory, and a mktemp
+  # file (0600 from creation) renamed into place — never a world-readable
+  # archive waiting for a later chmod, and never a partial archive left
+  # behind if tar fails (the trap removes it).
+  local q_aio_dir=""
+  printf -v q_aio_dir '%q' "$AIO_DIR"
   lxc_write_file "/usr/local/bin/aio-backup.sh" 0755 <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
 # Backs up the AIOStreams project directory (compose + .env + data) to a
 # timestamped archive. Run by aio-backup.timer daily. Archives are 0600:
 # they contain .env secrets. Keep 7 days of archives.
-AIO_DIR="${AIO_DIR}"
+umask 077
+AIO_DIR=${q_aio_dir}
 BACKUP_DIR="\${AIO_DIR}/backups"
 stamp="\$(date +%Y%m%d-%H%M%S)"
-mkdir -p "\$BACKUP_DIR"
+mkdir -p -m 0700 "\$BACKUP_DIR"
+tmp_archive="\$(mktemp "\${BACKUP_DIR}/.aiostreams-\${stamp}.XXXXXX")"
+trap 'rm -f "\$tmp_archive"' EXIT
+tar -czf "\$tmp_archive" -C "\$AIO_DIR" --exclude='./backups' .
 archive="\${BACKUP_DIR}/aiostreams-\${stamp}.tar.gz"
-tar -czf "\$archive" -C "\$AIO_DIR" --exclude='./backups' .
-chmod 0600 "\$archive"
+mv -f "\$tmp_archive" "\$archive"
+trap - EXIT
 find "\$BACKUP_DIR" -maxdepth 1 -name 'aiostreams-*.tar.gz' -mtime +7 -delete
 printf 'AIOStreams backup written to %s\n' "\$archive"
 EOF
@@ -7377,13 +7439,15 @@ EOF
 # full disk does not spam the channel hourly.
 lxc_install_aio_disk_watch() {
   lxc_log_info "Installing disk-usage watch (aio-disk-watch.timer, hourly)..."
+  local q_aio_dir_dw=""
+  printf -v q_aio_dir_dw '%q' "$AIO_DIR"
   lxc_write_file "/usr/local/bin/aio-disk-watch.sh" 0755 <<EOF
 #!/usr/bin/env bash
 set -uo pipefail
 # Hourly disk-usage watch for the AIOStreams LXC. Alerts at 85% (warn) /
 # 95% (critical) via the stack's DISCORD_WEBHOOK_URL. Exits 0 silently when
 # no webhook is configured.
-AIO_DIR="${AIO_DIR}"
+AIO_DIR=${q_aio_dir_dw}
 WARN_PCT=85
 CRIT_PCT=95
 STATE_DIR="/var/lib/aio-disk-watch"
@@ -7461,7 +7525,7 @@ EOF
 [Unit]
 Description=Disk usage watch (alerts at 85%/95% via DISCORD_WEBHOOK_URL)
 After=docker.service
-ConditionPathExists=${AIO_DIR}/.env
+ConditionPathExists="${AIO_DIR}/.env"
 
 [Service]
 Type=oneshot
@@ -7786,8 +7850,6 @@ stream_lxc_payload() {
     printf 'AIO_PROFILES=%q\n' "$AIO_PROFILES"
     printf 'AIO_BACKUP=%q\n' "$AIO_BACKUP"
     printf 'AIO_UP=%q\n' "$AIO_UP"
-    printf 'VZDUMP_DAILY=%q\n' "$VZDUMP_DAILY"
-    printf 'VZDUMP_STORAGE=%q\n' "$VZDUMP_STORAGE"
     printf 'SCRIPT_VERSION=%q\n' "$SCRIPT_VERSION"
     [[ -n "$DOCKER_DATA_DIR" ]] && printf 'DOCKER_DATA_DIR=%q\n' "$DOCKER_DATA_DIR"
     [[ -n "$aio_compose_b64" ]] && printf 'AIO_COMPOSE_B64=%q\n' "$aio_compose_b64"
@@ -8199,7 +8261,6 @@ print_post_install_cheat_sheet() {
     printf '  Watchdog          : aio-watchdog.service (systemctl status aio-watchdog inside the LXC)\n'
     printf '  Disk watch        : aio-disk-watch.timer, hourly (alerts at 85%%/95%% via DISCORD_WEBHOOK_URL; quiet when unset)\n'
     (( AIO_BACKUP )) && printf '  Backups           : daily aio-backup.timer (archives in %s/backups, 7-day retention)\n' "$aio_dir"
-    (( VZDUMP_DAILY )) && printf '  Whole-CT backup   : daily vzdump-lxc-%s.timer (snapshot, zstd, maxfiles 7, storage %s)\n' "$CTID" "${VZDUMP_STORAGE_RESOLVED:-${VZDUMP_STORAGE:-auto}}"
     if (( AIO_UP )); then
       printf '  Auto-start        : on (docker compose up -d ran after provisioning)\n'
     else
@@ -8337,7 +8398,6 @@ create_and_provision_lxc() {
   fi
   run_post_provision_smoke_test
   update_lxc_notes
-  install_host_vzdump_timer
 
   if (( TEMPLATE_HYGIENE )); then
     log_warn "Template hygiene applied. To convert CT ${CTID} into a template: pct stop ${CTID} && pct template ${CTID}"
@@ -8439,7 +8499,6 @@ run_provision_only() {
   stream_lxc_payload
   run_post_provision_smoke_test
   update_lxc_notes
-  install_host_vzdump_timer
   print_post_install_cheat_sheet
   log_success "LXC ${CTID} re-provisioned successfully."
 }
@@ -8731,92 +8790,6 @@ run_self_update_mode() {
   local new_ver=""
   new_ver="$(grep -m1 '^SCRIPT_VERSION=' "$self_path" | sed 's/^SCRIPT_VERSION="//; s/"$//' || true)"
   log_success "Updated proxmox-lxc.sh ${SCRIPT_VERSION} -> ${new_ver:-${latest_ver}} (checksum verified)."
-}
-
-# Install a daily whole-container vzdump backup timer on the Proxmox host
-# (--vzdump-daily). Opt-in; the existing --aio-backup project-dir backup is
-# untouched. The timer runs `vzdump <ctid> --mode snapshot --compress zstd
-# --maxfiles 7 --storage <storage>`. Storage resolution: --vzdump-storage
-# if given (validated via pvesm at install time — a missing/non-backup
-# storage only warns), else the first active backup-capable storage, else
-# the rootfs storage if it supports backups. No backup-capable storage at
-# all means the timer is skipped with a warning. Called after provisioning
-# succeeds (create and --provision-only); dry-run prints the timer and the
-# commands that would be installed.
-install_host_vzdump_timer() {
-  if (( ! VZDUMP_DAILY )); then
-    return 0
-  fi
-  local storage="${VZDUMP_STORAGE:-}"
-  if [[ -n "$storage" ]]; then
-    VZDUMP_STORAGE_RESOLVED="$storage"
-    if command -v pvesm >/dev/null 2>&1; then
-      if ! pvesm status -content backup 2>/dev/null | awk -v s="$storage" 'NR>1 && $1 == s {found=1; exit} END {exit !found}'; then
-        log_warn "--vzdump-storage '${storage}' does not exist or does not support 'backup' content (pvesm status -content backup); the timer will still be installed with it, but vzdump will fail until the storage is fixed."
-      fi
-    else
-      log_info "pvesm not present; --vzdump-storage '${storage}' could not be validated (run on a Proxmox host to check it)."
-    fi
-  else
-    if command -v pvesm >/dev/null 2>&1; then
-      storage="$(pvesm status -content backup 2>/dev/null | awk 'NR>1 && $3 == "active" {print $1; exit}' || true)"
-      if [[ -z "$storage" ]]; then
-        # No active backup storage: fall back to the rootfs storage if it
-        # supports backups at all.
-        if pvesm status -content backup 2>/dev/null | awk -v s="$STORAGE" 'NR>1 && $1 == s {found=1; exit} END {exit !found}'; then
-          storage="$STORAGE"
-        fi
-      fi
-    fi
-    if [[ -z "$storage" ]]; then
-      if [[ "${DRY_RUN}" == "1" ]]; then
-        storage="<auto: first backup-capable storage>"
-        log_info "[DRY-RUN] No backup-capable storage could be resolved here; the timer would use the first backup-capable storage found on the host."
-      else
-        log_warn "No backup-capable storage found on this host (pvesm status -content backup is empty); skipping the vzdump timer. Pass --vzdump-storage <name> with a backup-capable storage."
-        return 0
-      fi
-    else
-      VZDUMP_STORAGE_RESOLVED="$storage"
-      log_info "vzdump backups will use storage '${storage}'."
-    fi
-  fi
-  local unit="vzdump-lxc-${CTID}"
-  local service_content="[Unit]
-Description=Daily whole-container backup (vzdump) for LXC ${CTID}
-After=network-online.target
-
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/vzdump ${CTID} --mode snapshot --compress zstd --maxfiles 7 --storage ${storage}
-"
-  local timer_content="[Unit]
-Description=Daily whole-container backup (vzdump) for LXC ${CTID}
-
-[Timer]
-OnCalendar=daily
-RandomizedDelaySec=1h
-Persistent=true
-
-[Install]
-WantedBy=timers.target
-"
-  if [[ "${DRY_RUN}" == "1" ]]; then
-    log_info "[DRY-RUN] Would install host timer ${unit}.timer (daily vzdump snapshot, zstd, maxfiles 7, storage ${storage}):"
-    log_info "[DRY-RUN]   /etc/systemd/system/${unit}.service: ExecStart=/usr/bin/vzdump ${CTID} --mode snapshot --compress zstd --maxfiles 7 --storage ${storage}"
-    log_info "[DRY-RUN]   /etc/systemd/system/${unit}.timer: OnCalendar=daily, RandomizedDelaySec=1h, Persistent=true"
-    run_cmd systemctl enable "${unit}.timer"
-    return 0
-  fi
-  if ! command -v vzdump >/dev/null 2>&1; then
-    log_warn "'vzdump' not found on this host; skipping the vzdump timer."
-    return 0
-  fi
-  write_file_managed "/etc/systemd/system/${unit}.service" 0644 "$service_content"
-  write_file_managed "/etc/systemd/system/${unit}.timer" 0644 "$timer_content"
-  systemctl daemon-reload || true
-  systemctl enable --now "${unit}.timer" || systemctl enable "${unit}.timer" || true
-  log_success "Installed daily whole-container backup timer ${unit}.timer (vzdump snapshot, zstd, maxfiles 7, storage ${storage})."
 }
 
 run_verify_checksum_mode() {

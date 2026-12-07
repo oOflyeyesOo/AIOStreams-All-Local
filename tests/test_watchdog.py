@@ -413,6 +413,23 @@ class ProbeStatusTests(unittest.TestCase):
         self.assertEqual(telemetry["overall"], "healthy")
 
 
+def _docker_run_side_effect(stats_stdout, inspect_stdout):
+    """subprocess.run stand-in dispatching on the docker subcommand.
+
+    "docker stats" returns the given stats table; "docker inspect" returns
+    the given "project|service" label line. Any other call is a test bug.
+    """
+
+    def _run(cmd, **kwargs):
+        if len(cmd) >= 2 and cmd[1] == "stats":
+            return mock.Mock(returncode=0, stdout=stats_stdout, stderr="")
+        if len(cmd) >= 2 and cmd[1] == "inspect":
+            return mock.Mock(returncode=0, stdout=inspect_stdout, stderr="")
+        raise AssertionError(f"unexpected docker call: {cmd}")
+
+    return _run
+
+
 class RestartFailureAlertTests(unittest.TestCase):
     """B13: a failed restart sends an alert (once per cooldown window)."""
 
@@ -540,11 +557,17 @@ class RestartFailureAlertTests(unittest.TestCase):
 
     def test_memory_restart_failure_alerts_once_per_cooldown(self):
         alerts = []
-        stats = mock.Mock(
-            return_value=mock.Mock(returncode=0, stdout="aio-aiostreams\t99.0\n", stderr="")
+        # The stats mock must also answer the inspect call the restart
+        # gate makes: this container IS managed (project aio-test,
+        # service aiostreams), so the restart is attempted and fails.
+        run = mock.Mock(
+            side_effect=_docker_run_side_effect(
+                "aio-aiostreams\t99.0\n", "aio-test|aiostreams\n"
+            )
         )
         with (
-            mock.patch.object(watchdog.subprocess, "run", stats),
+            mock.patch.dict(os.environ, {"COMPOSE_PROJECT_NAME": "aio-test"}),
+            mock.patch.object(watchdog.subprocess, "run", run),
             mock.patch.object(watchdog, "restart_container", return_value=False),
             mock.patch.object(
                 watchdog,
@@ -562,6 +585,89 @@ class RestartFailureAlertTests(unittest.TestCase):
         self.assertEqual(len(failed), 1)
         self.assertIn("aio-aiostreams", failed[0]["title"])
         self.assertTrue(entries[2][0].get("restart_failed"))
+
+
+class MemoryRestartScopeTests(unittest.TestCase):
+    """check_memory_pressure only restarts containers in this Compose project.
+
+    Regression tests for the audit finding: the daemon used to restart ANY
+    container over its memory threshold. All Docker calls are mocked (the
+    stats table and the inspect label line); no live Docker is needed.
+    """
+
+    PROJECT = "aio-test"
+
+    def setUp(self):
+        watchdog.MEMORY_FAILURES.clear()
+        watchdog.LAST_MEMORY_RESTART.clear()
+        self._env = mock.patch.dict(
+            os.environ, {"COMPOSE_PROJECT_NAME": self.PROJECT}
+        )
+        self._env.start()
+        self.addCleanup(self._env.stop)
+
+    def tearDown(self):
+        watchdog.MEMORY_FAILURES.clear()
+        watchdog.LAST_MEMORY_RESTART.clear()
+
+    def _run_pressure(self, stats_stdout, inspect_stdout):
+        """Three consecutive over-threshold passes; return (entries, restarts)."""
+        restarts = []
+        alerts = []
+        run = mock.Mock(
+            side_effect=_docker_run_side_effect(stats_stdout, inspect_stdout)
+        )
+        with (
+            mock.patch.object(watchdog.subprocess, "run", run),
+            mock.patch.object(
+                watchdog,
+                "restart_container",
+                side_effect=lambda c: restarts.append(c) or True,
+            ),
+            mock.patch.object(
+                watchdog,
+                "send_discord_alert",
+                side_effect=lambda **k: alerts.append(k) or True,
+            ),
+        ):
+            entries = [
+                watchdog.check_memory_pressure(
+                    threshold_percent=95.0, auto_restart=True
+                )
+                for _ in range(3)
+            ]
+        return entries, restarts
+
+    def test_unrelated_container_is_not_restarted(self):
+        entries, restarts = self._run_pressure(
+            "foreign-app\t99.0\n", "other-project|foreign-app\n"
+        )
+        self.assertEqual(restarts, [])
+        self.assertTrue(entries[2][0].get("restart_skipped_unmanaged"))
+        self.assertNotIn("restarted", entries[2][0])
+
+    def test_own_project_approved_service_is_restarted(self):
+        entries, restarts = self._run_pressure(
+            "aio-aiostreams\t99.0\n", "aio-test|aiostreams\n"
+        )
+        self.assertEqual(restarts, ["aio-aiostreams"])
+        self.assertTrue(entries[2][0].get("restarted"))
+
+    def test_same_name_in_another_project_is_not_restarted(self):
+        # The container NAME alone is not enough: this one is called
+        # aio-aiostreams but belongs to a different Compose project.
+        entries, restarts = self._run_pressure(
+            "aio-aiostreams\t99.0\n", "different-project|aiostreams\n"
+        )
+        self.assertEqual(restarts, [])
+        self.assertTrue(entries[2][0].get("restart_skipped_unmanaged"))
+
+    def test_container_without_compose_labels_is_not_restarted(self):
+        entries, restarts = self._run_pressure(
+            "plain-container\t99.0\n", "<no value>|<no value>\n"
+        )
+        self.assertEqual(restarts, [])
+        self.assertTrue(entries[2][0].get("restart_skipped_unmanaged"))
 
 
 if __name__ == "__main__":
