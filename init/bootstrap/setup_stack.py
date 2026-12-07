@@ -1708,6 +1708,82 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
             }
         })
 
+    # Live TV (optional, portal-managed): public M3U playlists and/or an
+    # Xtream login, as upstream builtin presets. Verified against the live
+    # upstream preset sources (packages/core/src/presets/m3u.ts and
+    # xtream.ts): both are BUILTIN presets in the config's presets array,
+    # so they pass through the validation loop below unchanged.
+    #   m3u: options {name, playlist (url, required), guides (comma-separated
+    #   string, optional), timeout, resources}; generateAddons validates the
+    #   playlist is http(s) and splits guides on /[\s,]+/.
+    #   xtream: options {name, login: {server, username, password}, timeout,
+    #   resources}; generateAddons requires all three login fields and an
+    #   http(s) server. Both live in the same place as the M3U source, so
+    #   the Xtream fields are included. Disabled (or no valid source)
+    #   removes the managed presets, so a re-push after turning Live TV
+    #   off actually drops the channels. A blank playlist with no preset
+    #   selected means "no source", like the blank-means-unset convention
+    #   for the Tier 2 result limits.
+    def _live_tv_http_url(value):
+        parsed = urllib.parse.urlsplit((value or "").strip())
+        return bool(parsed.scheme in ("http", "https") and parsed.hostname)
+
+    live_tv_enabled = os.environ.get("AIO_LIVE_TV_ENABLED", "false").strip().lower() == "true"
+    live_tv_m3u_url = (os.environ.get("AIO_LIVE_TV_M3U_URL") or "").strip()
+    live_tv_guides = (os.environ.get("AIO_LIVE_TV_XMLTV_URL") or "").strip()
+    live_tv_xtream_server = (os.environ.get("AIO_LIVE_TV_XTREAM_SERVER") or "").strip()
+    live_tv_xtream_user = (os.environ.get("AIO_LIVE_TV_XTREAM_USERNAME") or "").strip()
+    live_tv_xtream_pass = (os.environ.get("AIO_LIVE_TV_XTREAM_PASSWORD") or "").strip()
+    live_tv_targets = []
+    if live_tv_enabled and _live_tv_http_url(live_tv_m3u_url):
+        m3u_options = {
+            "name": "Live TV (M3U)",
+            "playlist": live_tv_m3u_url,
+            "timeout": 4000,
+            "resources": ["catalog", "meta", "stream"],
+        }
+        guide_urls = [g for g in live_tv_guides.replace(",", " ").split() if _live_tv_http_url(g)]
+        if guide_urls:
+            m3u_options["guides"] = ", ".join(guide_urls)
+        live_tv_targets.append({
+            "type": "m3u",
+            "instanceId": "live-tv-m3u",
+            "enabled": True,
+            "options": m3u_options,
+        })
+    if (live_tv_enabled and live_tv_xtream_server and live_tv_xtream_user
+            and live_tv_xtream_pass and _live_tv_http_url(live_tv_xtream_server)):
+        live_tv_targets.append({
+            "type": "xtream",
+            "instanceId": "live-tv-xtream",
+            "enabled": True,
+            "options": {
+                "name": "Live TV (Xtream)",
+                "login": {
+                    "server": live_tv_xtream_server,
+                    "username": live_tv_xtream_user,
+                    "password": live_tv_xtream_pass,
+                },
+                "timeout": 4000,
+                "resources": ["catalog", "meta", "stream"],
+            },
+        })
+    for target in live_tv_targets:
+        existing_live = next((p for p in presets if p.get("instanceId") == target["instanceId"]), None)
+        if existing_live is None:
+            presets.append(target)
+        else:
+            existing_live["type"] = target["type"]
+            existing_live["enabled"] = True
+            existing_live["options"] = target["options"]
+    if not live_tv_targets:
+        for dropped in [p for p in presets if p.get("instanceId") in ("live-tv-m3u", "live-tv-xtream")]:
+            removed_preset_ids.add(dropped["instanceId"])
+        presets[:] = [p for p in presets if p.get("instanceId") not in ("live-tv-m3u", "live-tv-xtream")]
+    else:
+        print("[AIOStreams Setup] ✓ Live TV is active: " + ", ".join(
+            t["options"]["name"] for t in live_tv_targets), flush=True)
+
     if any(s.get('enabled') and s.get('id') not in ('aiostreams', 'easynews') for s in services):
         if not any(p.get("type") == "stremthruStore" for p in presets):
             presets.append({
@@ -2326,7 +2402,12 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
     # Probe 2 candidates concurrently on stream failover for rapid fallback recovery
     if isinstance(config.get('failover'),dict):
         config['failover']['parallel']=2
-        config['failover']['precacheFailover']=False
+        # Pre-cache failover: also apply failover while background
+        # pre-caching the next episode. Upstream default is false
+        # (packages/core/src/db/schemas.ts: precacheFailover, "Default
+        # false"); the portal checkbox defaults off, so a fresh install
+        # is unchanged. Parallel cap (2) and maxAttempts (3) are untouched.
+        config['failover']['precacheFailover'] = os.environ.get('AIO_PRECACHE_FAILOVER','false').strip().lower() == 'true'
 
     # Sync user player preferences (audio and subtitle languages)
     prefs_path = os.path.join(os.environ.get("WEB_ROOT", "."), "data", "player_preferences.json")

@@ -700,6 +700,7 @@ let settingsLoadSequence = 0;
 let setupSaveInFlight = false;
 let easynewsPasswordSaved = false;
 let easynewsPasswordCleared = false;
+let liveTvXtreamPasswordSaved = false;
 
 function normalizeComposeProfilesValue(raw) {
   const parts = String(raw || 'core')
@@ -847,6 +848,9 @@ async function loadSettings(options) {
     ['stack-tz', 'value', env => env.TZ || 'UTC'],
     ['enable-remuxdb', 'checked', env => env.ENABLE_REMUXDB !== 'false'],
     ['aio-precache-next-episode', 'checked', env => env.AIO_PRECACHE_NEXT_EPISODE === 'true'],
+    ['aio-precache-failover', 'checked', env => env.AIO_PRECACHE_FAILOVER === 'true'],
+    ['live-tv-enabled', 'checked', env => env.AIO_LIVE_TV_ENABLED === 'true'],
+    ['usenet-par2-rebuild', 'checked', env => env.USENET_PAR2_REBUILD === 'true'],
     ['aio-auto-remove-downloads', 'checked', env => env.AIO_AUTO_REMOVE_DOWNLOADS === 'true'],
     ['aio-preload-streams', 'checked', env => env.AIO_PRELOAD_STREAMS === 'true'],
     ['aio-autoplay-method', 'value', env => ['off', 'matchingFile', 'matchingIndex', 'firstFile'].includes(env.AIO_AUTOPLAY_METHOD) ? env.AIO_AUTOPLAY_METHOD : 'matchingFile'],
@@ -873,6 +877,33 @@ async function loadSettings(options) {
     }
     profilesSelect.value = normalizedProfiles;
   }
+  // Live TV (optional): playlist address, guide address and Xtream login.
+  // The password is never filled in from the server; the SAVED marker
+  // decides whether a blank field preserves it on submit.
+  const liveTvM3uEl = document.getElementById('live-tv-m3u-url');
+  if (liveTvM3uEl) liveTvM3uEl.value = env.AIO_LIVE_TV_M3U_URL || '';
+  const liveTvXmltvEl = document.getElementById('live-tv-xmltv-url');
+  if (liveTvXmltvEl) liveTvXmltvEl.value = env.AIO_LIVE_TV_XMLTV_URL || '';
+  const liveTvXtreamServerEl = document.getElementById('live-tv-xtream-server');
+  if (liveTvXtreamServerEl) liveTvXtreamServerEl.value = env.AIO_LIVE_TV_XTREAM_SERVER || '';
+  const liveTvXtreamUserEl = document.getElementById('live-tv-xtream-username');
+  if (liveTvXtreamUserEl) liveTvXtreamUserEl.value = env.AIO_LIVE_TV_XTREAM_USERNAME || '';
+  liveTvXtreamPasswordSaved = !!env.AIO_LIVE_TV_XTREAM_PASSWORD_SAVED;
+  const liveTvXtreamPassEl = document.getElementById('live-tv-xtream-password');
+  if (liveTvXtreamPassEl) {
+    liveTvXtreamPassEl.value = '';
+    liveTvXtreamPassEl.placeholder = liveTvXtreamPasswordSaved ? 'Saved · enter to replace' : 'Xtream password';
+    if (liveTvXtreamPassEl.dataset) {
+      if (liveTvXtreamPasswordSaved) liveTvXtreamPassEl.dataset.saved = 'true';
+      else delete liveTvXtreamPassEl.dataset.saved;
+    }
+  }
+  const liveTvXtreamSavedEl = document.getElementById('live-tv-xtream-pass-saved');
+  if (liveTvXtreamSavedEl) {
+    liveTvXtreamSavedEl.textContent = liveTvXtreamPasswordSaved ? 'SAVED' : '';
+    liveTvXtreamSavedEl.hidden = !liveTvXtreamPasswordSaved;
+  }
+  if (typeof syncLiveTvFields === 'function') syncLiveTvFields();
   document.getElementById('enable-anime-sources').checked=env.ENABLE_ANIME_SOURCES==='true';
   document.getElementById('enable-usenet').checked = env.USENET_ENABLED === 'true';
   for(const [id,key] of [['usenet-host','USENET_HOST'],['usenet-port','USENET_PORT'],['usenet-user','USENET_USER'],['usenet-connections','USENET_CONNECTIONS'],['usenet-priority','USENET_PRIORITY'],['nzb-indexer-url','NZB_INDEXER_URL']])document.getElementById(id).value=env[key]||'';
@@ -2293,6 +2324,13 @@ document.getElementById('setup-form').addEventListener('submit',async event=>{
     TZ: document.getElementById('stack-tz')?.value?.trim() || 'UTC',
     ENABLE_REMUXDB: document.getElementById('enable-remuxdb')?.checked ? 'true' : 'false',
     AIO_PRECACHE_NEXT_EPISODE: document.getElementById('aio-precache-next-episode')?.checked ? 'true' : 'false',
+    AIO_PRECACHE_FAILOVER: document.getElementById('aio-precache-failover')?.checked ? 'true' : 'false',
+    AIO_LIVE_TV_ENABLED: document.getElementById('live-tv-enabled')?.checked ? 'true' : 'false',
+    AIO_LIVE_TV_M3U_URL: document.getElementById('live-tv-m3u-url')?.value.trim() || '',
+    AIO_LIVE_TV_XMLTV_URL: document.getElementById('live-tv-xmltv-url')?.value.trim() || '',
+    AIO_LIVE_TV_XTREAM_SERVER: document.getElementById('live-tv-xtream-server')?.value.trim() || '',
+    AIO_LIVE_TV_XTREAM_USERNAME: document.getElementById('live-tv-xtream-username')?.value.trim() || '',
+    USENET_PAR2_REBUILD: document.getElementById('usenet-par2-rebuild')?.checked ? 'true' : 'false',
     AIO_AUTO_REMOVE_DOWNLOADS: document.getElementById('aio-auto-remove-downloads')?.checked ? 'true' : 'false',
     AIO_PRELOAD_STREAMS: document.getElementById('aio-preload-streams')?.checked ? 'true' : 'false',
     AIO_AUTOPLAY_METHOD: document.getElementById('aio-autoplay-method')?.value || 'matchingFile',
@@ -2334,6 +2372,8 @@ document.getElementById('setup-form').addEventListener('submit',async event=>{
   if (newPassword) payload.ADDON_PASSWORD = newPassword;
   const usenetPassword=document.getElementById('usenet-pass').value;
   if(usenetPassword||!usenetPasswordSaved)payload.USENET_PASS=usenetPassword;
+  const liveTvXtreamPass = document.getElementById('live-tv-xtream-password')?.value || '';
+  if (liveTvXtreamPass || !liveTvXtreamPasswordSaved) payload.AIO_LIVE_TV_XTREAM_PASSWORD = liveTvXtreamPass;
   if (typeof readExtraUsenetSources === 'function') readExtraUsenetSources(payload);
   for (const [key] of fields) {
     const value = document.getElementById(key).value.trim();
@@ -2856,6 +2896,51 @@ function setStreamingMode(mode) {
   }
 }
 
+// Live TV presets: the iptv-org playlist addresses offered in Setup step 2.
+// Kept in one place so the select and the sync below cannot drift apart.
+const LIVE_TV_M3U_PRESETS = [
+  'https://iptv-org.github.io/iptv/index.m3u',
+  'https://iptv-org.github.io/iptv/countries/us.m3u',
+  'https://iptv-org.github.io/iptv/countries/uk.m3u',
+  'https://iptv-org.github.io/iptv/countries/ca.m3u',
+  'https://iptv-org.github.io/iptv/countries/au.m3u',
+  'https://iptv-org.github.io/iptv/countries/de.m3u',
+  'https://iptv-org.github.io/iptv/categories/news.m3u',
+  'https://iptv-org.github.io/iptv/categories/sports.m3u',
+  'https://iptv-org.github.io/iptv/categories/movies.m3u',
+  'https://iptv-org.github.io/iptv/languages/eng.m3u',
+];
+
+function syncLiveTvFields(mirrorSelect) {
+  const enabled = document.getElementById('live-tv-enabled');
+  const fields = document.getElementById('live-tv-fields');
+  if (fields && fields.style) fields.style.display = enabled && enabled.checked ? 'block' : 'none';
+  if (mirrorSelect === false) return;
+  const preset = document.getElementById('live-tv-preset');
+  const urlInput = document.getElementById('live-tv-m3u-url');
+  if (!preset || !urlInput) return;
+  const url = (urlInput.value || '').trim();
+  // The select mirrors the address: a preset address selects itself, any
+  // other address is Custom, and a blank address selects nothing.
+  if (LIVE_TV_M3U_PRESETS.includes(url)) preset.value = url;
+  else if (url) preset.value = 'custom';
+  else preset.value = '';
+}
+
+function onLiveTvPresetChange() {
+  const preset = document.getElementById('live-tv-preset');
+  const urlInput = document.getElementById('live-tv-m3u-url');
+  if (preset && urlInput) {
+    // Picking a preset fills the address; picking none clears it; Custom
+    // leaves the address alone for hand-editing.
+    if (LIVE_TV_M3U_PRESETS.includes(preset.value)) urlInput.value = preset.value;
+    else if (preset.value === '') urlInput.value = '';
+  }
+  // Do not mirror the select back here: a user who just picked Custom
+  // must keep Custom while they edit the address.
+  syncLiveTvFields(false);
+}
+
 function setAccessScope(scope) {
   const scopePills = document.querySelectorAll ? document.querySelectorAll('.access-scope-section .mode-pill') : [];
   scopePills.forEach(btn => {
@@ -3093,6 +3178,14 @@ if (sourceProfileSelectEl) {
 const profileAnimeSourcesEl = document.getElementById('profile-anime-sources');
 if (profileAnimeSourcesEl) {
   profileAnimeSourcesEl.addEventListener('change', () => applyAnimeSourcesToggle(profileAnimeSourcesEl.checked));
+}
+const liveTvEnabledEl = document.getElementById('live-tv-enabled');
+if (liveTvEnabledEl) {
+  liveTvEnabledEl.addEventListener('change', () => syncLiveTvFields());
+}
+const liveTvPresetEl = document.getElementById('live-tv-preset');
+if (liveTvPresetEl) {
+  liveTvPresetEl.addEventListener('change', () => onLiveTvPresetChange());
 }
 
 async function generateProxySnippet() {

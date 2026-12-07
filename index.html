@@ -545,6 +545,42 @@
     <label class="optional-service"><input id="profile-anime-sources" type="checkbox"> Enable anime sources</label>
     <p class="field-help">Anime Tosho, nekoBT &amp; TsukiHime as an add-on to the sources above. Applies immediately; turn it off again to remove them.</p>
   </div>
+
+  <div class="optional-setup" id="live-tv-section">
+    <h3>Live TV · optional</h3>
+    <p>Free-to-air live channels from a public M3U playlist (iptv-org) or your own Xtream login. Off by default; nothing is added to AIOStreams until you turn it on and pick a source.</p>
+    <label class="optional-service"><input id="live-tv-enabled" type="checkbox"> Enable Live TV (<code>AIO_LIVE_TV_ENABLED</code>)</label>
+    <div id="live-tv-fields" class="u-hidden">
+      <label class="field-label" for="live-tv-preset">M3U playlist <span>PLAYLIST</span></label>
+      <select id="live-tv-preset" aria-label="M3U playlist preset">
+        <option value="">No M3U playlist (Xtream only, or none yet)</option>
+        <option value="https://iptv-org.github.io/iptv/index.m3u">All channels (iptv-org index)</option>
+        <option value="https://iptv-org.github.io/iptv/countries/us.m3u">United States</option>
+        <option value="https://iptv-org.github.io/iptv/countries/uk.m3u">United Kingdom</option>
+        <option value="https://iptv-org.github.io/iptv/countries/ca.m3u">Canada</option>
+        <option value="https://iptv-org.github.io/iptv/countries/au.m3u">Australia</option>
+        <option value="https://iptv-org.github.io/iptv/countries/de.m3u">Germany</option>
+        <option value="https://iptv-org.github.io/iptv/categories/news.m3u">News</option>
+        <option value="https://iptv-org.github.io/iptv/categories/sports.m3u">Sports</option>
+        <option value="https://iptv-org.github.io/iptv/categories/movies.m3u">Movies</option>
+        <option value="https://iptv-org.github.io/iptv/languages/eng.m3u">English language</option>
+        <option value="custom">Custom URL…</option>
+      </select>
+      <p class="field-help">Public playlists from <a href="https://github.com/iptv-org/iptv" target="_blank" rel="noopener noreferrer">iptv-org</a>. Picking one fills the playlist address below; choose Custom URL to paste your own M3U playlist.</p>
+      <label class="field-label"><span class="field-label">M3U playlist address <span>PLAYLIST</span></span><input id="live-tv-m3u-url" type="url" placeholder="https://example.com/playlist.m3u" autocomplete="off"></label>
+      <label class="field-label"><span class="field-label">XMLTV / EPG guide address <span>OPTIONAL</span></span><input id="live-tv-xmltv-url" type="url" placeholder="https://example.com/guide.xml" autocomplete="off"></label>
+      <p class="field-help">Optional: a guide address in place of the playlist's own. Leave blank to use the guide the playlist already carries.</p>
+      <div class="u-divider-top">
+        <h3 class="u-flex-title-row"><span>Xtream login · optional</span><span class="op-badge">IPTV SUBSCRIPTION</span></h3>
+        <p class="field-help">If you have an IPTV subscription with Xtream login details, add them here instead of (or as well as) an M3U playlist.</p>
+        <div class="field-grid">
+          <label><span class="field-label">Server <span>URL</span></span><input id="live-tv-xtream-server" type="url" placeholder="http://provider.example.com:8080" autocomplete="off"></label>
+          <label><span class="field-label">Username</span><input id="live-tv-xtream-username" autocomplete="off"></label>
+          <label><span class="field-label"><span class="field-title">Password</span><small id="live-tv-xtream-pass-saved" class="saved-indicator" hidden></small></span><input id="live-tv-xtream-password" type="password" autocomplete="off" placeholder="Xtream password"></label>
+        </div>
+      </div>
+    </div>
+  </div>
   <p class="quick-setting-location"><a href="#quick-setting-streaming">Choose streaming mode in Overview quick settings ↗</a></p>
 
   <div id="debrid-provider-container">
@@ -567,6 +603,8 @@
         <label><span class="field-label"><span class="field-title">Password <span>PASSWORD</span></span><small id="usenet-pass-saved" class="saved-indicator" hidden></small></span><input id="usenet-pass" type="password" autocomplete="off" placeholder="Usenet password"></label>
         <label><span class="field-label">Connections <span>MAX</span></span><input id="usenet-connections" type="number" min="1" max="1000" value="10"></label><label><span class="field-label">Priority <span>LOWER FIRST</span></span><input id="usenet-priority" type="number" min="0" max="999" value="0" required></label>
         <label class="optional-service" style="display:flex;align-items:center;gap:6px;margin-top:24px"><input id="usenet-tls" type="checkbox" checked> Use TLS encryption (Port 563)</label>
+        <label class="optional-service"><input id="usenet-par2-rebuild" type="checkbox"> Rebuild missing articles from PAR2 recovery data (<code>USENET_PAR2_REBUILD</code>)</label>
+        <p class="field-help">When a check or playback finds articles missing and the release has enough recovery data, the Usenet engine rebuilds the lost pieces from the PAR2 files posted with the release, so it plays without gaps. Each rebuild downloads at least the full size of the release, so it is off by default. Setting it here locks the field read-only in the AIOStreams dashboard (Settings → Usenet).</p>
       </div>
       <div id="extra-usenet-servers"></div>
       <button type="button" id="add-usenet-server" class="text-button">+ Add Usenet server</button>
@@ -805,6 +843,8 @@
     <div class="optional-setup" style="border-bottom:none"><h3>Playback, media server &amp; caching · optional</h3>
       <label class="optional-service"><input id="aio-precache-next-episode" type="checkbox"> Pre-cache next episode streams in AIOStreams (<code>AIO_PRECACHE_NEXT_EPISODE</code>)</label>
       <p>Prefetches the next episode stream in the background for instant binge-watching transitions (increases background provider API calls).</p>
+      <label class="optional-service"><input id="aio-precache-failover" type="checkbox"> Apply failover while pre-caching the next episode (<code>AIO_PRECACHE_FAILOVER</code>)</label>
+      <p>Also tries the next result while background pre-caching the next episode, so a dead pre-cached link is replaced before you reach it. Off by default (the upstream default); only applies when pre-caching is on.</p>
       <label class="optional-service"><input id="aio-auto-remove-downloads" type="checkbox"> Auto-remove downloads from the debrid service once AIOStreams creates a playback link (<code>AIO_AUTO_REMOVE_DOWNLOADS</code>)</label>
       <p>Deletes the torrent or NZB from your debrid service after the stream link is ready, so finished downloads do not pile up in the service.</p>
       <label class="optional-service"><input id="aio-preload-streams" type="checkbox"> Preload the top 2 streams in the background (<code>AIO_PRELOAD_STREAMS</code>)</label>

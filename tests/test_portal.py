@@ -2498,6 +2498,68 @@ class PortalTests(unittest.TestCase):
         status, _, _ = self.request("/api/save-env", "POST", {"AIO_PRECACHE_NEXT_EPISODE": "invalid"}, auth=True)
         self.assertEqual(status, 400)
 
+    def test_feature_batch4_env_keys_validated_and_exposed(self):
+        status, _, _ = self.request("/api/save-env", "POST", {
+            "AIO_LIVE_TV_ENABLED": "true",
+            "AIO_LIVE_TV_M3U_URL": "https://iptv-org.github.io/iptv/countries/us.m3u",
+            "AIO_LIVE_TV_XMLTV_URL": "https://example.com/guide.xml",
+            "AIO_LIVE_TV_XTREAM_SERVER": "http://provider.example.test:8080",
+            "AIO_LIVE_TV_XTREAM_USERNAME": "xtream-user",
+            "AIO_LIVE_TV_XTREAM_PASSWORD": "xtream-secret",
+            "USENET_PAR2_REBUILD": "true",
+            "AIO_PRECACHE_FAILOVER": "true",
+        }, auth=True)
+        self.assertEqual(status, 200)
+
+        status, body, _ = self.request("/api/env", auth=True)
+        self.assertEqual(status, 200)
+        self.assertNotIn(b"xtream-secret", body)
+        data = json.loads(body)
+        self.assertEqual(data["AIO_LIVE_TV_ENABLED"], "true")
+        self.assertEqual(data["AIO_LIVE_TV_M3U_URL"], "https://iptv-org.github.io/iptv/countries/us.m3u")
+        self.assertEqual(data["AIO_LIVE_TV_XMLTV_URL"], "https://example.com/guide.xml")
+        self.assertEqual(data["AIO_LIVE_TV_XTREAM_SERVER"], "http://provider.example.test:8080")
+        self.assertEqual(data["AIO_LIVE_TV_XTREAM_USERNAME"], "xtream-user")
+        self.assertTrue(data["AIO_LIVE_TV_XTREAM_PASSWORD_SAVED"])
+        self.assertIn("AIO_LIVE_TV_XTREAM_PASSWORD", data["configuredKeys"])
+        self.assertEqual(data["USENET_PAR2_REBUILD"], "true")
+        self.assertEqual(data["AIO_PRECACHE_FAILOVER"], "true")
+
+        # Invalid booleans and URLs are rejected by save-env.
+        for values in (
+                {"AIO_LIVE_TV_ENABLED": "yes"},
+                {"USENET_PAR2_REBUILD": "yes"},
+                {"AIO_PRECACHE_FAILOVER": "yes"},
+                {"AIO_LIVE_TV_M3U_URL": "ftp://example.com/list.m3u"},
+                {"AIO_LIVE_TV_XMLTV_URL": "not-a-url"},
+                {"AIO_LIVE_TV_XTREAM_SERVER": "https://user:pass@example.com"}):
+            with self.subTest(values=values):
+                status, _, _ = self.request("/api/save-env", "POST", values, auth=True)
+                self.assertEqual(status, 400)
+
+        # Config import accepts the new keys and rejects bad values the same way.
+        status, _, _ = self.request(
+            "/api/config-import", "POST",
+            {"format": "aio-local-config-v1", "values": {
+                "AIO_LIVE_TV_ENABLED": "true",
+                "AIO_LIVE_TV_M3U_URL": "https://iptv-org.github.io/iptv/index.m3u",
+                "USENET_PAR2_REBUILD": "false",
+                "AIO_PRECACHE_FAILOVER": "false",
+            }},
+            auth=True, headers={"Content-Type": "application/json"},
+        )
+        self.assertEqual(status, 200)
+        for values in (
+                {"AIO_LIVE_TV_ENABLED": "yes"},
+                {"AIO_LIVE_TV_M3U_URL": "ftp://example.com/x.m3u"}):
+            with self.subTest(values=values):
+                status, _, _ = self.request(
+                    "/api/config-import", "POST",
+                    {"format": "aio-local-config-v1", "values": values},
+                    auth=True, headers={"Content-Type": "application/json"},
+                )
+                self.assertEqual(status, 400)
+
     def test_smoke_test_and_playback_support_anime_and_safe_logs(self):
         response = type("Response", (), {
             "__enter__": lambda self: self,
