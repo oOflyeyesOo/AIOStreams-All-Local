@@ -19,17 +19,19 @@ CHOWN_MEDIA_DIR="${CHOWN_MEDIA_DIR:-0}"
 
 # Script release version (see --version; releases are cut as tags
 # proxmox-lxc-vX.Y.Z with a published proxmox-lxc.sh.sha256 checksum).
-SCRIPT_VERSION="1.1.1"
+SCRIPT_VERSION="1.2.0"
 # Optional config file (--config); CLI flags always override it.
 CONFIG_FILE=""
 # Optional Docker data-root relocation (--docker-data-dir); empty = Docker default.
 DOCKER_DATA_DIR=""
 # Compose profiles staged into .env.generated (--aio-profiles); default core.
 AIO_PROFILES="core"
-# Optional AIOStreams project backup timer (--aio-backup) and auto-start
-# (--aio-up) after provisioning; both off by default.
+# Optional AIOStreams project backup timer (--aio-backup); off by default.
+# Auto-start after provisioning is ON by default — the stack starts
+# automatically so one command leaves a working stack; --no-aio-up opts
+# out (and --aio-up is accepted as a no-op for backward compatibility).
 AIO_BACKUP=0
-AIO_UP=0
+AIO_UP=1
 # Optional whole-container vzdump backup timer on the host (--vzdump-daily,
 # --vzdump-storage); off by default. Empty storage = first backup-capable
 # storage found at install time.
@@ -103,6 +105,15 @@ ALLOW_UNCONFINED_APPARMOR=0
 TEMPLATE_HYGIENE=0
 STARTUP_SPEC=""
 AIO_COMPOSE_FILE=""
+# Optional host KEY=value file (--aio-env-file) merged into the LXC
+# project .env before the stack starts (user keys win over generated
+# defaults, never over the 6 generated secrets). Empty = none.
+AIO_ENV_FILE=""
+# Key names from --aio-env-file (values are never stored or printed).
+AIO_ENV_FILE_KEYS=""
+# Fail-fast mode (--strict): an NVIDIA driver mismatch or a CPU
+# overcommit dies instead of warning and continuing. Off by default.
+STRICT=0
 AIO_REPO_URL=""
 AIO_REPO_BRANCH=""
 AIO_DOMAIN="aio.example.com"
@@ -145,6 +156,11 @@ VZDUMP_STORAGE_RESOLVED=""
 # driver_match); reused by the smoke test to compare against the version
 # inside the LXC. Empty when the mode is not NVIDIA.
 HOST_NVIDIA_DRIVER_VERSION=""
+# Set by validate_nvidia_driver_match when the host NVIDIA driver has no
+# matching userspace (or its version cannot be read): the run proceeds
+# CPU-only (resolve_effective_gpus forces DO_NVIDIA=0). --strict restores
+# the old fail-fast behavior instead.
+GPU_DRIVER_DEGRADED=0
 SMOKE_DOCKER="not run"
 SMOKE_GPU="not run"
 SMOKE_GPU_VER="not run"
@@ -360,14 +376,15 @@ shared GPU passthrough (NVIDIA/Intel/AMD), security hardening, Docker CE + ZFS
 guard, pre-installed DockTun, and AIOStreams readiness.
 
 Quickstart (one-liner — downloads the pinned release and verifies its
-published checksum before running anything):
-  curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.1.1/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive --dry-run
-  (drop --dry-run, add --gpu nvidia|intel|amd etc. for the real run)
+published checksum before running anything; the stack starts automatically
+after provisioning, so one command leaves a working stack):
+  curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.2.0/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive [--gpu nvidia|intel|amd] [--aio-env-file keys.env]
+  (add --dry-run to preview without changing anything)
 Manual install (inspect the script before running it):
-  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.1.1/scripts/proxmox-lxc.sh
-  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.1.1/scripts/proxmox-lxc.sh.sha256
+  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.2.0/scripts/proxmox-lxc.sh
+  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.2.0/scripts/proxmox-lxc.sh.sha256
   bash proxmox-lxc.sh --verify-checksum proxmox-lxc.sh proxmox-lxc.sh.sha256
-  bash proxmox-lxc.sh --non-interactive --dry-run
+  bash proxmox-lxc.sh --non-interactive [--gpu nvidia|intel|amd] [--aio-env-file keys.env]
 
 Options:
   --version                     Print the script version and exit
@@ -417,7 +434,10 @@ Options:
                                   was detected and says so, an explicit
                                   vendor that does not match the detected
                                   hardware fails before creation, or warns
-                                  in --dry-run; none skips passthrough)
+                                  in --dry-run; none skips passthrough. A
+                                  host NVIDIA driver with no matching
+                                  userspace warns loudly and continues
+                                  CPU-only unless --strict is passed)
       --pci-slot <slot>           Target GPU PCI slot on multi-GPU hosts (e.g. 0000:01:00.0)
       --docktun-port <port>       DockTun dashboard port (default: 8081; 8080 collides
                                   with stremthru and Wolf Den — both default to 8080)
@@ -453,7 +473,25 @@ Options:
                                   validated via pvesm at install time)
       --aio-up                    After provisioning, run 'docker compose up -d' for
                                   the staged AIOStreams project (best effort; runs
-                                  env-init or copies .env.generated first)
+                                  env-init or copies .env.generated first).
+                                  ON by default — the stack starts automatically;
+                                  accepted for backward compatibility
+      --no-aio-up                 Do NOT start the stack after provisioning
+                                  (opt out of the default auto-start)
+      --aio-env-file <file>       Host KEY=value file merged into the LXC project
+                                  .env before the stack starts (user keys win over
+                                  generated defaults, never over the 6 generated
+                                  secrets ADDON_PASSWORD, SECRET_KEY,
+                                  POSTGRES_PASSWORD, PROWLARR_API_KEY,
+                                  POSTERSPLUS_ACCESS_KEY, STREMTHRU_AUTH).
+                                  Only key names are ever printed, never values;
+                                  the file is copied into the LXC with 0600 perms
+                                  and is never deleted — remove it from the host
+                                  after the run if you no longer need it there.
+                                  A missing file is a fatal error.
+      --strict                    Fail fast: an NVIDIA driver mismatch or a CPU
+                                  overcommit dies instead of warning and
+                                  continuing CPU-only / degraded. Off by default
                                   Disk watching is always installed inside the LXC
                                   (aio-disk-watch.timer, hourly): it alerts at 85%
                                   (warn) / 95% (critical) disk usage via the stack's
@@ -485,11 +523,11 @@ Config file (--config <file>):
   memory, swap, disk, bridge, vlan, mtu, ip, gw, dns, timezone,
   ssh-pubkey-file, admin-user, gpu, docktun-port, docker-data-dir,
   media-dir, domain, aio-compose, aio-repo, aio-branch, aio-profiles,
-  vzdump-storage)
+  aio-env-file, vzdump-storage)
   and booleans (non-interactive, dry-run, skip-host-prep, cleanup-on-failure,
   chown-media-dir, with-fuse, with-wolf-input, with-zeroconf, no-zeroconf,
   allow-unconfined-apparmor, template-hygiene, aio-backup, aio-up,
-  vzdump-daily).
+  no-aio-up, strict, vzdump-daily).
   Booleans accept true/false, 1/0, yes/no, on/off. Mode flags (--destroy,
   --doctor, --list, --resize-disk, --verify-checksum, --host-prep-only,
   --provision-only, --check-update, --self-update) are NOT read from the
@@ -502,10 +540,9 @@ Releases (how a version is cut and verified):
   3. Publish the release asset: sha256sum scripts/proxmox-lxc.sh >
      proxmox-lxc.sh.sha256 and attach both files to the GitHub Release.
   4. Verify before running: --verify-checksum <script> <sha256-file>.
-  NOTE: the pinned URLs above point at the proxmox-lxc-v1.1.1 release;
-  they 404 until that release is cut. Until then, use the v1.1.0 release
-  from the script's previous home — replace AIOStreams-All-Local with
-  docktun and v1.1.1 with v1.1.0 in the URLs.
+  NOTE: the pinned URLs above point at the proxmox-lxc-v1.2.0 release;
+  they 404 until that release is cut. Until then, use the v1.1.1 release
+  (same repo, replace v1.2.0 with v1.1.1 in the URLs).
   -h, --help                      Show this help message and exit
 EOF
 }
@@ -547,6 +584,9 @@ parse_args() {
       --vzdump-daily) (( has_eq )) && die "${opt} does not accept a value"; VZDUMP_DAILY=1; shift ;;
       --vzdump-storage) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--vzdump-storage requires a value"; val="$2"; shift; }; [[ -n "$val" ]] || die "--vzdump-storage cannot be empty"; VZDUMP_STORAGE="$val"; shift ;;
       --aio-up) (( has_eq )) && die "${opt} does not accept a value"; AIO_UP=1; shift ;;
+      --no-aio-up) (( has_eq )) && die "${opt} does not accept a value"; AIO_UP=0; shift ;;
+      --strict) (( has_eq )) && die "${opt} does not accept a value"; STRICT=1; shift ;;
+      --aio-env-file) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--aio-env-file requires a file"; val="$2"; shift; }; [[ -n "$val" ]] || die "--aio-env-file cannot be empty"; AIO_ENV_FILE="$val"; shift ;;
       --resize-disk) if (( has_eq )); then [[ -n "$val" ]] || die "--resize-disk requires a CTID"; RESIZE_CTID="$val"; [[ "$#" -ge 2 ]] || die "--resize-disk requires <size> (e.g. +32G)"; RESIZE_SIZE="$2"; shift; else [[ "$#" -ge 3 ]] || die "--resize-disk requires <ctid> <size> (e.g. 100 +32G)"; RESIZE_CTID="$2"; RESIZE_SIZE="$3"; shift 2; fi; (( RESIZE_MODE )) && [[ "$RESIZE_CTID" != "${MODE_CTID:-}" ]] && die "Conflicting --resize-disk CTIDs: '${MODE_CTID}' vs '${RESIZE_CTID}'."; RESIZE_MODE=1; MODE_CTID="$RESIZE_CTID"; CTID="$RESIZE_CTID"; shift ;;
       --no-snapshot) (( has_eq )) && die "${opt} does not accept a value"; NO_SNAPSHOT=1; shift ;;
       --provision-only) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--provision-only requires a CTID"; val="$2"; shift; }; [[ -n "$val" ]] || die "--provision-only cannot be empty"; (( PROVISION_ONLY )) && [[ "$MODE_CTID" != "$val" ]] && die "Conflicting --provision-only CTIDs: '${MODE_CTID}' vs '${val}'."; PROVISION_ONLY=1; MODE_CTID="$val"; CTID="$val"; shift ;;
@@ -654,9 +694,10 @@ load_config_file() {
       aio-repo) AIO_REPO_URL="$val" ;;
       aio-branch) AIO_REPO_BRANCH="$val" ;;
       aio-profiles) AIO_PROFILES="$val" ;;
+      aio-env-file) AIO_ENV_FILE="$val" ;;
       vzdump-storage) VZDUMP_STORAGE="$val" ;;
       domain) AIO_DOMAIN="$val" ;;
-      non-interactive|dry-run|skip-host-prep|cleanup-on-failure|chown-media-dir|with-fuse|with-wolf-input|with-zeroconf|allow-unconfined-apparmor|template-hygiene|aio-backup|aio-up|vzdump-daily)
+      non-interactive|dry-run|skip-host-prep|cleanup-on-failure|chown-media-dir|with-fuse|with-wolf-input|with-zeroconf|allow-unconfined-apparmor|template-hygiene|aio-backup|aio-up|no-aio-up|strict|vzdump-daily)
         case "${val,,}" in
           1|true|yes|on)
             case "$key" in
@@ -673,11 +714,16 @@ load_config_file() {
               aio-backup) AIO_BACKUP=1 ;;
               vzdump-daily) VZDUMP_DAILY=1 ;;
               aio-up) AIO_UP=1 ;;
+              no-aio-up) AIO_UP=0 ;;
+              strict) STRICT=1 ;;
             esac
             ;;
           0|false|no|off)
             case "$key" in
               with-zeroconf) WITH_ZEROCONF=0 ;;
+              aio-up) AIO_UP=0 ;;
+              no-aio-up) AIO_UP=1 ;;
+              strict) STRICT=0 ;;
               *) : ;;  # false is the default for every other boolean
             esac
             ;;
@@ -984,6 +1030,11 @@ resolve_effective_gpus() {
     amd) DO_AMD=1 ;;
     none) ;;
   esac
+  # NVIDIA driver mismatch (validate_nvidia_driver_match): proceed CPU-only
+  # — no NVIDIA host prep, no NVIDIA passthrough, no NVIDIA payload setup.
+  if (( GPU_DRIVER_DEGRADED )); then
+    DO_NVIDIA=0
+  fi
   GPUS_RESOLVED=1
 }
 
@@ -1157,6 +1208,17 @@ print_summary_banner() {
   if [[ "${#gpu_parts[@]}" -gt 0 ]]; then
     gpu_desc="${gpu_parts[*]}"
   fi
+  if (( GPU_DRIVER_DEGRADED )); then
+    if [[ "$gpu_desc" == "none" ]]; then
+      if [[ -n "$HOST_NVIDIA_DRIVER_VERSION" ]]; then
+        gpu_desc="CPU-only (NVIDIA driver ${HOST_NVIDIA_DRIVER_VERSION} has no matching userspace)"
+      else
+        gpu_desc="CPU-only (no NVIDIA driver version could be read)"
+      fi
+    else
+      gpu_desc+=" (NVIDIA CPU-only: driver ${HOST_NVIDIA_DRIVER_VERSION:-unknown} has no matching userspace)"
+    fi
+  fi
 
   local ssh_desc="NONE (PasswordAuthentication fallback)"
   if [[ -n "$SSH_PUBKEY" ]]; then
@@ -1200,7 +1262,9 @@ print_summary_banner() {
     local aio_opts=""
     [[ -n "$DOCKER_DATA_DIR" ]] && aio_opts+="docker-data-dir=${DOCKER_DATA_DIR} "
     (( AIO_BACKUP )) && aio_opts+="backup=daily "
-    (( AIO_UP )) && aio_opts+="auto-start=on "
+    if (( AIO_UP )); then aio_opts+="auto-start=on "; else aio_opts+="auto-start=off "; fi
+    [[ -n "$AIO_ENV_FILE" ]] && aio_opts+="aio-env-file=${AIO_ENV_FILE} "
+    (( STRICT )) && aio_opts+="strict "
     [[ -n "$aio_opts" ]] && printf '  AIO Options   : %s\n' "${aio_opts% }"
   fi
   printf '%s===========================================%s\n\n' "${_CLR_BOLD}${_CLR_CYAN}" "${_CLR_RESET}"
@@ -1510,6 +1574,46 @@ validate_aio_compose_file() {
   fi
   if ! grep -qE '[^[:space:]]' "$AIO_COMPOSE_FILE"; then
     die "Invalid --aio-compose '${AIO_COMPOSE_FILE}': file contains only whitespace"
+  fi
+}
+
+# Key names (only) from a KEY=value file: values are never printed or
+# stored anywhere — this is used for logging what --aio-env-file will
+# merge. Returns a comma-separated list of unique valid key names.
+aio_env_file_key_names() {
+  local file="$1"
+  local line="" key="" out="" n=""
+  local -a names=()
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ -z "${line//[[:space:]]/}" ]] && continue
+    [[ "$line" =~ ^[[:space:]]*# ]] && continue
+    if [[ "$line" =~ ^[[:space:]]*export[[:space:]]+(.*)$ ]]; then
+      line="${BASH_REMATCH[1]}"
+    fi
+    [[ "$line" == *=* ]] || continue
+    key="${line%%=*}"
+    key="${key#"${key%%[![:space:]]*}"}"
+    key="${key%"${key##*[![:space:]]}"}"
+    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    [[ " ${names[*]} " == *" ${key} "* ]] || names+=("$key")
+  done < "$file"
+  for n in "${names[@]}"; do
+    [[ -n "$out" ]] && out+=", "
+    out+="$n"
+  done
+  printf '%s' "$out"
+}
+
+validate_aio_env_file() {
+  [[ -n "$AIO_ENV_FILE" ]] || return 0
+  [[ -r "$AIO_ENV_FILE" && -s "$AIO_ENV_FILE" ]] || \
+    die "--aio-env-file not readable or empty: ${AIO_ENV_FILE}"
+  AIO_ENV_FILE_KEYS="$(aio_env_file_key_names "$AIO_ENV_FILE")"
+  if [[ -n "$AIO_ENV_FILE_KEYS" ]]; then
+    log_info "--aio-env-file ${AIO_ENV_FILE}: will merge keys ${AIO_ENV_FILE_KEYS} into the LXC project .env before the stack starts (values are never printed; the 6 generated secrets are never overwritten). Remove the file from the host after the run if you no longer need it there."
+  else
+    log_warn "--aio-env-file ${AIO_ENV_FILE} contains no KEY=value entries; nothing will be merged."
   fi
 }
 
@@ -1889,17 +1993,40 @@ nvidia_repo_has_exact_packages() {
   return "$rc"
 }
 
+# Loud multi-line warning for a degraded NVIDIA run (driver mismatch):
+# the LXC is created CPU-only. $1 = host driver version (may be empty),
+# $2 = detail message. Never dies; --strict callers die before calling it.
+log_nvidia_degraded_warning() {
+  local host_ver="$1" detail="$2"
+  log_warn "=================================================================="
+  log_warn "NVIDIA DRIVER MISMATCH — proceeding WITHOUT GPU passthrough (CPU-only)."
+  if [[ -n "$host_ver" ]]; then
+    log_warn "  Host driver: ${host_ver}"
+  fi
+  log_warn "  ${detail}"
+  log_warn "  The LXC will be created CPU-only; transcodes run on the CPU."
+  if [[ -n "$host_ver" ]]; then
+    log_warn "  To enable GPU passthrough, update the host driver to a version with matching userspace packages (e.g. 570.172.08), then re-run with --gpu nvidia."
+  else
+    log_warn "  To enable GPU passthrough, install/load the host NVIDIA driver first, then re-run with --gpu nvidia."
+  fi
+  log_warn "  Pass --strict to make a driver mismatch fail the run instead of degrading."
+  log_warn "=================================================================="
+}
+
 # NVIDIA driver-version match. There is no pinned version: the payload
 # installs userspace packages whose version must exactly match the host
 # driver (lxc_apt_exact_version_spec), from the CUDA repo for the guest OS
 # plus Debian non-free for Debian guests. Check BEFORE creation that those
 # repos actually carry exact-match userspace packages
 # (libnvidia-compute/libcuda1 + nvidia-utils/nvidia-smi) for the host
-# driver version; if they do not, the payload would die after pct create. Fatal in real mode, report-only in dry-run; skipped when the
-# mode is not NVIDIA, and skipped (INFO) when the host driver version
-# cannot be read or the repo indexes cannot be fetched (the payload
-# re-checks at provision time, so an offline preflight never blocks a run
-# that could still work).
+# driver version; if they do not, a mismatch degrades the run to CPU-only
+# (loud warning, GPU_DRIVER_DEGRADED=1, DO_NVIDIA forced to 0) instead of
+# failing — the run can still succeed with less. --strict restores the old
+# fail-fast behavior (die). Report-only in dry-run, which never dies.
+# Skipped when the mode is not NVIDIA, and skipped (INFO) when the repo
+# indexes cannot be fetched (the payload re-checks at provision time, so an
+# offline preflight never blocks a run that could still work).
 validate_nvidia_driver_match() {
   local want_nvidia=0
   case "$GPU_MODE" in
@@ -1924,9 +2051,13 @@ validate_nvidia_driver_match() {
   if [[ -z "$host_ver" ]]; then
     local msg="--gpu ${GPU_MODE} selected, but no working NVIDIA driver version could be read on the host (nvidia-smi and /proc/driver/nvidia/version both unavailable)."
     if [[ "${DRY_RUN}" == "1" ]]; then
-      log_warn "[DRY-RUN] NVIDIA driver match: ${msg} A live run would fail here."
+      log_warn "[DRY-RUN] NVIDIA driver match: ${msg} A live run would warn and continue CPU-only (or fail with --strict)."
+      GPU_DRIVER_DEGRADED=1
+    elif (( STRICT )); then
+      die "NVIDIA driver match: ${msg} Install/load the host NVIDIA driver first (or drop --strict to continue CPU-only)."
     else
-      die "NVIDIA driver match: ${msg} Install/load the host NVIDIA driver first."
+      log_nvidia_degraded_warning "" "$msg"
+      GPU_DRIVER_DEGRADED=1
     fi
     return 0
   fi
@@ -1963,11 +2094,15 @@ validate_nvidia_driver_match() {
   fi
   local deb_suffix=""
   [[ -n "$deb_codename" ]] && deb_suffix=" or Debian ${deb_codename} non-free"
-  local msg="host driver ${host_ver} has no exact-match userspace packages (libnvidia-compute/libcuda1 + nvidia-utils/nvidia-smi) in the CUDA repo for ${cuda_repo}${deb_suffix} — the payload would fail after creating the LXC. Update the host driver to a version with matching userspace packages, or install the host driver from the CUDA repo."
+  local msg="host driver ${host_ver} has no exact-match userspace packages (libnvidia-compute/libcuda1 + nvidia-utils/nvidia-smi) in the CUDA repo for ${cuda_repo}${deb_suffix} — the payload cannot install NVIDIA userspace for this driver. Update the host driver to a version with matching userspace packages, or install the host driver from the CUDA repo."
   if [[ "${DRY_RUN}" == "1" ]]; then
-    log_warn "[DRY-RUN] NVIDIA driver match: ${msg} A live run would fail here."
+    log_warn "[DRY-RUN] NVIDIA driver match: ${msg} A live run would warn and continue CPU-only (or fail with --strict)."
+    GPU_DRIVER_DEGRADED=1
+  elif (( STRICT )); then
+    die "NVIDIA driver match: ${msg} (or drop --strict to continue CPU-only)."
   else
-    die "NVIDIA driver match: ${msg}"
+    log_nvidia_degraded_warning "$host_ver" "$msg"
+    GPU_DRIVER_DEGRADED=1
   fi
 }
 
@@ -2057,7 +2192,14 @@ preflight_creation_network() {
     host_cores="$(grep -c '^processor' /proc/cpuinfo 2>/dev/null || true)"
   fi
   if [[ "$host_cores" =~ ^[0-9]+$ && "$CORES" =~ ^[0-9]+$ ]] && (( 10#$host_cores < 10#$CORES )); then
-    log_warn "Host preflight: host has ${host_cores} CPU core(s) but ${CORES} were requested — Proxmox allows overcommit, so this only warns (expect slower builds/transcodes)."
+    local msg="host has ${host_cores} CPU core(s) but ${CORES} were requested — Proxmox allows overcommit (expect slower builds/transcodes)."
+    if [[ "${DRY_RUN}" == "1" ]]; then
+      log_warn "[DRY-RUN] Host preflight: ${msg} A live run would warn (or fail with --strict)."
+    elif (( STRICT )); then
+      die "Host preflight: ${msg} Pass fewer --cores or drop --strict."
+    else
+      log_warn "Host preflight: ${msg}"
+    fi
   elif [[ -n "$host_cores" ]]; then
     log_info "Host preflight: host has ${host_cores} CPU core(s); ${CORES} requested."
   fi
@@ -2139,6 +2281,7 @@ validate_inputs() {
   fi
   validate_docktun_admin_password
   validate_aio_compose_file
+  validate_aio_env_file
   validate_aio_repo_opts
   validate_docker_data_dir
   validate_aio_profiles
@@ -5319,6 +5462,84 @@ PORTAL_PORT=8088
 EOF
 }
 
+# Decode the base64 --aio-env-file payload ($AIO_ENV_FILE_B64) to a 0600
+# temp file and print its path; prints nothing when no file was staged.
+# The caller removes the file after use. Values are never logged.
+lxc_decode_aio_env_file() {
+  [[ -n "${AIO_ENV_FILE_B64:-}" ]] || return 0
+  local tmp_env=""
+  tmp_env="$(mktemp /tmp/aio-env-file.XXXXXX)" || return 0
+  chmod 0600 "$tmp_env"
+  if ! base64 -d <<< "$AIO_ENV_FILE_B64" > "$tmp_env" 2>/dev/null; then
+    base64 --decode <<< "$AIO_ENV_FILE_B64" > "$tmp_env" 2>/dev/null || { rm -f "$tmp_env"; return 0; }
+  fi
+  [[ -s "$tmp_env" ]] || { rm -f "$tmp_env"; return 0; }
+  printf '%s\n' "$tmp_env"
+}
+
+# Merge a KEY=value file ($2) into an .env-format file ($1). The file wins
+# over existing values EXCEPT the 6 generated secret keys, which are never
+# overwritten (they are the stack's saved secrets). Keys absent from the
+# target are appended. Values are written verbatim and never logged — only
+# key names are. The target keeps its owner and permissions: the merged
+# content is copied over the existing file instead of replacing it.
+lxc_merge_aio_env_file() {
+  local target="$1" src="$2"
+  [[ -f "$target" && -f "$src" ]] || return 0
+  local -a merged_keys=()
+  local line="" key="" val="" lineno=0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    lineno=$((lineno + 1))
+    line="${line%$'\r'}"
+    [[ -z "${line//[[:space:]]/}" ]] && continue
+    [[ "$line" =~ ^[[:space:]]*# ]] && continue
+    if [[ "$line" =~ ^[[:space:]]*export[[:space:]]+(.*)$ ]]; then
+      line="${BASH_REMATCH[1]}"
+    fi
+    if [[ "$line" != *=* ]]; then
+      lxc_log_warn "Skipping malformed line ${lineno} in --aio-env-file (no '='); only the line number is shown, never its content."
+      continue
+    fi
+    key="${line%%=*}"
+    val="${line#*=}"
+    key="${key#"${key%%[![:space:]]*}"}"
+    key="${key%"${key##*[![:space:]]}"}"
+    if [[ ! "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+      lxc_log_warn "Skipping malformed key on line ${lineno} in --aio-env-file."
+      continue
+    fi
+    case "$key" in
+      ADDON_PASSWORD|SECRET_KEY|POSTGRES_PASSWORD|PROWLARR_API_KEY|POSTERSPLUS_ACCESS_KEY|STREMTHRU_AUTH)
+        lxc_log_info "Keeping generated secret '${key}' (the --aio-env-file value for a generated secret is ignored)."
+        continue
+        ;;
+    esac
+    local tmp_merged=""
+    tmp_merged="$(mktemp "${target}.merge.XXXXXX")" || lxc_die "Cannot create temp file for --aio-env-file merge."
+    # Replace every active (non-comment) line for the key, or append it.
+    # Values pass via the environment so awk never re-interprets backslash
+    # escapes in them (awk -v would).
+    KEY_NAME="$key" KEY_VALUE="$val" awk '
+      BEGIN { k = ENVIRON["KEY_NAME"]; v = ENVIRON["KEY_VALUE"]; replaced = 0 }
+      {
+        if ($0 ~ ("^[[:space:]]*" k "[[:space:]]*=") && $0 !~ /^[[:space:]]*#/) {
+          print k "=" v
+          replaced = 1
+        } else {
+          print $0
+        }
+      }
+      END { if (!replaced) print k "=" v }
+    ' "$target" > "$tmp_merged"
+    cp "$tmp_merged" "$target"
+    rm -f "$tmp_merged"
+    [[ " ${merged_keys[*]} " == *" ${key} "* ]] || merged_keys+=("$key")
+  done < "$src"
+  if (( ${#merged_keys[@]} > 0 )); then
+    lxc_log_info "Merged ${#merged_keys[@]} key(s) from --aio-env-file into ${target}: ${merged_keys[*]}"
+  fi
+}
+
 lxc_prepare_aiostreams() {
   lxc_run_cmd install -d -m 0755 "$AIO_DIR"
   lxc_run_cmd chmod 0775 "$AIO_DIR"
@@ -5335,6 +5556,9 @@ lxc_prepare_aiostreams() {
       lxc_log_info "[DRY-RUN] Would install git (if needed) and clone ${AIO_REPO_URL}${AIO_REPO_BRANCH:+ (${AIO_REPO_BRANCH})} into ${AIO_DIR} if absent"
     fi
     lxc_log_info "[DRY-RUN] Would ensure ${AIO_DIR}/data, ${env_template}, ${env_generated} (non-clobbering), nginx-proxy-streaming.conf.example, check-readiness.sh, and README.md (non-clobbering)"
+    if [[ -n "${AIO_ENV_FILE_B64:-}" ]]; then
+      lxc_log_info "[DRY-RUN] Would merge --aio-env-file keys into ${env_generated} (values never printed; generated secrets kept)"
+    fi
     return 0
   fi
 
@@ -5446,6 +5670,20 @@ lxc_prepare_aiostreams() {
     lxc_render_aio_env "generate" > "$tmp_gen"
     chmod 0600 "$tmp_gen"
     mv -f "$tmp_gen" "$env_generated"
+  fi
+  # --aio-env-file: merge the user's keys into .env.generated (and into an
+  # existing .env) so a later `cp -n .env.generated .env` carries them.
+  # The same merge runs in lxc_aio_up after .env is created (env-init does
+  # not read .env.generated), so the keys are there whichever path creates
+  # .env. The file wins over generated defaults, never over the 6 secrets.
+  if [[ -n "${AIO_ENV_FILE_B64:-}" ]]; then
+    local env_file=""
+    env_file="$(lxc_decode_aio_env_file)"
+    if [[ -n "$env_file" ]]; then
+      lxc_merge_aio_env_file "$env_generated" "$env_file"
+      [[ -f "${AIO_DIR}/.env" ]] && lxc_merge_aio_env_file "${AIO_DIR}/.env" "$env_file"
+      rm -f "$env_file"
+    fi
   fi
   if [[ -f "${AIO_DIR}/compose.setup.yml" ]]; then
     lxc_log_info "Detected compose.setup.yml in ${AIO_DIR}: run 'SETUP_UID=\"\$(id -u)\" SETUP_GID=\"\$(id -g)\" docker compose -f compose.setup.yml --profile setup run --rm env-init' to create/complete .env from .env.example."
@@ -5727,7 +5965,7 @@ EOF
   (( AIO_BACKUP )) && backup_state="enabled for this LXC — daily aio-backup.timer, keeps 7 days of archives in ./backups"
   local vzdump_state="not enabled for this LXC (re-run with --vzdump-daily to install a daily whole-container vzdump timer on the Proxmox host)"
   (( VZDUMP_DAILY )) && vzdump_state="enabled for this LXC — daily vzdump timer on the Proxmox host (snapshot mode, zstd, keeps 7 backups on storage '${VZDUMP_STORAGE:-auto}')"
-  local autostart_state="off"
+  local autostart_state="off (--no-aio-up; start the stack with 'docker compose up -d' inside the project directory)"
   (( AIO_UP )) && autostart_state="on — 'docker compose up -d' runs after provisioning"
 
   if [[ -f "$aio_readme" ]]; then
@@ -6256,46 +6494,61 @@ EOF
   systemctl enable --now aio-disk-watch.timer || systemctl enable aio-disk-watch.timer || true
 }
 
-# Optional auto-start (--aio-up): bring the staged AIOStreams project up
-# after provisioning. Best effort: a failed `up -d` only warns, so a stack
-# misconfiguration never fails provisioning.
+# Optional auto-start: bring the staged AIOStreams project up after
+# provisioning. ON by default (AIO_UP=1); --no-aio-up opts out. Best
+# effort: a failed `up -d` only warns, so a stack misconfiguration never
+# fails provisioning.
 lxc_aio_up() {
   if [[ "${AIO_UP:-0}" != "1" ]]; then
     return 0
   fi
   if [[ "${DRY_RUN}" == "1" ]]; then
     lxc_log_info "[DRY-RUN] Would run 'docker compose up -d' for the staged AIOStreams project in ${AIO_DIR} (env-init / .env.generated copy first if .env is missing)."
+    if [[ -n "${AIO_ENV_FILE_B64:-}" ]]; then
+      lxc_log_info "[DRY-RUN] Would merge --aio-env-file keys into ${AIO_DIR}/.env before starting the stack (values never printed; generated secrets kept)."
+    fi
     return 0
   fi
   local compose_file=""
   compose_file="$(lxc_find_existing_compose "${AIO_DIR}" 2>/dev/null || true)"
   if [[ -z "$compose_file" ]]; then
-    lxc_log_warn "--aio-up requested but no compose file found in ${AIO_DIR}; skipping auto-start (stage one with --aio-compose or --aio-repo)."
+    lxc_log_warn "auto-start requested but no compose file found in ${AIO_DIR}; skipping auto-start (stage one with --aio-compose or --aio-repo)."
     return 0
   fi
   if [[ ! -f "${AIO_DIR}/.env" ]]; then
     if [[ -f "${AIO_DIR}/compose.setup.yml" ]]; then
-      lxc_log_info "--aio-up: generating .env via env-init..."
+      lxc_log_info "auto-start: generating .env via env-init..."
       if ! (cd "${AIO_DIR}" && SETUP_UID="$(id -u "$ADMIN_USER" 2>/dev/null || echo 1000)" SETUP_GID="$(id -g "$ADMIN_USER" 2>/dev/null || echo 1000)" docker compose -f compose.setup.yml --profile setup run --rm env-init); then
-        lxc_log_warn "--aio-up: env-init failed; skipping auto-start."
+        lxc_log_warn "auto-start: env-init failed; skipping auto-start."
         return 0
       fi
     elif [[ -f "${AIO_DIR}/.env.generated" ]]; then
       cp -n "${AIO_DIR}/.env.generated" "${AIO_DIR}/.env"
       chmod 0600 "${AIO_DIR}/.env"
     else
-      lxc_log_warn "--aio-up: no .env, compose.setup.yml or .env.generated in ${AIO_DIR}; skipping auto-start."
+      lxc_log_warn "auto-start: no .env, compose.setup.yml or .env.generated in ${AIO_DIR}; skipping auto-start."
       return 0
+    fi
+  fi
+  # --aio-env-file: env-init creates .env from .env.example (it does not
+  # read .env.generated), so merge the user's keys here, after .env exists
+  # and before the stack starts.
+  if [[ -n "${AIO_ENV_FILE_B64:-}" ]]; then
+    local env_file=""
+    env_file="$(lxc_decode_aio_env_file)"
+    if [[ -n "$env_file" ]]; then
+      lxc_merge_aio_env_file "${AIO_DIR}/.env" "$env_file"
+      rm -f "$env_file"
     fi
   fi
   if [[ -f "${AIO_DIR}/.env" ]]; then
     chown "$ADMIN_USER:docker" "${AIO_DIR}/.env" 2>/dev/null || true
   fi
-  lxc_log_info "--aio-up: starting the AIOStreams stack (docker compose up -d)..."
+  lxc_log_info "auto-start: starting the AIOStreams stack (docker compose up -d)..."
   if (cd "${AIO_DIR}" && docker compose -f "$compose_file" up -d); then
-    lxc_log_success "AIOStreams stack started (--aio-up)."
+    lxc_log_success "AIOStreams stack started (auto-start)."
   else
-    lxc_log_warn "--aio-up: 'docker compose up -d' failed; provisioning is complete but the stack is not running. Check 'docker compose -f ${compose_file} logs' inside the LXC."
+    lxc_log_warn "auto-start: 'docker compose up -d' failed; provisioning is complete but the stack is not running. Check 'docker compose -f ${compose_file} logs' inside the LXC."
   fi
 }
 
@@ -6366,14 +6619,26 @@ detect_host_nvidia_version() {
 }
 
 stream_lxc_payload() {
-  local resolved_gpu="" host_nv_ver="" aio_compose_b64=""
+  local resolved_gpu="" host_nv_ver="" aio_compose_b64="" aio_env_file_b64=""
   resolved_gpu="$(resolve_stream_gpu_mode)"
   if (( DO_NVIDIA )) || [[ "$resolved_gpu" == *nvidia* ]]; then
     host_nv_ver="$(detect_host_nvidia_version)"
   fi
 
+  if [[ -n "$AIO_ENV_FILE" && -r "$AIO_ENV_FILE" ]]; then
+    aio_env_file_b64="$(base64 < "$AIO_ENV_FILE" | tr -d '\r\n')"
+  fi
+
   if [[ "${DRY_RUN}" == "1" ]]; then
     log_info "[DRY-RUN] Would stream inner LXC provisioning payload to CT ${CTID} via 'pct exec ${CTID} -- bash -s' (gpu=${resolved_gpu}, secrets quoted via printf '%q', never on argv)."
+    if (( AIO_UP )); then
+      log_info "[DRY-RUN] Auto-start is on: the stack would start with 'docker compose up -d' after provisioning."
+    else
+      log_info "[DRY-RUN] Auto-start is off (--no-aio-up): the stack would NOT start after provisioning."
+    fi
+    if [[ -n "$AIO_ENV_FILE" ]]; then
+      log_info "[DRY-RUN] Would stage --aio-env-file ${AIO_ENV_FILE} into the LXC (keys: ${AIO_ENV_FILE_KEYS:-none}; values never printed) and merge it into .env.generated and .env before the stack starts."
+    fi
     return 0
   fi
 
@@ -6413,6 +6678,7 @@ stream_lxc_payload() {
     printf 'SCRIPT_VERSION=%q\n' "$SCRIPT_VERSION"
     [[ -n "$DOCKER_DATA_DIR" ]] && printf 'DOCKER_DATA_DIR=%q\n' "$DOCKER_DATA_DIR"
     [[ -n "$aio_compose_b64" ]] && printf 'AIO_COMPOSE_B64=%q\n' "$aio_compose_b64"
+    [[ -n "$aio_env_file_b64" ]] && printf 'AIO_ENV_FILE_B64=%q\n' "$aio_env_file_b64"
     [[ -n "$AIO_REPO_URL" ]] && printf 'AIO_REPO_URL=%q\n' "$AIO_REPO_URL"
     [[ -n "$AIO_REPO_BRANCH" ]] && printf 'AIO_REPO_BRANCH=%q\n' "$AIO_REPO_BRANCH"
     [[ -n "$host_nv_ver" ]] && printf 'HOST_NVIDIA_VERSION=%q\n' "$host_nv_ver"
@@ -6706,16 +6972,27 @@ run_post_provision_smoke_test() {
   else
     SMOKE_GPU_VER="SKIP (not NVIDIA)"
   fi
-  # Setup Portal responds on :8088 (from the host). The stack is usually
-  # not deployed yet at this point, so a WARN here is expected until the
-  # first `docker compose up -d` (or --aio-up).
+  # Setup Portal responds on :8088 (from the host). The stack starts
+  # automatically after provisioning (auto-start is on by default), so a
+  # WARN here means it is still starting; with --no-aio-up a WARN is
+  # expected until the first manual `docker compose up -d`.
   if ! command -v curl >/dev/null 2>&1; then
     SMOKE_PORTAL="SKIP (curl not found)"
   elif [[ -z "$lxc_ip" || "$lxc_ip" == "<lxc-ip>" ]]; then
     SMOKE_PORTAL="SKIP (LXC IP unknown)"
   else
-    local portal_code=""
-    portal_code="$(curl -fsS -o /dev/null -w '%{http_code}' --max-time 5 "$portal_url" 2>/dev/null || true)"
+    # The portal container needs a few seconds after `docker compose up -d`
+    # returns, so retry briefly when the stack was auto-started instead of
+    # warning on a healthy-but-slow first boot. No retry with --no-aio-up:
+    # a WARN there is expected until the first manual start.
+    local portal_code="" portal_attempts=1
+    (( AIO_UP )) && portal_attempts=3
+    local attempt=0
+    for (( attempt = 1; attempt <= portal_attempts; attempt++ )); do
+      portal_code="$(curl -fsS -o /dev/null -w '%{http_code}' --max-time 5 "$portal_url" 2>/dev/null || true)"
+      [[ "$portal_code" == "200" ]] && break
+      (( attempt < portal_attempts )) && sleep 10
+    done
     if [[ "$portal_code" == "200" ]]; then
       SMOKE_PORTAL="PASS (HTTP 200)"
       log_info "Smoke test: Setup Portal responds on ${portal_url} (HTTP 200)."
@@ -6748,6 +7025,29 @@ print_post_install_cheat_sheet() {
 
   local aio_dir="${DOCKTUN_DIR}/projects/aiostreams"
   local profile_flags="--profile ${AIO_PROFILES//,/ --profile }"
+  local gpu_line=""
+  if (( DO_NVIDIA || DO_INTEL || DO_AMD )); then
+    local -a gpu_on=()
+    (( DO_NVIDIA )) && gpu_on+=("nvidia")
+    (( DO_INTEL )) && gpu_on+=("intel")
+    (( DO_AMD )) && gpu_on+=("amd")
+    gpu_line="${gpu_on[*]} (passthrough on)"
+    if (( GPU_DRIVER_DEGRADED )); then
+      if [[ -n "$HOST_NVIDIA_DRIVER_VERSION" ]]; then
+        gpu_line+=" — NVIDIA OFF (driver ${HOST_NVIDIA_DRIVER_VERSION} has no matching userspace — update the host driver and re-run with --gpu nvidia to enable it)"
+      else
+        gpu_line+=" — NVIDIA OFF (no NVIDIA driver version could be read — install/load the host driver and re-run with --gpu nvidia to enable it)"
+      fi
+    fi
+  elif (( GPU_DRIVER_DEGRADED )); then
+    if [[ -n "$HOST_NVIDIA_DRIVER_VERSION" ]]; then
+      gpu_line="OFF (driver ${HOST_NVIDIA_DRIVER_VERSION} has no matching userspace — update the host driver and re-run with --gpu nvidia to enable it)"
+    else
+      gpu_line="OFF (no NVIDIA driver version could be read — install/load the host driver and re-run with --gpu nvidia to enable it)"
+    fi
+  else
+    gpu_line="none (CPU-only)"
+  fi
   printf '\n%s=== Post-Install Cheat Sheet (CT %s / %s) ===%s\n' "${_CLR_BOLD}${_CLR_GREEN}" "$CTID" "$HOSTNAME" "${_CLR_RESET}"
   printf '  SSH Access        : ssh %s@%s\n' "$ADMIN_USER" "$lxc_ip"
   printf '  Proxmox Console   : pct enter %s\n' "$CTID"
@@ -6756,6 +7056,7 @@ print_post_install_cheat_sheet() {
     printf '  Clone Dashboard   : http://<clone-ip>:%s%s\n' "$docktun_port" "$mdns_suffix"
     printf '  Clone Setup Token : Run on booted clone: docker exec docktun cat /app/data/setup.token\n'
     printf '  Security Note     : "%s" is in the docker group (root-equivalent on this LXC).\n' "$ADMIN_USER"
+    printf '  GPU               : %s\n' "$gpu_line"
     printf '  AIOStreams Setup  :\n'
     printf '    1. On booted clone: .env.generated is auto-created with unique secrets; run: cd %s && cp -n .env.generated .env && chmod 0600 .env (or use compose.setup.yml env-init)\n' "$aio_dir"
     printf '    2. Deploy via DockTun UI (/opt/projects/aiostreams) or docker compose %s up -d\n' "$profile_flags"
@@ -6772,6 +7073,7 @@ print_post_install_cheat_sheet() {
       printf '  DockTun Token     : pct exec %s -- docker exec docktun cat /app/data/setup.token\n' "$CTID"
     fi
     printf '  Security Note     : "%s" is in the docker group (root-equivalent on this LXC).\n' "$ADMIN_USER"
+    printf '  GPU               : %s\n' "$gpu_line"
     printf '  AIOStreams Setup  :\n'
     printf '    1. pct exec %s -- bash -lc '\''cd %s && if [ -f compose.setup.yml ]; then SETUP_UID="\$(id -u)" SETUP_GID="\$(id -g)" docker compose -f compose.setup.yml --profile setup run --rm env-init; else cp -n .env.generated .env && chmod 0600 .env; fi'\''\n' "$CTID" "$aio_dir"
     printf '    2. Deploy via DockTun UI (/opt/projects/aiostreams) or docker compose %s up -d\n' "$profile_flags"
@@ -6781,7 +7083,12 @@ print_post_install_cheat_sheet() {
     printf '  Disk watch        : aio-disk-watch.timer, hourly (alerts at 85%%/95%% via DISCORD_WEBHOOK_URL; quiet when unset)\n'
     (( AIO_BACKUP )) && printf '  Backups           : daily aio-backup.timer (archives in %s/backups, 7-day retention)\n' "$aio_dir"
     (( VZDUMP_DAILY )) && printf '  Whole-CT backup   : daily vzdump-lxc-%s.timer (snapshot, zstd, maxfiles 7, storage %s)\n' "$CTID" "${VZDUMP_STORAGE_RESOLVED:-${VZDUMP_STORAGE:-auto}}"
-    (( AIO_UP )) && printf '  Auto-start        : on (docker compose up -d ran after provisioning)\n'
+    if (( AIO_UP )); then
+      printf '  Auto-start        : on (docker compose up -d ran after provisioning)\n'
+    else
+      printf '  Auto-start        : off (--no-aio-up; start the stack with: docker compose up -d inside %s)\n' "$aio_dir"
+    fi
+    [[ -n "$AIO_ENV_FILE" ]] && printf '  Keys file         : %s was merged into the project .env (keys: %s) — remove it from the host if you no longer need it there.\n' "$AIO_ENV_FILE" "${AIO_ENV_FILE_KEYS:-?}"
     [[ -n "$DOCKER_DATA_DIR" ]] && printf '  Docker data root  : %s\n' "$DOCKER_DATA_DIR"
   fi
   printf '  Smoke test        : warn-only (a WARN never fails provisioning)\n'
@@ -6988,6 +7295,10 @@ run_provision_only() {
     if [[ "$GPU_MODE" == "auto" ]]; then
       derive_gpu_from_pct_config "$cfg"
       log_info "Derived GPU mode from CT ${CTID} config: $(resolve_stream_gpu_mode)"
+    fi
+    if (( GPU_DRIVER_DEGRADED )); then
+      DO_NVIDIA=0
+      log_warn "GPU driver mismatch: re-provisioning without NVIDIA passthrough (CPU-only; see the validation warning above)."
     fi
     if (( DO_NVIDIA )) && [[ ! -r "${HOST_NVIDIA_PROC_VERSION_FILE:-/proc/driver/nvidia/version}" ]]; then
       die "NVIDIA host kernel driver is not active (/proc/driver/nvidia/version is unreadable); reboot the Proxmox host before provisioning an NVIDIA LXC."
