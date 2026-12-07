@@ -1635,7 +1635,10 @@ def get_cached_watchdog_telemetry(max_age=3.0):
         except Exception as e:
             if _TELEMETRY_CACHE["data"] is not None:
                 return _TELEMETRY_CACHE["data"]
-            return {"healthy_count": 0, "total_probed": 0, "services": [], "error": str(e)}
+            # No probe data at all: report "unknown", not 0/0 healthy —
+            # an empty result must not read as "everything failed" or
+            # "everything fine".
+            return {"healthy_count": 0, "total_probed": 0, "services": [], "overall": "unknown", "error": str(e)}
 
 PREFERENCES_FILE = os.path.join(WEB_ROOT, "data/player_preferences.json")
 _PLAYER_PREFS_MEMORY_CACHE = None

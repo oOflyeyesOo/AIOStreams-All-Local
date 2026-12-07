@@ -2857,10 +2857,13 @@ def main(argv=None):
 
     ensure_aiometadata_host()
 
-    # Silent-failure Phase 1: track which sections did not complete and
-    # name them in an end-of-run summary. The exit code is unchanged (a
-    # partial run still exits 0 unless provisioning itself failed); the
-    # summary only makes the partial failure visible.
+    # Silent-failure Phase 1+2: track which sections did not complete and
+    # name them in an end-of-run summary. Phase 2: a partial run exits 2
+    # (see the final return below) so a caller — the stack-bootstrap
+    # container, CI — can tell "ran but incomplete" apart from "ran clean"
+    # (0) and "profile not provisioned" (1). The summary still prints
+    # before both early `return 1` paths and at the end; the exit-2
+    # decision lives only at the final return, never on an early path.
     section_failures = []
 
     def _section_summary():
@@ -2957,6 +2960,10 @@ def main(argv=None):
     print("==================================================", flush=True)
     print("  Provisioning finished. Review diagnostic results; playback is not verified.", flush=True)
     print("==================================================", flush=True)
+    # Phase 2: a partial run exits 2. Only the final return decides this;
+    # the early `return 1` paths above (unprovisioned profile) are
+    # untouched, and a clean run still exits 0.
+    return 2 if section_failures else 0
 
 if __name__ == "__main__":
     sys.exit(main())
