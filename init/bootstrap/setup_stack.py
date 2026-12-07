@@ -1187,6 +1187,15 @@ def setup_aiometadata_tamtaro():
             keys = [label for key, label in (("tmdb", "TMDB"), ("fanart", "Fanart")) if isinstance(missing, list) and key in missing]
             if keys:
                 detail = f"AIOMetadata needs an API key for {', '.join(keys)}."
+                # A missing API key for this OPTIONAL section is a degraded
+                # success, not a section failure: AIOMetadata cannot be
+                # configured without the key, so skip it and continue with
+                # AIOStreams providers only (the same outcome as when the
+                # service is unreachable). Real save errors still raise
+                # below: unreachable (-1), 401/403/409, maxCatalogs, and
+                # any other HTTP rejection.
+                print(f"[AIOMetadata Setup] ⚠️ {detail} Skipping optional metadata; continuing with AIOStreams providers only.", flush=True)
+                return None
             elif isinstance(error_body, dict) and "maxCatalogs" in error_body:
                 detail = "AIOMetadata rejected the preset because it exceeds the enabled catalog limit."
         if not detail:

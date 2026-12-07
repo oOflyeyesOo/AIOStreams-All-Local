@@ -1,3 +1,5 @@
+import contextlib
+import io
 import os
 import json
 os.environ["AIO_SKIP_ENV_FILE"] = "true"
@@ -276,12 +278,85 @@ class BootstrapTests(unittest.TestCase):
                 self.assertFalse(config["search"]["engineEnabled"]["tvdb.collections.search"])
                 self.assertFalse(any(c.get("enabled") for c in config["catalogs"] if c.get("source") == "tvdb"))
 
-    def test_metadata_save_error_names_missing_key_without_echoing_response(self):
+    def test_metadata_missing_key_degrades_without_echoing_response(self):
+        # A missing-keys 400 for this OPTIONAL section is a degraded
+        # success, not a section failure: setup returns None (no manifest)
+        # instead of raising, so a run without a TMDB key still exits 0.
+        # Only the key labels are named; the raw response body is never echoed.
         response = {"error": 400, "message": '{"missingKeys":["tmdb","private-data"],"error":"private-data"}'}
         with patch.dict(bootstrap.os.environ, {"AIOMETADATA_PROFILE_UUID": ""}), \
              patch.object(bootstrap, "make_request", return_value=response):
-            with self.assertRaisesRegex(RuntimeError, r"^AIOMetadata needs an API key for TMDB\.$"):
+            captured = io.StringIO()
+            with contextlib.redirect_stdout(captured):
+                result = bootstrap.setup_aiometadata_tamtaro()
+        self.assertIsNone(result)
+        self.assertIn("AIOMetadata needs an API key for TMDB.", captured.getvalue())
+        self.assertNotIn("private-data", captured.getvalue())
+
+    def test_metadata_max_catalogs_rejection_still_raises(self):
+        response = {"error": 400, "message": '{"maxCatalogs": 5}'}
+        with patch.dict(bootstrap.os.environ, {"AIOMETADATA_PROFILE_UUID": ""}), \
+             patch.object(bootstrap, "make_request", return_value=response):
+            with self.assertRaisesRegex(RuntimeError, "catalog limit"):
                 bootstrap.setup_aiometadata_tamtaro()
+
+    def _run_main_with_metadata_requests(self, requests, env=None):
+        """Run main() with every section mocked except the real metadata
+        setup. `requests` is the profile-save response, or a side_effect
+        list (e.g. [profile-load, profile-save] for rotation). Returns
+        (exit_code, setup_aiostreams_default_user mock)."""
+        base_env = {"AIOMETADATA_PROFILE_UUID": "", "AIO_PASSWORD_PREVIOUS": ""}
+        if env:
+            base_env.update(env)
+        request_mock = patch.object(bootstrap, "make_request",
+                                    side_effect=requests) if isinstance(requests, list) \
+            else patch.object(bootstrap, "make_request", return_value=requests)
+        with patch.dict(bootstrap.os.environ, base_env), \
+             patch.object(bootstrap, "wait_for_aiostreams", return_value=True), \
+             patch.object(bootstrap, "wait_for_prowlarr", return_value=True), \
+             patch.object(bootstrap, "setup_prowlarr_auth"), \
+             patch.object(bootstrap, "setup_prowlarr_flaresolverr", return_value=None), \
+             patch.object(bootstrap, "setup_prowlarr_indexers"), \
+             patch.object(bootstrap, "tune_prowlarr_indexers"), \
+             patch.object(bootstrap, "setup_usenet_indexer"), \
+             patch.object(bootstrap, "sync_aiostreams_native_usenet"), \
+             patch.object(bootstrap, "wait_for_postersplus", return_value=True), \
+             patch.object(bootstrap, "wait_for_aiometadata", return_value=True), \
+             request_mock, \
+             patch.object(bootstrap, "setup_aiostreams_default_user",
+                          return_value={"uuid": "fixture-uuid", "encrypted_password": "fixture-token"}) as configure, \
+             patch.object(bootstrap, "run_stream_diagnostics"):
+            captured = io.StringIO()
+            with contextlib.redirect_stdout(captured):
+                exit_code = bootstrap.main()
+        return exit_code, configure, captured.getvalue()
+
+    def test_main_exits_zero_when_metadata_is_degraded_by_missing_tmdb_key(self):
+        response = {"error": 400, "message": '{"missingKeys":["tmdb"]}'}
+        exit_code, configure, output = self._run_main_with_metadata_requests(response)
+        self.assertEqual(exit_code, 0)
+        configure.assert_called_once()
+        self.assertIn("Section summary: all sections completed.", output)
+
+    def test_main_exits_two_when_metadata_save_is_rejected(self):
+        exit_code, configure, output = self._run_main_with_metadata_requests({"error": 401})
+        self.assertEqual(exit_code, 2)
+        configure.assert_called_once()
+        self.assertIn("Section summary: 1 section(s) did not complete: Posters+/AIOMetadata.", output)
+
+    def test_metadata_rotation_without_tmdb_key_still_fails_closed(self):
+        # The rotation path is untouched by the degraded-success fix: a
+        # password rotation whose saved profile has no TMDB key still
+        # returns 1 (the rotation genuinely did not complete — the
+        # AIOStreams profile is never re-pushed with the new password),
+        # because aiometadata_manifest is falsy either way.
+        load = {"success": True, "config": {"apiKeys": {}}}
+        save = {"error": 400, "message": '{"missingKeys":["tmdb"]}'}
+        env = {"AIOMETADATA_PROFILE_UUID": "existing", "AIO_PASSWORD_PREVIOUS": "before-password"}
+        exit_code, configure, output = self._run_main_with_metadata_requests([load, save], env=env)
+        self.assertEqual(exit_code, 1)
+        configure.assert_not_called()
+        self.assertIn("saved AIOMetadata profile could not be updated", output)
 
     def test_metadata_repeat_setup_preserves_linked_accounts(self):
         existing={"apiKeys":{"simklTokenId":"linked-simkl-record","anilistTokenId":"linked-anilist-record"}}
