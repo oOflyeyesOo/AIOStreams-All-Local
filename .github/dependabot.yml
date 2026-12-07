@@ -8,7 +8,11 @@
 # compose.manager.yml before merging any compose bump.
 version: 2
 updates:
-  - package-ecosystem: "docker"
+  # "docker" only scans Dockerfiles (none at the repo root), so that entry
+  # failed with "No Dockerfiles nor Kubernetes YAML found in /" and the
+  # pinned images in docker-compose.yml never got bump PRs. "docker-compose"
+  # is the separate ecosystem that scans docker-compose.yml.
+  - package-ecosystem: "docker-compose"
     directory: "/"
     schedule:
       interval: "weekly"
