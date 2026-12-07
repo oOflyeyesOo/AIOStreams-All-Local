@@ -3435,9 +3435,11 @@ button:hover {{ background: #0369a1; }}
             self.json_response({"success": False, "error": "Profile builder is unavailable"}, 503)
             return
         # setup_stack only fills .env values that are missing from its
-        # environment, so pass the just-saved keys explicitly: the portal
-        # process may still carry the previous values in its own env.
+        # environment, and portal's os.environ may hold stale startup values
+        # from before .env was edited, so overlay fresh saved .env values
+        # first and apply the just-saved request updates on top.
         child_env = dict(os.environ)
+        child_env.update(read_saved_env())
         child_env.update(updates)
         try:
             result = subprocess.run(
@@ -3452,6 +3454,8 @@ button:hover {{ background: #0369a1; }}
             return
         if result.returncode != 0:
             tail = "\n".join([line for line in (result.stdout or "").splitlines() if line.strip()][-3:])
+            if tail:
+                tail = self.redact_service_logs(tail)
             detail = f" Re-push output: {tail}" if tail else ""
             self.json_response({"success": False, "error": f"Re-push failed (exit {result.returncode}).{detail}"}, 500)
             return

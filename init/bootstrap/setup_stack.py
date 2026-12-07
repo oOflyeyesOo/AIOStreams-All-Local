@@ -2086,17 +2086,22 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
             # AIOStreams fetches manifests on startup/save and rejects the entire profile
             # with USER_INVALID_CONFIG if any custom manifest cannot be retrieved.
             if pid == "aiometadata-local" or ("aiometadata" in pid):
-                if not aiometadata_manifest:
+                effective_aiom_manifest = aiometadata_manifest
+                if not effective_aiom_manifest and is_configured_aiometadata_manifest(opts.get("manifestUrl")):
+                    effective_aiom_manifest = str(opts.get("manifestUrl")).strip()
+                if not effective_aiom_manifest:
+                    effective_aiom_manifest = resolve_existing_aiometadata_manifest()
+                if not effective_aiom_manifest:
                     print("[AIOStreams Setup] AIOMetadata has no saved profile; omitting its unconfigured manifest.", flush=True)
                     continue
-                opts["manifestUrl"] = aiometadata_manifest
+                opts["manifestUrl"] = effective_aiom_manifest
                 opts["resources"] = ["catalog", "meta"]
-                if reachable(aiometadata_manifest, timeout=1.0):
+                if reachable(effective_aiom_manifest, timeout=1.0):
                     p["enabled"] = True
-                    print(f"[AIOStreams Setup] ✓ AIOMetadata (Local) is online and active: {aiometadata_manifest}", flush=True)
+                    print(f"[AIOStreams Setup] ✓ AIOMetadata (Local) is online and active: {effective_aiom_manifest}", flush=True)
                     validated_presets.append(p)
                 else:
-                    print(f"[AIOStreams Setup] ℹ️ AIOMetadata manifest not reachable ({aiometadata_manifest}); omitting from active presets.", flush=True)
+                    print(f"[AIOStreams Setup] ℹ️ AIOMetadata manifest not reachable ({effective_aiom_manifest}); omitting from active presets.", flush=True)
             elif pid == "subsense-local":
                 opts["manifestUrl"] = subtitle_url
                 opts["resources"] = ["subtitles"]
@@ -2584,12 +2589,61 @@ def unlock_aiostreams_profile(uuid, encrypted_password):
     raise RuntimeError("AIOStreams could not unlock the saved profile")
 
 
-def preserve_player_users(config, headers):
-    """Setup changes providers, not the owner's player profiles or invite links."""
+def is_configured_aiometadata_manifest(manifest_url):
+    """True when manifest_url points to a saved AIOMetadata profile, not the bare placeholder."""
+    url = str(manifest_url or "").strip()
+    if not url:
+        return False
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return False
+    return parsed.path.rstrip("/") != "/manifest.json"
+
+
+def resolve_existing_aiometadata_manifest(saved_user_data=None):
+    """Resolve an already-configured AIOMetadata manifest without re-running full setup.
+
+    Prefers the existing AIOStreams user config's aiometadata-local preset URL
+    (preserving any personalized/compressed path), then falls back to
+    AIOMETADATA_PROFILE_UUID with AIOMETADATA_URL / AIOMETADATA_HOST.
+    """
+    if isinstance(saved_user_data, dict):
+        for preset in saved_user_data.get("presets") or ():
+            if not isinstance(preset, dict):
+                continue
+            pid = str(preset.get("instanceId") or "").lower()
+            if pid == "aiometadata-local" or "aiometadata" in pid:
+                opts = preset.get("options") if isinstance(preset.get("options"), dict) else {}
+                manifest_url = str(opts.get("manifestUrl") or "").strip()
+                if is_configured_aiometadata_manifest(manifest_url):
+                    return manifest_url
+
+    profile_uuid = (os.environ.get("AIOMETADATA_PROFILE_UUID") or "").strip()
+    if profile_uuid:
+        aiom_base = (
+            os.environ.get("AIOMETADATA_URL")
+            or AIOMETADATA_URL
+            or os.environ.get("AIOMETADATA_HOST")
+            or AIOMETADATA_HOST
+        ).rstrip("/")
+        if aiom_base:
+            return f"{aiom_base}/stremio/{urllib.parse.quote(profile_uuid, safe='')}/manifest.json"
+    return None
+
+
+def fetch_aiostreams_user_data(headers):
+    """Fetch raw saved AIOStreams userData so player profiles and configured addons are preserved."""
     response = make_request(f"{AIOSTREAMS_URL}/api/v1/user?raw=true", headers=headers)
     saved = (response.get("data") or {}).get("userData") if isinstance(response, dict) else None
     if not isinstance(saved, dict) or response.get("success") is not True:
         raise RuntimeError("Could not read existing player profiles; refusing to overwrite configuration")
+    return saved
+
+
+def preserve_player_users(config, headers, saved=None):
+    """Setup changes providers, not the owner's player profiles or invite links."""
+    if saved is None:
+        saved = fetch_aiostreams_user_data(headers)
     if "jellyfin" in saved:
         config["jellyfin"] = saved["jellyfin"]
     if "profiles" in saved:
@@ -2641,7 +2695,8 @@ def setup_aiostreams_default_user(aiometadata_manifest=None):
 
     # If still no user, create a new user configuration
     if not uuid or not encrypted_password:
-        config = build_default_config(aiometadata_manifest=aiometadata_manifest)
+        effective_manifest = aiometadata_manifest or resolve_existing_aiometadata_manifest()
+        config = build_default_config(aiometadata_manifest=effective_manifest)
         create_payload = {
             "config": config,
             "password": profile_password
@@ -2670,10 +2725,12 @@ def setup_aiostreams_default_user(aiometadata_manifest=None):
         # Existing user detected: update configuration with latest 20s timeouts and service credentials
         try:
             print("[AIOStreams Setup] Updating existing user configuration with 20s scraper timeouts and service keys...", flush=True)
-            config = build_default_config(aiometadata_manifest=aiometadata_manifest)
             profile_password, encrypted_password = unlock_aiostreams_profile(uuid, encrypted_password)
             u_headers = aiostreams_profile_headers(uuid, profile_password)
-            config = preserve_player_users(config, u_headers)
+            saved_user_data = fetch_aiostreams_user_data(u_headers)
+            effective_manifest = aiometadata_manifest or resolve_existing_aiometadata_manifest(saved_user_data)
+            config = build_default_config(aiometadata_manifest=effective_manifest)
+            config = preserve_player_users(config, u_headers, saved=saved_user_data)
             u_res = make_request(f"{AIOSTREAMS_URL}/api/v1/user", method="PUT", data={"config": config}, headers=u_headers)
             if isinstance(u_res, dict) and u_res.get("success"):
                 print("[AIOStreams Setup] ✓ User configuration successfully updated with 20s timeouts!", flush=True)

@@ -2201,3 +2201,57 @@ test('Anime Support toggle updates COMPOSE_PROFILES, AIOMetadata template, nativ
     assert.ok(html.includes(`id="${id}"`), `Expected index.html to expose #${id}`);
   }
 });
+
+test('loadSettings preserves dynamic AIOMETADATA_TEMPLATE such as usenet-only.json on reload', async () => {
+  const nodes = new Map();
+  const makeNode = (id = '') => ({
+    id, value: '', checked: false, textContent: '', options: [], children: [],
+    style: {}, dataset: {}, handlers: {},
+    addEventListener(type, fn) { this.handlers[type] = fn; },
+    appendChild(child) { this.children.push(child); this.options.push(child); return child; },
+    scrollIntoView() {}, closest() { return this; },
+  });
+  const document = {
+    createElement(tag) { return makeNode(tag); },
+    querySelectorAll() { return []; },
+    getElementById(id) {
+      if (!nodes.has(id)) nodes.set(id, makeNode(id));
+      return nodes.get(id);
+    },
+  };
+  const templateSelect = document.getElementById('aiometadata-template');
+  templateSelect.options = [
+    { value: 'tamtaro-aiometadata-with-anime.json', textContent: 'Tamtaro · With anime' },
+    { value: 'tamtaro-aiometadata-without-anime.json', textContent: 'Tamtaro · Standard' },
+  ];
+  const saved = {
+    configuredKeys: ['PROVIDER_KEY'],
+    STREAMING_MODE: 'usenet',
+    AIOMETADATA_TEMPLATE: 'usenet-only.json',
+  };
+  const context = vm.createContext({
+    document, URL, location: new URL('http://server:8088'),
+    providers: [['PROVIDER_KEY']], fields: [['PROVIDER_KEY']], savedKeys: new Set(),
+    usenetPasswordSaved: false, deriveAiometaHost: () => '', setProgress: () => {},
+    pollSetup: async () => {}, renderPlaybackReadiness: () => {}, playbackBusy: false,
+    setupFormDirty: false, lastJobStatus: 'complete',
+    refreshPlaybackReadiness: async () => ({ ready: true }),
+    notify: message => { throw Error(message); },
+    api: async () => saved,
+  });
+  const validation = source.slice(source.indexOf('const SUPPORTED_VALIDATION_PROVIDERS ='), source.indexOf('function renderFields('));
+  const state = source.slice(source.indexOf('let settingsEditRevision ='), source.indexOf('async function loadSettings('));
+  const dirty = source.match(/function setFormDirty\(dirty\) \{[\s\S]*?\n\}/)[0];
+  const animeDisplay = source.match(/function animeSourcesDisplayOn\(template, flag\) \{[\s\S]*?\n\}/)[0];
+  const ensureOption = source.match(/function ensureTemplateOption\(value, label\) \{[\s\S]*?\n\}/)[0];
+  const load = source.match(/async function loadSettings\(options\) \{[\s\S]*?\n\}/)[0];
+  vm.runInContext(
+    source.match(/function escapeHtml\(str\) \{[\s\S]*?\n\}/)[0] + '\n'
+    + sharedHelpers + '\n' + validation + '\n' + state + '\n'
+    + dirty + '\n' + animeDisplay + '\n' + ensureOption + '\n' + load,
+    context,
+  );
+  await vm.runInContext('loadSettings()', context);
+  assert.equal(templateSelect.value, 'usenet-only.json');
+  assert.ok(templateSelect.options.some(opt => opt.value === 'usenet-only.json'));
+});

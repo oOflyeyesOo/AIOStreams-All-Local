@@ -67,10 +67,13 @@ class LoadEnvFileTests(SilentFailuresBase):
                     raise PermissionError("fixture unreadable")
                 return real_open(path, *args, **kwargs)
 
+            allowed_files = {str(bad_dir / ".env"), str(good_dir / ".env")}
             with patch.dict(os.environ, {"AIO_SKIP_ENV_FILE": "false"}), \
                     patch.object(bootstrap.os, "getcwd", return_value=str(bad_dir)), \
                     patch.object(bootstrap, "__file__",
                                  str(good_dir / "init" / "bootstrap" / "setup_stack.py")), \
+                    patch.object(bootstrap.os.path, "isfile",
+                                 side_effect=lambda p: str(p) in allowed_files), \
                     patch("builtins.open", side_effect=flaky_open):
                 os.environ.pop("B8_GOOD_KEY", None)
                 os.environ.pop("B8_BAD_FIRST", None)

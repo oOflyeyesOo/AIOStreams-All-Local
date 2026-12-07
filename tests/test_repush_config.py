@@ -1,9 +1,11 @@
 import io
+import json
 import os
 os.environ["AIO_SKIP_ENV_FILE"] = "true"
 import contextlib
 import importlib.util
 from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -156,6 +158,111 @@ class RepushConfigTests(unittest.TestCase):
                     with patch.object(bootstrap, "REALDEBRID_API_KEY", "fixture"):
                         config = bootstrap.build_default_config(probe_services=False)
             self.assertEqual(enabled_anime_presets(config), expected)
+
+    def test_push_config_only_preserves_saved_aiometadata_preset_and_player_profiles(self):
+        saved_manifest = "http://aiometadata:4005/stremio/profile-1/compressed/manifest.json"
+        saved_user = {
+            "jellyfin": {"ownerName": "Owner"},
+            "profiles": [{"id": "guest", "hidden": True}],
+            "presets": [{
+                "type": "custom",
+                "instanceId": "aiometadata-local",
+                "enabled": True,
+                "options": {"name": "AIOMetadata (Local)", "manifestUrl": saved_manifest},
+            }],
+        }
+        pushed_configs = []
+
+        def fake_request(url, method="GET", data=None, headers=None, timeout=None):
+            if url.endswith("/api/v1/status"):
+                return {"status": "ok"}
+            if url.endswith("/api/v1/user") and method == "GET":
+                return {"success": True}
+            if url.endswith("/api/v1/user?raw=true") and method == "GET":
+                return {"success": True, "data": {"userData": saved_user}}
+            if url.endswith("/api/v1/user") and method == "PUT":
+                pushed_configs.append(data["config"])
+                return {"success": True}
+            if url.endswith("/api/v1/profiles") and method == "GET":
+                return {"data": {"profiles": [{"uuid": "u-1", "id": 1, "alias": "local"}]}}
+            return {}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "aiostreams_install.json").write_text(
+                json.dumps({"uuid": "u-1", "encrypted_password": "enc-1"}), encoding="utf-8"
+            )
+            with patch.dict(os.environ, {"AIOMETADATA_PROFILE_UUID": ""}, clear=False), \
+                    patch.object(bootstrap, "DATA_AIOSTREAMS", tmp), \
+                    patch.object(bootstrap, "make_request", side_effect=fake_request), \
+                    patch.object(bootstrap, "update_env_file", return_value=True), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(bootstrap.main(["--push-config-only"]), 0)
+
+        self.assertEqual(len(pushed_configs), 1)
+        aiom_preset = next(
+            (p for p in pushed_configs[0]["presets"] if p.get("instanceId") == "aiometadata-local"),
+            None,
+        )
+        self.assertIsNotNone(aiom_preset)
+        self.assertTrue(aiom_preset["enabled"])
+        self.assertEqual(aiom_preset["options"]["manifestUrl"], saved_manifest)
+        self.assertEqual(pushed_configs[0]["jellyfin"], {"ownerName": "Owner"})
+        self.assertEqual(pushed_configs[0]["profiles"], [{"id": "guest", "hidden": True}])
+
+    def test_push_config_only_restores_aiometadata_from_profile_uuid_when_missing_from_user_data(self):
+        saved_user = {"presets": []}
+        pushed_configs = []
+
+        def fake_request(url, method="GET", data=None, headers=None, timeout=None):
+            if url.endswith("/api/v1/status"):
+                return {"status": "ok"}
+            if url.endswith("/api/v1/user") and method == "GET":
+                return {"success": True}
+            if url.endswith("/api/v1/user?raw=true") and method == "GET":
+                return {"success": True, "data": {"userData": saved_user}}
+            if url.endswith("/api/v1/user") and method == "PUT":
+                pushed_configs.append(data["config"])
+                return {"success": True}
+            if url.endswith("/api/v1/profiles") and method == "GET":
+                return {"data": {"profiles": [{"uuid": "u-1", "id": 1, "alias": "local"}]}}
+            return {}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "aiostreams_install.json").write_text(
+                json.dumps({"uuid": "u-1", "encrypted_password": "enc-1"}), encoding="utf-8"
+            )
+            with patch.dict(os.environ, {
+                        "AIOMETADATA_PROFILE_UUID": "uuid-from-env",
+                        "AIOMETADATA_URL": "http://aiometadata:4005",
+                    }, clear=False), \
+                    patch.object(bootstrap, "DATA_AIOSTREAMS", tmp), \
+                    patch.object(bootstrap, "make_request", side_effect=fake_request), \
+                    patch.object(bootstrap, "update_env_file", return_value=True), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(bootstrap.main(["--push-config-only"]), 0)
+
+        aiom_preset = next(
+            (p for p in pushed_configs[0]["presets"] if p.get("instanceId") == "aiometadata-local"),
+            None,
+        )
+        self.assertIsNotNone(aiom_preset)
+        self.assertEqual(
+            aiom_preset["options"]["manifestUrl"],
+            "http://aiometadata:4005/stremio/uuid-from-env/manifest.json",
+        )
+
+    def test_push_config_only_omits_aiometadata_when_offline_or_unconfigured(self):
+        with patch.dict(os.environ, {"AIOMETADATA_PROFILE_UUID": "uuid-offline"}, clear=False), \
+                patch.object(bootstrap, "is_url_reachable",
+                             side_effect=lambda url, timeout=1.0: "aiometadata" not in url), \
+                contextlib.redirect_stdout(io.StringIO()):
+            offline_cfg = bootstrap.build_default_config(probe_services=True)
+        self.assertFalse(any(p.get("instanceId") == "aiometadata-local" for p in offline_cfg["presets"]))
+
+        with patch.dict(os.environ, {"AIOMETADATA_PROFILE_UUID": ""}, clear=False), \
+                contextlib.redirect_stdout(io.StringIO()):
+            unconfigured_cfg = bootstrap.build_default_config(probe_services=False)
+        self.assertFalse(any(p.get("instanceId") == "aiometadata-local" for p in unconfigured_cfg["presets"]))
 
 
 if __name__ == "__main__":
