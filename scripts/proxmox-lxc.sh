@@ -404,13 +404,13 @@ after provisioning, so one command leaves a working stack):
   network, domain, backups, keys file and indexers file, with defaults
   pre-filled; it can build the indexers file entry by entry or open the
   keys/indexers files in your editor mid-install):
-  curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.1/scripts/install-proxmox-lxc.sh | bash -s --
+  curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.2/scripts/install-proxmox-lxc.sh | bash -s --
   Fully automatic (no prompts; the same choices as flags):
-  curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.1/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive [--gpu nvidia|intel|amd] [--aio-env-file keys.env] [--aio-indexers-file indexers.json]
+  curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.2/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive [--gpu nvidia|intel|amd] [--aio-env-file keys.env] [--aio-indexers-file indexers.json]
   (add --dry-run to preview without changing anything)
 Manual install (inspect the script before running it):
-  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.1/scripts/proxmox-lxc.sh
-  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.1/scripts/proxmox-lxc.sh.sha256
+  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.2/scripts/proxmox-lxc.sh
+  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.2/scripts/proxmox-lxc.sh.sha256
   bash proxmox-lxc.sh --verify-checksum proxmox-lxc.sh proxmox-lxc.sh.sha256
   bash proxmox-lxc.sh
   (or bash proxmox-lxc.sh --non-interactive [--gpu nvidia|intel|amd] [--aio-env-file keys.env] [--aio-indexers-file indexers.json])
@@ -623,9 +623,9 @@ Releases (how a version is cut and verified):
   3. Publish the release asset: sha256sum scripts/proxmox-lxc.sh >
      proxmox-lxc.sh.sha256 and attach both files to the GitHub Release.
   4. Verify before running: --verify-checksum <script> <sha256-file>.
-  NOTE: the pinned URLs above point at the proxmox-lxc-v1.4.1 release;
-  they 404 until that release is cut. Until then, use the v1.4.0 release
-  (same repo, replace v1.4.1 with v1.4.0 in the URLs).
+  NOTE: the pinned URLs above point at the proxmox-lxc-v1.4.2 release.
+  When bumping SCRIPT_VERSION, update these URLs in the same commit;
+  a regression test pins them to SCRIPT_VERSION.
   -h, --help                      Show this help message and exit
 EOF
 }

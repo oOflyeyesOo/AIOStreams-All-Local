@@ -166,6 +166,34 @@ class ProxmoxLxcScriptTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
 
+    def test_help_urls_match_script_version(self):
+        # The --help quickstart/manual-install URLs are pinned to a release
+        # tag. v1.4.2 shipped with them still pointing at v1.4.1, so a user
+        # copying --help would have installed the previous release and
+        # missed the v1.4.2 fixes. Pin them to SCRIPT_VERSION, and pin the
+        # installer's default version to the same value.
+        match = re.search(
+            r'^SCRIPT_VERSION="([^"]+)"', self.script_text, re.MULTILINE
+        )
+        self.assertIsNotNone(match, "SCRIPT_VERSION not found")
+        version = match.group(1)
+        help_urls = re.findall(
+            r"https://raw\.githubusercontent\.com/[^ \n]*"
+            r"proxmox-lxc-v[0-9][^ \n]*",
+            self.script_text,
+        )
+        self.assertGreaterEqual(len(help_urls), 4, help_urls)
+        for url in help_urls:
+            self.assertIn(f"proxmox-lxc-v{version}/", url, url)
+        installer_text = (ROOT / "scripts" / "install-proxmox-lxc.sh").read_text(
+            encoding="utf-8"
+        )
+        installer_match = re.search(
+            r'VERSION="\$\{PROXMOX_LXC_VERSION:-v([^}]+)\}"', installer_text
+        )
+        self.assertIsNotNone(installer_match, "installer default not found")
+        self.assertEqual(installer_match.group(1), version)
+
     def test_bash_syntax_and_compose_run_flags(self):
         if self.bash:
             syntax = subprocess.run(
