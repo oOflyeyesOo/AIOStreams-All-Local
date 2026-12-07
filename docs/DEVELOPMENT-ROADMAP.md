@@ -1,5 +1,18 @@
 # Polish roadmap — November 22, 2026
 
+## Guided LXC setup — December 7, 2026
+
+Priorities for this development slice (based on main `697c97e`):
+
+1. Extend the existing detected-default wizard with optional grouped credential entry, without requiring a text editor. Preserve file imports, CLI overrides and unattended operation.
+2. Keep key entry hidden and files private from creation; retain fast local backup/recovery. Verify downloaded installers in private staging before execution.
+3. Test skipped fields, imported settings, credential round trips, file collisions, checksum rejection and installer argument forwarding with synthetic data.
+4. Document the setup flow and follow-up Proxmox acceptance checks in [Guided LXC installation](LXC-GUIDED-SETUP.md).
+
+Work remains on an isolated development branch until reviewed. Live Proxmox provisioning and authenticated playback require a disposable target; unit tests do not establish those outcomes.
+
+Implemented: grouped hidden credential entry, primary NNTP defaults, private exclusive file creation for keys/templates/indexers, and private verified installer staging. Existing imports and noninteractive operation remain supported. Validation: 24 focused Linux tests passed (8 guided-entry, 5 download-wrapper, 11 existing installer/parity), both Bash syntax checks passed, and source/manager Compose configuration validated. No live credentials were used. The existing shared dotenv parser still limits quote/backslash formats; the wizard explicitly rejects unsupported values rather than corrupting them. Not merged or published.
+
 ## Deeper metadata and setup verification — December 4, 2026
 
 - Confirmed AIOMetadata 3.7.0's compiled TVDB adapter logs an error on every missing-key lookup: 20 fixture calls returned 20 empty results, invoked the error logger 20 times, and made zero HTTP attempts. Consola coalesced these into seven rendered messages. The fixture used an isolated read-only container with networking disabled, real adapter/logger code, and stubbed dependencies; this is not a full-server soak test or a reproduction of the reported production log rate.

@@ -582,8 +582,10 @@ with no prompts and no behavior change):
   --config) is not re-asked. Enter accepts each default. A memory value
   below 8192 MiB warns (the core profile's per-service caps sum to
   ~9.6 GiB) and the summary's "Proceed?" is the confirmation.
-  Keys file: if the path does not exist, the wizard offers to create it
-  from a template and open it in $EDITOR (default nano, fallback vi),
+  Keys file: enter credentials with hidden prompts (optional service groups),
+  import an existing file, or skip until the portal. New files are private
+  from creation and never overwrite existing paths. The wizard also offers
+  to create a commented template and open it in $EDITOR (default nano, fallback vi),
   skip it, or use a different path. An existing file is used as-is
   (key NAMES are shown, never values).
   Indexers/servers file: if the path does not exist, the wizard offers
@@ -1416,13 +1418,21 @@ print_summary_banner() {
   printf '%s===========================================%s\n\n' "${_CLR_BOLD}${_CLR_CYAN}" "${_CLR_RESET}"
 }
 
+# Private files must be private at creation, not only after chmod. Refuse
+# existing paths (including symlinks) rather than overwrite saved credentials.
+wizard_write_private_file() (
+  umask 077
+  set -o noclobber
+  cat > "$1"
+)
+
 # wizard_write_keys_template <file> — write a commented KEY=value
 # template with the real key names the stack uses (from .env.example).
 # Everything is commented out: uncomment the keys you have and fill in
 # the value after '='. Written 0600 (it will hold secrets once edited).
 wizard_write_keys_template() {
   local file="$1"
-  cat > "$file" <<'WIZ_KEYS_EOF' || return 1
+  wizard_write_private_file "$file" <<'WIZ_KEYS_EOF' || return 1
 # AIOStreams keys file — created by proxmox-lxc.sh (interactive wizard).
 # Uncomment the keys you have and fill in the value after '='.
 # Lines left commented, or with an empty value, are ignored.
@@ -1482,7 +1492,7 @@ WIZ_KEYS_EOF
 # Written 0600.
 wizard_write_indexers_template() {
   local file="$1"
-  cat > "$file" <<'WIZ_IDX_EOF' || return 1
+  wizard_write_private_file "$file" <<'WIZ_IDX_EOF' || return 1
 {
   "indexers": [
     {"url": "https://indexer.example.com", "apiKey": ""}
@@ -1522,7 +1532,7 @@ wizard_validate_indexers_file() {
 # --aio-indexers-file only apply when Usenet is enabled).
 wizard_keys_usenet_hint() {
   local file="$1"
-  if grep -qE '^[[:space:]]*USENET_HOST=' "$file" 2>/dev/null && ! grep -qE '^[[:space:]]*USENET_ENABLED=true' "$file" 2>/dev/null; then
+  if grep -qE '^[[:space:]]*USENET_HOST=' "$file" 2>/dev/null && ! grep -qE "^[[:space:]]*USENET_ENABLED=['\"]?true(['\"]|[[:space:]]|$)" "$file" 2>/dev/null; then
     log_warn "USENET_HOST is set but USENET_ENABLED=true is not — Usenet (and any extra servers/indexers) will not apply until Usenet is enabled (uncomment USENET_ENABLED=true or enable it in the portal)."
   fi
 }
@@ -1624,8 +1634,120 @@ wizard_prompt_domain() {
   fi
 }
 
+# Guided dotenv values must roundtrip through both Compose and the portal.
+# WIZARD_KEY_LINES is local to wizard_build_keys_file (Bash dynamic scope).
+wizard_keys_add() {
+  local key="$1" value="$2"
+  [[ -n "$value" ]] || return 0
+  [[ "$key" =~ ^[A-Z][A-Z0-9_]*$ ]] || return 1
+  if [[ "$value" == *"'"* || "$value" == *'\'* || "$value" == *[[:cntrl:]]* || "$value" == '"'* || "$value" == *'"' ]]; then
+    log_warn "This credential contains quoting or control characters unsupported by guided dotenv entry. Leave it blank and configure it in the portal instead."
+    return 1
+  fi
+  WIZARD_KEY_LINES+=("${key}='${value}'")
+}
+
+wizard_keys_prompt() {
+  local key="$1" label="$2" default="${3:-}" secret="${4:-1}" entry=""
+  while true; do
+    entry=""
+    prompt_val entry "$label (Enter = ${default:-skip})" "$default" "$secret"
+    if wizard_keys_add "$key" "$entry"; then break; fi
+  done
+}
+
+wizard_keys_group() {
+  local label="$1" spec=""
+  shift
+  prompt_yn "Add ${label}?" "n" || return 0
+  for spec in "$@"; do wizard_keys_prompt "${spec%%:*}" "${spec#*:}"; done
+}
+
+# Creates a NEW private file only; never replaces files or follows symlinks.
+wizard_build_keys_file() {
+  local file="$1"
+  local -a WIZARD_KEY_LINES=()
+  local host="" username="" password="" port="" connections="" tls="true"
+  if [[ -e "$file" || -L "$file" ]]; then
+    log_warn "Guided entry needs a new file. Import the existing file or choose a different path."
+    return 1
+  fi
+  log_info "Enter only credentials you have. Secrets are hidden; Enter skips optional keys."
+  log_info "Credentials will be saved privately at ${file}. Remove this host copy after a successful install if it is no longer needed."
+  wizard_keys_group "debrid providers" \
+    REALDEBRID_API_KEY:Real-Debrid PREMIUMIZE_API_KEY:Premiumize \
+    ALLDEBRID_API_KEY:AllDebrid TORBOX_API_KEY:TorBox \
+    DEBRIDLINK_API_KEY:Debrid-Link OFFCLOUD_API_KEY:Offcloud SEEDR_API_KEY:Seedr
+  wizard_keys_group "metadata and poster keys" \
+    TMDB_API_KEY:TMDB TVDB_API_KEY:TVDB FANART_API_KEY:Fanart \
+    MDBLIST_API_KEY:MDBList RPDB_API_KEY:RPDB
+  wizard_keys_group "subtitle provider keys" \
+    OPENSUBTITLES_API_KEY:OpenSubtitles SUBDL_API_KEY:SubDL \
+    SUBSOURCE_API_KEY:Subsource WYZIE_API_KEY:Wyzie
+  wizard_keys_group "Trakt application credentials" \
+    TRAKT_CLIENT_ID:'Trakt client ID' TRAKT_CLIENT_SECRET:'Trakt client secret'
+  wizard_keys_group "Gemini API key" GEMINI_API_KEY:Gemini
+  if prompt_yn "Add Easynews web search login (separate from NNTP)?" "n"; then
+    prompt_val username "Easynews username (Enter = skip)" "" 1
+    if [[ -n "$username" ]]; then
+      prompt_val password "Easynews password" "" 1
+      local before=${#WIZARD_KEY_LINES[@]}
+      if [[ -z "$password" ]] || ! wizard_keys_add EASYNEWS_USER "$username" || ! wizard_keys_add EASYNEWS_PASSWORD "$password"; then
+        WIZARD_KEY_LINES=("${WIZARD_KEY_LINES[@]:0:before}")
+        log_warn "Easynews skipped: both username and password must be supported, nonempty values."
+      fi
+    fi
+    username=""; password=""
+  fi
+  if prompt_yn "Add a primary Usenet server?" "n"; then
+    prompt_val host "NNTP hostname (Enter = skip)" "" 0
+    if [[ -n "$host" ]]; then
+      prompt_val username "NNTP username" "" 1
+      prompt_val password "NNTP password" "" 1
+      if [[ -n "$username" && -n "$password" ]]; then
+        while true; do
+          port=""; prompt_val port "NNTP port" "563" 0
+          [[ "$port" =~ ^[0-9]{1,5}$ ]] && (( 10#$port >= 1 && 10#$port <= 65535 )) && break
+          log_warn "Port must be 1-65535."
+        done
+        if prompt_yn "Use TLS encryption?" "y"; then tls=true; else tls=false; fi
+        while true; do
+          connections=""; prompt_val connections "Maximum NNTP connections" "10" 0
+          [[ "$connections" =~ ^[0-9]{1,4}$ ]] && (( 10#$connections >= 1 && 10#$connections <= 1000 )) && break
+          log_warn "Connections must be 1-1000."
+        done
+        local before=${#WIZARD_KEY_LINES[@]}
+        if [[ "$host" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]] && \
+            wizard_keys_add USENET_HOST "$host" && \
+            wizard_keys_add USENET_USER "$username" && wizard_keys_add USENET_PASS "$password"; then
+          wizard_keys_add USENET_ENABLED true
+          wizard_keys_add USENET_PORT "$((10#$port))"
+          wizard_keys_add USENET_SSL "$tls"
+          wizard_keys_add USENET_CONNECTIONS "$((10#$connections))"
+          log_info "Primary Usenet configured. Add indexers and additional servers in the next step."
+        else
+          WIZARD_KEY_LINES=("${WIZARD_KEY_LINES[@]:0:before}")
+          log_warn "Primary Usenet skipped: unsupported hostname or credentials. Configure it in the portal."
+        fi
+      else
+        log_warn "Primary Usenet skipped: username and password are required."
+      fi
+      username=""; password=""
+    fi
+  fi
+  if (( ${#WIZARD_KEY_LINES[@]} == 0 )); then
+    log_info "No credentials entered; no file was created."
+    return 1
+  fi
+  if ! printf '%s\n' "${WIZARD_KEY_LINES[@]}" | wizard_write_private_file "$file"; then
+    log_warn "Could not create a new private keys file. Choose a new path."
+    return 1
+  fi
+  log_info "Saved ${#WIZARD_KEY_LINES[@]} settings in ${file} (mode 0600; values are not printed)."
+}
+
 # wizard_keys_file_step — resolve the keys file: use an existing one
-# (showing key NAMES, never values), or offer template+editor / skip /
+# (showing key NAMES, never values), or offer guided entry / editor / skip /
 # a different path when it does not exist yet (or has no usable keys).
 wizard_keys_file_step() {
   local path="" input="" keys="" choice=""
@@ -1669,11 +1791,19 @@ wizard_keys_file_step() {
     local edit_label="Create it from a template and edit it now (opens \$EDITOR)"
     [[ -f "$path" ]] && edit_label="Edit it now (opens \$EDITOR)"
     choice="$(wizard_choice "Keys file — what would you like to do?" "1" \
+      "Enter credentials here (hidden input; new file only)" \
       "$edit_label" \
       "Skip it (add keys later in the Setup Portal)" \
       "Use a different path")"
     case "$choice" in
       1)
+        if wizard_build_keys_file "$path"; then
+          AIO_ENV_FILE="$path"
+          return 0
+        fi
+        continue
+        ;;
+      2)
         if [[ ! -f "$path" ]]; then
           if ! wizard_write_keys_template "$path"; then
             log_warn "Could not write ${path}."
@@ -1693,12 +1823,12 @@ wizard_keys_file_step() {
         log_warn "No keys found in ${path} — uncomment the keys you have and fill in their values."
         continue
         ;;
-      2)
+      3)
         AIO_ENV_FILE=""
         log_info "Skipped keys file — keys can be added later in the Setup Portal."
         return 0
         ;;
-      3)
+      4)
         read -r -p "Keys file path: " path </dev/tty || die "Input aborted (EOF)."
         path="${path#"${path%%[![:space:]]*}"}"
         path="${path%"${path##*[![:space:]]}"}"
@@ -1819,7 +1949,7 @@ wizard_build_indexers_file() {
       printf '\n    %s' "$item"
     done
     printf '\n  ]\n}\n'
-  } > "$file" || { log_error "Could not write ${file}."; return 1; }
+  } | wizard_write_private_file "$file" || { log_error "Could not create new private file ${file}; choose a different path to preserve existing credentials."; return 1; }
   chmod 0600 "$file" || true
   log_info "Wrote ${file}: ${#idx_json[@]} indexer(s), ${#srv_json[@]} server(s)."
   return 0
