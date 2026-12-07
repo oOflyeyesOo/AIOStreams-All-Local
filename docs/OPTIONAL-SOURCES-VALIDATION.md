@@ -60,7 +60,7 @@ cache-and-play, remux database, language inference, episode matching and sequent
 failover settings. Paid playback was not exercised by this comparison.
 
 Title/year matching requires TMDB. Bootstrap disables dependent features without a TMDB key.
-Next-episode prefetch is opt-in (`AIO_PRECACHE_NEXT_EPISODE=true`), and failover
+Next-episode prefetch is opt-in (`AIO_PRECACHE_NEXT_EPISODE=true`) — fresh installs have it enabled via `.env.example` — and failover
 uses one attempt at a time to avoid hidden parallel provider calls.
 
 ## Local Indexing Architecture (Streamlined from External Scrapers)
