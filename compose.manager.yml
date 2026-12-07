@@ -255,7 +255,7 @@ services:
       shared-redis:
         condition: service_healthy
   zilean:
-    image: ipromknight/zilean:latest
+    image: ipromknight/zilean:v3.5.0
     restart: unless-stopped
     logging:
       driver: json-file
@@ -302,7 +302,7 @@ services:
         condition: service_completed_successfully
     volumes: []
   init-configs:
-    image: alpine:latest
+    image: alpine:3.25.0
     restart: 'no'
     logging:
       driver: json-file
@@ -325,7 +325,7 @@ services:
       \ /prowlarr/config.xml;\n    fi;\n  fi;\n  chmod -R 777 /prowlarr /aiometadata /postersplus /aiostreams /lumiere-db\
       \ 2>/dev/null || true;\n\"\n"
   prowlarr:
-    image: lscr.io/linuxserver/prowlarr:latest
+    image: lscr.io/linuxserver/prowlarr:version-3.1.0.5799
     restart: unless-stopped
     logging:
       driver: json-file
@@ -432,7 +432,7 @@ services:
         - stack-bootstrap
         - bootstrap
   flaresolverr:
-    image: ghcr.io/thephaseless/byparr:latest
+    image: ghcr.io/thephaseless/byparr@sha256:c66fa161187b8fa527bfad7eefa2647ea1c553f77df68cbffd6fe83366d1787b
     shm_size: 512mb
     pids_limit: 200
     restart: unless-stopped
@@ -464,7 +464,7 @@ services:
         - flaresolverr
     volumes: []
   stremthru:
-    image: muniftanjim/stremthru:latest
+    image: muniftanjim/stremthru:0.106.0
     restart: unless-stopped
     logging:
       driver: json-file
@@ -518,7 +518,7 @@ services:
     depends_on:
     - shared-redis
   cloudflared:
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:2026.12.0
     profiles:
     - tunnel
     restart: unless-stopped
@@ -574,7 +574,7 @@ services:
     image: ${AIO_IMAGE_PREFIX:-ghcr.io/ooflyeyesoo/aio-local}-kitsu:${AIO_IMAGE_TAG:-latest}
     volumes: []
   aiometadata:
-    image: ghcr.io/jigsawfr/aiometadata-docker:latest
+    image: ghcr.io/jigsawfr/aiometadata-docker:4.2.3
     restart: unless-stopped
     logging:
       driver: json-file
@@ -642,7 +642,7 @@ services:
       init-configs:
         condition: service_completed_successfully
   lumiere-db:
-    image: ghcr.io/0xconstant1/lumiere-db:latest
+    image: ghcr.io/0xconstant1/lumiere-db@sha256:a865227a3baf3c92c056630f6d7762dc541a07dfaa7615ab24ff1a36a7179af3
     restart: unless-stopped
     stop_grace_period: 75s
     logging:
@@ -709,7 +709,7 @@ services:
         aliases:
         - jikan-mongo
   jikan-api:
-    image: ghcr.io/jikan-me/jikan-rest:latest
+    image: ghcr.io/jikan-me/jikan-rest:v4.2.4
     profiles:
     - anime
     - anime-db
@@ -752,7 +752,7 @@ services:
         condition: service_healthy
     volumes: []
   postersplus:
-    image: ghcr.io/umbraprojects/postersplus:latest
+    image: ghcr.io/umbraprojects/postersplus@sha256:4cf03964629bfba05b4bee975b2f0aa02790d98c88bda2d84f791a551b0b0b15
     restart: unless-stopped
     logging:
       driver: json-file
@@ -781,7 +781,7 @@ services:
       init-configs:
         condition: service_completed_successfully
   subsense:
-    image: nepiraw/stremio-subsense:latest
+    image: nepiraw/stremio-subsense:2.4.3
     restart: unless-stopped
     logging:
       driver: json-file
@@ -817,7 +817,7 @@ services:
     depends_on:
     - shared-redis
   shared-redis:
-    image: redis:alpine
+    image: redis:8-alpine
     restart: unless-stopped
     logging:
       driver: json-file

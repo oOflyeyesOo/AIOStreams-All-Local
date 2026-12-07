@@ -122,7 +122,7 @@ services:
   # 1. CORE AGGREGATOR & SUPER-ADDON
   # ============================================================================
   aiostreams:
-    image: ghcr.io/viren070/aiostreams:latest
+    image: ghcr.io/viren070/aiostreams:v2.38.1
     container_name: aiostreams
     healthcheck:
       test: ["CMD", "/nodejs/bin/node", "/app/scripts/healthcheck.js"]
@@ -235,7 +235,7 @@ services:
   # 2. FAST DMM TORRENT HASH CACHE (ZILEAN)
   # ============================================================================
   zilean:
-    image: ipromknight/zilean:latest
+    image: ipromknight/zilean:v3.5.0
     container_name: zilean
     profiles: ["core", "scrapers", "all"]
     restart: unless-stopped
@@ -281,7 +281,7 @@ services:
   # ============================================================================
   # One-shot bootstrap container to seed Prowlarr API keys from .env before it boots
   init-configs:
-    image: alpine:latest
+    image: alpine:3.25.0
     container_name: init-configs
     restart: "no"
     logging: *default-logging
@@ -308,7 +308,7 @@ services:
       "
 
   prowlarr:
-    image: lscr.io/linuxserver/prowlarr:latest
+    image: lscr.io/linuxserver/prowlarr:version-3.1.0.5799
     container_name: prowlarr
     profiles: ["core", "scrapers", "all"]
     restart: unless-stopped
@@ -412,7 +412,7 @@ services:
           - bootstrap
 
   flaresolverr:
-    image: ghcr.io/thephaseless/byparr:latest
+    image: ghcr.io/thephaseless/byparr@sha256:c66fa161187b8fa527bfad7eefa2647ea1c553f77df68cbffd6fe83366d1787b
     shm_size: "512mb"
     pids_limit: 200
     container_name: flaresolverr
@@ -441,7 +441,7 @@ services:
   # 5. STREAM PROXIES & DEBRID ROUTERS
   # ============================================================================
   stremthru:
-    image: muniftanjim/stremthru:latest
+    image: muniftanjim/stremthru:0.106.0
     container_name: stremthru
     profiles: ["core", "scrapers", "all"]
     restart: unless-stopped
@@ -492,7 +492,7 @@ services:
 
   # Cloudflare Tunnel (Optional Zero-Trust HTTPS ingress without opening router ports)
   cloudflared:
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:2026.12.0
     container_name: aio-tunnel
     profiles: ["tunnel"]
     restart: unless-stopped
@@ -539,7 +539,7 @@ services:
 
   # AIOMetadata (Rich metadata & streaming provider catalogs: Netflix, Disney+, Apple TV+, Max)
   aiometadata:
-    image: ghcr.io/jigsawfr/aiometadata-docker:latest
+    image: ghcr.io/jigsawfr/aiometadata-docker:4.2.3
     container_name: aiometadata
     profiles: ["core", "scrapers", "all"]
     restart: unless-stopped
@@ -604,7 +604,7 @@ services:
 
   # LumiereDB (High-performance local SQLite FTS5 IMDb title search index for AIOMetadata)
   lumiere-db:
-    image: ghcr.io/0xconstant1/lumiere-db:latest
+    image: ghcr.io/0xconstant1/lumiere-db@sha256:a865227a3baf3c92c056630f6d7762dc541a07dfaa7615ab24ff1a36a7179af3
     container_name: lumiere-db
     profiles: ["core", "scrapers", "all"]
     restart: unless-stopped
@@ -659,7 +659,7 @@ services:
           - jikan-mongo
 
   jikan-api:
-    image: ghcr.io/jikan-me/jikan-rest:latest
+    image: ghcr.io/jikan-me/jikan-rest:v4.2.4
     container_name: jikan-api
     profiles: ["anime", "anime-db", "all"]
     restart: unless-stopped
@@ -693,7 +693,7 @@ services:
 
   # Posters+ (Dynamic poster rating overlays, Oscars/Emmy badges, 4K/HDR quality badges)
   postersplus:
-    image: ghcr.io/umbraprojects/postersplus:latest
+    image: ghcr.io/umbraprojects/postersplus@sha256:4cf03964629bfba05b4bee975b2f0aa02790d98c88bda2d84f791a551b0b0b15
     container_name: postersplus
     profiles: ["core", "scrapers", "all"]
     restart: unless-stopped
@@ -721,7 +721,7 @@ services:
 
   # SubSense (Multi-provider subtitle aggregator: OpenSubtitles, SubSource, SubDL, YIFY)
   subsense:
-    image: nepiraw/stremio-subsense:latest
+    image: nepiraw/stremio-subsense:2.4.3
     container_name: stremio-subsense
     profiles: ["core", "scrapers", "all"]
     restart: unless-stopped
@@ -758,7 +758,7 @@ services:
   # 9. SUPPORTING SHARED DATABASES
   # ============================================================================
   shared-redis:
-    image: redis:alpine
+    image: redis:8-alpine
     container_name: shared-redis
     restart: unless-stopped
     logging: *default-logging

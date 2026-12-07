@@ -1,0 +1,20 @@
+# Keep pinned container images current. Bumps arrive as weekly PRs; review them
+# like any dependency update — a bump is a deliberate image change, not an
+# automatic rollout.
+#
+# NOTE: compose.manager.yml is GENERATED from docker-compose.yml
+# (scripts/generate_manager_compose.py). A bump PR must keep the two in sync:
+# CI runs the generator --check and fails the PR if they drift, so regenerate
+# compose.manager.yml before merging any compose bump.
+version: 2
+updates:
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 10
+  - package-ecosystem: "docker"
+    directory: "/docker/packaged"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
