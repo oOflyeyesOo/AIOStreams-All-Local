@@ -8,7 +8,7 @@ x-logging: &default-logging
 services:
   stack-check:
     profiles: ["test"]
-    image: python:3.11-alpine
+    image: python:3.15-alpine
     logging: *default-logging
     mem_limit: 256m
     pids_limit: 100
@@ -66,7 +66,7 @@ services:
   # 0. BUILT-IN WEB PORTAL & SETUP HUB (PORT 8088)
   # ============================================================================
   portal:
-    image: python:3.11-alpine
+    image: python:3.15-alpine
     container_name: aio-portal
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -441,7 +441,7 @@ services:
 
   # Automatically provisions FlareSolverr proxy, public indexers, default accounts, AIOStreams template
   stack-bootstrap:
-    image: python:3.11-alpine
+    image: python:3.15-alpine
     container_name: stack-bootstrap
     restart: "no"
     logging: *default-logging
