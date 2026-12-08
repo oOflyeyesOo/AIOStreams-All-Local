@@ -828,7 +828,7 @@ services:
         condition: service_healthy
     volumes: []
   postersplus:
-    image: ghcr.io/umbraprojects/postersplus@sha256:4cf03964629bfba05b4bee975b2f0aa02790d98c88bda2d84f791a551b0b0b15
+    image: ghcr.io/umbraprojects/postersplus@sha256:646e16e12120a14b0d3e642c233121d52cf3cfdda55b9701c080f2af96c32cc2
     restart: unless-stopped
     logging:
       driver: json-file
