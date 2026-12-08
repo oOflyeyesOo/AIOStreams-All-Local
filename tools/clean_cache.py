@@ -183,7 +183,10 @@ def main():
     print(f"  {mode}AIO Local Stack Storage & Cache Cleanup")
     print("====================================================================")
 
-    if not res["details"]:
+    # Targets skipped by the safety guards (for example a symlinked data/ directory)
+    # or that failed to delete are reported in res["errors"]. Never describe the
+    # stack as "already clean" while some targets were skipped, and exit non-zero.
+    if not res["details"] and not res["errors"]:
         print("[✓] Stack cache is already completely clean. No action required.\n")
         return
 
@@ -191,9 +194,17 @@ def main():
         mb = round(item["size_bytes"] / (1024 * 1024), 2)
         print(f" • {item['target']}: {mb} MB ({item['file_count']} files) -> {item['status']}")
 
-    print("--------------------------------------------------------------------")
-    action_verb = "Calculated recoverable" if args.dry_run else "Successfully recovered"
-    print(f"[✓] {action_verb}: {res['freed_mb']} MB (~{res['freed_gb']} GB) across {res['total_files']} files.\n")
+    if res["details"]:
+        print("--------------------------------------------------------------------")
+        action_verb = "Calculated recoverable" if args.dry_run else "Successfully recovered"
+        print(f"[✓] {action_verb}: {res['freed_mb']} MB (~{res['freed_gb']} GB) across {res['total_files']} files.\n")
+
+    if res["errors"]:
+        print("[!] Some targets were skipped or could not be cleaned:", file=sys.stderr)
+        for error in res["errors"]:
+            print(f"    - {error}", file=sys.stderr)
+        print("", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":
