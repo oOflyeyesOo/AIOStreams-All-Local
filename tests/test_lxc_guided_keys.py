@@ -62,6 +62,9 @@ class GuidedLxcKeysTests(unittest.TestCase):
             'wizard_keys_file_step\n'
             '[[ "$AIO_ENV_FILE" == ./import.env ]]\n',
             {"import.env": f"PREMIUMIZE_API_KEY={secret}\n"},
+            # One read: "Add more credentials to this file now?" — "n"
+            # keeps the imported file as-is.
+            answers=["n"],
         )
         self.assert_ok(result)
         self.assertEqual(files["import.env"], f"PREMIUMIZE_API_KEY={secret}\n")
@@ -88,6 +91,7 @@ class GuidedLxcKeysTests(unittest.TestCase):
             "n", "n", "n", "n",  # Subtitles, Trakt, Gemini, Easynews
             "y", "news.fixture.invalid", "fixture-user", password,
             "", "", "",  # Default port, TLS, connections
+            "n",  # First NZB indexer (added after the Usenet block)
         ]
         result, files = self.run_fixture("wizard_build_keys_file ./keys.env\n", answers=answers)
         self.assert_ok(result)
@@ -107,7 +111,7 @@ class GuidedLxcKeysTests(unittest.TestCase):
     def test_skipping_all_groups_creates_no_file(self):
         result, files = self.run_fixture(
             'if wizard_build_keys_file ./keys.env; then exit 90; fi\n',
-            answers=[""] * 7,
+            answers=[""] * 8,  # Five groups + Easynews + Usenet + NZB indexer
         )
         self.assert_ok(result)
         self.assertNotIn("keys.env", files)
@@ -115,7 +119,7 @@ class GuidedLxcKeysTests(unittest.TestCase):
     def test_incomplete_easynews_pair_does_not_leave_username(self):
         result, files = self.run_fixture(
             'if wizard_build_keys_file ./keys.env; then exit 90; fi\n',
-            answers=["n"] * 5 + ["y", "fixture-user", "", "n"],
+            answers=["n"] * 5 + ["y", "fixture-user", "", "n", "n"],
         )
         self.assert_ok(result)
         self.assertNotIn("keys.env", files)
@@ -125,7 +129,7 @@ class GuidedLxcKeysTests(unittest.TestCase):
         bad = "fixture-apostrophe'credential"
         result, files = self.run_fixture(
             "wizard_build_keys_file ./keys.env\n",
-            answers=["y", bad, "fixture-replacement"] + [""] * 6 + ["n"] * 6,
+            answers=["y", bad, "fixture-replacement"] + [""] * 6 + ["n"] * 7,
         )
         self.assert_ok(result)
         self.assertEqual(parse_env_text(files["keys.env"].splitlines()), {
@@ -154,6 +158,139 @@ class GuidedLxcKeysTests(unittest.TestCase):
         )
         self.assert_ok(result)
         self.assertEqual(files["target.env"], "fixture-original\n")
+
+
+    def test_nzb_indexer_pair_is_saved(self):
+        answers = ["n"] * 7 + ["y", "https://indexer.fixture.invalid", "fixture-nzb-key"]
+        result, files = self.run_fixture("wizard_build_keys_file ./keys.env\n", answers=answers)
+        self.assert_ok(result)
+        self.assertEqual(parse_env_text(files["keys.env"].splitlines()), {
+            "NZB_INDEXER_URL": "https://indexer.fixture.invalid",
+            "NZB_INDEXER_API_KEY": "fixture-nzb-key",
+        })
+        self.assertNotIn("fixture-nzb-key", result.stdout + result.stderr)
+
+    def test_nzb_indexer_invalid_url_is_skipped(self):
+        answers = (["y", "fixture-key"] + [""] * 6 + ["n"] * 4
+                   + ["n", "n", "y", "not-a-url"])
+        result, files = self.run_fixture("wizard_build_keys_file ./keys.env\n", answers=answers)
+        self.assert_ok(result)
+        self.assertEqual(parse_env_text(files["keys.env"].splitlines()), {
+            "REALDEBRID_API_KEY": "fixture-key",
+        })
+        self.assertIn("not a plausible", result.stdout + result.stderr)
+        self.assertNotIn("fixture-key", result.stdout + result.stderr)
+
+    def test_nzb_indexer_empty_url_skips_pair(self):
+        answers = (["y", "fixture-key"] + [""] * 6 + ["n"] * 4
+                   + ["n", "n", "y", ""])
+        result, files = self.run_fixture(
+            "wizard_build_keys_file ./keys.env\n"
+            "if read -r _leftover <&3; then exit 91; fi\n",
+            answers=answers,
+        )
+        self.assert_ok(result)
+        self.assertEqual(parse_env_text(files["keys.env"].splitlines()), {
+            "REALDEBRID_API_KEY": "fixture-key",
+        })
+
+    def test_append_to_existing_file_skips_present_keys(self):
+        original = ("# comment line\n"
+                    "REALDEBRID_API_KEY='fixture-existing'\n"
+                    "TMDB_API_KEY='fixture-tmdb'\n")
+        answers = ["y", "fixture-new", "", "", "", "", "",
+                   "y", "", "", "", "",
+                   "n", "n", "n", "n", "n", "n"]
+        result, files = self.run_fixture(
+            "wizard_build_keys_file ./keys.env\n"
+            "[[ \"$(stat -c %a ./keys.env)\" == 600 ]]\n"
+            "if read -r _leftover <&3; then exit 91; fi\n",
+            {"keys.env": original},
+            answers=answers,
+        )
+        self.assert_ok(result)
+        # Original content preserved byte-for-byte, new key appended only.
+        self.assertEqual(files["keys.env"],
+                         original + "PREMIUMIZE_API_KEY='fixture-new'\n")
+        self.assertNotIn("fixture-existing", result.stdout + result.stderr)
+        self.assertNotIn("fixture-tmdb", result.stdout + result.stderr)
+        self.assertNotIn("fixture-new", result.stdout + result.stderr)
+
+    def test_append_nothing_new_leaves_file_untouched(self):
+        original = (
+            "REALDEBRID_API_KEY='fixture-a'\n"
+            "PREMIUMIZE_API_KEY='fixture-b'\n"
+            "ALLDEBRID_API_KEY='fixture-c'\n"
+            "TORBOX_API_KEY='fixture-d'\n"
+            "DEBRIDLINK_API_KEY='fixture-e'\n"
+            "OFFCLOUD_API_KEY='fixture-f'\n"
+            "SEEDR_API_KEY='fixture-g'\n"
+            "TMDB_API_KEY='fixture-h'\n"
+            "TVDB_API_KEY='fixture-i'\n"
+            "FANART_API_KEY='fixture-j'\n"
+            "MDBLIST_API_KEY='fixture-k'\n"
+            "RPDB_API_KEY='fixture-l'\n"
+            "OPENSUBTITLES_API_KEY='fixture-m'\n"
+            "SUBDL_API_KEY='fixture-n'\n"
+            "SUBSOURCE_API_KEY='fixture-o'\n"
+            "WYZIE_API_KEY='fixture-p'\n"
+            "TRAKT_CLIENT_ID='fixture-q'\n"
+            "TRAKT_CLIENT_SECRET='fixture-r'\n"
+            "GEMINI_API_KEY='fixture-s'\n"
+        )
+        result, files = self.run_fixture(
+            "if wizard_build_keys_file ./keys.env; then exit 90; fi\n"
+            "if read -r _leftover <&3; then exit 91; fi\n",
+            {"keys.env": original},
+            # Only Easynews, Usenet and NZB are asked: every group is
+            # already complete, so no group prompt may consume a line.
+            answers=["n", "n", "n"],
+        )
+        self.assert_ok(result)
+        self.assertEqual(files["keys.env"], original)
+
+    def test_guided_entry_refuses_symlink(self):
+        result, files = self.run_fixture(
+            "ln -s ./target.env ./link.env\n"
+            "if wizard_build_keys_file ./link.env; then exit 90; fi\n",
+            {"target.env": "fixture-original\n"},
+        )
+        self.assert_ok(result)
+        self.assertEqual(files["target.env"], "fixture-original\n")
+        self.assertNotIn("fixture-original", result.stdout + result.stderr)
+
+    def test_keys_file_step_offers_adding_to_existing_file(self):
+        result, files = self.run_fixture(
+            "AIO_ENV_FILE=./keys.env\n"
+            "wizard_mark_given aio-env-file\n"
+            "wizard_keys_file_step\n"
+            "[[ \"$AIO_ENV_FILE\" == ./keys.env ]]\n"
+            "if read -r _leftover <&3; then exit 91; fi\n",
+            {"keys.env": "REALDEBRID_API_KEY='fixture-existing'\n"},
+            answers=["n"],
+        )
+        self.assert_ok(result)
+        self.assertEqual(files["keys.env"], "REALDEBRID_API_KEY='fixture-existing'\n")
+        self.assertNotIn("fixture-existing", result.stdout + result.stderr)
+
+    def test_keys_file_step_adds_to_existing_file(self):
+        original = "REALDEBRID_API_KEY='fixture-existing'\n"
+        answers = ["y", "y", "fixture-new", "", "", "", "", "",
+                   "n", "n", "n", "n", "n", "n", "n"]
+        result, files = self.run_fixture(
+            "AIO_ENV_FILE=./keys.env\n"
+            "wizard_mark_given aio-env-file\n"
+            "wizard_keys_file_step\n"
+            "[[ \"$AIO_ENV_FILE\" == ./keys.env ]]\n"
+            "if read -r _leftover <&3; then exit 91; fi\n",
+            {"keys.env": original},
+            answers=answers,
+        )
+        self.assert_ok(result)
+        self.assertEqual(files["keys.env"],
+                         original + "PREMIUMIZE_API_KEY='fixture-new'\n")
+        self.assertNotIn("fixture-existing", result.stdout + result.stderr)
+        self.assertNotIn("fixture-new", result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

@@ -7,9 +7,9 @@
 # installer for subsequent runs; no downloaded executable is left behind.
 #
 # Interactive (default human path — no args starts the wizard, which
-# asks for hostname, GPU, network, domain, backups, keys file and
-# indexers file, and can build the indexers file entry by entry or open
-# the keys/indexers files in your editor mid-install):
+# asks for hostname, storage, GPU, bridge, network, domain, backups,
+# keys file and indexers file, and can build the indexers file entry by
+# entry or open the keys/indexers files in your editor mid-install):
 #   curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.2/scripts/install-proxmox-lxc.sh | bash -s --
 # Fully automatic (no prompts; the same choices as flags):
 #   curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.2/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive [--gpu nvidia|intel|amd] [--domain ...] [--aio-env-file keys.env] [--aio-indexers-file indexers.json]

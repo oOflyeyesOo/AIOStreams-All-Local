@@ -400,10 +400,10 @@ guard, pre-installed DockTun, and AIOStreams readiness.
 Quickstart (one-liner — downloads the pinned release and verifies its
 published checksum before running anything; the stack starts automatically
 after provisioning, so one command leaves a working stack):
-  Interactive (default human path — a wizard asks for hostname, GPU,
-  network, domain, backups, keys file and indexers file, with defaults
-  pre-filled; it can build the indexers file entry by entry or open the
-  keys/indexers files in your editor mid-install):
+  Interactive (default human path — a wizard asks for hostname, storage,
+  GPU, bridge, network, domain, backups, keys file and indexers file,
+  with defaults pre-filled; it can build the indexers file entry by
+  entry or open the keys/indexers files in your editor mid-install):
   curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.2/scripts/install-proxmox-lxc.sh | bash -s --
   Fully automatic (no prompts; the same choices as flags):
   curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.2/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive [--gpu nvidia|intel|amd] [--aio-env-file keys.env] [--aio-indexers-file indexers.json]
@@ -679,13 +679,13 @@ parse_args() {
       --ctid) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--ctid requires a value"; val="$2"; shift; }; [[ -n "$val" ]] || die "--ctid cannot be empty"; CLI_CTID="$val"; CTID="$val"; wizard_mark_given ctid; shift ;;
       --hostname) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--hostname requires a value"; val="$2"; shift; }; HOSTNAME="$val"; CREATION_FLAGS_USED+=("--hostname"); wizard_mark_given hostname; shift ;;
       --os) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--os requires a value"; val="$2"; shift; }; OS_CHOICE="${val,,}"; CREATION_FLAGS_USED+=("--os"); wizard_mark_given os; shift ;;
-      --storage) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--storage requires a value"; val="$2"; shift; }; STORAGE="$val"; CREATION_FLAGS_USED+=("--storage"); shift ;;
+      --storage) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--storage requires a value"; val="$2"; shift; }; STORAGE="$val"; CREATION_FLAGS_USED+=("--storage"); wizard_mark_given storage; shift ;;
       --template-storage) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--template-storage requires a value"; val="$2"; shift; }; TEMPLATE_STORAGE="$val"; CREATION_FLAGS_USED+=("--template-storage"); shift ;;
       --cores) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--cores requires a value"; val="$2"; shift; }; CORES="$val"; CREATION_FLAGS_USED+=("--cores"); wizard_mark_given cores; shift ;;
       --memory) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--memory requires a value"; val="$2"; shift; }; MEMORY="$val"; CREATION_FLAGS_USED+=("--memory"); wizard_mark_given memory; shift ;;
       --swap) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--swap requires a value"; val="$2"; shift; }; SWAP="$val"; CREATION_FLAGS_USED+=("--swap"); shift ;;
       --disk) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--disk requires a value"; val="$2"; shift; }; DISK="$val"; CREATION_FLAGS_USED+=("--disk"); wizard_mark_given disk; shift ;;
-      --bridge) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--bridge requires a value"; val="$2"; shift; }; BRIDGE="$val"; CREATION_FLAGS_USED+=("--bridge"); shift ;;
+      --bridge) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--bridge requires a value"; val="$2"; shift; }; BRIDGE="$val"; CREATION_FLAGS_USED+=("--bridge"); wizard_mark_given bridge; shift ;;
       --vlan) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--vlan requires a value"; val="$2"; shift; }; VLAN_TAG="$val"; CREATION_FLAGS_USED+=("--vlan"); shift ;;
       --mtu) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--mtu requires a value"; val="$2"; shift; }; MTU_BYTES="$val"; CREATION_FLAGS_USED+=("--mtu"); shift ;;
       --ip) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--ip requires a value"; val="$2"; shift; }; IP_ADDR="$val"; CREATION_FLAGS_USED+=("--ip"); wizard_mark_given ip; shift ;;
@@ -747,13 +747,13 @@ load_config_file() {
       ctid) CLI_CTID="$val"; CTID="$val"; wizard_mark_given ctid ;;
       hostname) HOSTNAME="$val"; CREATION_FLAGS_USED+=("--hostname"); wizard_mark_given hostname ;;
       os) OS_CHOICE="${val,,}"; CREATION_FLAGS_USED+=("--os"); wizard_mark_given os ;;
-      storage) STORAGE="$val"; CREATION_FLAGS_USED+=("--storage") ;;
+      storage) STORAGE="$val"; CREATION_FLAGS_USED+=("--storage"); wizard_mark_given storage ;;
       template-storage) TEMPLATE_STORAGE="$val"; CREATION_FLAGS_USED+=("--template-storage") ;;
       cores) CORES="$val"; CREATION_FLAGS_USED+=("--cores"); wizard_mark_given cores ;;
       memory) MEMORY="$val"; CREATION_FLAGS_USED+=("--memory"); wizard_mark_given memory ;;
       swap) SWAP="$val"; CREATION_FLAGS_USED+=("--swap") ;;
       disk) DISK="$val"; CREATION_FLAGS_USED+=("--disk"); wizard_mark_given disk ;;
-      bridge) BRIDGE="$val"; CREATION_FLAGS_USED+=("--bridge") ;;
+      bridge) BRIDGE="$val"; CREATION_FLAGS_USED+=("--bridge"); wizard_mark_given bridge ;;
       vlan) VLAN_TAG="$val"; CREATION_FLAGS_USED+=("--vlan") ;;
       mtu) MTU_BYTES="$val"; CREATION_FLAGS_USED+=("--mtu") ;;
       ip) IP_ADDR="$val"; CREATION_FLAGS_USED+=("--ip"); wizard_mark_given ip ;;
@@ -1568,6 +1568,65 @@ wizard_prompt_gpu() {
   resolve_effective_gpus
 }
 
+# wizard_prompt_disk — prompt for the root disk size (GiB), re-asking
+# until it validates. Also used by the storage preflight retry, so the
+# user can shrink the disk instead of picking another storage.
+wizard_prompt_disk() {
+  local _disk_default="$DISK"
+  while true; do
+    prompt_val DISK "Root disk (GiB)" "$DISK"
+    if [[ "$DISK" =~ ^[1-9][0-9]*$ ]] && (( 10#$DISK >= 4 )); then
+      break
+    fi
+    log_warn "Invalid disk '${DISK}' (must be an integer >= 4 GiB)."
+    DISK="$_disk_default"
+  done
+}
+
+# wizard_prompt_storage — list rootdir-capable storages with free space
+# and let the user pick one. The wizard used to never ask, so a host
+# whose default storage was full was a dead end at the preflight.
+# Defaults to the auto-detected STORAGE. Skipped when --storage was
+# given (unless forced, e.g. by the storage preflight retry), and when
+# pvesm is absent (off-host/test) the auto-detected value stands. With
+# fewer than two rootdir storages there is nothing to choose.
+wizard_prompt_storage() {
+  local force="${1:-}"
+  if [[ "$force" != "force" ]] && wizard_was_given storage; then
+    return 0
+  fi
+  if ! command -v pvesm >/dev/null 2>&1; then
+    return 0
+  fi
+  local -a names=() labels=()
+  local line="" name="" status="" avail_kb="" avail_gib=""
+  while IFS= read -r line; do
+    [[ -z "$line" ]] && continue
+    read -r name _ status _ _ avail_kb _ <<< "$line"
+    [[ "$status" == "active" ]] || continue
+    [[ "$avail_kb" =~ ^[0-9]+$ ]] || continue
+    avail_gib=$(( avail_kb / 1024 / 1024 ))
+    names+=("$name")
+    labels+=("${name} (${avail_gib} GiB free)")
+  done < <(pvesm status -content rootdir 2>/dev/null | tail -n +2)
+  if (( ${#names[@]} < 2 )); then
+    if [[ "$force" == "force" ]]; then
+      log_warn "Only one rootdir storage is available; pick a smaller disk or abort."
+    fi
+    return 0
+  fi
+  local default_idx=1 i=""
+  for (( i=0; i<${#names[@]}; i++ )); do
+    if [[ "${names[$i]}" == "$STORAGE" ]]; then
+      default_idx=$((i+1))
+      break
+    fi
+  done
+  local choice=""
+  choice="$(wizard_choice "Rootfs storage (free space shown; default is the auto-detected one):" "$default_idx" "${labels[@]}")"
+  STORAGE="${names[$((choice-1))]}"
+}
+
 # wizard_prompt_gateway — prompt for the IPv4 gateway until it validates.
 wizard_prompt_gateway() {
   local gw=""
@@ -1622,6 +1681,48 @@ wizard_prompt_network() {
   wizard_prompt_gateway
 }
 
+# wizard_prompt_bridge — list the host's bridges and let the user pick
+# one. The first bridge is not always the right one (a management bridge
+# vs a LAN bridge), so the wizard asks instead of silently taking the
+# auto-detected one. Defaults to the auto-detected BRIDGE. Skipped when
+# --bridge was given; with zero or one bridge there is nothing to
+# choose (a single bridge is used as-is).
+wizard_prompt_bridge() {
+  if wizard_was_given bridge; then
+    return 0
+  fi
+  local -a br_dirs=() bridges=()
+  glob_matches br_dirs "/sys/class/net/*/bridge" "/sys/class/net/vmbr*"
+  local net_dir="" br=""
+  for net_dir in ${br_dirs[@]+"${br_dirs[@]}"}; do
+    [[ -d "$net_dir" ]] || continue
+    if [[ "$net_dir" == */bridge ]]; then
+      br="$(basename "$(dirname "$net_dir")")"
+    elif [[ -d "${net_dir}/bridge" ]]; then
+      br="$(basename "$net_dir")"
+    else
+      continue
+    fi
+    [[ " ${bridges[*]} " == *" ${br} "* ]] || bridges+=("$br")
+  done
+  if (( ${#bridges[@]} < 2 )); then
+    if (( ${#bridges[@]} == 1 )); then
+      BRIDGE="${bridges[0]}"
+    fi
+    return 0
+  fi
+  local default_idx=1 i=""
+  for (( i=0; i<${#bridges[@]}; i++ )); do
+    if [[ "${bridges[$i]}" == "$BRIDGE" ]]; then
+      default_idx=$((i+1))
+      break
+    fi
+  done
+  local choice=""
+  choice="$(wizard_choice "Network bridge (the first bridge is not always the right one):" "$default_idx" "${bridges[@]}")"
+  BRIDGE="${bridges[$((choice-1))]}"
+}
+
 # wizard_prompt_domain — Enter leaves the aio.example.com placeholder,
 # which the script derives from the LXC IP later.
 wizard_prompt_domain() {
@@ -1635,11 +1736,34 @@ wizard_prompt_domain() {
 }
 
 # Guided dotenv values must roundtrip through both Compose and the portal.
+# wizard_key_present <key> — true when the key is already in the file
+# being extended (WIZARD_EXISTING_KEYS, a local of
+# wizard_build_keys_file, visible here through Bash dynamic scope).
+# Safe to call when no file is being extended: an unset or empty list
+# means "not present".
+wizard_key_present() {
+  local k=""
+  for k in ${WIZARD_EXISTING_KEYS[@]+"${WIZARD_EXISTING_KEYS[@]}"}; do
+    [[ "$k" == "$1" ]] && return 0
+  done
+  return 1
+}
+
 # WIZARD_KEY_LINES is local to wizard_build_keys_file (Bash dynamic scope).
 wizard_keys_add() {
   local key="$1" value="$2"
   [[ -n "$value" ]] || return 0
   [[ "$key" =~ ^[A-Z][A-Z0-9_]*$ ]] || return 1
+  # Never duplicate a key: skip keys already in the file being extended
+  # or already added in this session. The prompt layer skips them too;
+  # this is the safety net for direct callers like the Usenet block.
+  if wizard_key_present "$key"; then
+    return 0
+  fi
+  local existing=""
+  for existing in ${WIZARD_KEY_LINES[@]+"${WIZARD_KEY_LINES[@]}"}; do
+    [[ "$existing" == "${key}="* ]] && return 0
+  done
   if [[ "$value" == *"'"* || "$value" == *'\'* || "$value" == *[[:cntrl:]]* || "$value" == '"'* || "$value" == *'"' ]]; then
     log_warn "This credential contains quoting or control characters unsupported by guided dotenv entry. Leave it blank and configure it in the portal instead."
     return 1
@@ -1649,6 +1773,9 @@ wizard_keys_add() {
 
 wizard_keys_prompt() {
   local key="$1" label="$2" default="${3:-}" secret="${4:-1}" entry=""
+  if wizard_key_present "$key"; then
+    return 0
+  fi
   while true; do
     entry=""
     prompt_val entry "$label (Enter = ${default:-skip})" "$default" "$secret"
@@ -1657,20 +1784,46 @@ wizard_keys_prompt() {
 }
 
 wizard_keys_group() {
-  local label="$1" spec=""
+  local label="$1" spec="" missing=0
   shift
+  for spec in "$@"; do
+    wizard_key_present "${spec%%:*}" || { missing=1; break; }
+  done
+  (( missing )) || return 0
   prompt_yn "Add ${label}?" "n" || return 0
   for spec in "$@"; do wizard_keys_prompt "${spec%%:*}" "${spec#*:}"; done
 }
 
-# Creates a NEW private file only; never replaces files or follows symlinks.
+# wizard_build_keys_file <file> — prompt for credentials group by group
+# (debrid, metadata/posters, subtitles, Trakt, Gemini, Easynews, primary
+# Usenet, first NZB indexer), one key at a time, hidden input for
+# secrets. Works for a new file or an existing one: keys already present
+# in an existing file are skipped, never re-prompted or duplicated, and
+# new entries are appended, preserving the existing content byte-for-byte
+# with the file kept at mode 0600. Returns 0 when at least one new entry
+# was written, 1 when nothing new was entered (so the caller re-offers
+# the menu). Never follows symlinks.
 wizard_build_keys_file() {
   local file="$1"
   local -a WIZARD_KEY_LINES=()
+  local -a WIZARD_EXISTING_KEYS=()
   local host="" username="" password="" port="" connections="" tls="true"
-  if [[ -e "$file" || -L "$file" ]]; then
-    log_warn "Guided entry needs a new file. Import the existing file or choose a different path."
+  local nzb_url="" nzb_key=""
+  if [[ -L "$file" ]]; then
+    log_warn "Guided entry refuses symlinks; choose a different path."
     return 1
+  fi
+  if [[ -e "$file" && ! -f "$file" ]]; then
+    log_warn "Guided entry needs a regular file (or a new path)."
+    return 1
+  fi
+  if [[ -f "$file" ]]; then
+    local existing_names=""
+    existing_names="$(aio_env_file_key_names "$file" 2>/dev/null || true)"
+    if [[ -n "$existing_names" ]]; then
+      IFS=', ' read -r -a WIZARD_EXISTING_KEYS <<< "$existing_names"
+    fi
+    log_info "Adding to the existing keys file ${file}; keys already present are skipped, never duplicated."
   fi
   log_info "Enter only credentials you have. Secrets are hidden; Enter skips optional keys."
   log_info "Credentials will be saved privately at ${file}. Remove this host copy after a successful install if it is no longer needed."
@@ -1687,19 +1840,37 @@ wizard_build_keys_file() {
   wizard_keys_group "Trakt application credentials" \
     TRAKT_CLIENT_ID:'Trakt client ID' TRAKT_CLIENT_SECRET:'Trakt client secret'
   wizard_keys_group "Gemini API key" GEMINI_API_KEY:Gemini
-  if prompt_yn "Add Easynews web search login (separate from NNTP)?" "n"; then
-    prompt_val username "Easynews username (Enter = skip)" "" 1
-    if [[ -n "$username" ]]; then
-      prompt_val password "Easynews password" "" 1
-      local before=${#WIZARD_KEY_LINES[@]}
-      if [[ -z "$password" ]] || ! wizard_keys_add EASYNEWS_USER "$username" || ! wizard_keys_add EASYNEWS_PASSWORD "$password"; then
-        WIZARD_KEY_LINES=("${WIZARD_KEY_LINES[@]:0:before}")
-        log_warn "Easynews skipped: both username and password must be supported, nonempty values."
+  if ! wizard_key_present EASYNEWS_USER || ! wizard_key_present EASYNEWS_PASSWORD; then
+    if prompt_yn "Add Easynews web search login (separate from NNTP)?" "n"; then
+      if wizard_key_present EASYNEWS_USER; then
+        username=""
+      else
+        prompt_val username "Easynews username (Enter = skip)" "" 1
       fi
+      if [[ -z "$username" ]] && ! wizard_key_present EASYNEWS_USER; then
+        log_warn "Easynews skipped: both username and password must be supported, nonempty values."
+      else
+        if wizard_key_present EASYNEWS_PASSWORD; then
+          password=""
+        else
+          prompt_val password "Easynews password" "" 1
+        fi
+        local before=${#WIZARD_KEY_LINES[@]}
+        if [[ -n "$password" ]] || wizard_key_present EASYNEWS_PASSWORD; then
+          if ! wizard_keys_add EASYNEWS_USER "$username" || ! wizard_keys_add EASYNEWS_PASSWORD "$password"; then
+            WIZARD_KEY_LINES=("${WIZARD_KEY_LINES[@]:0:before}")
+            log_warn "Easynews skipped: both username and password must be supported, nonempty values."
+          fi
+        else
+          log_warn "Easynews skipped: both username and password must be supported, nonempty values."
+        fi
+      fi
+      username=""; password=""
     fi
-    username=""; password=""
   fi
-  if prompt_yn "Add a primary Usenet server?" "n"; then
+  # A primary server already in the file is complete; further servers go
+  # in the indexers file, so the whole block is skipped, not re-asked.
+  if ! wizard_key_present USENET_HOST && prompt_yn "Add a primary Usenet server?" "n"; then
     prompt_val host "NNTP hostname (Enter = skip)" "" 0
     if [[ -n "$host" ]]; then
       prompt_val username "NNTP username" "" 1
@@ -1735,9 +1906,44 @@ wizard_build_keys_file() {
       username=""; password=""
     fi
   fi
+  # First NZB indexer (further indexers go in the indexers file). The URL
+  # is prompted first and is NOT secret-masked — URLs are not secrets —
+  # then the API key, hidden. An empty URL skips the pair; a URL that is
+  # not a plausible http(s) address warns and skips it, mirroring the
+  # Usenet hostname check above.
+  if ! wizard_key_present NZB_INDEXER_URL && prompt_yn "Add a first NZB indexer (further indexers go in the indexers file)?" "n"; then
+    prompt_val nzb_url "NZB indexer URL (Enter = skip)" "" 0
+    if [[ -n "$nzb_url" ]]; then
+      if [[ "$nzb_url" =~ ^https?://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?(/[^[:space:]]*)?$ ]]; then
+        prompt_val nzb_key "NZB indexer API key" "" 1
+        local before=${#WIZARD_KEY_LINES[@]}
+        if [[ -n "$nzb_key" ]] && wizard_keys_add NZB_INDEXER_URL "$nzb_url" && wizard_keys_add NZB_INDEXER_API_KEY "$nzb_key"; then
+          :
+        else
+          WIZARD_KEY_LINES=("${WIZARD_KEY_LINES[@]:0:before}")
+          log_warn "NZB indexer skipped: a valid URL and a supported API key are both required."
+        fi
+      else
+        log_warn "NZB indexer skipped: '${nzb_url}' is not a plausible http(s) URL."
+      fi
+    fi
+    nzb_url=""; nzb_key=""
+  fi
   if (( ${#WIZARD_KEY_LINES[@]} == 0 )); then
     log_info "No credentials entered; no file was created."
     return 1
+  fi
+  if [[ -f "$file" ]]; then
+    # Append only the new entries, preserving the existing content
+    # byte-for-byte. The symlink check at the top rules out writing
+    # through a link; the file stays mode 0600.
+    if ! printf '%s\n' "${WIZARD_KEY_LINES[@]}" >> "$file"; then
+      log_warn "Could not append to the existing keys file. Choose a different path."
+      return 1
+    fi
+    chmod 0600 "$file" || true
+    log_info "Appended ${#WIZARD_KEY_LINES[@]} setting(s) to ${file} (mode 0600; values are not printed)."
+    return 0
   fi
   if ! printf '%s\n' "${WIZARD_KEY_LINES[@]}" | wizard_write_private_file "$file"; then
     log_warn "Could not create a new private keys file. Choose a new path."
@@ -1779,6 +1985,12 @@ wizard_keys_file_step() {
           AIO_ENV_FILE="$path"
           log_info "Keys file ${path}: found keys ${keys} (values are never printed)."
           wizard_keys_usenet_hint "$path"
+          if prompt_yn "Add more credentials to this file now (hidden input)?" "n"; then
+            if wizard_build_keys_file "$path"; then
+              return 0
+            fi
+            continue
+          fi
           return 0
         fi
         log_warn "Keys file ${path} has no KEY=value entries; nothing will be merged."
@@ -1791,7 +2003,7 @@ wizard_keys_file_step() {
     local edit_label="Create it from a template and edit it now (opens \$EDITOR)"
     [[ -f "$path" ]] && edit_label="Edit it now (opens \$EDITOR)"
     choice="$(wizard_choice "Keys file — what would you like to do?" "1" \
-      "Enter credentials here (hidden input; new file only)" \
+      "Enter credentials here (hidden input; new or existing file)" \
       "$edit_label" \
       "Skip it (add keys later in the Setup Portal)" \
       "Use a different path")"
@@ -1860,7 +2072,7 @@ wizard_build_indexers_file() {
   local file="$1"
   command -v python3 >/dev/null 2>&1 || { log_error "--aio-indexers-file needs python3 on this host to validate the JSON file"; return 1; }
   local -a idx_json=() srv_json=()
-  local url="" key="" host="" port="" user="" pw="" tls="" conns="" backup="" first=1 item=""
+  local url="" key="" host="" port="" user="" pw="" tls="" conns="" backup="" first=1 item="" _host_orig=""
   log_info "Add NZB indexers (up to 12). Leave the URL empty when done."
   while (( ${#idx_json[@]} < 12 )); do
     WIZ_BUILD_KEY=""
@@ -1892,6 +2104,22 @@ wizard_build_indexers_file() {
     read -r -p "Server $(( ${#srv_json[@]} + 1 )) host (empty = done): " host </dev/tty || die "Input aborted (EOF)."
     host="${host#"${host%%[![:space:]]*}"}"
     host="${host%"${host##*[![:space:]]}"}"
+    # Users paste Usenet addresses as URLs; the host field wants a bare
+    # hostname, so strip a scheme/path/port the same way the converter
+    # does (the port lives in its own prompt right after this one).
+    _host_orig="$host"
+    if [[ "$host" =~ ^[A-Za-z][A-Za-z0-9+.-]*:// ]]; then
+      host="${host#*://}"
+      host="${host%%/*}"
+      host="${host%%\?*}"
+      host="${host%%\#*}"
+    fi
+    if [[ "$host" != *"["* && "$host" =~ ^(.+):[0-9]+$ ]]; then
+      host="${BASH_REMATCH[1]}"
+    fi
+    if [[ "$host" != "$_host_orig" ]]; then
+      log_warn "Stripped the URL scheme/path from the server host — using bare host '${host}'."
+    fi
     [[ -z "$host" ]] && break
     while true; do
       read -r -p "  Port [563]: " port </dev/tty || die "Input aborted (EOF)."
@@ -2086,7 +2314,7 @@ run_interactive_wizard() {
 
   local _host_default="$HOSTNAME" _ctid_default="$CTID"
   local _os_default="$OS_CHOICE" _cores_default="$CORES"
-  local _memory_default="$MEMORY" _disk_default="$DISK"
+  local _memory_default="$MEMORY"
   if ! wizard_was_given hostname; then
     while true; do
       prompt_val HOSTNAME "Hostname" "$HOSTNAME"
@@ -2149,20 +2377,16 @@ run_interactive_wizard() {
   fi
 
   if ! wizard_was_given disk; then
-    while true; do
-      prompt_val DISK "Root disk (GiB)" "$DISK"
-      if [[ "$DISK" =~ ^[1-9][0-9]*$ ]] && (( 10#$DISK >= 4 )); then
-        break
-      fi
-      log_warn "Invalid disk '${DISK}' (must be an integer >= 4 GiB)."
-      DISK="$_disk_default"
-    done
+    wizard_prompt_disk
   fi
+
+  wizard_prompt_storage
 
   if ! wizard_was_given gpu; then
     wizard_prompt_gpu
   fi
 
+  wizard_prompt_bridge
   wizard_prompt_network
 
   if ! wizard_was_given domain; then
@@ -2586,6 +2810,33 @@ def newznab_endpoint(value, where):
     return urlunsplit((parsed.scheme, host, path, '', ''))
 
 
+def strip_server_host(raw, where):
+    # A server "host" is a bare hostname/IP, but users paste Usenet
+    # provider addresses as URLs (https://news.example.com). Strip a
+    # leading URL scheme and any trailing path/query/fragment — and a
+    # trailing :port, which belongs in the separate "port" field — and
+    # warn, so the file can be fixed at the source. Indexer "url"
+    # fields keep their full URLs; only server hosts are stripped.
+    host = raw.strip()
+    stripped = host
+    scheme = re.match(r'^[A-Za-z][A-Za-z0-9+.-]*://', stripped)
+    if scheme:
+        stripped = stripped[scheme.end():]
+    for sep in ('/', '?', '#'):
+        if sep in stripped:
+            stripped = stripped.split(sep, 1)[0]
+    if stripped.startswith('['):
+        port_match = re.fullmatch(r'(\[[^\]]+\]):[0-9]+', stripped)
+    else:
+        port_match = re.fullmatch(r'(.+):[0-9]+', stripped)
+    if port_match:
+        stripped = port_match.group(1)
+    if stripped != host:
+        print(f"WARNING: {where}: host {raw.strip()!r} had a URL scheme, path or port — using bare host {stripped!r}",
+              file=sys.stderr)
+    return stripped
+
+
 def as_int(value, where, field, low, high, default=None):
     if value is None:
         if default is None:
@@ -2682,12 +2933,12 @@ def main():
         host = entry['host']
         if not isinstance(host, str) or not host.strip():
             fail(f"{where}: host must be a non-empty hostname or IP address")
-        host = host.strip()
+        host = strip_server_host(host, where)
         try:
             ipaddress.ip_address(host.strip('[]'))
         except ValueError:
             if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]{0,252}', host):
-                fail(f"{where}: host is not a valid hostname or IP address")
+                fail(f"{where}: host is not a valid hostname or IP address — use a bare hostname with no scheme or path (drop the https://)")
         user = entry['username']
         pw = entry['password']
         if not isinstance(user, str):
@@ -3001,24 +3252,52 @@ preflight_creation_resources() {
     log_info "Host preflight: pvesm not present; rootfs storage free-space check skipped (run on a Proxmox host to check it)."
     return 0
   fi
-  local stor_line="" stor_status="" stor_avail_kb=""
-  stor_line="$(pvesm status -content rootdir 2>/dev/null | awk -v s="$STORAGE" 'NR>1 && $1 == s {print $3, $6; exit}' || true)"
-  read -r stor_status stor_avail_kb <<< "$stor_line"
-  if [[ -z "$stor_status" ]]; then
-    log_info "Host preflight: storage '${STORAGE}' not found in 'pvesm status'; free-space check skipped."
-    return 0
-  fi
-  if [[ "$stor_avail_kb" =~ ^[0-9]+$ && "$DISK" =~ ^[0-9]+$ ]]; then
+  while true; do
+    local stor_line="" stor_status="" stor_avail_kb=""
+    stor_line="$(pvesm status -content rootdir 2>/dev/null | awk -v s="$STORAGE" 'NR>1 && $1 == s {print $3, $6; exit}' || true)"
+    read -r stor_status stor_avail_kb <<< "$stor_line"
+    if [[ -z "$stor_status" ]]; then
+      log_info "Host preflight: storage '${STORAGE}' not found in 'pvesm status'; free-space check skipped."
+      return 0
+    fi
+    if [[ ! "$stor_avail_kb" =~ ^[0-9]+$ || ! "$DISK" =~ ^[0-9]+$ ]]; then
+      return 0
+    fi
     local stor_avail_mib=$(( stor_avail_kb / 1024 ))
     local stor_need_mib=$(( 10#$DISK * 1024 + margin_mib ))
     if (( stor_avail_mib >= stor_need_mib )); then
       log_info "Host preflight: storage '${STORAGE}' has ${stor_avail_mib} MiB free, covering disk ${DISK} GiB + ${margin_mib} MiB margin."
-    elif [[ "${DRY_RUN}" == "1" ]]; then
+      return 0
+    fi
+    if [[ "${DRY_RUN}" == "1" ]]; then
       log_warn "[DRY-RUN] Host preflight: storage '${STORAGE}' has only ${stor_avail_mib} MiB free, but disk ${DISK} GiB + ${margin_mib} MiB margin needs ${stor_need_mib} MiB — a live run would fail here."
-    else
+      return 0
+    fi
+    if [[ "${WIZARD_RAN:-0}" != "1" ]]; then
       die "Host preflight: storage '${STORAGE}' has only ${stor_avail_mib} MiB free, but disk ${DISK} GiB + ${margin_mib} MiB margin needs ${stor_need_mib} MiB. Free space or pass a smaller --disk."
     fi
-  fi
+    # Wizard mode: dying here strands the user mid-install with no way
+    # back to the storage choice, so offer to pick another storage or
+    # shrink the disk, then re-check. Each pass needs user input, so
+    # the loop cannot spin on its own; Abort exits via die.
+    log_warn "Host preflight: storage '${STORAGE}' has only ${stor_avail_mib} MiB free, but disk ${DISK} GiB + ${margin_mib} MiB margin needs ${stor_need_mib} MiB."
+    local fix_choice=""
+    fix_choice="$(wizard_choice "Storage '${STORAGE}' cannot fit a ${DISK} GiB disk — what would you like to do?" "1" \
+      "Pick another storage" \
+      "Use a smaller disk" \
+      "Abort the install")"
+    case "$fix_choice" in
+      1)
+        wizard_prompt_storage force
+        ;;
+      2)
+        wizard_prompt_disk
+        ;;
+      *)
+        die "Aborted: storage '${STORAGE}' cannot fit a ${DISK} GiB disk."
+        ;;
+    esac
+  done
 }
 
 # GPU selection check: --gpu auto uses whatever was detected (and says
