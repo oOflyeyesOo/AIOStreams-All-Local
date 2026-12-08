@@ -238,7 +238,15 @@ destroy_ct_with_cleanup() {
   return 0
 }
 
+declare -a HOST_TMP_PATHS=()
+
 cleanup() {
+  local tmp_path=""
+  for tmp_path in ${HOST_TMP_PATHS[@]+"${HOST_TMP_PATHS[@]}"}; do
+    if [[ -n "$tmp_path" ]] && [[ -e "$tmp_path" || -L "$tmp_path" ]]; then
+      rm -rf -- "$tmp_path"
+    fi
+  done
   if [[ -n "${TMP_WORK_DIR:-}" && -d "${TMP_WORK_DIR}" ]]; then
     rm -rf "${TMP_WORK_DIR}"
   fi
@@ -267,6 +275,16 @@ ensure_tmp_dir() {
   if [[ -z "${TMP_WORK_DIR:-}" ]]; then
     TMP_WORK_DIR="$(mktemp -d)"
   fi
+}
+
+host_mktemp() {
+  [[ "${1:-}" != __host_mk_* ]] || die "host_mktemp: invalid output variable name '${1:-}'"
+  local -n __host_mk_out="$1"
+  shift
+  local __host_mk_f=""
+  __host_mk_f="$(mktemp "$@")" || return 1
+  HOST_TMP_PATHS+=("$__host_mk_f")
+  __host_mk_out="$__host_mk_f"
 }
 
 require_root() {
@@ -1240,23 +1258,29 @@ wizard_choice() {
 # wizard_run_editor <file> — open $EDITOR (default nano, fallback vi) on
 # the terminal and wait for it to exit. Returns the editor's exit status.
 wizard_run_editor() {
-  local file="$1" editor=""
-  editor="${EDITOR:-}"
-  if [[ -z "$editor" ]]; then
-    if command -v nano >/dev/null 2>&1; then editor="nano";
-    elif command -v vi >/dev/null 2>&1; then editor="vi";
-    else log_error "No editor found (set \$EDITOR, or install nano/vi)."; return 1; fi
-  elif ! command -v "$editor" >/dev/null 2>&1; then
-    log_warn "Editor '${editor}' not found; trying nano, then vi."
-    if command -v nano >/dev/null 2>&1; then editor="nano";
-    elif command -v vi >/dev/null 2>&1; then editor="vi";
+  local file="$1" editor="${EDITOR:-}"
+  local -a editor_cmd=()
+  if [[ -n "$editor" ]]; then
+    if command -v "$editor" >/dev/null 2>&1; then
+      editor_cmd=("$editor")
+    else
+      read -r -a editor_cmd <<< "$editor"
+      if (( ${#editor_cmd[@]} == 0 )) || ! command -v "${editor_cmd[0]}" >/dev/null 2>&1; then
+        log_warn "Editor '${editor}' not found; trying nano, then vi."
+        editor_cmd=()
+      fi
+    fi
+  fi
+  if (( ${#editor_cmd[@]} == 0 )); then
+    if command -v nano >/dev/null 2>&1; then editor_cmd=("nano");
+    elif command -v vi >/dev/null 2>&1; then editor_cmd=("vi");
     else log_error "No editor found (set \$EDITOR, or install nano/vi)."; return 1; fi
   fi
-  log_info "Opening ${file} in ${editor} (save and exit to continue)..."
+  log_info "Opening ${file} in ${editor_cmd[*]} (save and exit to continue)..."
   if has_controlling_tty; then
-    "$editor" "$file" </dev/tty >/dev/tty 2>&1
+    "${editor_cmd[@]}" "$file" </dev/tty >/dev/tty 2>&1
   else
-    "$editor" "$file"
+    "${editor_cmd[@]}" "$file"
   fi
 }
 
@@ -1513,9 +1537,9 @@ WIZ_IDX_EOF
 wizard_validate_indexers_file() {
   local file="$1" staging="" err_file="" conv_out="" err_msg=""
   [[ -r "$file" && -s "$file" ]] || { log_error "--aio-indexers-file not readable or empty: ${file}"; return 1; }
-  staging="$(mktemp)" || die "Cannot create temp file for --aio-indexers-file"
+  host_mktemp staging || die "Cannot create temp file for --aio-indexers-file"
   chmod 0600 "$staging"
-  err_file="$(mktemp)" || die "Cannot create temp file for --aio-indexers-file"
+  host_mktemp err_file || die "Cannot create temp file for --aio-indexers-file"
   if ! conv_out="$(aio_indexers_file_convert "$file" "$staging" 2>"$err_file")"; then
     err_msg="$(cat "$err_file" 2>/dev/null || true)"
     rm -f "$staging" "$err_file"
@@ -2740,9 +2764,9 @@ validate_aio_indexers_file() {
   [[ -r "$AIO_INDEXERS_FILE" && -s "$AIO_INDEXERS_FILE" ]] || \
     die "--aio-indexers-file not readable or empty: ${AIO_INDEXERS_FILE}"
   local staging="" err_file="" conv_out="" err_msg=""
-  staging="$(mktemp)" || die "Cannot create temp file for --aio-indexers-file"
+  host_mktemp staging || die "Cannot create temp file for --aio-indexers-file"
   chmod 0600 "$staging"
-  err_file="$(mktemp)" || die "Cannot create temp file for --aio-indexers-file"
+  host_mktemp err_file || die "Cannot create temp file for --aio-indexers-file"
   if ! conv_out="$(aio_indexers_file_convert "$AIO_INDEXERS_FILE" "$staging" 2>"$err_file")"; then
     err_msg="$(cat "$err_file" 2>/dev/null || true)"
     rm -f "$staging" "$err_file"
@@ -3073,12 +3097,16 @@ fetch_packages_index() {
   local url="$1"
   local tmp=""
   command -v curl >/dev/null 2>&1 || return 2
-  tmp="$(mktemp)" || return 2
+  if [[ -n "${TMP_WORK_DIR:-}" && -d "${TMP_WORK_DIR}" ]]; then
+    tmp="$(mktemp "${TMP_WORK_DIR}/packages.XXXXXX")" || return 2
+  else
+    tmp="$(mktemp)" || return 2
+  fi
   if [[ "$url" == *.gz ]]; then
     mv -f "$tmp" "${tmp}.gz" || { rm -f "$tmp"; return 2; }
     tmp="${tmp}.gz"
   fi
-  if ! curl -fsSL --max-time 20 -o "$tmp" "$url" 2>/dev/null; then
+  if ! curl -fsSL --proto '=https' --max-time 20 -o "$tmp" "$url" 2>/dev/null; then
     rm -f "$tmp"
     return 2
   fi
@@ -3364,7 +3392,7 @@ preflight_creation_network() {
     local -a failed=()
     local ep="" code=""
     for ep in "${endpoints[@]}"; do
-      code="$(curl -sSI --max-time 8 -o /dev/null -w '%{http_code}' "$ep" 2>/dev/null || true)"
+      code="$(curl -sSI --proto '=https' --max-time 8 -o /dev/null -w '%{http_code}' "$ep" 2>/dev/null || true)"
       if [[ -z "$code" || "$code" == "000" ]]; then
         failed+=("$ep")
       fi
@@ -3597,7 +3625,7 @@ write_file_managed() {
   local dir="" tmp_file=""
   dir="$(dirname "$target")"
   mkdir -p "$dir"
-  tmp_file="$(mktemp "${target}.XXXXXX")"
+  host_mktemp tmp_file "${target}.XXXXXX" || die "Cannot create temp file for ${target}"
   printf '%s' "$content" > "$tmp_file"
   chmod "$mode" "$tmp_file"
   mv "$tmp_file" "$target"
@@ -3923,7 +3951,7 @@ EOF
     ensure_tmp_dir
     local keyring_tmp="${TMP_WORK_DIR}/cuda-keyring_1.1-1_all.deb"
     if [[ ! -s /usr/share/keyrings/cuda-archive-keyring.gpg ]]; then
-      run_cmd curl -fsSL "$keyring_url" -o "$keyring_tmp"
+      run_cmd curl -fsSL --proto '=https' "$keyring_url" -o "$keyring_tmp"
       run_cmd dpkg -i "$keyring_tmp"
     fi
 
@@ -4942,7 +4970,7 @@ lxc_mktemp() {
   local -n __lxc_mk_out="$1"
   shift
   local __lxc_mk_f=""
-  __lxc_mk_f="$(mktemp "$@")"
+  __lxc_mk_f="$(mktemp "$@")" || return 1
   TMP_LXC_FILES+=("$__lxc_mk_f")
   __lxc_mk_out="$__lxc_mk_f"
 }
@@ -5830,11 +5858,11 @@ lxc_install_docker() {
 
   if [[ "${DRY_RUN}" == "1" ]]; then
     lxc_run_cmd install -m 0755 -d /etc/apt/keyrings
-    lxc_run_cmd curl -fsSL "$gpg_url" -o "$keyring"
+    lxc_run_cmd curl -fsSL --proto '=https' "$gpg_url" -o "$keyring"
     lxc_log_info "[DRY-RUN] Would write ${repo_file} and install docker-ce + docker-compose-plugin"
   else
     install -m 0755 -d /etc/apt/keyrings
-    curl -fsSL "$gpg_url" -o "$keyring"
+    curl -fsSL --proto '=https' "$gpg_url" -o "$keyring"
     chmod a+r "$keyring"
     printf 'deb [arch=%s signed-by=%s] %s %s stable\n' \
       "$arch" "$keyring" "$repo_url" "$LXC_OS_CODENAME" > "$repo_file"
@@ -6000,7 +6028,7 @@ lxc_setup_nvidia() {
   lxc_log_info "Configuring NVIDIA userspace + container-toolkit (host driver ${host_ver}, repo ${cuda_repo})..."
 
   if [[ "${DRY_RUN}" == "1" ]]; then
-    lxc_run_cmd curl -fsSL "$keyring_url" -o /tmp/cuda-keyring.deb
+    lxc_run_cmd curl -fsSL --proto '=https' "$keyring_url" -o /tmp/cuda-keyring.deb
     lxc_run_cmd dpkg -i /tmp/cuda-keyring.deb
     lxc_apt_install --no-install-recommends --allow-downgrades --allow-change-held-packages \
       "libnvidia-compute-${major}" "nvidia-utils-${major}" "libnvidia-encode-${major}" "libnvidia-decode-${major}"
@@ -6022,7 +6050,7 @@ lxc_setup_nvidia() {
 
   local tmp_deb=""
   lxc_mktemp tmp_deb --suffix=.deb
-  curl -fsSL "$keyring_url" -o "$tmp_deb"
+  curl -fsSL --proto '=https' "$keyring_url" -o "$tmp_deb"
   dpkg -i "$tmp_deb"
   rm -f "$tmp_deb"
   local -a old_cuda_files=()
@@ -6091,9 +6119,9 @@ EOF
   local nv_keyring="/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg"
   local nv_list="/etc/apt/sources.list.d/nvidia-container-toolkit.list"
   install -d -m 0755 /usr/share/keyrings
-  curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey | gpg --dearmor --yes -o "$nv_keyring"
+  curl -fsSL --proto '=https' https://nvidia.github.io/libnvidia-container/gpgkey | gpg --dearmor --yes -o "$nv_keyring"
   chmod a+r "$nv_keyring"
-  curl -fsSL https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list \
+  curl -fsSL --proto '=https' https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list \
     | sed "s#deb https://#deb [signed-by=${nv_keyring}] https://#g" > "$nv_list"
   apt-get update
   lxc_apt_install --allow-change-held-packages nvidia-container-toolkit
@@ -6615,45 +6643,48 @@ INTERNAL_BIND_IP=127.0.0.1
 NODE_OPTIONS=--dns-result-order=ipv4first
 
 # Published ports are fixed in the source docker-compose.yml except
-# PORT_AIOSTREAMS; PORT_AIOMETADATA and PORTAL_PORT are read by the manager
+# PORT_AIOSTREAMS; PORT_AIOMETADATA and PORT_PORTAL are read by the manager
 # compose / all-in-one image and by the portal itself.
 PORT_AIOSTREAMS=3001
 PORT_AIOMETADATA=4005
 # WARNING: portal (8088) mounts docker.sock; keep on trusted LAN/VPN only.
-PORTAL_PORT=8088
+PORT_PORTAL=8088
 EOF
 }
 
-# Decode the base64 --aio-env-file payload ($AIO_ENV_FILE_B64) to a 0600
-# temp file and print its path; prints nothing when no file was staged.
-# The caller removes the file after use. Values are never logged.
-lxc_decode_aio_env_file() {
-  [[ -n "${AIO_ENV_FILE_B64:-}" ]] || return 0
-  local tmp_env=""
-  tmp_env="$(mktemp /tmp/aio-env-file.XXXXXX)" || return 0
-  chmod 0600 "$tmp_env"
-  if ! base64 -d <<< "$AIO_ENV_FILE_B64" > "$tmp_env" 2>/dev/null; then
-    base64 --decode <<< "$AIO_ENV_FILE_B64" > "$tmp_env" 2>/dev/null || { rm -f "$tmp_env"; return 0; }
+_lxc_decode_b64_to_temp() {
+  local __lxc_dec_out_var="$1" __lxc_dec_b64="$2" __lxc_dec_template="$3"
+  [[ "$__lxc_dec_out_var" != __lxc_dec_* ]] || lxc_die "_lxc_decode_b64_to_temp: invalid output variable name '${__lxc_dec_out_var}'"
+  local -n __lxc_dec_out="$__lxc_dec_out_var"
+  __lxc_dec_out=""
+  [[ -n "$__lxc_dec_b64" ]] || return 0
+  local __lxc_dec_tmp=""
+  lxc_mktemp __lxc_dec_tmp "$__lxc_dec_template" || return 0
+  chmod 0600 "$__lxc_dec_tmp"
+  if ! base64 -d <<< "$__lxc_dec_b64" > "$__lxc_dec_tmp" 2>/dev/null; then
+    base64 --decode <<< "$__lxc_dec_b64" > "$__lxc_dec_tmp" 2>/dev/null || { rm -f "$__lxc_dec_tmp"; return 0; }
   fi
-  [[ -s "$tmp_env" ]] || { rm -f "$tmp_env"; return 0; }
-  printf '%s\n' "$tmp_env"
+  [[ -s "$__lxc_dec_tmp" ]] || { rm -f "$__lxc_dec_tmp"; return 0; }
+  __lxc_dec_out="$__lxc_dec_tmp"
+}
+
+# Decode the base64 --aio-env-file payload ($AIO_ENV_FILE_B64) to a 0600
+# temp file registered in TMP_LXC_FILES and store its path in <out_var>.
+# Clears <out_var> when no file was staged. Values are never logged.
+lxc_decode_aio_env_file() {
+  local out_var="${1:?lxc_decode_aio_env_file requires output variable}"
+  _lxc_decode_b64_to_temp "$out_var" "${AIO_ENV_FILE_B64:-}" "/tmp/aio-env-file.XXXXXX"
 }
 
 # Decode the base64 --aio-indexers-file staging blob ($AIO_INDEXERS_B64)
-# to a 0600 temp file holding USENET_EXTRA_SERVERS_B64 /
-# USENET_EXTRA_INDEXERS_B64 lines. Prints the temp path, or nothing when
-# there is nothing to decode. The file doubles as the --env-from-file for
-# the post-start stack-setup run and as the merge source for .env.
+# to a 0600 temp file registered in TMP_LXC_FILES holding
+# USENET_EXTRA_SERVERS_B64 / USENET_EXTRA_INDEXERS_B64 lines. Stores the
+# temp path in <out_var>, or clears <out_var> when there is nothing to
+# decode. The file doubles as the --env-from-file for the post-start
+# stack-setup run and as the merge source for .env.
 lxc_decode_aio_indexers_file() {
-  [[ -n "${AIO_INDEXERS_B64:-}" ]] || return 0
-  local tmp_idx=""
-  tmp_idx="$(mktemp /tmp/aio-indexers.XXXXXX)" || return 0
-  chmod 0600 "$tmp_idx"
-  if ! base64 -d <<< "$AIO_INDEXERS_B64" > "$tmp_idx" 2>/dev/null; then
-    base64 --decode <<< "$AIO_INDEXERS_B64" > "$tmp_idx" 2>/dev/null || { rm -f "$tmp_idx"; return 0; }
-  fi
-  [[ -s "$tmp_idx" ]] || { rm -f "$tmp_idx"; return 0; }
-  printf '%s\n' "$tmp_idx"
+  local out_var="${1:?lxc_decode_aio_indexers_file requires output variable}"
+  _lxc_decode_b64_to_temp "$out_var" "${AIO_INDEXERS_B64:-}" "/tmp/aio-indexers.XXXXXX"
 }
 
 # Merge a KEY=value file ($2) into an .env-format file ($1). The file wins
@@ -6694,7 +6725,7 @@ lxc_merge_aio_env_file() {
         ;;
     esac
     local tmp_merged=""
-    tmp_merged="$(mktemp "${target}.merge.XXXXXX")" || lxc_die "Cannot create temp file for ${source_label} merge."
+    lxc_mktemp tmp_merged "${target}.merge.XXXXXX" || lxc_die "Cannot create temp file for ${source_label} merge."
     # Replace every active (non-comment) line for the key, or append it.
     # Values pass via the environment so awk never re-interprets backslash
     # escapes in them (awk -v would).
@@ -6860,7 +6891,7 @@ lxc_prepare_aiostreams() {
   # .env. The file wins over generated defaults, never over the 6 secrets.
   if [[ -n "${AIO_ENV_FILE_B64:-}" ]]; then
     local env_file=""
-    env_file="$(lxc_decode_aio_env_file)"
+    lxc_decode_aio_env_file env_file
     if [[ -n "$env_file" ]]; then
       lxc_merge_aio_env_file "$env_generated" "$env_file"
       [[ -f "${AIO_DIR}/.env" ]] && lxc_merge_aio_env_file "${AIO_DIR}/.env" "$env_file"
@@ -6872,7 +6903,7 @@ lxc_prepare_aiostreams() {
   # portal (and later re-pushes) sees the extras.
   if [[ -n "${AIO_INDEXERS_B64:-}" ]]; then
     local idx_file=""
-    idx_file="$(lxc_decode_aio_indexers_file)"
+    lxc_decode_aio_indexers_file idx_file
     if [[ -n "$idx_file" ]]; then
       lxc_merge_aio_env_file "$env_generated" "$idx_file"
       [[ -f "${AIO_DIR}/.env" ]] && lxc_merge_aio_env_file "${AIO_DIR}/.env" "$idx_file"
@@ -7465,11 +7496,11 @@ lxc_install_aio_watchdog_unit() {
 Description=AIOStreams stack watchdog (health probes + self-healing restarts)
 After=docker.service
 Requires=docker.service
-ConditionPathExists="${AIO_DIR}/tools/watchdog.py"
+ConditionPathExists=${AIO_DIR}/tools/watchdog.py
 
 [Service]
 Type=simple
-WorkingDirectory="${AIO_DIR}"
+WorkingDirectory=${AIO_DIR}
 ExecStart=/usr/bin/python3 "${AIO_DIR}/tools/watchdog.py" --daemon --interval 60
 Restart=on-failure
 RestartSec=30s
@@ -7582,91 +7613,121 @@ lxc_install_aio_disk_watch() {
   lxc_log_info "Installing disk-usage watch (aio-disk-watch.timer, hourly)..."
   local q_aio_dir_dw=""
   printf -v q_aio_dir_dw '%q' "$AIO_DIR"
-  lxc_write_file "/usr/local/bin/aio-disk-watch.sh" 0755 <<EOF
-#!/usr/bin/env bash
-set -uo pipefail
+  {
+    printf '#!/usr/bin/env bash\nset -uo pipefail\n'
+    printf 'AIO_DIR=%s\n' "$q_aio_dir_dw"
+    cat <<'EOF'
 # Hourly disk-usage watch for the AIOStreams LXC. Alerts at 85% (warn) /
 # 95% (critical) via the stack's DISCORD_WEBHOOK_URL. Exits 0 silently when
 # no webhook is configured.
-AIO_DIR=${q_aio_dir_dw}
 WARN_PCT=85
 CRIT_PCT=95
 STATE_DIR="/var/lib/aio-disk-watch"
-mkdir -p "\$STATE_DIR" 2>/dev/null || STATE_DIR="/run/aio-disk-watch"
-mkdir -p "\$STATE_DIR" 2>/dev/null || true
-STATE_FILE="\${STATE_DIR}/state"
+mkdir -p "$STATE_DIR" 2>/dev/null || STATE_DIR="/run/aio-disk-watch"
+mkdir -p "$STATE_DIR" 2>/dev/null || true
+STATE_FILE="${STATE_DIR}/state"
 
-webhook="\${DISCORD_WEBHOOK_URL:-}"
-if [[ -z "\$webhook" && -f "\${AIO_DIR}/.env" ]]; then
+json_escape() {
+  local out=""
+  if command -v jq >/dev/null 2>&1; then
+    if out="$(printf '%s' "$1" | jq -Rs . 2>/dev/null)" && [[ -n "$out" ]]; then
+      printf '%s' "$out"
+      return
+    fi
+  fi
+  if command -v python3 >/dev/null 2>&1; then
+    if out="$(printf '%s' "$1" | python3 -c 'import json,sys; sys.stdout.write(json.dumps(sys.stdin.read()))' 2>/dev/null)" && [[ -n "$out" ]]; then
+      printf '%s' "$out"
+      return
+    fi
+  fi
+  local s="$1"
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  s="${s//$'\n'/\\n}"
+  s="${s//$'\r'/\\r}"
+  s="${s//$'\t'/\\t}"
+  s="${s//$'\b'/\\b}"
+  s="${s//$'\f'/\\f}"
+  s="$(printf '%s' "$s" | tr -d '\000-\037')"
+  printf '"%s"' "$s"
+}
+
+webhook="${DISCORD_WEBHOOK_URL:-}"
+if [[ -z "$webhook" && -f "${AIO_DIR}/.env" ]]; then
   line=""
-  while IFS= read -r line || [[ -n "\$line" ]]; do
-    [[ "\$line" == DISCORD_WEBHOOK_URL=* ]] || continue
-    webhook="\${line#DISCORD_WEBHOOK_URL=}"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ "$line" == DISCORD_WEBHOOK_URL=* ]] || continue
+    webhook="${line#DISCORD_WEBHOOK_URL=}"
     break
-  done < "\${AIO_DIR}/.env"
+  done < "${AIO_DIR}/.env"
 fi
 # Strip surrounding whitespace and one layer of quotes.
-webhook="\${webhook#"\${webhook%%[![:space:]]*}"}"
-webhook="\${webhook%"\${webhook##*[![:space:]]}"}"
-webhook="\${webhook%\"}"
-webhook="\${webhook#\"}"
-webhook="\${webhook%\'}"
-webhook="\${webhook#\'}"
-[[ -n "\$webhook" ]] || exit 0
+webhook="${webhook#"${webhook%%[![:space:]]*}"}"
+webhook="${webhook%"${webhook##*[![:space:]]}"}"
+webhook="${webhook%\"}"
+webhook="${webhook#\"}"
+webhook="${webhook%\'}"
+webhook="${webhook#\'}"
+[[ "$webhook" =~ ^https://[^[:space:][:cntrl:]]+$ ]] || exit 0
 
 docker_root="/var/lib/docker"
 if command -v docker >/dev/null 2>&1; then
-  docker_root="\$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || true)"
-  [[ -n "\$docker_root" ]] || docker_root="/var/lib/docker"
+  docker_root="$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || true)"
+  [[ -n "$docker_root" ]] || docker_root="/var/lib/docker"
 fi
 
 level="ok"
 details=""
 seen=""
-for mnt in / "\$docker_root"; do
-  [[ " \$seen " == *" \$mnt "* ]] && continue
-  seen="\$seen \$mnt"
-  [[ -d "\$mnt" ]] || continue
-  pct="\$(df -P "\$mnt" 2>/dev/null | awk 'NR==2 {sub(/%/,"",\$5); print \$5}' || true)"
-  [[ "\$pct" =~ ^[0-9]+\$ ]] || continue
+for mnt in / "$docker_root"; do
+  [[ " $seen " == *" $mnt "* ]] && continue
+  seen="$seen $mnt"
+  [[ -d "$mnt" ]] || continue
+  pct="$(df -P "$mnt" 2>/dev/null | awk 'NR==2 {sub(/%/,"",$5); print $5}' || true)"
+  [[ "$pct" =~ ^[0-9]+$ ]] || continue
   if (( pct >= CRIT_PCT )); then this="critical"
   elif (( pct >= WARN_PCT )); then this="warn"
   else this="ok"
   fi
-  details="\${details}\${mnt} at \${pct}% (\${this}); "
-  if [[ "\$this" == "critical" ]]; then level="critical"
-  elif [[ "\$this" == "warn" && "\$level" != "critical" ]]; then level="warn"
+  details="${details}${mnt} at ${pct}% (${this}); "
+  if [[ "$this" == "critical" ]]; then level="critical"
+  elif [[ "$this" == "warn" && "$level" != "critical" ]]; then level="warn"
   fi
 done
-if [[ "\$level" == "ok" ]]; then
-  printf 'ok:%s\n' "\$(date +%F)" > "\$STATE_FILE" 2>/dev/null || true
+if [[ "$level" == "ok" ]]; then
+  printf 'ok:%s\n' "$(date +%F)" > "$STATE_FILE" 2>/dev/null || true
   exit 0
 fi
 
-today="\$(date +%F)"
+today="$(date +%F)"
 prev_level=""
 prev_date=""
-if [[ -r "\$STATE_FILE" ]]; then
-  IFS=: read -r prev_level prev_date < "\$STATE_FILE" || true
+if [[ -r "$STATE_FILE" ]]; then
+  IFS=: read -r prev_level prev_date < "$STATE_FILE" || true
 fi
-if [[ "\$prev_level" == "\$level" && "\$prev_date" == "\$today" ]]; then
+if [[ "$prev_level" == "$level" && "$prev_date" == "$today" ]]; then
   exit 0
 fi
 
-if [[ "\$level" == "critical" ]]; then color=15158332; else color=15844367; fi
-host="\$(hostname 2>/dev/null || echo unknown)"
-desc="Disk usage \${level} on \${host}: \${details}Thresholds: warn \${WARN_PCT}%, critical \${CRIT_PCT}%."
-payload="\$(printf '{"embeds":[{"title":"Disk usage alert (%s) — %s","description":"%s","color":%s}]}' "\$level" "\$host" "\$desc" "\$color")"
-curl -fsSL --max-time 10 -X POST -H 'Content-Type: application/json' -d "\$payload" "\$webhook" >/dev/null 2>&1 || true
-printf '%s:%s\n' "\$level" "\$today" > "\$STATE_FILE" 2>/dev/null || true
+if [[ "$level" == "critical" ]]; then color=15158332; else color=15844367; fi
+host="$(hostname 2>/dev/null || echo unknown)"
+title="Disk usage alert (${level}) — ${host}"
+desc="Disk usage ${level} on ${host}: ${details}Thresholds: warn ${WARN_PCT}%, critical ${CRIT_PCT}%."
+title_json="$(json_escape "$title")"
+desc_json="$(json_escape "$desc")"
+payload="{\"embeds\":[{\"title\":${title_json},\"description\":${desc_json},\"color\":${color}}]}"
+curl -fsSL --proto '=https' --max-time 10 -X POST -H 'Content-Type: application/json' -d "$payload" -- "$webhook" >/dev/null 2>&1 || true
+printf '%s:%s\n' "$level" "$today" > "$STATE_FILE" 2>/dev/null || true
 exit 0
 EOF
+  } | lxc_write_file "/usr/local/bin/aio-disk-watch.sh" 0755
 
   lxc_write_file "/etc/systemd/system/aio-disk-watch.service" 0644 <<EOF
 [Unit]
 Description=Disk usage watch (alerts at 85%/95% via DISCORD_WEBHOOK_URL)
 After=docker.service
-ConditionPathExists="${AIO_DIR}/.env"
+ConditionPathExists=${AIO_DIR}/.env
 
 [Service]
 Type=oneshot
@@ -7780,7 +7841,7 @@ lxc_apply_aio_indexers_file() {
   fi
   lxc_log_info "Applying --aio-indexers-file via stack setup (docker compose run stack-bootstrap)..."
   local run_log="" rc=0
-  run_log="$(mktemp /tmp/aio-indexers-apply.XXXXXX)" || run_log=""
+  lxc_mktemp run_log /tmp/aio-indexers-apply.XXXXXX || run_log=""
   if [[ -n "$run_log" ]]; then
     (cd "${AIO_DIR}" && docker compose -f "$compose_file" run --rm -T --no-deps --env-from-file "$env_file" stack-bootstrap) 2>&1 | tee "$run_log"
     rc=${PIPESTATUS[0]}
@@ -7839,7 +7900,7 @@ lxc_aio_up() {
       # merging --aio-env-file (which can still override them).
       local base_url="" aiometa_host="" defaults_file=""
       lxc_resolve_aio_urls base_url aiometa_host
-      defaults_file="$(mktemp /tmp/aio-env-defaults.XXXXXX)" || defaults_file=""
+      lxc_mktemp defaults_file /tmp/aio-env-defaults.XXXXXX || defaults_file=""
       if [[ -n "$defaults_file" ]]; then
         chmod 0600 "$defaults_file"
         {
@@ -7865,7 +7926,7 @@ lxc_aio_up() {
   # and before the stack starts.
   if [[ -n "${AIO_ENV_FILE_B64:-}" ]]; then
     local env_file=""
-    env_file="$(lxc_decode_aio_env_file)"
+    lxc_decode_aio_env_file env_file
     if [[ -n "$env_file" ]]; then
       lxc_merge_aio_env_file "${AIO_DIR}/.env" "$env_file"
       rm -f "$env_file"
@@ -7876,7 +7937,7 @@ lxc_aio_up() {
   # --env-from-file for the post-start stack-setup run that applies them.
   local idx_env_file=""
   if [[ -n "${AIO_INDEXERS_B64:-}" ]]; then
-    idx_env_file="$(lxc_decode_aio_indexers_file)"
+    lxc_decode_aio_indexers_file idx_env_file
     if [[ -n "$idx_env_file" ]]; then
       lxc_merge_aio_env_file "${AIO_DIR}/.env" "$idx_env_file" "--aio-indexers-file"
     fi
@@ -8885,7 +8946,7 @@ latest_proxmox_lxc_release_tag() {
   local api_url="https://api.github.com/repos/${UPDATE_REPO}/releases?per_page=30"
   local body=""
   command -v curl >/dev/null 2>&1 || return 1
-  body="$(curl -fsSL --max-time 10 "$api_url" 2>/dev/null || true)"
+  body="$(curl -fsSL --proto '=https' --max-time 10 "$api_url" 2>/dev/null || true)"
   [[ -n "$body" ]] || return 1
   local tag=""
   tag="$(grep -o '"tag_name": *"proxmox-lxc-v[0-9][^"]*"' <<< "$body" 2>/dev/null | sed 's/.*"proxmox-lxc-v//; s/"//' | sort -V | tail -n1 || true)"
@@ -8953,13 +9014,13 @@ run_self_update_mode() {
   fi
   local self_dir="" tmp_dir=""
   self_dir="$(dirname -- "$self_path")"
-  tmp_dir="$(mktemp -d "${self_dir}/.self-update.XXXXXX")" || die "Could not create a temporary directory next to ${self_path}."
+  host_mktemp tmp_dir -d "${self_dir}/.self-update.XXXXXX" || die "Could not create a temporary directory next to ${self_path}."
   log_info "Downloading ${latest} (current ${SCRIPT_VERSION})..."
-  if ! curl -fsSL --max-time 60 -o "${tmp_dir}/proxmox-lxc.sh" "https://raw.githubusercontent.com/${UPDATE_REPO}/${latest}/scripts/proxmox-lxc.sh" 2>/dev/null; then
+  if ! curl -fsSL --proto '=https' --max-time 60 -o "${tmp_dir}/proxmox-lxc.sh" "https://raw.githubusercontent.com/${UPDATE_REPO}/${latest}/scripts/proxmox-lxc.sh" 2>/dev/null; then
     rm -rf "$tmp_dir"
     die "--self-update failed to download proxmox-lxc.sh for ${latest}."
   fi
-  if ! curl -fsSL --max-time 30 -o "${tmp_dir}/proxmox-lxc.sh.sha256" "https://raw.githubusercontent.com/${UPDATE_REPO}/${latest}/scripts/proxmox-lxc.sh.sha256" 2>/dev/null; then
+  if ! curl -fsSL --proto '=https' --max-time 30 -o "${tmp_dir}/proxmox-lxc.sh.sha256" "https://raw.githubusercontent.com/${UPDATE_REPO}/${latest}/scripts/proxmox-lxc.sh.sha256" 2>/dev/null; then
     rm -rf "$tmp_dir"
     die "--self-update failed to download proxmox-lxc.sh.sha256 for ${latest}."
   fi
@@ -8967,7 +9028,11 @@ run_self_update_mode() {
   # --verify-checksum).
   local expected="" actual=""
   expected="$(awk '{b=$2; sub(/^\*/, "", b); n=split(b, p, "/"); if (p[n] == "proxmox-lxc.sh") {print $1; exit}}' "${tmp_dir}/proxmox-lxc.sh.sha256" || true)"
-  [[ -n "$expected" ]] || { rm -rf "$tmp_dir"; die "--self-update: no checksum entry for 'proxmox-lxc.sh' in the downloaded .sha256 file."; }
+  if [[ ! "$expected" =~ ^[[:xdigit:]]{64}$ ]]; then
+    rm -rf "$tmp_dir"
+    die "--self-update: no valid SHA256 checksum entry for 'proxmox-lxc.sh' in the downloaded .sha256 file."
+  fi
+  expected="${expected,,}"
   actual="$($sums_tool "${tmp_dir}/proxmox-lxc.sh" | awk '{print $1}')"
   if [[ "$actual" != "$expected" ]]; then
     rm -rf "$tmp_dir"
@@ -8995,7 +9060,10 @@ run_verify_checksum_mode() {
   local script_base="" expected="" actual=""
   script_base="$(basename -- "$VERIFY_SCRIPT")"
   expected="$(awk -v f="$script_base" '{b=$2; sub(/^\*/, "", b); n=split(b, p, "/"); if (p[n] == f) {print $1; exit}}' "$VERIFY_SUMS" || true)"
-  [[ -n "$expected" ]] || die "No checksum entry for '${script_base}' in ${VERIFY_SUMS}"
+  if [[ ! "$expected" =~ ^[[:xdigit:]]{64}$ ]]; then
+    die "No valid SHA256 checksum entry for '${script_base}' in ${VERIFY_SUMS}"
+  fi
+  expected="${expected,,}"
   actual="$($sums_tool "$VERIFY_SCRIPT" | awk '{print $1}')"
   if [[ "$actual" == "$expected" ]]; then
     log_success "Checksum OK: ${VERIFY_SCRIPT} matches ${VERIFY_SUMS} (sha256 ${actual})."

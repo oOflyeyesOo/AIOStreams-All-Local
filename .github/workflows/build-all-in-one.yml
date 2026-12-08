@@ -12,6 +12,7 @@ on:
       - 'tests/**'
       - 'templates/**'
       - 'assets/**'
+      - 'scripts/**'
       - 'index.html'
       - 'dashboard.html'
       - '.env.example'
@@ -26,12 +27,18 @@ on:
 
 permissions:
   contents: read
-  packages: write
+
+concurrency:
+  group: all-in-one-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build-and-push:
     if: github.event_name != 'release'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - name: Checkout Codebase
         uses: actions/checkout@v4
@@ -39,16 +46,11 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Log in to GitHub Container Registry (GHCR)
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Downcase Repository Owner for Docker Tag
         id: repo-owner
-        run: echo "OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_OUTPUT
+        env:
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: echo "OWNER=${REPO_OWNER,,}" >> "$GITHUB_OUTPUT"
 
       - name: Build All-In-One Image for validation
         uses: docker/build-push-action@v5
@@ -67,12 +69,23 @@ jobs:
 
       - name: Test docker-run appliance networking and provisioning
         timeout-minutes: 35
-        run: python3 tests/check_appliance.py ghcr.io/${{ steps.repo-owner.outputs.OWNER }}/aiostreams-aio:${{ github.sha }}
+        env:
+          IMAGE_OWNER: ${{ steps.repo-owner.outputs.OWNER }}
+        run: python3 tests/check_appliance.py "ghcr.io/${IMAGE_OWNER}/aiostreams-aio:${GITHUB_SHA}"
+
+      - name: Log in to GitHub Container Registry (GHCR)
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Publish tested appliance
+        env:
+          IMAGE_OWNER: ${{ steps.repo-owner.outputs.OWNER }}
         run: |
-          docker push ghcr.io/${{ steps.repo-owner.outputs.OWNER }}/aiostreams-aio:${{ github.sha }}
-          docker push ghcr.io/${{ steps.repo-owner.outputs.OWNER }}/aiostreams-aio:latest
+          docker push "ghcr.io/${IMAGE_OWNER}/aiostreams-aio:${GITHUB_SHA}"
+          docker push "ghcr.io/${IMAGE_OWNER}/aiostreams-aio:latest"
 
   # Publish a human version tag for the appliance image when a
   # proxmox-lxc-v* release is published. The image for the release commit was
@@ -82,6 +95,9 @@ jobs:
   retag-release:
     if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'proxmox-lxc-v')
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -95,20 +111,24 @@ jobs:
 
       - name: Downcase Repository Owner for Docker Tag
         id: repo-owner
-        run: echo "OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_OUTPUT
+        env:
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: echo "OWNER=${REPO_OWNER,,}" >> "$GITHUB_OUTPUT"
 
       - name: Tag release version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          IMAGE_OWNER: ${{ steps.repo-owner.outputs.OWNER }}
         run: |
-          version="${{ github.event.release.tag_name }}"
-          version="${version#proxmox-lxc-}"
-          image="ghcr.io/${{ steps.repo-owner.outputs.OWNER }}/aiostreams-aio"
+          version="${RELEASE_TAG#proxmox-lxc-}"
+          image="ghcr.io/${IMAGE_OWNER}/aiostreams-aio"
           for i in 1 2 3 4 5 6 7 8 9 10; do
-            if docker buildx imagetools create --tag "${image}:${version}" "${image}:${{ github.sha }}"; then
+            if docker buildx imagetools create --tag "${image}:${version}" "${image}:${GITHUB_SHA}"; then
               echo "Tagged ${image}:${version}"
               exit 0
             fi
-            echo "Attempt $i failed; the :${{ github.sha }} image may not be published yet. Retrying in 60s..."
+            echo "Attempt $i failed; the :${GITHUB_SHA} image may not be published yet. Retrying in 60s..."
             sleep 60
           done
-          echo "::error::Failed to tag ${image}:${version} from ${image}:${{ github.sha }} after 10 attempts."
+          echo "::error::Failed to tag ${image}:${version} from ${image}:${GITHUB_SHA} after 10 attempts."
           exit 1
