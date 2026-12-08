@@ -10,12 +10,30 @@ from tools.usenet_config import form_updates
 from tools.env_secrets import (
     INTERNAL_SECRET_DEFAULTS,
     ACTIVE_SETTING,
+    SECRET_KEYS,
     has_saved_stack_data,
     missing_secrets,
     normalized_value,
     parse_settings,
     secrets_to_preserve,
 )
+
+
+def _is_password_or_secret_key(key):
+    return key in SECRET_KEYS or key.endswith(('_PASSWORD', '_SECRET', '_KEY', '_TOKEN', '_AUTH'))
+
+
+def _format_env_value(key, value):
+    if any(c in value for c in '\r\n\x00'):
+        raise ValueError(f'{key} contains unsupported configuration characters')
+    if _is_password_or_secret_key(key):
+        # Single-quote literal '$' when possible so Compose does not expand passwords.
+        if '$' in value and "'" not in value and not (len(value) >= 2 and value.startswith("'") and value.endswith("'")):
+            return f"'{value}'"
+        return value
+    if any(c in value for c in '$\'"'):
+        raise ValueError(f'{key} contains unsupported configuration characters')
+    return value
 
 
 def prepare(root, data, environment):
@@ -63,9 +81,8 @@ def prepare(root, data, environment):
                 migrated.append(normalized)
         if migrated:
             updates['COMPOSE_PROFILES'] = ','.join(migrated)
-    for key, value in updates.items():
-        if any(c in value for c in '\r\n\x00$\'"'):
-            raise ValueError(f'{key} contains unsupported configuration characters')
+    for key in list(updates):
+        updates[key] = _format_env_value(key, updates[key])
     output, found = [], set()
     for line in lines:
         match = ACTIVE_SETTING.match(line)
@@ -94,4 +111,4 @@ def prepare(root, data, environment):
 if __name__ == '__main__':
     # The outer container's published ports define the appliance boundary.
     # Inner loopback-only bindings cannot receive those forwarded connections.
-    prepare('/app', '/data', {'INTERNAL_BIND_IP': '0.0.0.0', **os.environ})
+    prepare('/app', '/data', {'INTERNAL_BIND_IP': '0.0.0.0', 'PORTAL_BIND_IP': '0.0.0.0', **os.environ})

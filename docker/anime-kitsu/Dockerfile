@@ -10,5 +10,7 @@ RUN node /tmp/optional-fanart.cjs && npm ci --omit=dev
 
 FROM node:22-alpine
 WORKDIR /home/node/app
-COPY --from=build /home/node/app ./
+RUN chown node:node /home/node/app
+COPY --chown=node:node --from=build /home/node/app ./
+USER node
 CMD ["node", "index.js"]

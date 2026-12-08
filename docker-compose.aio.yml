@@ -13,7 +13,7 @@ services:
       - 1.1.1.1
       - 8.8.8.8
     ports:
-      - "${PORTAL_PORT:-8088}:8088"   # Built-in Landing Page & Quick Setup Portal
+      - "${PORT_PORTAL:-${PORTAL_PORT:-8088}}:8088"   # Built-in Landing Page & Quick Setup Portal
       - "${PORT_AIOSTREAMS:-3001}:3001"   # AIOStreams Aggregator Portal (External Subdomain)
       - "${PORT_AIOMETADATA:-4005}:4005"   # AIOMetadata Catalogs & Ratings (External Subdomain)
       - "${INTERNAL_BIND_IP:-127.0.0.1}:9039:9039"   # Posters+ Badges
@@ -39,6 +39,8 @@ services:
       - SUBSENSE_WARP_ENABLED=${SUBSENSE_WARP_ENABLED:-false}
       # The outer port mappings above control host access to the nested services.
       - INTERNAL_BIND_IP=0.0.0.0
+      - PORTAL_BIND_IP=0.0.0.0
+      - PORTAL_AUTH_REQUIRED=${PORTAL_AUTH_REQUIRED:-true}
       - BASE_URL=${BASE_URL:-}
       - JELLYFIN_ENABLED=${JELLYFIN_ENABLED:-}
       - AIOMETADATA_HOST=${AIOMETADATA_HOST:-}
