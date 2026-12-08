@@ -193,6 +193,29 @@ def get_webhook_url() -> str:
     return _env_file_value(env_file, "DISCORD_WEBHOOK_URL")
 
 
+_DEFAULT_PROWLARR_API_KEY = "prowlarr_internal_secret_key_99"
+
+
+def get_prowlarr_api_key() -> str:
+    """Resolve the Prowlarr API key: environment, then the project .env, then the default.
+
+    Installs generate a unique PROWLARR_API_KEY into .env. A host-run watchdog does
+    not have it in its process environment, and falling straight back to the
+    published default made the indexer probe fail with 401 and silently report
+    zero indexers. Mirrors how get_webhook_url() already consults .env.
+    """
+    key = os.environ.get("PROWLARR_API_KEY", "").strip()
+    if key:
+        return key
+    if is_running_in_docker():
+        env_file = Path("/data/.env")
+    else:
+        env_file = Path.cwd() / ".env"
+        if not env_file.is_file():
+            env_file = Path(__file__).resolve().parent.parent / ".env"
+    return _env_file_value(env_file, "PROWLARR_API_KEY").strip() or _DEFAULT_PROWLARR_API_KEY
+
+
 def send_discord_alert(title: str, description: str, color: int = 0x3498DB, fields: list = None) -> bool:
     """Send an embed notification to Discord Webhook with storm throttling."""
     global THROTTLED_ALERTS_COUNT
@@ -372,13 +395,13 @@ def check_memory_pressure(threshold_percent: float = 95.0, auto_restart: bool = 
     now = time.monotonic()
     try:
         res = subprocess.run(
-            ["docker", "stats", "--no-stream", "--format", "{{.Name}}	{{.MemPerc}}"],
+            ["docker", "stats", "--no-stream", "--format", "{{.Name}}\t{{.MemPerc}}"],
             capture_output=True, text=True, timeout=10
         )
         if res.returncode != 0:
             return []
         for line in res.stdout.strip().splitlines():
-            parts = line.split("	")
+            parts = line.split("\t")
             if len(parts) < 2:
                 continue
             name, perc_str = parts[0].strip(), parts[1].strip().rstrip("%")
@@ -456,7 +479,7 @@ def check_prowlarr_indexers() -> dict:
     """Probe Prowlarr indexer inventory and identify degraded or rate-limited indexers."""
     in_docker = is_running_in_docker()
     prowlarr_base = "http://prowlarr:9696" if in_docker else "http://127.0.0.1:9696"
-    api_key = os.environ.get("PROWLARR_API_KEY", "prowlarr_internal_secret_key_99")
+    api_key = get_prowlarr_api_key()
     headers = {"X-Api-Key": api_key, "User-Agent": "AIO-Watchdog/2.0"}
 
     try:
