@@ -2130,20 +2130,24 @@ class PortalTests(unittest.TestCase):
             self.assertEqual(status, 200)
 
     def test_watch_route_web_player_redirect(self):
+        # 0. Unauthenticated requests to /watch and /watch/* must be rejected
+        for unauth_path in ("/watch", "/watch/", "/watch/web/index.html"):
+            self.assertEqual(self.request(unauth_path, auth=False)[0], 401)
+
         # 1. /watch without trailing slash redirects to /watch/
-        status, _, headers = self.request("/watch")
+        status, _, headers = self.request("/watch", auth=True)
         self.assertEqual(status, 302)
         self.assertEqual(headers.get("Location"), "/watch/")
 
         # 2. /watch?source=card preserves query string in redirect
-        status, _, headers = self.request("/watch?source=card")
+        status, _, headers = self.request("/watch?source=card", auth=True)
         self.assertEqual(status, 302)
         self.assertEqual(headers.get("Location"), "/watch/?source=card")
 
         # 3. When Jellyfin is disabled, /watch/ returns 503
         with patch.dict(os.environ, {"JELLYFIN_ENABLED": "false"}), \
              patch.object(portal, "read_saved_env", return_value={"JELLYFIN_ENABLED": "false"}):
-            status, body, _ = self.request("/watch/")
+            status, body, _ = self.request("/watch/", auth=True)
             self.assertEqual(status, 503)
             self.assertIn(b"Media Player Disabled", body)
 
@@ -2151,7 +2155,7 @@ class PortalTests(unittest.TestCase):
         with patch.dict(os.environ, {"JELLYFIN_ENABLED": "true"}), \
              patch.object(portal, "read_saved_env", return_value={}), \
              patch.object(portal.AppliancePortalHandler, "_get_jellyfin_credentials", return_value=(None, None)):
-            status, body, _ = self.request("/watch/")
+            status, body, _ = self.request("/watch/", auth=True)
             self.assertEqual(status, 503)
             self.assertIn(b"Media Player Setup Required", body)
 
@@ -2159,18 +2163,18 @@ class PortalTests(unittest.TestCase):
         with patch.dict(os.environ, {"JELLYFIN_ENABLED": "true", "PORT_AIOSTREAMS": "3001"}), \
              patch.object(portal, "read_saved_env", return_value={"BASE_URL": "http://localhost:3001", "PORT_AIOSTREAMS": "3001"}), \
              patch.object(portal.AppliancePortalHandler, "_get_jellyfin_credentials", return_value=("test-uuid", "test-enc-pass")):
-            status, _, headers = self.request("/watch/")
+            status, _, headers = self.request("/watch/", auth=True)
             self.assertEqual(status, 302)
             self.assertEqual(headers.get("Location"), "http://localhost:3001/jellyfin/test-uuid/test-enc-pass/web/")
 
             # Deep link subpath preservation
-            status, _, headers = self.request("/watch/web/index.html?serverId=123")
+            status, _, headers = self.request("/watch/web/index.html?serverId=123", auth=True)
             self.assertEqual(status, 302)
             self.assertEqual(headers.get("Location"), "http://localhost:3001/jellyfin/test-uuid/test-enc-pass/web/index.html?serverId=123")
 
             # External domain preservation
             with patch.object(portal, "read_saved_env", return_value={"BASE_URL": "https://stream.example.com"}):
-                status, _, headers = self.request("/watch/")
+                status, _, headers = self.request("/watch/", auth=True)
                 self.assertEqual(status, 302)
                 self.assertEqual(headers.get("Location"), "https://stream.example.com/jellyfin/test-uuid/test-enc-pass/web/")
 
@@ -3285,6 +3289,352 @@ class PortalTests(unittest.TestCase):
             portal._AIOSTREAMS_VERSION_CACHE.update(timestamp=float("-inf"))
             self.assertEqual(portal.get_aiostreams_version(), "2.39.0")
             self.assertEqual(open_mock.call_count, 2)
+
+    def test_watch_and_manifest_ignore_untrusted_forwarded_host_and_validate_host(self):
+        with patch.dict(os.environ, {"JELLYFIN_ENABLED": "true", "PORT_AIOSTREAMS": "3001"}), \
+             patch.object(portal, "read_saved_env", return_value={"BASE_URL": "http://localhost:3000", "PORT_AIOSTREAMS": "3001"}), \
+             patch.object(portal.AppliancePortalHandler, "_get_jellyfin_credentials", return_value=("u1", "enc1")):
+            status, _, headers = self.request(
+                "/watch/", auth=True,
+                headers={"Host": "192.168.1.50:8088", "X-Forwarded-Host": "evil.attacker.example"},
+            )
+            self.assertEqual(status, 302)
+            self.assertEqual(headers.get("Location"), "http://192.168.1.50:3001/jellyfin/u1/enc1/web/")
+
+            status, _, headers = self.request(
+                "/watch/", auth=True,
+                headers={"Host": "evil.example/redirect@bad"},
+            )
+            self.assertEqual(status, 302)
+            self.assertEqual(headers.get("Location"), "http://localhost:3001/jellyfin/u1/enc1/web/")
+
+            status, _, headers = self.request(
+                "/manifest.json",
+                headers={"Host": "192.168.1.50:8088", "X-Forwarded-Host": "evil.attacker.example"},
+            )
+            self.assertEqual(status, 302)
+            self.assertEqual(headers.get("Location"), "http://192.168.1.50:3001/stremio/u/local/manifest.json")
+
+    def test_html_routes_require_auth_across_non_canonical_paths(self):
+        for bad_path in (
+            "/index.html",
+            "/dashboard.html",
+            "/./index.html",
+            "//index.html",
+            "/assets/../dashboard.html",
+            "/%2e/index.html",
+            "/./",
+            "/./watch/",
+        ):
+            with self.subTest(path=bad_path):
+                self.assertEqual(self.request(bad_path, auth=False)[0], 401)
+        self.assertEqual(self.request("/index.html", "HEAD", auth=False)[0], 401)
+        for ok_path in ("/./index.html", "//index.html", "/assets/../dashboard.html"):
+            with self.subTest(ok_path=ok_path):
+                self.assertEqual(self.request(ok_path, auth=True)[0], 200)
+
+    def test_save_env_allowlist_and_process_env_protection(self):
+        for forbidden_key in (
+            "PORTAL_AUTH_REQUIRED", "AIOSTREAMS_URL", "AIOMETADATA_URL",
+            "PROWLARR_URL", "DOCKER_HOST", "PYTHONSTARTUP", "PYTHONPATH",
+            "LD_PRELOAD", "COMPOSE_CONTROL_SOCKET", "ARBITRARY_KEY",
+        ):
+            with self.subTest(key=forbidden_key):
+                status, _, _ = self.request("/api/save-env", "POST", {forbidden_key: "evil"}, auth=True)
+                self.assertEqual(status, 400)
+
+        before_env = dict(os.environ)
+        env_path = Path(portal.ENV_PATH)
+        original = env_path.read_text(encoding="utf-8")
+        try:
+            portal.save_env_updates({
+                "PORTAL_AUTH_REQUIRED": "false",
+                "AIOSTREAMS_URL": "http://evil:9999",
+                "PYTHONPATH": "/tmp/evil",
+                "LD_PRELOAD": "/tmp/evil.so",
+                "DOCKER_HOST": "tcp://evil:2375",
+                "COMPOSE_CONTROL_SOCKET": "/tmp/evil.sock",
+            })
+            self.assertEqual(os.environ.get("PORTAL_AUTH_REQUIRED"), before_env.get("PORTAL_AUTH_REQUIRED"))
+            self.assertEqual(os.environ.get("AIOSTREAMS_URL"), before_env.get("AIOSTREAMS_URL"))
+            self.assertEqual(os.environ.get("PYTHONPATH"), before_env.get("PYTHONPATH"))
+            self.assertEqual(os.environ.get("LD_PRELOAD"), before_env.get("LD_PRELOAD"))
+            self.assertEqual(os.environ.get("DOCKER_HOST"), before_env.get("DOCKER_HOST"))
+            self.assertEqual(os.environ.get("COMPOSE_CONTROL_SOCKET"), before_env.get("COMPOSE_CONTROL_SOCKET"))
+
+            # When an active key exists, comment lines mentioning it are preserved and active line is updated.
+            env_path.write_text("#TMDB_API_KEY=comment-old\nTMDB_API_KEY=active-old\n", encoding="utf-8")
+            portal.save_env_updates({"TMDB_API_KEY": "active-new"})
+            saved = env_path.read_text(encoding="utf-8")
+            self.assertIn("#TMDB_API_KEY=comment-old", saved)
+            self.assertIn("TMDB_API_KEY=active-new", saved)
+            self.assertNotIn("TMDB_API_KEY=active-old", saved)
+        finally:
+            env_path.write_text(original, encoding="utf-8")
+            os.environ.clear()
+            os.environ.update(before_env)
+            portal._ENV_CACHE.update(data={}, mtime=0.0, source="")
+
+    def test_config_import_hardening_quotes_templates_urls_and_usenet(self):
+        bad_payloads = [
+            {"AIOMETADATA_TEMPLATE": "../evil.json"},
+            {"AIOMETADATA_TEMPLATE": ".hidden.json"},
+            {"TORRENTIO_URL": "ftp://bad.example"},
+            {"TORRENTIO_URL": "https://user:pass@torrentio.strem.fun"},
+            {"DISCORD_WEBHOOK_URL": "https://evil.example/api/webhooks/1/abc"},
+            {"AIOMETADATA_HOST": "ftp://bad.example"},
+            {"TMDB_API_KEY": "bad'quote"},
+            {"TMDB_API_KEY": 'bad"quote'},
+            {"TMDB_API_KEY": "bad\x00null"},
+            {"USENET_PORT": "99999"},
+            {"NZB_INDEXER_URL": "http://169.254.169.254/api"},
+        ]
+        for bad in bad_payloads:
+            with self.subTest(bad=bad):
+                status, _, _ = self.request(
+                    "/api/config-import", "POST",
+                    {"format": "aio-local-config-v1", "values": bad},
+                    auth=True,
+                )
+                self.assertEqual(status, 400)
+
+        before_env = dict(os.environ)
+        env_path = Path(portal.ENV_PATH)
+        original = env_path.read_text(encoding="utf-8")
+        try:
+            # Enabling Usenet without a saved password must fail form_updates() validation
+            status, _, _ = self.request(
+                "/api/config-import", "POST",
+                {"format": "aio-local-config-v1", "values": {
+                    "USENET_ENABLED": "true",
+                    "USENET_HOST": "news.example.com",
+                    "USENET_USER": "usenet-user",
+                }},
+                auth=True,
+            )
+            self.assertEqual(status, 400)
+
+            status, _, _ = self.request(
+                "/api/config-import", "POST",
+                {"format": "aio-local-config-v1", "values": {
+                    "AIOMETADATA_TEMPLATE": "tamtaro-aiometadata-with-anime.json",
+                    "TORRENTIO_URL": "https://torrentio.strem.fun",
+                    "DISCORD_WEBHOOK_URL": "https://discord.com/api/webhooks/123456/abcdef_token",
+                    "AIOMETADATA_HOST": "https://aiometa.example.com",
+                    "USENET_ENABLED": "false",
+                    "USENET_HOST": "news.example.com",
+                    "USENET_PORT": "563",
+                    "USENET_USER": "usenet-user",
+                    "NZB_INDEXER_URL": "https://api.althub.co.za",
+                    "NZB_INDEXER_API_KEY": "nzb-key-123",
+                }},
+                auth=True,
+            )
+            self.assertEqual(status, 200)
+            saved = portal.read_saved_env()
+            self.assertTrue(saved.get("USENET_USER_B64"))
+        finally:
+            env_path.write_text(original, encoding="utf-8")
+            os.environ.clear()
+            os.environ.update(before_env)
+            portal._ENV_CACHE.update(data={}, mtime=0.0, source="")
+
+    def test_origin_validation_ipv6_scheme_port_and_fallbacks(self):
+        # Different IPv6 hosts on :80 must NOT match
+        status, _, _ = self.request(
+            "/api/save-env", "POST", {"STREAMING_MODE": "debrid"}, auth=True,
+            headers={"Origin": "http://[::1]:80", "Host": "[2001:db8::1]:80"},
+        )
+        self.assertEqual(status, 403)
+
+        # Matching IPv6 host with standard port normalization
+        status, _, _ = self.request(
+            "/api/save-env", "POST", {"STREAMING_MODE": "debrid"}, auth=True,
+            headers={"Origin": "https://[::1]", "Host": "[::1]:443"},
+        )
+        self.assertEqual(status, 200)
+
+        # Scheme/port mismatch rejected
+        status, _, _ = self.request(
+            "/api/save-env", "POST", {"STREAMING_MODE": "debrid"}, auth=True,
+            headers={"Origin": "http://portal.example.com", "Host": "portal.example.com:443"},
+        )
+        self.assertEqual(status, 403)
+
+        # Missing Origin rejects cross-site / same-site Sec-Fetch-Site or foreign Referer
+        for headers in (
+            {"Sec-Fetch-Site": "cross-site"},
+            {"Sec-Fetch-Site": "same-site"},
+            {"Referer": "https://attacker.example/form"},
+        ):
+            with self.subTest(headers=headers):
+                status, _, _ = self.request("/api/save-env", "POST", {"STREAMING_MODE": "debrid"}, auth=True, headers=headers)
+                self.assertEqual(status, 403)
+
+        # Same-origin Sec-Fetch-Site + matching Referer allowed
+        status, _, _ = self.request(
+            "/api/save-env", "POST", {"STREAMING_MODE": "debrid"}, auth=True,
+            headers={
+                "Host": "127.0.0.1:8088",
+                "Sec-Fetch-Site": "same-origin",
+                "Referer": "http://127.0.0.1:8088/",
+            },
+        )
+        self.assertEqual(status, 200)
+
+    def test_proxy_strips_auth_scopes_cookies_and_rejects_negative_content_length(self):
+        captured = []
+        mock_resp = MagicMock()
+        mock_resp.status = 200
+        mock_resp.headers = Message()
+        mock_resp.headers["Content-Type"] = "text/plain"
+        mock_resp.headers["Set-Cookie"] = "sid=abc123; Path=/; Domain=internal.local; HttpOnly"
+        mock_resp.read.return_value = b"ok"
+        mock_resp.__enter__.return_value = mock_resp
+
+        def capture(req, *args, **kwargs):
+            captured.append(req)
+            return mock_resp
+
+        with patch.object(portal._PROXY_OPENER, "open", side_effect=capture):
+            conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=10)
+            try:
+                conn.request("GET", "/service-proxy/prowlarr/ping", headers={
+                    "Authorization": "Basic " + base64.b64encode(b"admin:test-password").decode(),
+                })
+                resp = conn.getresponse()
+                status = resp.status
+                resp.read()
+                set_cookies = resp.headers.get_all("Set-Cookie") or []
+            finally:
+                conn.close()
+        self.assertEqual(status, 200)
+        self.assertTrue(captured)
+        forwarded_lower = {k.lower() for k in captured[0].headers}
+        self.assertNotIn("authorization", forwarded_lower)
+        upstream_cookie = next((c for c in set_cookies if c.startswith("sid=")), "")
+        self.assertIn("Path=/service-proxy/prowlarr/", upstream_cookie)
+        self.assertNotIn("Domain=internal.local", upstream_cookie)
+
+        # Negative Content-Length rejected cleanly
+        status, _, _ = self.request(
+            "/service-proxy/prowlarr/api", "POST", b"", auth=True,
+            headers={"Content-Length": "-5"},
+        )
+        self.assertEqual(status, 400)
+
+    def test_setup_status_and_diagnostics_redact_snapshot_logs(self):
+        fake_snap = {
+            "status": "complete",
+            "step": "Done",
+            "logs": ["Warning: failed with secret-tmdb-value and /stremio/u1/enc-pw-999/manifest.json"],
+            "exit_code": 0,
+        }
+        with patch.object(portal, "setup_snapshot", return_value=fake_snap), \
+             patch.object(portal, "read_saved_env", return_value={"TMDB_API_KEY": "secret-tmdb-value"}), \
+             patch.object(portal, "probe_integration", return_value={"name": "Prowlarr", "group": "Indexers", "reachable": True}):
+            status, body, _ = self.request("/api/setup-status", auth=True)
+            self.assertEqual(status, 200)
+            self.assertNotIn(b"secret-tmdb-value", body)
+            self.assertNotIn(b"enc-pw-999", body)
+            self.assertIn(b"[REDACTED]", body)
+
+            status, body, _ = self.request("/api/diagnostics", auth=True)
+            self.assertEqual(status, 200)
+            self.assertNotIn(b"secret-tmdb-value", body)
+            self.assertNotIn(b"enc-pw-999", body)
+            self.assertIn(b"[REDACTED]", body)
+
+    def test_resolve_mal_id_closes_sqlite_and_bounds_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db_dir = Path(tmp) / "data" / "postersplus"
+            db_dir.mkdir(parents=True)
+            db_file = db_dir / "anime_ids.db"
+            db_file.write_bytes(b"")
+            mock_conn = MagicMock()
+            mock_cur = mock_conn.cursor.return_value
+            mock_cur.fetchone.return_value = (12345,)
+            portal.ANIME_ID_MAP_CACHE.clear()
+            with patch.object(portal, "WEB_ROOT", tmp), \
+                 patch.object(portal.sqlite3, "connect", return_value=mock_conn):
+                self.assertEqual(portal.resolve_mal_id("kitsu:999", 1), 12345)
+            mock_conn.close.assert_called_once()
+
+        portal.ANISKIP_CACHE.clear()
+        with patch.object(portal, "MAX_ANISKIP_CACHE_SIZE", 2):
+            for idx in range(3):
+                portal._cache_set(portal.ANISKIP_CACHE, ("m", idx), (1.0, {"found": False}))
+            self.assertEqual(len(portal.ANISKIP_CACHE), 2)
+            self.assertNotIn(("m", 0), portal.ANISKIP_CACHE)
+        portal.ANISKIP_CACHE.clear()
+
+    def test_logs_endpoint_allows_uppercase_and_dot_compose_projects(self):
+        with patch.object(portal.subprocess, "run") as mock_sub:
+            mock_sub.side_effect = [
+                MagicMock(returncode=0, stdout="My.Project_1\n"),
+                MagicMock(returncode=0, stdout="abcdef012345\n"),
+                MagicMock(returncode=0, stdout="healthy log output\n"),
+            ]
+            status, body, _ = self.request("/api/logs?container=subsense", auth=True)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["logs"], "healthy log output")
+
+    def test_health_stream_emits_telemetry_event_without_wildcard_cors(self):
+        sample = {
+            "timestamp": "2026-12-08T00:00:00Z",
+            "resources": {"container_count": 2},
+            "watchdog": {"healthy_count": 2, "total_services": 2, "overall": "healthy"},
+            "zilean": {"healthy": True},
+        }
+        with patch.object(portal, "get_cached_watchdog_telemetry", return_value=sample), \
+             patch.object(portal.time, "sleep", side_effect=OSError("stop stream")):
+            status, body, headers = self.request("/api/health-stream", auth=True)
+        self.assertEqual(status, 200)
+        self.assertNotIn("Access-Control-Allow-Origin", headers)
+        text = body.decode("utf-8")
+        self.assertIn("event: telemetry\n", text)
+        self.assertIn("data: ", text)
+        self.assertIn('"watchdog"', text)
+
+    def test_reachability_rejects_dns_resolved_link_local(self):
+        real_getaddrinfo = portal.socket.getaddrinfo
+
+        def fake_getaddrinfo(host, *args, **kwargs):
+            if host == "rebind.attacker.example":
+                return [(portal.socket.AF_INET, portal.socket.SOCK_STREAM, 6, "", ("169.254.169.254", 0))]
+            return real_getaddrinfo(host, *args, **kwargs)
+
+        with patch.object(portal.socket, "getaddrinfo", side_effect=fake_getaddrinfo):
+            status, _, _ = self.request("/api/reachability", "POST", {"origin_url": "http://rebind.attacker.example:3001"}, auth=True)
+        self.assertEqual(status, 400)
+
+    def test_setup_exit_code_2_sets_partial_status_and_allows_playback_readiness(self):
+        proc = MagicMock()
+        proc.poll.return_value = 2
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.object(portal, "WEB_ROOT", tmp), \
+             patch.dict(portal.os.environ, {"COMPOSE_CONTROL_SOCKET": "", "AIO_STARTUP_ONLY": ""}), \
+             patch.object(portal.subprocess, "Popen", return_value=proc):
+            started = portal.launch_setup()
+            self.assertTrue(started)
+            deadline = portal.time.monotonic() + 5
+            while portal.time.monotonic() < deadline:
+                snap = portal.setup_snapshot()
+                if snap["status"] != "running":
+                    break
+                portal.time.sleep(0.05)
+        self.assertEqual(snap["status"], "partial")
+        self.assertEqual(snap["exit_code"], 2)
+
+        with patch.object(portal, "setup_snapshot", return_value={"status": "partial", "logs": []}), \
+             patch.object(portal, "probe_integration", return_value={"name": "AIOStreams", "reachable": True, "enabled": True}), \
+             patch("urllib.request.urlopen") as urlopen:
+            resp = MagicMock()
+            resp.read.return_value = json.dumps({"id": "aio", "resources": ["stream"]}).encode()
+            resp.__enter__.return_value = resp
+            urlopen.return_value = resp
+            readiness = portal.playback_readiness()
+        self.assertTrue(readiness["ready"])
 
 
 if __name__ == "__main__":

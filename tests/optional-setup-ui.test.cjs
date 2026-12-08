@@ -2255,3 +2255,139 @@ test('loadSettings preserves dynamic AIOMETADATA_TEMPLATE such as usenet-only.js
   assert.equal(templateSelect.value, 'usenet-only.json');
   assert.ok(templateSelect.options.some(opt => opt.value === 'usenet-only.json'));
 });
+
+test('filterImportedBundleEnv strips managed keys and decodes Usenet B64 credentials', () => {
+  const context = vm.createContext({
+    TextDecoder,
+    base64ToArrayBuffer: (b64) => Uint8Array.from(Buffer.from(b64, 'base64')).buffer,
+  });
+  const block = source.slice(
+    source.indexOf('const BUNDLE_IMPORT_ALLOWED_KEYS ='),
+    source.indexOf('function initEncryptedBundle()')
+  );
+  vm.runInContext(block, context);
+  const result = vm.runInContext(`filterImportedBundleEnv(${JSON.stringify({
+    BASE_URL: 'https://watch.example.com',
+    TMDB_API_KEY: 'tmdb-key',
+    AIO_PORTAL_MANAGED_PASSWORD: 'true',
+    AIOMETADATA_APPLIED_TEMPLATE: 'tamtaro-aiometadata-with-anime.json',
+    AIO_PASSWORD_PREVIOUS: 'old-pw',
+    SECRET_KEY: 'should-not-pass',
+    ADDON_PASSWORD: 'admin',
+    COMPOSE_PROFILES: '',
+    USENET_HOST: 'news.example.com',
+    USENET_USER: '',
+    USENET_USER_B64: Buffer.from('myuser').toString('base64'),
+    USENET_PASS_B64: Buffer.from('mypass').toString('base64'),
+    USENET_EXTRA_SERVERS_B64: Buffer.from(JSON.stringify([{ host: 'b.example', port: '563', username: 'u', password: 'p', connections: '4' }])).toString('base64'),
+  })})`, context);
+  assert.equal(result.BASE_URL, 'https://watch.example.com');
+  assert.equal(result.TMDB_API_KEY, 'tmdb-key');
+  assert.equal(result.USENET_USER, 'myuser');
+  assert.equal(result.USENET_PASS, 'mypass');
+  assert.equal(result.USENET_EXTRA_SERVERS.length, 1);
+  for (const stripped of [
+    'AIO_PORTAL_MANAGED_PASSWORD',
+    'AIOMETADATA_APPLIED_TEMPLATE',
+    'AIO_PASSWORD_PREVIOUS',
+    'SECRET_KEY',
+    'ADDON_PASSWORD',
+    'COMPOSE_PROFILES',
+    'USENET_USER_B64',
+    'USENET_PASS_B64',
+    'USENET_EXTRA_SERVERS_B64',
+  ]) {
+    assert.equal(stripped in result, false, `Expected ${stripped} to be stripped`);
+  }
+});
+
+test('updateTemplateDisplay uses builtin fallback for usenet-only.json', () => {
+  const nodes = new Map();
+  const makeNode = (id = '') => ({ id, value: 'usenet-only.json', href: '', download: '', textContent: '', dataset: {}, selectedOptions: [{ textContent: 'Usenet only' }] });
+  const document = {
+    getElementById(id) {
+      if (!nodes.has(id)) nodes.set(id, makeNode(id));
+      return nodes.get(id);
+    },
+  };
+  const context = vm.createContext({ document, cachedEnv: { AIOMETADATA_APPLIED_TEMPLATE: '' } });
+  const fnBlock = source.slice(
+    source.indexOf('function updateTemplateDisplay('),
+    source.indexOf('const templateSelectEl =')
+  );
+  vm.runInContext(fnBlock, context);
+  vm.runInContext('updateTemplateDisplay()', context);
+  assert.equal(nodes.get('download-template-json').href, '/templates/builtin/usenet-only.json');
+  assert.equal(nodes.get('download-aiometa-json').href, '/templates/aiometadata-configs/tamtaro-aiometadata-with-anime.json');
+});
+
+test('AniSkip UI parses res.malId and res.results intervals cleanly', async () => {
+  const nodes = new Map();
+  const makeNode = (id = '') => ({
+    id, value: id === 'aniskip-test-id' ? 'tt9335498' : '1', textContent: '',
+    disabled: false, style: {}, handlers: {},
+    addEventListener(type, fn) { this.handlers[type] = fn; },
+  });
+  const document = {
+    getElementById(id) {
+      if (!nodes.has(id)) nodes.set(id, makeNode(id));
+      return nodes.get(id);
+    },
+  };
+  const start = source.indexOf("['btn-test-aniskip'");
+  const end = source.indexOf("['test-webhook-btn'");
+  const entrySrc = source.slice(start, end).trim().replace(/,$/, '');
+  const context = vm.createContext({
+    document,
+    encodeURIComponent,
+    api: async () => ({
+      found: true,
+      malId: 38000,
+      results: [
+        { skipType: 'op', interval: { startTime: 65, endTime: 155 } },
+        { skipType: 'ed', interval: { startTime: 1300, endTime: 1390 } },
+      ],
+    }),
+  });
+  const [, , handler] = vm.runInContext(`(${entrySrc})`, context);
+  await handler({ currentTarget: makeNode('btn-test-aniskip') });
+  const out = nodes.get('aniskip-test-results').textContent;
+  assert.match(out, /MAL ID: 38000/);
+  assert.match(out, /Opening \(OP\): 1:05 – 2:35/);
+  assert.match(out, /Ending \(ED\): 21:40 – 23:10/);
+});
+
+test('startHealthStream handles both telemetry and unnamed SSE events', () => {
+  let capturedSource = null;
+  class FakeEventSource {
+    constructor(url) {
+      this.url = url;
+      this.listeners = {};
+      capturedSource = this;
+    }
+    addEventListener(evt, fn) { this.listeners[evt] = fn; }
+    close() {}
+  }
+  const applied = [];
+  const context = vm.createContext({
+    console,
+    window: { EventSource: FakeEventSource },
+    EventSource: FakeEventSource,
+    document: { hidden: false, getElementById: () => null },
+    applyTelemetrySnapshot: (data) => applied.push(data),
+    updateZileanCacheStats: () => {},
+    renderTelemetryFleetRows: () => {},
+  });
+  const streamBlock = source.slice(
+    source.indexOf('let healthEventSource = null;'),
+    source.indexOf('async function initPlayerPreferences()')
+  );
+  vm.runInContext(streamBlock, context);
+  vm.runInContext('startHealthStream()', context);
+  assert.equal(capturedSource.url, '/api/health-stream');
+  capturedSource.listeners.telemetry({ data: JSON.stringify({ watchdog: { overall_status: 'healthy', healthy_count: 5, total_services: 5 } }) });
+  capturedSource.onmessage({ data: JSON.stringify({ services: [], overall_status: 'degraded', healthy_count: 1, total_services: 2 }) });
+  assert.equal(applied.length, 2);
+  assert.equal(applied[0].watchdog.overall, 'healthy');
+  assert.equal(applied[1].watchdog.overall, 'degraded');
+});

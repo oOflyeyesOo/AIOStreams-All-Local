@@ -257,3 +257,37 @@ class ControllerTests(unittest.TestCase):
         for svc in ['prowlarr', 'zilean', 'flaresolverr', 'stremthru', 'aiometadata', 'postersplus', 'lumiere-db', 'anime-kitsu']:
             self.assertIn(svc, started)
         self.assertNotIn('jikan-api', started)
+
+    def test_log_command_allows_configured_codes_and_rejects_others(self):
+        proc_two = Mock(wait=Mock(return_value=2))
+        with patch.object(controller.subprocess, 'Popen', return_value=proc_two), \
+             patch.object(controller, 'redact', side_effect=lambda s: s):
+            self.assertEqual(controller.log_command(['echo', 'ok'], 'Bootstrap', allowed_codes=(0, 2)), 2)
+            with self.assertRaises(RuntimeError):
+                controller.log_command(['echo', 'fail'], 'Bootstrap')
+
+    def test_apply_treats_bootstrap_exit_2_as_partial_and_still_refreshes_alias(self):
+        own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
+               'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
+        config = {'services': {'aiostreams': {'environment': {'ALIASED_CONFIGURATIONS': 'local:id:before'}},
+                              'stack-bootstrap': {'restart': 'no'}}}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = root / '.env'
+            env.write_text('ALIASED_CONFIGURATIONS=local:id:before\n')
+
+            def command(args, step, **kwargs):
+                if args[-1] == 'stack-bootstrap':
+                    self.assertEqual(kwargs.get('allowed_codes'), (0, 2))
+                    env.write_text('ALIASED_CONFIGURATIONS=local:id:after\n')
+                    return 2
+                return 0
+
+            with patch.object(controller, 'ROOT', root), patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
+                 patch.object(controller, 'command_json', side_effect=[[own], config]), \
+                 patch.object(controller, 'log_command', side_effect=command) as logged:
+                controller.apply()
+
+        self.assertEqual(logged.call_args.args[1], 'Refreshing AIOStreams player links')
+        self.assertEqual(controller.JOB['status'], 'partial')
+        self.assertEqual(controller.JOB['exit_code'], 2)

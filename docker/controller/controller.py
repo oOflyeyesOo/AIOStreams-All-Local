@@ -136,7 +136,7 @@ def redact(line):
     return re.sub(r'(/stremio/)[^/\s]+/[^/\s]+', r'\1[REDACTED]', line.rstrip())
 
 
-def log_command(arguments, step, timeout=900):
+def log_command(arguments, step, timeout=900, allowed_codes=(0,)):
     with LOCK:
         JOB['step'] = step
     with tempfile.TemporaryFile(mode='w+t') as output:
@@ -151,8 +151,9 @@ def log_command(arguments, step, timeout=900):
         for line in output:
             with LOCK:
                 JOB['logs'].append(redact(line))
-        if code:
+        if code not in allowed_codes:
             raise RuntimeError(f'{step} failed; see setup details')
+        return code
 
 
 def apply():
@@ -214,8 +215,11 @@ def apply():
                 # dropped with it and never reached the portal diagnostics.
                 with LOCK:
                     JOB['logs'].append(redact(f'Warning: {error}. Setup can continue without SubSense.'))
-        log_command(run + ['run', '--rm', '--no-deps', 'stack-bootstrap'],
-                    'Connecting indexers, metadata, subtitles and players')
+        bootstrap_code = log_command(
+            run + ['run', '--rm', '--no-deps', 'stack-bootstrap'],
+            'Connecting indexers, metadata, subtitles and players',
+            allowed_codes=(0, 2),
+        )
         aio = rendered['services'].get('aiostreams', {}).get('environment', {})
         if 'aiostreams' in applications and (ROOT / '.env').is_file():
             # Import the refreshed profile link before declaring the stack ready.
@@ -230,7 +234,10 @@ def apply():
                 Path(temporary).write_text(json.dumps(rendered))
                 log_command(run + up + ['aiostreams'], 'Refreshing AIOStreams player links')
         with LOCK:
-            JOB.update(status='complete', step='Your manifest is ready', exit_code=0)
+            if bootstrap_code == 2:
+                JOB.update(status='partial', step='Your manifest is ready (with warnings)', exit_code=2)
+            else:
+                JOB.update(status='complete', step='Your manifest is ready', exit_code=0)
     except Exception as error:
         with LOCK:
             JOB['logs'].append(redact(str(error)))
