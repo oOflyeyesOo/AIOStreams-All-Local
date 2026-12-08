@@ -5,7 +5,12 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-from tools.usenet_config import newznab_endpoint, newznab_indexers
+from tools.usenet_config import newznab_endpoint, newznab_indexers, validate_external_host
+
+
+def _validate_external_target(target_url):
+    parsed = urllib.parse.urlsplit(target_url)
+    validate_external_host(parsed.hostname, parsed.port, require_fqdn=True)
 
 
 class NoIndexerRedirects(urllib.request.HTTPRedirectHandler):
@@ -45,8 +50,9 @@ def validate_indexer(settings, key=None, url=None, indexer_id=None):
                     break
         if not isinstance(clean_key, str) or not clean_key.strip():
             return {"status": "invalid", "detail": "No saved API key matches this indexer address. Save the address and key together, or enter a key to test."}
+        _validate_external_target(target)
     except (ValueError, TypeError):
-        return {"status": "invalid", "detail": "Enter a valid HTTP(S) indexer address without credentials, query parameters or fragments."}
+        return {"status": "invalid", "detail": "Enter a valid public HTTP(S) indexer address without credentials, query parameters or fragments."}
     request = urllib.request.Request(
         target + "?t=caps&apikey=" + urllib.parse.quote(clean_key.strip(), safe=""),
         headers={"User-Agent": "AIO-Local/1.0", "Accept": "application/xml,text/xml"})

@@ -218,6 +218,7 @@ class RestartThresholdTests(unittest.TestCase):
                 return_value=[self.failing, self.healthy],
             ),
             mock.patch.object(watchdog, "probe_single_endpoint", side_effect=fake_probe),
+            mock.patch.object(watchdog, "_container_is_managed", return_value=True),
             mock.patch.object(
                 watchdog, "restart_container", side_effect=lambda c: restarts.append(c) or True
             ),
@@ -481,6 +482,7 @@ class RestartFailureAlertTests(unittest.TestCase):
             mock.patch.object(
                 watchdog, "probe_single_endpoint", side_effect=fake_probe
             ),
+            mock.patch.object(watchdog, "_container_is_managed", return_value=True),
             mock.patch.object(
                 watchdog,
                 "restart_container",
@@ -668,6 +670,156 @@ class MemoryRestartScopeTests(unittest.TestCase):
         )
         self.assertEqual(restarts, [])
         self.assertTrue(entries[2][0].get("restart_skipped_unmanaged"))
+
+
+class WatchdogSecurityAndTelemetryTests(unittest.TestCase):
+    def setUp(self):
+        watchdog.FAILURE_COUNTS.clear()
+        watchdog.LAST_RESTART.clear()
+        watchdog.PROBE_HISTORY.clear()
+        watchdog.DISCORD_ALERT_HISTORY.clear()
+        watchdog.THROTTLED_ALERTS_COUNT = 0
+
+    def test_probe_all_services_skips_unmanaged_container_restart(self):
+        failing = {
+            "service": "aiostreams",
+            "container": "foreign-aiostreams",
+            "url": "http://127.0.0.1:3001/api/v1/status",
+            "expected_code": [200],
+            "critical": True,
+        }
+        unhealthy = {
+            "service": "aiostreams",
+            "container": "foreign-aiostreams",
+            "url": failing["url"],
+            "healthy": False,
+            "status": "unhealthy",
+            "status_code": 500,
+            "latency_ms": 1.0,
+            "error": "HTTP 500",
+            "critical": True,
+        }
+        with (
+            mock.patch.object(watchdog, "get_service_endpoints", return_value=[failing]),
+            mock.patch.object(watchdog, "probe_single_endpoint", return_value=unhealthy),
+            mock.patch.object(watchdog, "_container_is_managed", return_value=False),
+            mock.patch.object(watchdog, "restart_container") as restart_mock,
+            mock.patch.object(watchdog, "send_discord_alert") as alert_mock,
+            mock.patch.object(watchdog, "check_prowlarr_indexers", return_value={"total_indexers": 0, "healthy_indexers": 0, "degraded_indexers": []}),
+            mock.patch.object(watchdog, "get_zilean_stats", return_value={"healthy": True}),
+        ):
+            for _ in range(3):
+                summary = watchdog.probe_all_services(auto_restart=True, max_failures=3, check_memory=False)
+        restart_mock.assert_not_called()
+        alert_mock.assert_not_called()
+        self.assertEqual(summary["restarts_triggered"], [])
+        self.assertTrue(summary["services"][0].get("restart_skipped_unmanaged"))
+
+    def test_send_discord_alert_rejects_unsafe_urls_and_blocks_redirects(self):
+        for bad_url in (
+            "http://169.254.169.254/latest/meta-data/",
+            "http://127.0.0.1:8088/api/save-env",
+            "https://evil.example/api/webhooks/1/abc",
+            "http://discord.com/api/webhooks/1/abc",
+        ):
+            with (
+                mock.patch.dict(os.environ, {"DISCORD_WEBHOOK_URL": bad_url}),
+                mock.patch.object(watchdog._NO_REDIRECT_OPENER, "open") as open_mock,
+            ):
+                self.assertFalse(watchdog.send_discord_alert("Title", "Body"))
+                open_mock.assert_not_called()
+
+        valid_url = "https://discord.com/api/webhooks/123456/token_abc-1"
+        ok_resp = mock.MagicMock()
+        ok_resp.status = 204
+        ok_resp.__enter__.return_value = ok_resp
+        with (
+            mock.patch.dict(os.environ, {"DISCORD_WEBHOOK_URL": valid_url}),
+            mock.patch.object(watchdog._NO_REDIRECT_OPENER, "open", return_value=ok_resp) as open_mock,
+        ):
+            self.assertTrue(watchdog.send_discord_alert("Title", "Body"))
+            open_mock.assert_called_once()
+
+        handler = watchdog._NoRedirectHandler()
+        self.assertIsNone(
+            handler.redirect_request(
+                watchdog.urllib.request.Request(valid_url), None, 302, "", {}, "http://127.0.0.1:8088/"
+            )
+        )
+
+    def test_get_service_endpoints_honors_port_overrides(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            env_file = Path(tmp) / ".env"
+            env_file.write_text("PORT_AIOSTREAMS=13001\nCOMPOSE_PROFILES=core\n", encoding="utf-8")
+            with (
+                mock.patch.dict(os.environ, {"PORT_AIOMETADATA": "14005", "COMPOSE_PROFILES": "core"}),
+                mock.patch.object(watchdog, "is_running_in_docker", return_value=False),
+                mock.patch.object(watchdog, "_resolve_env_file", return_value=env_file),
+            ):
+                endpoints = {ep["service"]: ep["url"] for ep in watchdog.get_service_endpoints()}
+        self.assertEqual(endpoints["aiostreams"], "http://127.0.0.1:13001/api/v1/status")
+        self.assertEqual(endpoints["aiometadata"], "http://127.0.0.1:14005/health/live")
+
+    def test_check_prowlarr_indexers_reads_api_key_and_port_from_env_file(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            env_file = Path(tmp) / ".env"
+            env_file.write_text("PROWLARR_API_KEY=from-dotenv-secret\nPORT_PROWLARR=19696\n", encoding="utf-8")
+            captured = []
+
+            def fake_urlopen(req, timeout=3.5):
+                captured.append((req.full_url, req.get_header("X-api-key")))
+                resp = mock.MagicMock()
+                payload = [{"id": 1, "name": "Nyaa"}] if req.full_url.endswith("/indexer") else []
+                resp.read.return_value = json.dumps(payload).encode("utf-8")
+                resp.__enter__.return_value = resp
+                return resp
+
+            with (
+                mock.patch.dict(os.environ, {"PROWLARR_API_KEY": ""}, clear=False),
+                mock.patch.object(watchdog, "is_running_in_docker", return_value=False),
+                mock.patch.object(watchdog, "_resolve_env_file", return_value=env_file),
+                mock.patch.object(watchdog.urllib.request, "urlopen", side_effect=fake_urlopen),
+            ):
+                os.environ.pop("PROWLARR_API_KEY", None)
+                stats = watchdog.check_prowlarr_indexers()
+        self.assertEqual(stats["total_indexers"], 1)
+        self.assertEqual(stats["healthy_indexers"], 1)
+        self.assertEqual(captured[0], ("http://127.0.0.1:19696/api/v1/indexer", "from-dotenv-secret"))
+
+    def test_probe_history_stores_indexer_health_and_zilean_stats_for_telemetry(self):
+        idx_fixture = {"total_indexers": 3, "healthy_indexers": 2, "degraded_indexers": [{"id": 9, "name": "Slow"}]}
+        ep = {
+            "service": "zilean",
+            "container": "aio-zilean",
+            "url": "http://127.0.0.1:8181/healthchecks/ping",
+            "expected_code": [200],
+            "critical": False,
+        }
+        ok_probe = {
+            "service": "zilean",
+            "container": "aio-zilean",
+            "url": ep["url"],
+            "healthy": True,
+            "status": "healthy",
+            "status_code": 200,
+            "latency_ms": 2.0,
+            "error": "",
+            "critical": False,
+        }
+        with (
+            mock.patch.object(watchdog, "get_service_endpoints", return_value=[ep]),
+            mock.patch.object(watchdog, "probe_single_endpoint", return_value=ok_probe),
+            mock.patch.object(watchdog, "check_prowlarr_indexers", return_value=idx_fixture) as idx_mock,
+        ):
+            summary = watchdog.probe_all_services(auto_restart=False, check_memory=False)
+            telemetry = watchdog.get_watchdog_telemetry()
+        self.assertEqual(idx_mock.call_count, 1)
+        self.assertEqual(watchdog.PROBE_HISTORY[-1]["indexer_health"], idx_fixture)
+        self.assertEqual(telemetry["indexer_health"], summary["indexer_health"])
+        self.assertEqual(telemetry["zilean_stats"], summary["zilean_stats"])
 
 
 if __name__ == "__main__":

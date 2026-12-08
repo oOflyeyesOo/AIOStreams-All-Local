@@ -199,6 +199,62 @@ class BackupTests(unittest.TestCase):
             self.assertFalse(item["complete"])
             self.assertEqual(item["status"], "partial")
 
+    def test_restore_resolves_symlinked_tempdir_and_sets_env_mode_0600(self):
+        import os
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "source"
+            (root / "data" / "aiostreams").mkdir(parents=True)
+            (root / ".env").write_text("ADDON_PASSWORD=test-only\n", encoding="utf-8")
+            with patch.object(backup, "dump_postgres", return_value=False):
+                archive = backup.create_backup(root=root)
+
+            real_tmp = Path(temp_dir) / "real-tmp"
+            real_tmp.mkdir()
+            link_tmp = Path(temp_dir) / "link-tmp"
+            try:
+                link_tmp.symlink_to(real_tmp, target_is_directory=True)
+            except OSError:
+                link_tmp = real_tmp
+
+            class SymlinkTempDir:
+                def __enter__(self):
+                    return str(link_tmp)
+
+                def __exit__(self, exc_type, exc, tb):
+                    return False
+
+            restored = Path(temp_dir) / "restored"
+            restored.mkdir()
+            with (
+                patch.object(backup.tempfile, "TemporaryDirectory", return_value=SymlinkTempDir()),
+                patch.object(backup.os, "chmod", wraps=os.chmod) as chmod_mock,
+            ):
+                self.assertTrue(backup.restore_backup(archive, root=restored))
+            chmod_mock.assert_any_call(restored.resolve() / ".env", 0o600)
+            self.assertEqual(chmod_mock.call_args.args, (restored.resolve() / ".env", 0o600))
+            self.assertEqual((restored / ".env").read_text(encoding="utf-8"), "ADDON_PASSWORD=test-only\n")
+
+    def test_restore_rejects_symlinked_env_target(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "source"
+            (root / "data" / "aiostreams").mkdir(parents=True)
+            (root / ".env").write_text("ADDON_PASSWORD=test-only\n", encoding="utf-8")
+            with patch.object(backup, "dump_postgres", return_value=False):
+                archive = backup.create_backup(root=root)
+
+            restored = Path(temp_dir) / "restored"
+            restored.mkdir()
+            secret_target = restored / "outside_env"
+            secret_target.write_text("PRESERVE", encoding="utf-8")
+            try:
+                (restored / ".env").symlink_to(secret_target)
+            except OSError:
+                self.skipTest("Symlinks require elevated privileges on Windows")
+
+            self.assertFalse(backup.restore_backup(archive, root=restored))
+            self.assertEqual(secret_target.read_text(encoding="utf-8"), "PRESERVE")
+
 
 if __name__ == "__main__":
     unittest.main()

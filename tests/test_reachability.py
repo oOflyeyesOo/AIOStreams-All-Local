@@ -679,3 +679,36 @@ class HostPortNamespaceTests(unittest.TestCase):
         for name in ('docker-compose.yml', 'compose.manager.yml'):
             doc = yaml.safe_load((ROOT / name).read_text(encoding='utf-8'))
             self.assertIn('host.docker.internal:host-gateway', doc['services']['portal']['extra_hosts'])
+
+
+class ReachabilitySSRFHardeningTests(unittest.TestCase):
+    def test_is_public_url_rejects_dns_resolved_private_and_metadata_ips(self):
+        for bad_ip in ("127.0.0.1", "169.254.169.254", "10.0.0.1", "172.16.0.1", "192.168.1.1", "fc00::1", "fe80::1", "::ffff:127.0.0.1"):
+            info = [(socket.AF_INET6 if ":" in bad_ip else socket.AF_INET, socket.SOCK_STREAM, 0, "", (bad_ip, 0))]
+            with self.subTest(bad_ip=bad_ip), patch("tools.reachability.socket.getaddrinfo", return_value=info):
+                self.assertFalse(reachability._is_public_url("https://rebind.public.dev"))
+
+        pub_info = [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", 0))]
+        with patch("tools.reachability.socket.getaddrinfo", return_value=pub_info):
+            self.assertTrue(reachability._is_public_url("https://watch.public.dev"))
+
+    def test_public_redirect_handler_blocks_redirects_to_private_targets(self):
+        from urllib.request import Request
+
+        handler = reachability._PublicOnlyRedirect()
+        req = Request("https://watch.public.dev/api/v1/status")
+        for target in ("http://169.254.169.254/latest/meta-data", "http://127.0.0.1:8088/", "http://prowlarr:9696/"):
+            with self.subTest(target=target):
+                self.assertIsNone(handler.redirect_request(req, None, 302, "", {}, target))
+
+    def test_validate_origin_url_blocks_dns_ssrf_to_link_local_and_external_private_targets(self):
+        for bad_ip in ("169.254.169.254", "fe80::1", "0.0.0.0", "127.0.0.1", "10.0.0.1", "fc00::1"):
+            info = [(socket.AF_INET6 if ":" in bad_ip else socket.AF_INET, socket.SOCK_STREAM, 0, "", (bad_ip, 3001))]
+            with self.subTest(bad_ip=bad_ip), patch("tools.reachability.socket.getaddrinfo", return_value=info):
+                with self.assertRaises(ValueError):
+                    reachability._validate_origin_url("http://evil-origin.nip.io:3001")
+
+        # Legitimate local Docker/host origins still validate cleanly.
+        for allowed in ("http://127.0.0.1:3001", "http://host.docker.internal:3001", "http://aiostreams:3000"):
+            with self.subTest(allowed=allowed):
+                self.assertEqual(reachability._validate_origin_url(allowed), allowed)

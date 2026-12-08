@@ -72,6 +72,43 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirect)
 
 
+def _is_forbidden_public_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    mapped = getattr(ip_obj, "ipv4_mapped", None)
+    if mapped is not None and _is_forbidden_public_ip(mapped):
+        return True
+    return (
+        ip_obj.is_private
+        or ip_obj.is_loopback
+        or ip_obj.is_link_local
+        or ip_obj.is_reserved
+        or ip_obj.is_multicast
+        or ip_obj.is_unspecified
+        or not ip_obj.is_global
+    )
+
+
+def _is_forbidden_origin_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    mapped = getattr(ip_obj, "ipv4_mapped", None)
+    if mapped is not None and _is_forbidden_origin_ip(mapped):
+        return True
+    return (
+        ip_obj.is_link_local
+        or ip_obj.is_unspecified
+        or ip_obj.is_multicast
+        or (ip_obj.is_reserved and not ip_obj.is_loopback)
+    )
+
+
+class _PublicOnlyRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not _is_public_url(newurl):
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_PUBLIC_ONLY_REDIRECT_OPENER = urllib.request.build_opener(_PublicOnlyRedirect)
+
+
 def _in_container() -> bool:
     return os.path.exists("/.dockerenv") or os.environ.get("AIO_CONTAINER_ENV", "").lower() == "true"
 
@@ -153,25 +190,78 @@ def _is_public_url(url_str: str) -> bool:
     if not raw or "://" not in raw:
         return False
     parsed = urllib.parse.urlsplit(raw)
-    host = (parsed.hostname or "").lower()
+    if (parsed.scheme or "").lower() not in ("http", "https"):
+        return False
+    host = (parsed.hostname or "").lower().rstrip(".")
     if not host or host in ("localhost", "127.0.0.1", "::1", "0.0.0.0", "aiostreams", "aiometadata"):
         return False
-    if host == "yourdomain.com" or host.endswith(".yourdomain.com") or host.endswith((".local", ".internal", ".lan", ".home.arpa", ".test", ".example")):
+    if host == "yourdomain.com" or host.endswith(".yourdomain.com") or host.endswith((".localhost", ".local", ".internal", ".lan", ".home.arpa", ".test", ".example")):
         return False
     try:
         ip = ipaddress.ip_address(host)
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
-            return False
+        return not _is_forbidden_public_ip(ip)
     except ValueError:
         pass
-    return "." in host
+    if "." not in host:
+        return False
+    try:
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except OSError:
+        return True
+    for info in infos:
+        sockaddr = info[4]
+        if not sockaddr:
+            continue
+        addr = str(sockaddr[0]).split("%", 1)[0]
+        try:
+            if _is_forbidden_public_ip(ipaddress.ip_address(addr)):
+                return False
+        except ValueError:
+            continue
+    return True
+
+
+def _validate_origin_url(raw_origin: str) -> str:
+    """Validate Cloudflare origin URL syntax, literal IPs, and DNS-resolved targets."""
+    normalized = validate_service_url(raw_origin)
+    parsed = urllib.parse.urlsplit(normalized)
+    host = (parsed.hostname or "").strip().strip("[]").lower().rstrip(".")
+    try:
+        ip_obj = ipaddress.ip_address(host)
+    except ValueError:
+        ip_obj = None
+    if ip_obj is not None:
+        if _is_forbidden_origin_ip(ip_obj):
+            raise ValueError("Origin service URL cannot target link-local, unspecified, reserved, or multicast IP addresses.")
+        return normalized
+    if host.endswith((".link-local",)):
+        raise ValueError("Origin service URL cannot target link-local addresses.")
+    local_origin_hosts = {"localhost", "aiostreams", "aiometadata", "host.docker.internal"}
+    try:
+        infos = socket.getaddrinfo(host, parsed.port, type=socket.SOCK_STREAM)
+    except OSError:
+        return normalized
+    for info in infos:
+        sockaddr = info[4]
+        if not sockaddr:
+            continue
+        addr = str(sockaddr[0]).split("%", 1)[0]
+        try:
+            resolved_ip = ipaddress.ip_address(addr)
+        except ValueError:
+            continue
+        if _is_forbidden_origin_ip(resolved_ip):
+            raise ValueError("Origin service URL cannot resolve to link-local, unspecified, reserved, or multicast IP addresses.")
+        if host not in local_origin_hosts and _is_forbidden_public_ip(resolved_ip):
+            raise ValueError("Origin service URL cannot resolve from an external domain to loopback or private IP addresses.")
+    return normalized
 
 
 def _probe_http(url: str, timeout: float = 2.5, follow_redirects: bool = False) -> tuple[bool, int | None, float, str, Exception | None]:
     """Probe an HTTP(S) URL. Returns (ok, status_code, latency_ms, detail, exc)."""
     t0 = time.monotonic()
     req = urllib.request.Request(url, headers={"User-Agent": "AIO-Reachability/1.0", "Accept-Encoding": "identity"})
-    opener = urllib.request.urlopen if follow_redirects else _NO_REDIRECT_OPENER.open
+    opener = _PUBLIC_ONLY_REDIRECT_OPENER.open if follow_redirects else _NO_REDIRECT_OPENER.open
     try:
         with opener(req, timeout=timeout) as resp:
             code = getattr(resp, "status", 200) or 200
@@ -401,7 +491,7 @@ def _check_cloudflare_origin(
 
     if origin_url and str(origin_url).strip():
         try:
-            target_origin = validate_service_url(str(origin_url))
+            target_origin = _validate_origin_url(str(origin_url))
         except ValueError as exc:
             chk = _make_check(
                 "cloudflare:origin",
@@ -696,7 +786,7 @@ def check_streaming_and_cloudflare_health(
     recommended = topology["recommended_origin"]
     raw_origin = str(origin_url).strip() if origin_url and str(origin_url).strip() else (topology.get("detected_origin") or recommended)
     try:
-        target_origin = validate_service_url(str(raw_origin))
+        target_origin = _validate_origin_url(str(raw_origin))
     except ValueError as exc:
         return [_make_check(
             "stream:origin",
