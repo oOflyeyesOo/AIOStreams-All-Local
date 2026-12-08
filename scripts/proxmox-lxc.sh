@@ -4,6 +4,18 @@
 # pre-installed DockTun, and AIOStreams readiness.
 set -euo pipefail
 
+# Hosts often claim a locale (LANG=en_US.UTF-8) that was never generated;
+# perl/apt then spam "Setting locale failed" on every call. Capture the
+# wanted locale first, then run this script (and its children, including
+# the payload) under a quiet working locale: C.UTF-8 is built into Debian
+# glibc, so prefer it and fall back to C.
+HOST_WANT_LOCALE="${LC_ALL:-${LANG:-}}"
+if locale -a 2>/dev/null | grep -qxF "C.utf8"; then
+  export LC_ALL=C.UTF-8
+else
+  export LC_ALL=C
+fi
+
 DRY_RUN="${DRY_RUN:-0}"
 NON_INTERACTIVE="${NON_INTERACTIVE:-0}"
 SKIP_HOST_PREP="${SKIP_HOST_PREP:-0}"
@@ -401,7 +413,7 @@ Quickstart (one-liner — downloads the pinned release and verifies its
 published checksum before running anything; the stack starts automatically
 after provisioning, so one command leaves a working stack):
   Interactive (default human path — a wizard asks for hostname, storage,
-  GPU, bridge, network, domain, backups, keys file and indexers file,
+  GPU, bridge, network, domain, repo, backups, keys file and indexers file,
   with defaults pre-filled; it can build the indexers file entry by
   entry or open the keys/indexers files in your editor mid-install):
   curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.2/scripts/install-proxmox-lxc.sh | bash -s --
@@ -576,7 +588,8 @@ with no prompts and no behavior change):
   free], OS template [debian12], CPU cores [4], memory in MiB [8192],
   root disk in GiB [64], GPU mode [auto (detected: <card>) or auto (no
   GPU found)], network [dhcp, or static with IP/CIDR + gateway], domain
-  [derived from the LXC IP], daily project backup [off], keys file path
+  [derived from the LXC IP], AIOStreams repo [default repo], daily project
+  backup [off], keys file path
   [/root/aio-keys.env], indexers/servers file path
   [/root/aio-indexers.json]. Anything already passed as a flag (or in
   --config) is not re-asked. Enter accepts each default. A memory value
@@ -705,8 +718,8 @@ parse_args() {
       --media-dir) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--media-dir requires a value"; val="$2"; shift; }; MEDIA_DIR="$val"; CREATION_FLAGS_USED+=("--media-dir"); shift ;;
       --mount) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--mount requires <host_path>:<ct_path>"; val="$2"; shift; }; EXTRA_MOUNTS+=("$val"); CREATION_FLAGS_USED+=("--mount"); shift ;;
       --startup) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--startup requires a value"; val="$2"; shift; }; STARTUP_SPEC="$val"; CREATION_FLAGS_USED+=("--startup"); shift ;;
-      --aio-compose) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--aio-compose requires a value"; val="$2"; shift; }; AIO_COMPOSE_FILE="$val"; shift ;;
-      --aio-repo) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--aio-repo requires a value"; val="$2"; shift; }; AIO_REPO_URL="$val"; shift ;;
+      --aio-compose) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--aio-compose requires a value"; val="$2"; shift; }; AIO_COMPOSE_FILE="$val"; wizard_mark_given aio-compose; shift ;;
+      --aio-repo) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--aio-repo requires a value"; val="$2"; shift; }; AIO_REPO_URL="$val"; wizard_mark_given aio-repo; shift ;;
       --aio-branch) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--aio-branch requires a value"; val="$2"; shift; }; AIO_REPO_BRANCH="$val"; shift ;;
       --domain) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--domain requires a value"; val="$2"; shift; }; AIO_DOMAIN="$val"; wizard_mark_given domain; shift ;;
       *) die "Unknown option: $1 (use --help for usage)" ;;
@@ -774,8 +787,8 @@ load_config_file() {
       docker-data-dir) DOCKER_DATA_DIR="$val" ;;
       mount) EXTRA_MOUNTS+=("$val"); CREATION_FLAGS_USED+=("--mount") ;;
       startup) STARTUP_SPEC="$val"; CREATION_FLAGS_USED+=("--startup") ;;
-      aio-compose) AIO_COMPOSE_FILE="$val" ;;
-      aio-repo) AIO_REPO_URL="$val" ;;
+      aio-compose) AIO_COMPOSE_FILE="$val"; wizard_mark_given aio-compose ;;
+      aio-repo) AIO_REPO_URL="$val"; wizard_mark_given aio-repo ;;
       aio-branch) AIO_REPO_BRANCH="$val" ;;
       aio-profiles) AIO_PROFILES="$val" ;;
       aio-env-file) AIO_ENV_FILE="$val"; wizard_mark_given aio-env-file ;;
@@ -1735,6 +1748,39 @@ wizard_prompt_domain() {
   fi
 }
 
+# wizard_prompt_repo — ask for the AIOStreams repo to deploy. Enter
+# accepts the default (this repo); 'none' skips deploying a stack, so a
+# wizard-only run no longer silently provisions an empty LXC. An invalid
+# URL re-prompts instead of dying (validate_aio_repo_opts still dies on
+# a bad --aio-repo flag, with the same rules).
+wizard_prompt_repo() {
+  local input="" default_repo="https://github.com/oOflyeyesOo/AIOStreams-All-Local"
+  while true; do
+    read -r -p "AIOStreams repo URL (Enter = default, 'none' = skip) [${default_repo}]: " input </dev/tty || die "Input aborted (EOF)."
+    input="${input#"${input%%[![:space:]]*}"}"
+    input="${input%"${input##*[![:space:]]}"}"
+    case "${input,,}" in
+      "")
+        AIO_REPO_URL="$default_repo"
+        return 0
+        ;;
+      none|skip|no)
+        AIO_REPO_URL=""
+        log_info "No AIOStreams repo — the stack will not be deployed (add --aio-repo later or deploy via the portal)."
+        return 0
+        ;;
+      *)
+        if [[ "$input" == -* || "$input" =~ [[:space:][:cntrl:]] ]] || ! is_valid_aio_repo_url "$input"; then
+          log_warn "Invalid repo URL '${input}' (expected a safe https://, ssh://, or user@host:path Git URL)."
+          continue
+        fi
+        AIO_REPO_URL="$input"
+        return 0
+        ;;
+    esac
+  done
+}
+
 # Guided dotenv values must roundtrip through both Compose and the portal.
 # wizard_key_present <key> — true when the key is already in the file
 # being extended (WIZARD_EXISTING_KEYS, a local of
@@ -2393,6 +2439,10 @@ run_interactive_wizard() {
     wizard_prompt_domain
   fi
 
+  if ! wizard_was_given aio-repo && ! wizard_was_given aio-compose; then
+    wizard_prompt_repo
+  fi
+
   if ! wizard_was_given aio-backup; then
     if prompt_yn "Install daily project backup (aio-backup.timer, keeps 7 days of archives)?" "n"; then
       AIO_BACKUP=1
@@ -3010,6 +3060,14 @@ validate_aio_indexers_file() {
   fi
 }
 
+# is_valid_aio_repo_url <url> — the URL-shape half of
+# validate_aio_repo_opts, as a predicate so the wizard can re-prompt
+# instead of dying. The leading-dash / whitespace guard stays with the
+# caller (validate_aio_repo_opts dies on it; the wizard re-prompts).
+is_valid_aio_repo_url() {
+  [[ "$1" =~ ^(https://[A-Za-z0-9._-]+(:[0-9]+)?/[A-Za-z0-9._~/%+-]+|ssh://([A-Za-z0-9._-]+@)?[A-Za-z0-9._-]+(:[0-9]+)?/[A-Za-z0-9._~/%+-]+|[A-Za-z0-9._-]+@[A-Za-z0-9._-]+:[A-Za-z0-9._~/%+][A-Za-z0-9._~/%+-]*)$ ]]
+}
+
 validate_aio_repo_opts() {
   if [[ -n "$AIO_REPO_URL" && -n "$AIO_COMPOSE_FILE" ]]; then
     die "--aio-repo and --aio-compose are mutually exclusive; choose one."
@@ -3021,7 +3079,7 @@ validate_aio_repo_opts() {
     if [[ "$AIO_REPO_URL" == -* || "$AIO_REPO_URL" =~ [[:space:][:cntrl:]] ]]; then
       die "Invalid --aio-repo '${AIO_REPO_URL}' (must be a safe HTTPS or SSH Git URL)"
     fi
-    if [[ ! "$AIO_REPO_URL" =~ ^(https://[A-Za-z0-9._-]+(:[0-9]+)?/[A-Za-z0-9._~/%+-]+|ssh://([A-Za-z0-9._-]+@)?[A-Za-z0-9._-]+(:[0-9]+)?/[A-Za-z0-9._~/%+-]+|[A-Za-z0-9._-]+@[A-Za-z0-9._-]+:[A-Za-z0-9._~/%+][A-Za-z0-9._~/%+-]*)$ ]]; then
+    if ! is_valid_aio_repo_url "$AIO_REPO_URL"; then
       die "Invalid --aio-repo '${AIO_REPO_URL}' (expected safe https://, ssh://, or user@host:path Git URL)"
     fi
   fi
@@ -4487,8 +4545,46 @@ preflight_host_checks() {
   fi
 }
 
+# ensure_host_locale — generate the locale named by HOST_WANT_LOCALE when
+# it is missing (minimal Proxmox/Debian hosts commonly claim en_US.UTF-8
+# without ever generating it, so every perl/apt call warns). Best-effort
+# only: logs a warning and returns 1 on failure, never dies — the LC_ALL
+# export at the top already keeps this script's own output quiet.
+# Uses HOST_WANT_LOCALE, not LC_ALL, because the top already overrode LC_ALL.
+ensure_host_locale() {
+  local want="${HOST_WANT_LOCALE:-}"
+  [[ -n "$want" ]] || return 0
+  case "${want,,}" in
+    c|c.utf-8|c.utf8|posix) return 0 ;;
+  esac
+  [[ "$want" =~ ^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z0-9-]+)?(@[A-Za-z0-9-]+)?$ ]] || return 0
+  local want_norm="" have_norm=""
+  want_norm="$(printf '%s' "$want" | tr '[:upper:]' '[:lower:]' | tr -d '-')"
+  have_norm="$(locale -a 2>/dev/null | tr '[:upper:]' '[:lower:]' | tr -d '-' || true)"
+  if grep -qxF "$want_norm" <<< "$have_norm"; then
+    return 0
+  fi
+  log_info "Locale '${want}' is not generated on this host; generating it so perl/apt stop warning."
+  if ! command -v locale-gen >/dev/null 2>&1; then
+    run_cmd apt-get update || true
+    if ! run_cmd env DEBIAN_FRONTEND=noninteractive apt-get install -y locales; then
+      log_warn "Could not install 'locales'; locale '${want}' stays ungenerated (cosmetic warnings may continue)."
+      return 1
+    fi
+  fi
+  if ! run_cmd locale-gen "$want"; then
+    log_warn "locale-gen '${want}' failed; locale stays ungenerated (cosmetic warnings may continue)."
+    return 1
+  fi
+  if command -v update-locale >/dev/null 2>&1; then
+    run_cmd update-locale "LANG=$want" || log_warn "update-locale failed; the generated locale still works for new shells."
+  fi
+  return 0
+}
+
 run_host_preparation() {
   preflight_host_checks
+  ensure_host_locale || true
   log_info "Preparing Proxmox VE host (shared driver mode, never vfio-pci)..."
   if command -v lspci >/dev/null 2>&1; then
     if [[ -n "$PCI_SLOT" ]]; then
@@ -5418,6 +5514,13 @@ lxc_inject_docker_user_block() {
   block+="# BEGIN DOCKTUN DOCKER-USER"$'\n'
   block+="*filter"$'\n'
   block+=":DOCKER-USER - [0:0]"$'\n'
+  # ufw-init's ufw_start restores after.rules BEFORE creating the
+  # ufw-user-* chains, so a jump to ufw-user-forward fails on a fresh
+  # enable ("Chain 'ufw-user-forward' does not exist") — stock after.rules
+  # never references those chains, so upstream never notices. Define the
+  # jump target here so the block is self-contained; redefining an
+  # existing chain under iptables-restore -n is a no-op.
+  block+=":${ufw_forward_chain} - [0:0]"$'\n'
   block+="-F DOCKER-USER"$'\n'
   block+="-A DOCKER-USER -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN"$'\n'
   block+="-A DOCKER-USER -i docker0 -j RETURN"$'\n'
@@ -5502,6 +5605,28 @@ lxc_configure_ufw_docker_user() {
   return 0
 }
 
+# lxc_verify_docker_user_rules — prove the IPv4 DOCKER-USER rules are
+# actually in the kernel, not just in /etc/ufw/after.rules. A `ufw enable`
+# can report success while ufw-init short-circuits ("already started")
+# without re-applying after.rules, so check the chain and the jump to
+# ufw-user-forward directly. Dies when the protection is absent.
+lxc_verify_docker_user_rules() {
+  if [[ "${DRY_RUN}" == "1" ]]; then
+    lxc_run_cmd iptables -L DOCKER-USER -n
+    return 0
+  fi
+  if ! command -v iptables >/dev/null 2>&1; then
+    lxc_log_warn "iptables unavailable; could not verify DOCKER-USER rules in the kernel."
+    return 0
+  fi
+  local rules=""
+  rules="$(iptables -S DOCKER-USER 2>/dev/null || true)"
+  if [[ -z "$rules" ]] || ! grep -q "^-A DOCKER-USER -j ufw-user-forward" <<< "$rules"; then
+    lxc_die "DOCKER-USER rules are not in the kernel after enabling UFW (chain missing or jump to ufw-user-forward absent); firewall protection could not be verified."
+  fi
+  lxc_log_info "DOCKER-USER rules verified in the kernel."
+}
+
 lxc_ufw_exec_safe() {
   if [[ "${DRY_RUN}" == "1" ]]; then
     lxc_run_cmd ufw "$@"
@@ -5515,13 +5640,70 @@ lxc_ufw_exec_safe() {
   return 0
 }
 
+# lxc_ensure_locale — container-side mirror of ensure_host_locale: generate
+# the locale named by LXC_WANT_LOCALE (captured from LANG in
+# lxc_payload_main) when missing. Best-effort: warns and returns 1, never
+# dies; the LC_ALL export in lxc_payload_main already keeps the payload
+# run quiet. The `locales` package is installed by lxc_harden before this
+# is called, so locale-gen is expected to exist.
+lxc_ensure_locale() {
+  local want="${LXC_WANT_LOCALE:-}"
+  [[ -n "$want" ]] || return 0
+  case "${want,,}" in
+    c|c.utf-8|c.utf8|posix) return 0 ;;
+  esac
+  [[ "$want" =~ ^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z0-9-]+)?(@[A-Za-z0-9-]+)?$ ]] || return 0
+  local want_norm="" have_norm=""
+  want_norm="$(printf '%s' "$want" | tr '[:upper:]' '[:lower:]' | tr -d '-')"
+  have_norm="$(locale -a 2>/dev/null | tr '[:upper:]' '[:lower:]' | tr -d '-' || true)"
+  if grep -qxF "$want_norm" <<< "$have_norm"; then
+    return 0
+  fi
+  lxc_log_info "Locale '${want}' is not generated in this container; generating it so perl/apt stop warning."
+  if ! command -v locale-gen >/dev/null 2>&1; then
+    if ! lxc_run_cmd env DEBIAN_FRONTEND=noninteractive apt-get install -y locales; then
+      lxc_log_warn "Could not install 'locales'; locale '${want}' stays ungenerated (cosmetic warnings may continue)."
+      return 1
+    fi
+  fi
+  if ! lxc_run_cmd locale-gen "$want"; then
+    lxc_log_warn "locale-gen '${want}' failed; locale stays ungenerated (cosmetic warnings may continue)."
+    return 1
+  fi
+  if command -v update-locale >/dev/null 2>&1; then
+    lxc_run_cmd update-locale "LANG=$want" || lxc_log_warn "update-locale failed; the generated locale still works for new shells."
+  fi
+  return 0
+}
+
+# lxc_report_failed_units — list failed systemd units by name at WARN
+# level so the next run can identify a failed job (systemctl's own
+# "Job failed" message names no unit). Best-effort and quiet when
+# nothing failed.
+lxc_report_failed_units() {
+  if [[ "${DRY_RUN}" == "1" ]]; then
+    lxc_run_cmd systemctl --failed --no-legend --no-pager
+    return 0
+  fi
+  command -v systemctl >/dev/null 2>&1 || return 0
+  local failed_units=""
+  failed_units="$(systemctl --failed --no-legend --no-pager 2>/dev/null | awk '{print $1}' | tr '\n' ' ' || true)"
+  failed_units="${failed_units%"${failed_units##*[![:space:]]}"}"
+  if [[ -n "$failed_units" ]]; then
+    lxc_log_warn "Failed systemd units after hardening: ${failed_units} (see 'systemctl status <unit>' and 'journalctl -xe')."
+  fi
+  return 0
+}
+
 lxc_harden() {
   lxc_log_info "Hardening LXC container..."
   export DEBIAN_FRONTEND=noninteractive
   lxc_run_cmd apt-get update
   lxc_apt_install --no-install-recommends \
     sudo ufw fail2ban nftables unattended-upgrades apt-listchanges \
-    curl ca-certificates gnupg jq openssh-server openssl
+    curl ca-certificates gnupg jq openssh-server openssl locales
+
+  lxc_ensure_locale || true
 
   if [[ "${DRY_RUN}" == "1" ]]; then
     lxc_apt_install --no-install-recommends python3-systemd
@@ -5719,6 +5901,7 @@ EOF
           lxc_die "UFW failed to enable with DOCKER-USER rules; firewall protection could not be verified."
         fi
       fi
+      lxc_verify_docker_user_rules
     else
       lxc_die "Failed configuring base UFW policy."
     fi
@@ -5834,6 +6017,9 @@ EOF
     sysctl -p /etc/sysctl.d/99-lxc-media.conf >/dev/null 2>&1 || \
       lxc_log_warn "One or more sysctls in /etc/sysctl.d/99-lxc-media.conf are read-only/unsupported in LXC; continuing."
   fi
+  # Name any failed units: a bare systemctl "Job failed" names no unit,
+  # so a failed ssh/journald/fail2ban job is otherwise unidentifiable.
+  lxc_report_failed_units
   return 0
 }
 
@@ -8183,6 +8369,17 @@ lxc_aio_up() {
 }
 
 lxc_payload_main() {
+  # Same locale rationale as the host script top: LANG flows into the
+  # container via pct exec / lxc-attach env inheritance, but the minimal
+  # Debian container never generated it. LC_ALL inside the container may
+  # already be the host script's override, so LANG is the reliable carrier
+  # for the wanted locale (captured before overriding).
+  LXC_WANT_LOCALE="${LANG:-}"
+  if locale -a 2>/dev/null | grep -qxF "C.utf8"; then
+    export LC_ALL=C.UTF-8
+  else
+    export LC_ALL=C
+  fi
   if [[ "${DRY_RUN}" != "1" && "${EUID:-$(id -u)}" -ne 0 ]]; then
     lxc_die "Inner LXC payload must run as root."
   fi
