@@ -1,4 +1,4 @@
-FROM python:3.11-slim AS media
+FROM python:3.15-slim AS media
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 RUN mkdir -p /media && ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x180:rate=24 -f lavfi -i sine=frequency=440:sample_rate=44100 -t 12 -c:v libvpx -b:v 300k -c:a libvorbis /media/fixture.webm
 COPY tests/media_fixture.py /fixture.py
