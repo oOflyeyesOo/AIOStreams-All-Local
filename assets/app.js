@@ -4871,7 +4871,9 @@ async function runOperations() {
       const legacyProfileKey = 'COMPOSE_' + 'PROFILES';
       const legacyProfileVal = typeof values[legacyProfileKey] === 'string'
         ? values[legacyProfileKey]
-        : (typeof data[legacyProfileKey] === 'string' ? data[legacyProfileKey] : '');
+        : (typeof data[legacyProfileKey] === 'string'
+          ? data[legacyProfileKey]
+          : (typeof data.profile === 'string' ? data.profile : ''));
       if (legacyProfileVal && values.AIO_ANIME_REPLICAS === undefined) {
         const migrated = migrateLegacyComposeProfilesValue(legacyProfileVal);
         values.AIO_ANIME_REPLICAS = migrated.AIO_ANIME_REPLICAS;

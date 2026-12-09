@@ -7418,6 +7418,50 @@ lxc_merge_aio_env_file() {
   fi
 }
 
+# Migrate any legacy COMPOSE_PROFILES= line inside an existing .env / .env.generated
+# into AIO_ANIME_REPLICAS, AIO_TUNNEL_REPLICAS, and ENABLE_ANIME_SOURCES, and remove COMPOSE_PROFILES.
+lxc_migrate_legacy_aio_env() {
+  local target="$1"
+  [[ -f "$target" ]] || return 0
+  if ! grep -qE '^[[:space:]]*(export[[:space:]]+)?COMPOSE_PROFILES=' "$target" 2>/dev/null; then
+    return 0
+  fi
+  local raw_prof="" legacy_anime="0" legacy_tunnel="0"
+  raw_prof="$(grep -E '^[[:space:]]*(export[[:space:]]+)?COMPOSE_PROFILES=' "$target" 2>/dev/null | tail -n1 || true)"
+  raw_prof="${raw_prof#*=}"
+  raw_prof="${raw_prof%%#*}"
+  raw_prof="${raw_prof//\"/}" ; raw_prof="${raw_prof//\'/}" ; raw_prof="${raw_prof//[[:space:]]/}"
+  raw_prof="${raw_prof,,}"
+  case ",${raw_prof}," in
+    *,anime,*|*,anime-db,*|*,all,*) legacy_anime="1" ;;
+  esac
+  case ",${raw_prof}," in
+    *,tunnel,*) legacy_tunnel="1" ;;
+  esac
+  local has_anime=0 has_tunnel=0 has_sources=0 has_cf_token=0
+  grep -qE '^[[:space:]]*AIO_ANIME_REPLICAS=' "$target" 2>/dev/null && has_anime=1
+  grep -qE '^[[:space:]]*AIO_TUNNEL_REPLICAS=' "$target" 2>/dev/null && has_tunnel=1
+  grep -qE '^[[:space:]]*ENABLE_ANIME_SOURCES=(true|false)[[:space:]]*($|#)' "$target" 2>/dev/null && has_sources=1
+  local cf_val=""
+  cf_val="$(lxc_read_env_value "$target" "CLOUDFLARE_TUNNEL_TOKEN" 2>/dev/null || true)"
+  [[ -n "${cf_val//[[:space:]]/}" ]] && has_cf_token=1
+  local tmp_mig=""
+  lxc_mktemp tmp_mig "${target}.migrate.XXXXXX" || lxc_die "Cannot create temp file for legacy env migration."
+  grep -vE '^[[:space:]]*(export[[:space:]]+)?COMPOSE_PROFILES=' "$target" > "$tmp_mig" || true
+  if (( ! has_anime )); then
+    printf 'AIO_ANIME_REPLICAS=%s\n' "$legacy_anime" >> "$tmp_mig"
+  fi
+  if (( legacy_anime && ! has_sources )); then
+    printf 'ENABLE_ANIME_SOURCES=true\n' >> "$tmp_mig"
+  fi
+  if (( ! has_tunnel )); then
+    printf 'AIO_TUNNEL_REPLICAS=%s\n' "$(( (legacy_tunnel || has_cf_token) ? 1 : 0 ))" >> "$tmp_mig"
+  fi
+  cp "$tmp_mig" "$target"
+  rm -f "$tmp_mig"
+  lxc_log_info "Migrated legacy COMPOSE_PROFILES to replica flags in ${target}."
+}
+
 lxc_prepare_aiostreams() {
   lxc_run_cmd install -d -m 0755 "$AIO_DIR"
   lxc_run_cmd chmod 0775 "$AIO_DIR"
@@ -8694,6 +8738,20 @@ lxc_aio_up() {
     fi
   fi
   if [[ -f "${AIO_DIR}/.env" ]]; then
+    if [[ "${AIO_ANIME_EXPLICIT:-0}" == "1" ]]; then
+      local explicit_file=""
+      lxc_mktemp explicit_file /tmp/aio-anime-explicit.XXXXXX || explicit_file=""
+      if [[ -n "$explicit_file" ]]; then
+        chmod 0600 "$explicit_file"
+        {
+          printf 'AIO_ANIME_REPLICAS=%s\n' "$anime_replicas"
+          printf 'ENABLE_ANIME_SOURCES=%s\n' "$enable_anime"
+        } > "$explicit_file"
+        lxc_merge_aio_env_file "${AIO_DIR}/.env" "$explicit_file" "--aio-anime"
+        rm -f "$explicit_file"
+      fi
+    fi
+    lxc_migrate_legacy_aio_env "${AIO_DIR}/.env"
     chown "$ADMIN_USER:docker" "${AIO_DIR}/.env" 2>/dev/null || true
   fi
   lxc_log_info "auto-start: starting the AIOStreams stack (docker compose up -d)..."
@@ -8882,6 +8940,7 @@ stream_lxc_payload() {
     printf 'PVE_MINOR=%q\n' "${PVE_MINOR:-}"
     printf 'TEMPLATE_HYGIENE=%q\n' "$TEMPLATE_HYGIENE"
     printf 'AIO_ANIME=%q\n' "$AIO_ANIME"
+    printf 'AIO_ANIME_EXPLICIT=%q\n' "$( (wizard_was_given aio-anime || wizard_was_given aio-profiles) && echo 1 || echo 0 )"
     printf 'AIO_PROFILES=%q\n' "$AIO_PROFILES"
     printf 'AIO_BACKUP=%q\n' "$AIO_BACKUP"
     printf 'AIO_UP=%q\n' "$AIO_UP"

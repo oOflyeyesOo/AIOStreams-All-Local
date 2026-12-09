@@ -1342,9 +1342,14 @@ def _normalize_replica_updates(updates, saved=None):
     """Normalize replica flags, migrate legacy profiles, and derive tunnel replicas."""
     normalized = dict(updates)
     saved_env = saved if saved is not None else read_saved_env()
-    if LEGACY_COMPOSE_PROFILES_KEY in normalized:
+    has_incoming_legacy = LEGACY_COMPOSE_PROFILES_KEY in normalized
+    if has_incoming_legacy:
         validate_legacy_profiles(normalized[LEGACY_COMPOSE_PROFILES_KEY])
-        migrated, _ = migrate_compose_profiles(saved_env, normalized)
+    if has_incoming_legacy or LEGACY_COMPOSE_PROFILES_KEY in saved_env:
+        try:
+            migrated, _ = migrate_compose_profiles(saved_env, normalized)
+        except Exception:
+            migrated = {}
         normalized.pop(LEGACY_COMPOSE_PROFILES_KEY, None)
         for key, value in migrated.items():
             normalized.setdefault(key, value)
@@ -1356,6 +1361,8 @@ def _normalize_replica_updates(updates, saved=None):
             normalized[flag_key] = val
     if "CLOUDFLARE_TUNNEL_TOKEN" in normalized:
         normalized["AIO_TUNNEL_REPLICAS"] = "1" if str(normalized["CLOUDFLARE_TUNNEL_TOKEN"] or "").strip() else "0"
+    elif str(saved_env.get("CLOUDFLARE_TUNNEL_TOKEN") or "").strip():
+        normalized["AIO_TUNNEL_REPLICAS"] = "1"
     return normalized
 
 
@@ -3685,7 +3692,7 @@ button:hover {{ background: #0369a1; }}
                 "AIO_LIVE_TV_XTREAM_PASSWORD_SAVED": bool(env_vars.get("AIO_LIVE_TV_XTREAM_PASSWORD")),
                 "USENET_PAR2_REBUILD": env_vars.get("USENET_PAR2_REBUILD") or os.environ.get("USENET_PAR2_REBUILD") or "false",
                 **derive_replica_flags({
-                    key: env_vars.get(key) or os.environ.get(key, "")
+                    key: (env_vars[key] if key in env_vars else os.environ.get(key, ""))
                     for key in ("AIO_ANIME_REPLICAS", "AIO_TUNNEL_REPLICAS", "CLOUDFLARE_TUNNEL_TOKEN", LEGACY_COMPOSE_PROFILES_KEY)
                 }),
                 "EASYNEWS_USER": env_vars.get("EASYNEWS_USER", ""),

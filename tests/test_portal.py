@@ -1262,6 +1262,28 @@ class PortalTests(unittest.TestCase):
             self.assertNotIn("COMPOSE_PROFILES", imported)
             self.assertEqual(imported["AIO_ANIME_REPLICAS"], "0")
 
+        # 7. Saving an unrelated setting while legacy COMPOSE_PROFILES is still in saved .env migrates before stripping
+        with patch.object(portal, "read_saved_env", return_value={"COMPOSE_PROFILES": "anime,tunnel"}), \
+             patch.object(portal, "save_env_updates") as mock_save:
+            status, _, _ = self.request("/api/save-env", "POST", {"TZ": "UTC"}, auth=True)
+            self.assertEqual(status, 200)
+            saved_dict = mock_save.call_args[0][0]
+            self.assertNotIn("COMPOSE_PROFILES", saved_dict)
+            self.assertEqual(saved_dict["AIO_ANIME_REPLICAS"], "1")
+            self.assertEqual(saved_dict["AIO_TUNNEL_REPLICAS"], "1")
+            self.assertEqual(saved_dict["ENABLE_ANIME_SOURCES"], "true")
+
+        # 8. /api/env does not fall back to stale process env when CLOUDFLARE_TUNNEL_TOKEN is cleared in .env
+        before_env = (self.root / ".env").read_bytes()
+        try:
+            (self.root / ".env").write_text("CLOUDFLARE_TUNNEL_TOKEN=\nAIO_ANIME_REPLICAS=0\nAIO_TUNNEL_REPLICAS=0\n")
+            with patch.dict(portal.os.environ, {"CLOUDFLARE_TUNNEL_TOKEN": "stale-token"}):
+                status, body, _ = self.request("/api/env", auth=True)
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(body)["AIO_TUNNEL_REPLICAS"], "0")
+        finally:
+            (self.root / ".env").write_bytes(before_env)
+
     def test_scrapers_profile_enables_all_core_services_in_probe_integration(self):
         core_services = [
             ("aiometadata", 4005, "Metadata"),
