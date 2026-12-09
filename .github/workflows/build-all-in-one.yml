@@ -53,7 +53,7 @@ jobs:
         run: echo "OWNER=${REPO_OWNER,,}" >> "$GITHUB_OUTPUT"
 
       - name: Build All-In-One Image for validation
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: ./docker/all-in-one/Dockerfile
