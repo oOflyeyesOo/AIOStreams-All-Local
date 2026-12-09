@@ -160,12 +160,13 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(json.loads(body.decode())["playableCount"], 1)
 
     def test_config_export_contains_presence_only(self):
-        with patch.object(portal, "read_saved_env", return_value={"TMDB_API_KEY": "secret", "COMPOSE_PROFILES": "core"}):
+        with patch.object(portal, "read_saved_env", return_value={"TMDB_API_KEY": "secret", "AIO_ANIME_REPLICAS": "0"}):
             status, body, _ = self.request("/api/config-export", auth=True)
         self.assertEqual(status, 200)
         payload = json.loads(body.decode())
         self.assertTrue(payload["secrets"]["TMDB_API_KEY"])
-        self.assertEqual(payload["values"]["COMPOSE_PROFILES"], "core")
+        self.assertEqual(payload["values"]["AIO_ANIME_REPLICAS"], "0")
+        self.assertEqual(payload["values"]["AIO_TUNNEL_REPLICAS"], "0")
         self.assertNotIn("tmdb-secret", body.decode())
 
     def test_optimized_profile_export_uses_bootstrap_configuration(self):
@@ -1159,7 +1160,7 @@ class PortalTests(unittest.TestCase):
         from unittest.mock import MagicMock
         response = MagicMock()
         response.__enter__.return_value = response
-        with patch.object(portal, "setup_snapshot", return_value={"status": "complete"}), patch.object(portal, "read_saved_env", return_value={"COMPOSE_PROFILES": "core"}), patch.object(portal, "probe_integration", return_value={"name": "Prowlarr", "reachable": True, "enabled": True}) as probe, patch.object(portal.urllib.request, "urlopen", return_value=response):
+        with patch.object(portal, "setup_snapshot", return_value={"status": "complete"}), patch.object(portal, "read_saved_env", return_value={"AIO_ANIME_REPLICAS": "0"}), patch.object(portal, "probe_integration", return_value={"name": "Prowlarr", "reachable": True, "enabled": True}) as probe, patch.object(portal.urllib.request, "urlopen", return_value=response):
             response.read.return_value = b'{"id":"fixture","resources":["stream"]}'
             self.assertTrue(portal.playback_readiness()["ready"])
             probe.return_value = {"name": "Optional", "reachable": False, "enabled": False}
@@ -1182,8 +1183,8 @@ class PortalTests(unittest.TestCase):
         with patch.object(portal, "setup_snapshot", side_effect=[{"status": "complete"}, {"status": "running"}]), patch.object(portal, "probe_integration", return_value={"name": "AIOStreams", "reachable": True}), patch.object(portal.urllib.request, "urlopen", side_effect=OSError()):
             self.assertFalse(portal.playback_readiness()["ready"])
 
-    def test_core_profile_marks_excluded_services_off(self):
-        with patch.object(portal, "read_saved_env", return_value={"COMPOSE_PROFILES": "core"}), patch("socket.create_connection") as connect:
+    def test_core_services_always_on_and_anime_gated_by_replicas(self):
+        with patch.object(portal, "read_saved_env", return_value={"AIO_ANIME_REPLICAS": "0"}), patch("socket.create_connection") as connect:
             for service, port, group in [
                 ("anime-kitsu", 7000, "Metadata"),
                 ("jikan-api", 8080, "Metadata"),
@@ -1192,53 +1193,63 @@ class PortalTests(unittest.TestCase):
                 self.assertFalse(result["enabled"])
             connect.assert_not_called()
 
-        with patch.object(portal, "read_saved_env", return_value={"COMPOSE_PROFILES": "anime"}), patch("socket.create_connection"):
+        with patch.object(portal, "read_saved_env", return_value={"AIO_ANIME_REPLICAS": "1"}), patch("socket.create_connection"):
             result = portal.probe_integration(("Anime Kitsu", "anime-kitsu", 7000, "Metadata"))
             self.assertTrue(result["enabled"])
             result = portal.probe_integration(("Jikan API", "jikan-api", 8080, "Metadata"))
             self.assertTrue(result["enabled"])
             result = portal.probe_integration(("Zilean", "zilean", 8181, "Indexers"))
-            self.assertFalse(result["enabled"])
+            self.assertTrue(result["enabled"])
 
-    def test_legacy_profiles_probe_and_normalization(self):
-        # 1. Legacy 'scrapers' profile enables core services and anime-kitsu, excludes jikan-api
+    def test_legacy_profiles_probe_and_migration(self):
+        # 1. Legacy 'scrapers' enables core; anime-kitsu & jikan-api stay off unless anime is enabled
         with patch.object(portal, "read_saved_env", return_value={"COMPOSE_PROFILES": "scrapers"}), patch("socket.create_connection"):
             res_prowlarr = portal.probe_integration(("Prowlarr", "prowlarr", 9696, "Indexers"))
             self.assertTrue(res_prowlarr["enabled"])
             res_kitsu = portal.probe_integration(("Anime Kitsu", "anime-kitsu", 7000, "Metadata"))
-            self.assertTrue(res_kitsu["enabled"])
+            self.assertFalse(res_kitsu["enabled"])
             res_jikan = portal.probe_integration(("Jikan API", "jikan-api", 8080, "Metadata"))
             self.assertFalse(res_jikan["enabled"])
 
-        # 2. Legacy 'anime-db' profile enables anime-kitsu and jikan-api, excludes core services
+        # 2. Legacy 'anime-db' enables anime-kitsu and jikan-api while keeping core services on
         with patch.object(portal, "read_saved_env", return_value={"COMPOSE_PROFILES": "anime-db"}), patch("socket.create_connection"):
             res_kitsu = portal.probe_integration(("Anime Kitsu", "anime-kitsu", 7000, "Metadata"))
             self.assertTrue(res_kitsu["enabled"])
             res_jikan = portal.probe_integration(("Jikan API", "jikan-api", 8080, "Metadata"))
             self.assertTrue(res_jikan["enabled"])
             res_prowlarr = portal.probe_integration(("Prowlarr", "prowlarr", 9696, "Indexers"))
-            self.assertFalse(res_prowlarr["enabled"])
+            self.assertTrue(res_prowlarr["enabled"])
 
-        # 3. Empty COMPOSE_PROFILES enables core, leaving optional anime disabled.
+        # 3. Empty env enables core, leaving optional anime disabled.
         with patch.object(portal, "read_saved_env", return_value={}), patch("socket.create_connection"):
             res_prowlarr = portal.probe_integration(("Prowlarr", "prowlarr", 9696, "Indexers"))
             self.assertTrue(res_prowlarr["enabled"])
             res_kitsu = portal.probe_integration(("Anime Kitsu", "anime-kitsu", 7000, "Metadata"))
             self.assertFalse(res_kitsu["enabled"])
 
-        # 4. /api/save-env allows legacy profiles and normalizes them on save
+        # 4. /api/save-env migrates legacy COMPOSE_PROFILES into replica flags and removes COMPOSE_PROFILES
         with patch.object(portal, "save_env_updates") as mock_save:
             status, _, _ = self.request("/api/save-env", "POST", {"COMPOSE_PROFILES": "scrapers,anime-db"}, auth=True)
             self.assertEqual(status, 200)
             mock_save.assert_called_once()
             saved_dict = mock_save.call_args[0][0]
-            self.assertEqual(saved_dict["COMPOSE_PROFILES"], "core,anime")
+            self.assertNotIn("COMPOSE_PROFILES", saved_dict)
+            self.assertEqual(saved_dict["AIO_ANIME_REPLICAS"], "1")
+            self.assertEqual(saved_dict["ENABLE_ANIME_SOURCES"], "true")
 
-        # 5. /api/save-env rejects unsupported profiles
+        # 5. /api/save-env rejects unsupported profiles and derives AIO_TUNNEL_REPLICAS from token
         status, _, _ = self.request("/api/save-env", "POST", {"COMPOSE_PROFILES": "invalid-profile"}, auth=True)
         self.assertEqual(status, 400)
+        with patch.object(portal, "save_env_updates") as mock_save:
+            status, _, _ = self.request("/api/save-env", "POST", {"CLOUDFLARE_TUNNEL_TOKEN": "eyJhIjoidG9rIn0="}, auth=True)
+            self.assertEqual(status, 200)
+            self.assertEqual(mock_save.call_args[0][0]["AIO_TUNNEL_REPLICAS"], "1")
+        with patch.object(portal, "save_env_updates") as mock_save:
+            status, _, _ = self.request("/api/save-env", "POST", {"CLOUDFLARE_TUNNEL_TOKEN": ""}, auth=True)
+            self.assertEqual(status, 200)
+            self.assertEqual(mock_save.call_args[0][0]["AIO_TUNNEL_REPLICAS"], "0")
 
-        # 6. /api/config-import allows legacy profiles and normalizes them on save
+        # 6. /api/config-import migrates legacy profiles to replica flags on save
         with patch.object(portal, "save_env_updates") as mock_save:
             status, _, _ = self.request(
                 "/api/config-import", "POST",
@@ -1247,7 +1258,31 @@ class PortalTests(unittest.TestCase):
             )
             self.assertEqual(status, 200)
             mock_save.assert_called_once()
-            self.assertEqual(mock_save.call_args[0][0]["COMPOSE_PROFILES"], "core")
+            imported = mock_save.call_args[0][0]
+            self.assertNotIn("COMPOSE_PROFILES", imported)
+            self.assertEqual(imported["AIO_ANIME_REPLICAS"], "0")
+
+        # 7. Saving an unrelated setting while legacy COMPOSE_PROFILES is still in saved .env migrates before stripping
+        with patch.object(portal, "read_saved_env", return_value={"COMPOSE_PROFILES": "anime,tunnel"}), \
+             patch.object(portal, "save_env_updates") as mock_save:
+            status, _, _ = self.request("/api/save-env", "POST", {"TZ": "UTC"}, auth=True)
+            self.assertEqual(status, 200)
+            saved_dict = mock_save.call_args[0][0]
+            self.assertNotIn("COMPOSE_PROFILES", saved_dict)
+            self.assertEqual(saved_dict["AIO_ANIME_REPLICAS"], "1")
+            self.assertEqual(saved_dict["AIO_TUNNEL_REPLICAS"], "1")
+            self.assertEqual(saved_dict["ENABLE_ANIME_SOURCES"], "true")
+
+        # 8. /api/env does not fall back to stale process env when CLOUDFLARE_TUNNEL_TOKEN is cleared in .env
+        before_env = (self.root / ".env").read_bytes()
+        try:
+            (self.root / ".env").write_text("CLOUDFLARE_TUNNEL_TOKEN=\nAIO_ANIME_REPLICAS=0\nAIO_TUNNEL_REPLICAS=0\n")
+            with patch.dict(portal.os.environ, {"CLOUDFLARE_TUNNEL_TOKEN": "stale-token"}):
+                status, body, _ = self.request("/api/env", auth=True)
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(body)["AIO_TUNNEL_REPLICAS"], "0")
+        finally:
+            (self.root / ".env").write_bytes(before_env)
 
     def test_scrapers_profile_enables_all_core_services_in_probe_integration(self):
         core_services = [
@@ -1263,7 +1298,7 @@ class PortalTests(unittest.TestCase):
         with patch.object(portal, "read_saved_env", return_value={"COMPOSE_PROFILES": "scrapers"}), patch("socket.create_connection"):
             for service, port, group in core_services:
                 result = portal.probe_integration((service.title(), service, port, group))
-                self.assertTrue(result["enabled"], f"{service} should be enabled under COMPOSE_PROFILES='scrapers'")
+                self.assertTrue(result["enabled"], f"{service} should remain enabled after core profile removal")
 
     @patch.object(portal, "playback_readiness", return_value={"ready": True})
     def test_test_playback_endpoint(self, _readiness):
@@ -2468,7 +2503,9 @@ class PortalTests(unittest.TestCase):
 
     def test_setup_env_keys_masked_preserved_and_exposed(self):
         status, _, _ = self.request("/api/save-env", "POST", {
-            "COMPOSE_PROFILES": "core,anime",
+            "AIO_ANIME_REPLICAS": "1",
+            "ENABLE_ANIME_SOURCES": "true",
+            "CLOUDFLARE_TUNNEL_TOKEN": "",
             "OPENSUBTITLES_API_KEY": "os-secret-value",
             "EASYNEWS_USER": "easyuser",
             "EASYNEWS_PASSWORD": "easypass-secret",
@@ -2482,7 +2519,8 @@ class PortalTests(unittest.TestCase):
         self.assertNotIn(b"os-secret-value", body)
         self.assertNotIn(b"easypass-secret", body)
         data = json.loads(body)
-        self.assertEqual(data["COMPOSE_PROFILES"], "core,anime")
+        self.assertEqual(data["AIO_ANIME_REPLICAS"], "1")
+        self.assertEqual(data["AIO_TUNNEL_REPLICAS"], "0")
         self.assertEqual(data["EASYNEWS_USER"], "easyuser")
         self.assertTrue(data["EASYNEWS_PASSWORD_SAVED"])
         self.assertTrue(data["OPENSUBTITLES_API_KEY_SAVED"])
@@ -2636,7 +2674,7 @@ class PortalTests(unittest.TestCase):
             self.assertTrue(status_res["success"])
             self.assertEqual(status_res["status"], "not_created")
             mock_run.assert_called_once()
-            self.assertEqual(mock_run.call_args[0][0][:4], ["docker", "compose", "--profile", "tunnel"])
+            self.assertEqual(mock_run.call_args[0][0][:4], ["docker", "compose", "ps", "cloudflared"])
 
     def test_cloudflare_status_includes_topology_and_recommended_origin(self):
         mock_containers = {

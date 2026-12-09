@@ -113,22 +113,23 @@ class TestComposePortConsistency(unittest.TestCase):
 
 class TestReachabilityModule(unittest.TestCase):
 
-    def test_active_reachability_services_by_profile(self):
-        core = reachability.active_reachability_services({"COMPOSE_PROFILES": "core"})
+    def test_active_reachability_services_by_replica_flags(self):
+        core = reachability.active_reachability_services({"AIO_ANIME_REPLICAS": "0"})
         self.assertIn("aiostreams", core)
         self.assertIn("aiometadata", core)
         self.assertIn("lumiere-db", core)
         self.assertNotIn("anime-kitsu", core)
         self.assertNotIn("jikan-api", core)
 
-        anime = reachability.active_reachability_services({"COMPOSE_PROFILES": "core,anime"})
+        anime = reachability.active_reachability_services({"AIO_ANIME_REPLICAS": "1"})
         self.assertIn("anime-kitsu", anime)
         self.assertIn("jikan-api", anime)
-
-        all_svcs = reachability.active_reachability_services({"COMPOSE_PROFILES": "all"})
         for _, host, _, _ in INTEGRATIONS:
-            self.assertIn(host, all_svcs)
-        self.assertIn("jikan-api", all_svcs)
+            self.assertIn(host, anime)
+
+        legacy = reachability.active_reachability_services({"COMPOSE_PROFILES": "all"})
+        self.assertIn("anime-kitsu", legacy)
+        self.assertIn("jikan-api", legacy)
 
     def test_run_reachability_checks_full_pass_with_external_3001_origin(self):
         mock_containers = {
@@ -156,7 +157,7 @@ class TestReachabilityModule(unittest.TestCase):
              patch("tools.reachability._probe_http_details", side_effect=fake_probe_details):
             report = reachability.run_reachability_checks(
                 env_vars={
-                    "COMPOSE_PROFILES": "core",
+                    "AIO_ANIME_REPLICAS": "0",
                     "BASE_URL": "https://watch.example.com",
                     "AIOMETADATA_HOST": "https://aiometa.example.com",
                 },
@@ -197,7 +198,7 @@ class TestReachabilityModule(unittest.TestCase):
              patch("tools.reachability._probe_http", return_value=(True, 200, 1.0, "HTTP 200", None)):
             # 1. Explicit/saved aiostreams:3000 with external connector -> MUST fail with :3001 remediation
             report = reachability.run_reachability_checks(
-                env_vars={"COMPOSE_PROFILES": "core"},
+                env_vars={"AIO_ANIME_REPLICAS": "0"},
                 origin_url="http://aiostreams:3000",
                 include_internal=False,
                 include_host_ports=False,
@@ -213,7 +214,7 @@ class TestReachabilityModule(unittest.TestCase):
 
             # 2. Wrong host port 3000 on host.docker.internal -> MUST fail with :3001 remediation
             report_port = reachability.run_reachability_checks(
-                env_vars={"COMPOSE_PROFILES": "core"},
+                env_vars={"AIO_ANIME_REPLICAS": "0"},
                 origin_url="http://host.docker.internal:3000",
                 include_internal=False,
                 include_host_ports=False,
@@ -236,7 +237,7 @@ class TestReachabilityModule(unittest.TestCase):
         with patch("tools.reachability.check_cloudflare_containers", return_value=mock_containers), \
              patch("tools.reachability._probe_http", return_value=(True, 200, 1.2, "HTTP 200", None)):
             report = reachability.run_reachability_checks(
-                env_vars={"COMPOSE_PROFILES": "core"},
+                env_vars={"AIO_ANIME_REPLICAS": "0"},
                 include_internal=False,
                 include_host_ports=False,
                 include_portal=False,
@@ -262,7 +263,7 @@ class TestReachabilityModule(unittest.TestCase):
              patch("tools.reachability._in_container", return_value=False), \
              patch("tools.reachability._probe_http", side_effect=fake_probe):
             report = reachability.run_reachability_checks(
-                env_vars={"COMPOSE_PROFILES": "core", "BASE_URL": "https://watch.example.com"},
+                env_vars={"AIO_ANIME_REPLICAS": "0", "BASE_URL": "https://watch.example.com"},
                 include_host_ports=False,
                 include_portal=False,
                 include_cloudflare=False,
@@ -297,7 +298,7 @@ class TestReachabilityModule(unittest.TestCase):
              patch("tools.reachability._in_container", return_value=True), \
              patch("tools.reachability._probe_http", side_effect=probe_gw_ok):
             rep = reachability.run_reachability_checks(
-                env_vars={"COMPOSE_PROFILES": "core"},
+                env_vars={"AIO_ANIME_REPLICAS": "0"},
                 include_internal=False,
                 include_host_ports=False,
                 include_portal=False,
@@ -322,7 +323,7 @@ class TestReachabilityModule(unittest.TestCase):
              patch("tools.reachability._in_container", return_value=True), \
              patch("tools.reachability._probe_http", side_effect=probe_warn_fallback):
             rep_warn = reachability.run_reachability_checks(
-                env_vars={"COMPOSE_PROFILES": "core"},
+                env_vars={"AIO_ANIME_REPLICAS": "0"},
                 include_internal=False,
                 include_host_ports=False,
                 include_portal=False,
@@ -345,7 +346,7 @@ class TestReachabilityModule(unittest.TestCase):
              patch("tools.reachability._in_container", return_value=True), \
              patch("tools.reachability._probe_http", side_effect=probe_host_alias_refused):
             rep_alias = reachability.run_reachability_checks(
-                env_vars={"COMPOSE_PROFILES": "core"},
+                env_vars={"AIO_ANIME_REPLICAS": "0"},
                 origin_url="http://host.docker.internal:3001",
                 include_internal=False,
                 include_host_ports=False,
@@ -361,7 +362,7 @@ class TestReachabilityModule(unittest.TestCase):
              patch("tools.reachability._in_container", return_value=True), \
              patch("tools.reachability._probe_http", return_value=(False, None, 1.0, "URLError: Connection refused", conn_refused)):
             rep_down = reachability.run_reachability_checks(
-                env_vars={"COMPOSE_PROFILES": "core"},
+                env_vars={"AIO_ANIME_REPLICAS": "0"},
                 include_internal=False,
                 include_host_ports=False,
                 include_portal=False,
@@ -377,7 +378,7 @@ class TestReachabilityModule(unittest.TestCase):
              patch("tools.reachability._in_container", return_value=True), \
              patch("tools.reachability._probe_http", return_value=(False, 502, 2.0, "HTTP 502", http_502)):
             rep_502 = reachability.run_reachability_checks(
-                env_vars={"COMPOSE_PROFILES": "core"},
+                env_vars={"AIO_ANIME_REPLICAS": "0"},
                 include_internal=False,
                 include_host_ports=False,
                 include_portal=False,
@@ -392,7 +393,7 @@ class TestReachabilityModule(unittest.TestCase):
              patch("tools.reachability._in_container", return_value=False), \
              patch("tools.reachability._probe_http", return_value=(False, None, 1.0, "URLError: Connection refused", conn_refused)):
             rep_host = reachability.run_reachability_checks(
-                env_vars={"COMPOSE_PROFILES": "core"},
+                env_vars={"AIO_ANIME_REPLICAS": "0"},
                 include_internal=False,
                 include_host_ports=False,
                 include_portal=False,
@@ -430,7 +431,7 @@ class TestReachabilityModule(unittest.TestCase):
              patch("tools.reachability._probe_http_details", side_effect=fake_details):
             report = reachability.run_reachability_checks(
                 env_vars={
-                    "COMPOSE_PROFILES": "core",
+                    "AIO_ANIME_REPLICAS": "0",
                     "USENET_ENABLED": "true",
                     "AIOSTREAMS_MEM_LIMIT": "1024m",
                     "BASE_URL": "https://media.example.dev",
@@ -495,7 +496,7 @@ class TestReachabilityModule(unittest.TestCase):
                 self.assertFalse(checks[0]["ok"])
 
                 report = reachability.run_reachability_checks(
-                    env_vars={"COMPOSE_PROFILES": "core"},
+                    env_vars={"AIO_ANIME_REPLICAS": "0"},
                     origin_url=bad_origin,
                     include_internal=False,
                     include_host_ports=False,
@@ -585,7 +586,7 @@ class TestCheckStackModes(unittest.TestCase):
     def test_check_stack_full_mode_checks_internal_host_ports_portal_and_cloudflare_origin(self):
         mock_resp = MagicMock()
         mock_resp.__enter__.return_value = MagicMock(status=200, read=lambda: b'{"id":"kitsu","resources":["catalog"]}')
-        with patch.dict(os.environ, {"COMPOSE_PROFILES": "core", "CLOUDFLARE_ORIGIN_URL": "http://127.0.0.1:3001"}), \
+        with patch.dict(os.environ, {"AIO_ANIME_REPLICAS": "0", "CLOUDFLARE_ORIGIN_URL": "http://127.0.0.1:3001"}), \
              patch("urllib.request.urlopen", return_value=mock_resp), \
              patch.object(check_stack._NO_REDIRECT_OPENER, "open", return_value=mock_resp), \
              patch("socket.create_connection"):

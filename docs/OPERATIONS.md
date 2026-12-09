@@ -76,11 +76,11 @@ docker compose --profile test run --rm stack-check
 ```
 
 This checks internal endpoint reachability, not provider authorization, stream
-availability, or successful playback. Optional services not included in the
-active Compose profiles are expected to be unavailable.
+availability, or successful playback. Optional services disabled via
+`AIO_ANIME_REPLICAS=0` or `AIO_TUNNEL_REPLICAS=0` are expected to be unavailable.
 
 If setup appears stuck, check the portal and controller logs, verify that the
-Docker Engine is running, and confirm the selected profile and required host
+Docker Engine is running, and confirm the configured replica flags and required host
 ports. If a manifest URL fails remotely, verify that its public base URL,
 DNS/TLS ingress, and selected service endpoints match the addresses clients can
 reach.

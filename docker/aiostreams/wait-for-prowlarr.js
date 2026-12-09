@@ -4,7 +4,8 @@ const http = require('node:http');
 const dns = require('node:dns').promises;
 const { setTimeout: sleep } = require('node:timers/promises');
 
-const PROWLARR_PROFILES = new Set(['core', 'scrapers', 'all']);
+const REQUIRED_VALUES = new Set(['true', '1', 'yes', 'required']);
+const DISABLED_VALUES = new Set(['false', '0', 'no', 'off', 'skip']);
 const HEALTH_PATH = '/ping';
 const WAIT_TIMEOUT_MS = 180_000;
 const RETRY_INTERVAL_MS = 1_000;
@@ -13,11 +14,8 @@ const DISCOVERY_ATTEMPTS = 5;
 const AUTO_DISCOVERY_ATTEMPTS = 10;
 
 function profileRequiresProwlarr(value) {
-  const profiles = String(value || '')
-    .split(',')
-    .map((profile) => profile.trim().toLowerCase())
-    .filter(Boolean);
-  return profiles.some((profile) => PROWLARR_PROFILES.has(profile));
+  const normalized = String(value || '').trim().toLowerCase();
+  return REQUIRED_VALUES.has(normalized);
 }
 
 function checkProwlarr(url, timeoutMs = 3_000) {
@@ -44,15 +42,19 @@ async function waitForProwlarr(options = {}) {
     discoveryAttempts,
     log = console.log,
   } = options;
+  const normalized = String(profileValue || 'auto').trim().toLowerCase();
+  if (DISABLED_VALUES.has(normalized)) {
+    log('[AIOStreams] Prowlarr readiness wait disabled; skipping.');
+    return 'skipped';
+  }
   const url = new URL(baseUrl);
   url.pathname = HEALTH_PATH;
   url.search = '';
   url.hash = '';
 
-  const required = profileRequiresProwlarr(profileValue);
-  if (!required) {
+  if (!profileRequiresProwlarr(normalized)) {
     const attempts = discoveryAttempts
-      ?? (String(profileValue).trim().toLowerCase() === 'auto' ? AUTO_DISCOVERY_ATTEMPTS : DISCOVERY_ATTEMPTS);
+      ?? (normalized === 'auto' ? AUTO_DISCOVERY_ATTEMPTS : DISCOVERY_ATTEMPTS);
     let found = false;
     for (let attempt = 0; attempt < attempts; attempt += 1) {
       try {
@@ -64,7 +66,7 @@ async function waitForProwlarr(options = {}) {
       }
     }
     if (!found) {
-      log('[AIOStreams] Prowlarr is not active in this profile; skipping readiness wait.');
+      log('[AIOStreams] Prowlarr is not active in this deployment; skipping readiness wait.');
       return 'skipped';
     }
   }

@@ -71,7 +71,7 @@ function createProfileEnv(options = {}) {
   const templateSelect = document.getElementById('aiometadata-template');
   templateSelect.options = [{ value: 'tamtaro-aiometadata-with-anime.json', textContent: 'Tamtaro · With anime' }];
   templateSelect.value = cachedEnv.AIOMETADATA_TEMPLATE;
-  document.getElementById('compose-profiles').value = 'core';
+  document.getElementById('aio-anime-replicas').value = '0';
   document.getElementById('enable-anime-sources').checked = cachedEnv.ENABLE_ANIME_SOURCES === 'true';
 
   const context = vm.createContext({
@@ -92,8 +92,8 @@ function createProfileEnv(options = {}) {
     console,
   });
   // Real helpers the block depends on.
-  vm.runInContext(extractFunction('normalizeComposeProfilesValue'), context);
-  vm.runInContext(extractFunction('isAnimeProfileActive'), context);
+  vm.runInContext(extractFunction('migrateLegacyComposeProfilesValue'), context);
+  vm.runInContext(extractFunction('isAnimeReplicasActive'), context);
   vm.runInContext(extractFunction('setStreamingMode'), context);
   if (options.stubSync) {
     context.syncAnimeControlsState = () => { syncCalls.push(1); };

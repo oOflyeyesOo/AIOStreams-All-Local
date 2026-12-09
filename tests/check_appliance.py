@@ -22,7 +22,7 @@ def main():
     name = 'aio-appliance-smoke'
     created = run(['docker', 'run', '-d', '--privileged', '--name', name,
                    '-p', '127.0.0.1::3001', '-p', '127.0.0.1::9696',
-                   '-e', 'COMPOSE_PROFILES=core', '-e', 'ADDON_PASSWORD=appliance-test-password',
+                   '-e', 'AIO_ANIME_REPLICAS=0', '-e', 'ADDON_PASSWORD=appliance-test-password',
                    '-e', 'BASE_URL=http://127.0.0.1:3001', image])
     if created.returncode:
         raise RuntimeError('Could not start disposable appliance')

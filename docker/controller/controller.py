@@ -14,9 +14,9 @@ from tools.release_manager import apply_images, decode_lock
 from tools.env_secrets import parse_env_line
 
 try:
-    from init.service_inventory import parse_compose_profiles
+    from init.service_inventory import derive_replica_flags
 except ImportError:
-    parse_compose_profiles = None
+    derive_replica_flags = None
     # Controller runs as /controller.py in its image, so the repo root is
     # not on sys.path by default. The packaged image copies
     # init/service_inventory.py to /init/, and source runs mount the
@@ -25,7 +25,7 @@ except ImportError:
         if str(_candidate) not in sys.path:
             sys.path.insert(0, str(_candidate))
         try:
-            from init.service_inventory import parse_compose_profiles
+            from init.service_inventory import derive_replica_flags
             break
         except ImportError:
             continue
@@ -164,10 +164,23 @@ def apply():
         if COMPOSE_FILE not in ('docker-compose.yml', 'compose.manager.yml'):
             raise RuntimeError('Unsupported Compose definition')
         compose = ['docker', 'compose', '-p', project, '--project-directory', str(ROOT), '-f', str(ROOT / COMPOSE_FILE)]
-        rendered = rewrite_mount_paths(command_json(compose + ['--profile', '*', 'config', '--format', 'json']), host_root)
+        env_values = read_env_values()
+        replica_flags = derive_replica_flags(env_values) if derive_replica_flags is not None else {}
+        previous_flags = {k: os.environ.get(k) for k in replica_flags}
+        for key, value in replica_flags.items():
+            if key not in env_values or os.environ.get(key) in (None, ''):
+                os.environ[key] = value
+        try:
+            rendered = rewrite_mount_paths(command_json(compose + ['config', '--format', 'json']), host_root)
+        finally:
+            for key, old in previous_flags.items():
+                if old is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = old
         release_value = os.environ.get('AIO_RELEASE_LOCK_B64', '')
         if not release_value:
-            release_value = read_env_values().get('AIO_RELEASE_LOCK_B64', '')
+            release_value = env_values.get('AIO_RELEASE_LOCK_B64', '')
         if release_value:
             rendered = apply_images(rendered, decode_lock(release_value))
         descriptor, temporary = tempfile.mkstemp(suffix='.json')
@@ -179,19 +192,8 @@ def apply():
         # seeds the shared definition; replacing it here would race that write.
         if COMPOSE_FILE == 'compose.manager.yml':
             excluded.add('portal')
-        profiles = {'core'}
-        raw_profiles = read_env_values().get('COMPOSE_PROFILES', '')
-        if raw_profiles:
-            if parse_compose_profiles is not None:
-                profiles = parse_compose_profiles(raw_profiles)
-            elif raw_profiles.strip():
-                profiles = {p.strip().strip("\"'") for p in raw_profiles.split(',') if p.strip().strip("\"'")}
-                if 'scrapers' in profiles:
-                    profiles.add('core')
-                if 'anime-db' in profiles:
-                    profiles.add('anime')
         services = [name for name, service in rendered['services'].items()
-                    if name not in excluded and (not service.get('profiles') or profiles.intersection(service['profiles']))
+                    if name not in excluded and not service.get('profiles')
                     and service.get('restart') != 'no']
         databases = [name for name in ('shared-postgres', 'shared-redis') if name in services]
         up = ['up', '-d', '--no-deps', '--no-build', '--wait', '--wait-timeout', '600']

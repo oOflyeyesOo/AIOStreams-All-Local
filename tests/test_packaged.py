@@ -30,34 +30,52 @@ class PackagedPortalTests(unittest.TestCase):
             config = yaml.safe_load((ROOT / filename).read_text(encoding='utf-8'))
             self.assertNotIn('bitmagnet', config['services'])
 
-    def test_manager_profiles_match_source_and_keep_anime_optional(self):
+    def test_manager_compose_keeps_replicas_and_only_test_profile(self):
+        import json
+        import shutil
+        import subprocess
         source = yaml.safe_load((ROOT / 'docker-compose.yml').read_text(encoding='utf-8'))
         manager = generate(yaml.safe_load((ROOT / 'docker-compose.yml').read_text(encoding='utf-8')))
+        for label, config in (('source', source), ('manager', manager)):
+            for name, service in config['services'].items():
+                if name == 'stack-check':
+                    self.assertEqual(service.get('profiles'), ['test'], label)
+                else:
+                    self.assertNotIn('profiles', service, f'{label}:{name} should not define profiles')
+            for gated_anime in ('anime-kitsu', 'jikan-api', 'jikan-mongo'):
+                self.assertEqual(config['services'][gated_anime]['deploy']['replicas'], '${AIO_ANIME_REPLICAS:-0}')
+            self.assertEqual(config['services']['cloudflared']['deploy']['replicas'], '${AIO_TUNNEL_REPLICAS:-0}')
+        self.assertIn('AIO_ANIME_REPLICAS=${AIO_ANIME_REPLICAS:-0}', manager['services']['portal']['environment'])
+        self.assertIn('AIO_TUNNEL_REPLICAS=${AIO_TUNNEL_REPLICAS:-0}', manager['services']['portal']['environment'])
 
-        def selected(config, profiles):
-            return {name for name, service in config['services'].items()
-                    if not service.get('profiles') or set(service['profiles']).intersection(profiles)}
-
-        for profiles in ({'core'}, {'core', 'anime'}, {'scrapers'}, {'core', 'anime-db'}, {'all'}):
-            with self.subTest(profiles=profiles):
-                self.assertEqual(selected(manager, profiles), selected(source, profiles))
-                active = selected(manager, profiles)
-                for name in active:
-                    for dependency in manager['services'][name].get('depends_on', {}):
-                        self.assertIn(dependency, active, f'{name} requires inactive {dependency}')
-        default = selected(manager, set())
-        self.assertEqual(default, selected(source, {'core'}))
-        self.assertNotIn('jikan-api', default)
-        self.assertNotIn('jikan-mongo', default)
-        self.assertNotIn('anime-kitsu', default)
-        self.assertIn('COMPOSE_PROFILES=${COMPOSE_PROFILES:-}', manager['services']['portal']['environment'])
+        if shutil.which('docker'):
+            avail = subprocess.run(['docker', 'compose', 'version'], capture_output=True)
+            if avail.returncode == 0:
+                gated = {'anime-kitsu': 'AIO_ANIME_REPLICAS', 'jikan-api': 'AIO_ANIME_REPLICAS',
+                         'jikan-mongo': 'AIO_ANIME_REPLICAS', 'cloudflared': 'AIO_TUNNEL_REPLICAS'}
+                for flags, expected_replicas in (
+                    ({'AIO_ANIME_REPLICAS': '0', 'AIO_TUNNEL_REPLICAS': '0'}, 0),
+                    ({'AIO_ANIME_REPLICAS': '1', 'AIO_TUNNEL_REPLICAS': '1'}, 1),
+                ):
+                    env = {k: v for k, v in os.environ.items() if k not in ('AIO_ANIME_REPLICAS', 'AIO_TUNNEL_REPLICAS', 'COMPOSE_PROFILES')}
+                    env.update(flags)
+                    for fname in ('docker-compose.yml', 'compose.manager.yml'):
+                        res = subprocess.run(
+                            ['docker', 'compose', '--env-file', '.env.example', '-f', fname, 'config', '--format', 'json'],
+                            cwd=ROOT, env=env, capture_output=True, text=True, check=True,
+                        )
+                        parsed = json.loads(res.stdout)
+                        for sname, sdef in parsed['services'].items():
+                            self.assertFalse(sdef.get('profiles'), f'{fname}:{sname} unexpectedly had profiles')
+                            if sname in gated:
+                                self.assertEqual(sdef['deploy']['replicas'], expected_replicas, f'{fname}:{sname}')
 
     def test_prowlarr_readiness_is_wired_for_each_deployment_path(self):
         source = yaml.safe_load((ROOT / 'docker-compose.yml').read_text(encoding='utf-8'))
         source_aio = source['services']['aiostreams']
         source_environment = source_aio['environment']
         self.assertIn(
-            'AIOSTREAMS_PROWLARR_WAIT=${AIOSTREAMS_PROWLARR_WAIT:-${COMPOSE_PROFILES:-auto}}',
+            'AIOSTREAMS_PROWLARR_WAIT=${AIOSTREAMS_PROWLARR_WAIT:-auto}',
             source_environment,
         )
         self.assertIn(
@@ -65,7 +83,7 @@ class PackagedPortalTests(unittest.TestCase):
             source_aio['volumes'],
         )
         self.assertNotIn('prowlarr', source_aio.get('depends_on', {}))
-        self.assertEqual(set(source['services']['prowlarr']['profiles']), {'core', 'scrapers', 'all'})
+        self.assertNotIn('profiles', source['services']['prowlarr'])
 
         manager = generate(yaml.safe_load((ROOT / 'docker-compose.yml').read_text(encoding='utf-8')))
         manager_aio = manager['services']['aiostreams']
@@ -81,20 +99,6 @@ class PackagedPortalTests(unittest.TestCase):
         self.assertIn('COPY docker/ /app/docker/', appliance_dockerfile)
         self.assertIn('COPY docker-compose.yml /app/docker-compose.yml', appliance_dockerfile)
 
-        for profiles, expects_prowlarr in (
-            ({'core'}, True),
-            ({'scrapers'}, True),
-            ({'all'}, True),
-            ({'anime'}, False),
-            ({'anime-db'}, False),
-            ({'tunnel'}, False),
-        ):
-            active = {
-                name for name, service in source['services'].items()
-                if not service.get('profiles') or set(service['profiles']).intersection(profiles)
-            }
-            self.assertEqual('prowlarr' in active, expects_prowlarr, profiles)
-
     def test_shared_env_parser_is_copied_into_controller_and_bootstrap_images(self):
         # controller.py and setup_stack.py import tools.env_secrets, so the
         # images that run them must carry the module. The packaged
@@ -105,19 +109,21 @@ class PackagedPortalTests(unittest.TestCase):
         controller_dockerfile = (ROOT / 'docker/controller/Dockerfile').read_text(encoding='utf-8')
         self.assertIn('COPY tools/env_secrets.py /tools/env_secrets.py', controller_dockerfile)
 
-    def test_profile_selection_survives_reseed_and_accepts_manager_override(self):
+    def test_replica_selection_survives_reseed_and_accepts_manager_override(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             source = root / 'image'
             source.mkdir()
             target = root / 'config'
             entrypoint.seed(source, target, {})
-            self.assertIn('COMPOSE_PROFILES=core\n', (target / '.env').read_text())
-            (target / '.env').write_text('COMPOSE_PROFILES=core,anime\n')
-            entrypoint.seed(source, target, {'COMPOSE_PROFILES': ''})
-            self.assertIn('COMPOSE_PROFILES=core,anime\n', (target / '.env').read_text())
-            entrypoint.seed(source, target, {'COMPOSE_PROFILES': 'core'})
-            self.assertIn('COMPOSE_PROFILES=core\n', (target / '.env').read_text())
+            env_text = (target / '.env').read_text()
+            self.assertIn('AIO_ANIME_REPLICAS=0\n', env_text)
+            self.assertIn('AIO_TUNNEL_REPLICAS=0\n', env_text)
+            (target / '.env').write_text('AIO_ANIME_REPLICAS=1\nAIO_TUNNEL_REPLICAS=0\n')
+            entrypoint.seed(source, target, {'AIO_ANIME_REPLICAS': ''})
+            self.assertIn('AIO_ANIME_REPLICAS=1\n', (target / '.env').read_text())
+            entrypoint.seed(source, target, {'AIO_ANIME_REPLICAS': '0'})
+            self.assertIn('AIO_ANIME_REPLICAS=0\n', (target / '.env').read_text())
 
     def test_first_install_and_upgrade_keep_provider_keys_and_data(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -161,11 +167,11 @@ class PackagedPortalTests(unittest.TestCase):
             self.assertIn('PORT_PROWLARR=29696',env)
             self.assertIn('PORT_AIOMETADATA=24005',env)
 
-    def test_stack_check_respects_optional_anime_profile(self):
+    def test_stack_check_respects_optional_anime_replicas(self):
         from tests import check_stack
-        self.assertNotIn('anime-kitsu', check_stack.active_checks({'core'}))
-        self.assertIn('anime-kitsu', check_stack.active_checks({'core', 'anime'}))
-        self.assertIn('anime-kitsu', check_stack.active_checks({'all'}))
+        self.assertNotIn('anime-kitsu', check_stack.active_checks({'AIO_ANIME_REPLICAS': '0'}))
+        self.assertIn('anime-kitsu', check_stack.active_checks({'AIO_ANIME_REPLICAS': '1'}))
+        self.assertIn('anime-kitsu', check_stack.active_checks({'COMPOSE_PROFILES': 'all'}))
 
     def test_check_optional_live_matches_direct_newznab_routes(self):
         presets = [
@@ -203,7 +209,8 @@ class PackagedPortalTests(unittest.TestCase):
             (source / '.env.example').write_text(
                 '# Keep header comment\n'
                 '  # Indented comment with FOO=bar\n'
-                'COMPOSE_PROFILES=core\n'
+                'AIO_ANIME_REPLICAS=0\n'
+                'AIO_TUNNEL_REPLICAS=0\n'
                 'SECRET_KEY=\n'
                 'POSTGRES_PASSWORD=\n'
                 'PROWLARR_API_KEY=\n'
@@ -221,18 +228,18 @@ class PackagedPortalTests(unittest.TestCase):
             if os.name != 'nt':
                 self.assertEqual((target / '.env').stat().st_mode & 0o777, 0o600)
 
-            # Spaced export keys should update cleanly without duplicating entries.
+            # Spaced export keys migrate cleanly and remove legacy COMPOSE_PROFILES.
             (target / '.env').write_text(
                 '  # COMMENTED=ignored\n'
                 'export COMPOSE_PROFILES = "core,anime"\n'
                 'SECRET_KEY=custom-existing-secret\n',
                 encoding='utf-8',
             )
-            entrypoint.seed(source, target, {'COMPOSE_PROFILES': 'core'})
+            entrypoint.seed(source, target, {})
             updated = (target / '.env').read_text(encoding='utf-8')
             self.assertIn('  # COMMENTED=ignored', updated)
-            self.assertEqual(updated.count('COMPOSE_PROFILES='), 1)
-            self.assertIn('COMPOSE_PROFILES=core\n', updated)
+            self.assertNotIn('COMPOSE_PROFILES=', updated)
+            self.assertIn('AIO_ANIME_REPLICAS=1\n', updated)
             self.assertIn('SECRET_KEY=custom-existing-secret\n', updated)
 
     def test_anime_kitsu_dockerfile_runs_as_non_root_node_user(self):

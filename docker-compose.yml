@@ -15,7 +15,8 @@ services:
     security_opt:
       - no-new-privileges:true
     environment:
-      - COMPOSE_PROFILES=${COMPOSE_PROFILES:-core}
+      - AIO_ANIME_REPLICAS=${AIO_ANIME_REPLICAS:-0}
+      - AIO_TUNNEL_REPLICAS=${AIO_TUNNEL_REPLICAS:-0}
     volumes:
       - ./init:/init:ro
       - ./tests/check_stack.py:/check_stack.py:ro
@@ -87,6 +88,8 @@ services:
     command: sh -c "apk add --no-cache docker-cli docker-cli-compose >/dev/null && exec python3 -u /app/docker/all-in-one/portal_server.py"
     environment:
       - AIO_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-}
+      - AIO_ANIME_REPLICAS=${AIO_ANIME_REPLICAS:-0}
+      - AIO_TUNNEL_REPLICAS=${AIO_TUNNEL_REPLICAS:-0}
       - COMPOSE_CONTROL_SOCKET=/runtime/control.sock
       - AIOSTREAMS_URL=${AIOSTREAMS_URL:-http://aiostreams:3000}
       - AIOMETADATA_URL=${AIOMETADATA_URL:-http://aiometadata:4005}
@@ -193,7 +196,7 @@ services:
       # --- Internal Tracker Integrations ---
       - BUILTIN_PROWLARR_URL=http://prowlarr:9696
       - BUILTIN_PROWLARR_API_KEY=${PROWLARR_API_KEY:-prowlarr_internal_secret_key_99}
-      - AIOSTREAMS_PROWLARR_WAIT=${AIOSTREAMS_PROWLARR_WAIT:-${COMPOSE_PROFILES:-auto}}
+      - AIOSTREAMS_PROWLARR_WAIT=${AIOSTREAMS_PROWLARR_WAIT:-auto}
 
       # --- Local Debrid Proxy & Stream Router (StremThru) ---
       - BUILTIN_STREMTHRU_URL=http://stremthru:8080
@@ -249,7 +252,6 @@ services:
   zilean:
     image: ipromknight/zilean:v3.5.0
     container_name: zilean
-    profiles: ["core", "scrapers", "all"]
     restart: unless-stopped
     logging: *default-logging
     cpu_shares: ${ZILEAN_CPU_SHARES:-256}
@@ -407,7 +409,6 @@ services:
   prowlarr:
     image: lscr.io/linuxserver/prowlarr:version-3.1.0.5799
     container_name: prowlarr
-    profiles: ["core", "scrapers", "all"]
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${PROWLARR_MEM_LIMIT:-384m}
@@ -520,7 +521,6 @@ services:
     shm_size: "512mb"
     pids_limit: 200
     container_name: flaresolverr
-    profiles: ["core", "scrapers", "all"]
     restart: unless-stopped
     logging: *default-logging
     security_opt:
@@ -549,7 +549,6 @@ services:
   stremthru:
     image: muniftanjim/stremthru:0.106.0
     container_name: stremthru
-    profiles: ["core", "scrapers", "all"]
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${STREMTHRU_MEM_LIMIT:-768m}
@@ -603,7 +602,8 @@ services:
   cloudflared:
     image: cloudflare/cloudflared:2026.12.0
     container_name: aio-tunnel
-    profiles: ["tunnel"]
+    deploy:
+      replicas: ${AIO_TUNNEL_REPLICAS:-0}
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${CLOUDFLARE_MEM_LIMIT:-128m}
@@ -628,7 +628,8 @@ services:
       context: .
       dockerfile: docker/anime-kitsu/Dockerfile
     container_name: anime-kitsu
-    profiles: ["anime", "anime-db", "scrapers", "all"]
+    deploy:
+      replicas: ${AIO_ANIME_REPLICAS:-0}
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${KITSU_MEM_LIMIT:-256m}
@@ -659,7 +660,6 @@ services:
   aiometadata:
     image: ghcr.io/jigsawfr/aiometadata-docker:4.2.3
     container_name: aiometadata
-    profiles: ["core", "scrapers", "all"]
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${AIOMETADATA_MEM_LIMIT:-512m}
@@ -727,7 +727,6 @@ services:
   lumiere-db:
     image: ghcr.io/0xconstant1/lumiere-db@sha256:a865227a3baf3c92c056630f6d7762dc541a07dfaa7615ab24ff1a36a7179af3
     container_name: lumiere-db
-    profiles: ["core", "scrapers", "all"]
     restart: unless-stopped
     stop_grace_period: 75s
     logging: *default-logging
@@ -764,7 +763,8 @@ services:
   jikan-mongo:
     image: mongo:7-jammy
     container_name: jikan-mongo
-    profiles: ["anime", "anime-db", "all"]
+    deploy:
+      replicas: ${AIO_ANIME_REPLICAS:-0}
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${JIKAN_MONGO_MEM_LIMIT:-512m}
@@ -788,7 +788,8 @@ services:
   jikan-api:
     image: ghcr.io/jikan-me/jikan-rest:v4.2.4
     container_name: jikan-api
-    profiles: ["anime", "anime-db", "all"]
+    deploy:
+      replicas: ${AIO_ANIME_REPLICAS:-0}
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${JIKAN_API_MEM_LIMIT:-384m}
@@ -825,7 +826,6 @@ services:
   postersplus:
     image: ghcr.io/umbraprojects/postersplus@sha256:646e16e12120a14b0d3e642c233121d52cf3cfdda55b9701c080f2af96c32cc2
     container_name: postersplus
-    profiles: ["core", "scrapers", "all"]
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${POSTERSPLUS_MEM_LIMIT:-384m}
@@ -862,7 +862,6 @@ services:
   subsense:
     image: nepiraw/stremio-subsense:2.4.3
     container_name: stremio-subsense
-    profiles: ["core", "scrapers", "all"]
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${SUBSENSE_MEM_LIMIT:-384m}

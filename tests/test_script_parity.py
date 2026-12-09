@@ -385,7 +385,9 @@ class ProxmoxLxcScriptTests(unittest.TestCase):
             (aio_dir / "compose.yml").write_text("services: {}\n", encoding="utf-8")
             (aio_dir / "compose.setup.yml").write_text("services: {}\n", encoding="utf-8")
             (aio_dir / ".env.example").write_text(
-                "COMPOSE_PROFILES=core\n"
+                "AIO_ANIME_REPLICAS=0\n"
+                "AIO_TUNNEL_REPLICAS=0\n"
+                "ENABLE_ANIME_SOURCES=false\n"
                 "BASE_URL=https://aio.yourdomain.com\n"
                 "AIOMETADATA_HOST=https://aiometa.yourdomain.com\n"
                 "ADDON_PASSWORD=\n",
@@ -417,17 +419,18 @@ class ProxmoxLxcScriptTests(unittest.TestCase):
                 'AIO_UP=1\n'
                 'DRY_RUN=0\n'
                 'AIO_DOMAIN="stream.fixture.invalid"\n'
-                'AIO_PROFILES="core,anime"\n'
+                'AIO_ANIME="1"\n'
                 'lxc_aio_up\n',
                 cwd=tmp_dir,
             )
             self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
             env_text = (aio_dir / ".env").read_text(encoding="utf-8")
-            self.assertIn("COMPOSE_PROFILES=core,anime\n", env_text)
+            self.assertIn("AIO_ANIME_REPLICAS=1\n", env_text)
+            self.assertIn("ENABLE_ANIME_SOURCES=true\n", env_text)
             self.assertIn("BASE_URL=https://stream.fixture.invalid\n", env_text)
             self.assertIn("AIOMETADATA_HOST=https://aiometa.fixture.invalid\n", env_text)
 
-            # Explicit --aio-env-file overrides the provisioned domain/profile defaults.
+            # Deprecated --aio-profiles='scrapers' keeps anime off; explicit --aio-env-file overrides domain.
             (aio_dir / ".env").unlink()
             override_b64 = base64.b64encode(b"BASE_URL=https://override.fixture.invalid\n").decode()
             res2 = self._run_bash(
@@ -438,6 +441,7 @@ class ProxmoxLxcScriptTests(unittest.TestCase):
                 f'AIO_UP=1\n'
                 f'DRY_RUN=0\n'
                 f'AIO_DOMAIN="stream.fixture.invalid"\n'
+                f'AIO_ANIME="0"\n'
                 f'AIO_PROFILES="scrapers"\n'
                 f'AIO_ENV_FILE_B64="{override_b64}"\n'
                 f'lxc_aio_up\n',
@@ -445,9 +449,31 @@ class ProxmoxLxcScriptTests(unittest.TestCase):
             )
             self.assertEqual(res2.returncode, 0, res2.stderr + res2.stdout)
             env_text2 = (aio_dir / ".env").read_text(encoding="utf-8")
-            self.assertIn("COMPOSE_PROFILES=scrapers\n", env_text2)
+            self.assertIn("AIO_ANIME_REPLICAS=0\n", env_text2)
+            self.assertIn("ENABLE_ANIME_SOURCES=false\n", env_text2)
             self.assertIn("BASE_URL=https://override.fixture.invalid\n", env_text2)
             self.assertIn("AIOMETADATA_HOST=https://aiometa.fixture.invalid\n", env_text2)
+
+    def test_lxc_aio_anime_flag_and_deprecated_aio_profiles_warning(self):
+        if not self.bash:
+            self.skipTest("No working bash executable available")
+        res = self._run_bash(
+            'source <(sed \'s/^main "\\$@"/:/\' scripts/proxmox-lxc.sh)\n'
+            'AIO_ANIME="yes"; AIO_PROFILES=""; validate_aio_profiles\n'
+            'printf "YES=%s\\n" "$AIO_ANIME"\n'
+            'AIO_ANIME="no"; AIO_PROFILES=""; validate_aio_profiles\n'
+            'printf "NO=%s\\n" "$AIO_ANIME"\n'
+            'AIO_ANIME="0"; AIO_PROFILES="scrapers,anime-db"; validate_aio_profiles\n'
+            'printf "LEGACY_ANIME=%s\\n" "$AIO_ANIME"\n'
+            'AIO_ANIME="0"; AIO_PROFILES="scrapers"; validate_aio_profiles\n'
+            'printf "LEGACY_SCRAPERS=%s\\n" "$AIO_ANIME"\n',
+        )
+        self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+        self.assertIn("YES=1", res.stdout)
+        self.assertIn("NO=0", res.stdout)
+        self.assertIn("LEGACY_ANIME=1", res.stdout)
+        self.assertIn("LEGACY_SCRAPERS=0", res.stdout)
+        self.assertIn("--aio-profiles is deprecated", res.stderr)
 
     def test_lxc_aio_up_applies_aio_env_file_via_stack_bootstrap_without_clobbering_secrets(self):
         if not self.bash:

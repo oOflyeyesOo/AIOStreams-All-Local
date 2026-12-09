@@ -23,16 +23,17 @@ class ApplianceTests(unittest.TestCase):
                 (root / 'probe').unlink()
             except OSError:
                 self.skipTest('Symlink creation requires OS permission')
-            (root / '.env.example').write_text('COMPOSE_PROFILES=core\nADDON_PASSWORD=\nSECRET_KEY=\nPOSTGRES_PASSWORD=\nPROWLARR_API_KEY=\nPOSTERSPLUS_ACCESS_KEY=\nSTREMTHRU_AUTH=\nUSENET_ENABLED=false\nUSENET_HOST=\nUSENET_USER=\nUSENET_PASS=\nPREMIUMIZE_API_KEY=\n')
+            (root / '.env.example').write_text('AIO_ANIME_REPLICAS=0\nAIO_TUNNEL_REPLICAS=0\nADDON_PASSWORD=\nSECRET_KEY=\nPOSTGRES_PASSWORD=\nPROWLARR_API_KEY=\nPOSTERSPLUS_ACCESS_KEY=\nSTREMTHRU_AUTH=\nUSENET_ENABLED=false\nUSENET_HOST=\nUSENET_USER=\nUSENET_PASS=\nPREMIUMIZE_API_KEY=\n')
             (root / '.env').write_text('PREMIUMIZE_API_KEY=fixture-saved\n')
             password = "fixture$pass'\""
-            prepare_env.prepare(root, data, {'COMPOSE_PROFILES': 'core', 'ADDON_PASSWORD': 'fixture-master-password', 'USENET_ENABLED': 'true', 'USENET_HOST': 'news.fixture', 'USENET_USER': 'fixture-user', 'USENET_PASS': password})
+            prepare_env.prepare(root, data, {'AIO_ANIME_REPLICAS': '0', 'ADDON_PASSWORD': 'fixture-master-password', 'USENET_ENABLED': 'true', 'USENET_HOST': 'news.fixture', 'USENET_USER': 'fixture-user', 'USENET_PASS': password})
             self.assertTrue((root / '.env').is_symlink())
             text = (data / '.env').read_text()
             self.assertNotIn(password, text)
             values = dict(line.split('=', 1) for line in text.splitlines() if '=' in line)
             self.assertEqual(credential(values, 'USENET_PASS'), password)
-            self.assertEqual(values['COMPOSE_PROFILES'], 'core')
+            self.assertEqual(values['AIO_ANIME_REPLICAS'], '0')
+            self.assertEqual(values['AIO_TUNNEL_REPLICAS'], '0')
             self.assertEqual(values['PREMIUMIZE_API_KEY'], 'fixture-saved')
             secrets_before_restart = {key: values[key] for key in prepare_env.INTERNAL_SECRET_DEFAULTS}
             prepare_env.prepare(root, data, {})
@@ -43,11 +44,12 @@ class ApplianceTests(unittest.TestCase):
                 secrets_before_restart,
             )
 
-    def test_appliance_restart_preserves_portal_profiles_unless_explicitly_overridden(self):
+    def test_appliance_restart_preserves_replica_flags_unless_explicitly_overridden(self):
         import yaml
         config = yaml.safe_load((ROOT / 'docker-compose.aio.yml').read_text())
         environment = config['services']['aio-stack']['environment']
-        self.assertIn('COMPOSE_PROFILES=${COMPOSE_PROFILES:-}', environment)
+        self.assertIn('AIO_ANIME_REPLICAS=${AIO_ANIME_REPLICAS:-}', environment)
+        self.assertIn('AIO_TUNNEL_REPLICAS=${AIO_TUNNEL_REPLICAS:-}', environment)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / 'app'
             data = Path(directory) / 'data'
@@ -59,21 +61,23 @@ class ApplianceTests(unittest.TestCase):
                 self.skipTest('Symlink creation requires OS permission')
             # Use the shipped template so fresh-install defaults are covered too.
             (root / '.env.example').write_text((ROOT / '.env.example').read_text())
-            default_environment = {'COMPOSE_PROFILES': '', 'ADDON_PASSWORD': 'fixture-master-password'}
+            default_environment = {'AIO_ANIME_REPLICAS': '', 'AIO_TUNNEL_REPLICAS': '', 'ADDON_PASSWORD': 'fixture-master-password'}
             prepare_env.prepare(root, data, default_environment)
 
             def saved():
                 return dict(line.split('=', 1) for line in (data / '.env').read_text().splitlines()
                             if '=' in line and not line.lstrip().startswith('#'))
 
-            self.assertEqual(saved()['COMPOSE_PROFILES'], 'core')
+            self.assertEqual(saved()['AIO_ANIME_REPLICAS'], '0')
+            self.assertEqual(saved()['AIO_TUNNEL_REPLICAS'], '0')
             # Simulate the portal's saved choice before restarting the appliance.
-            (data / '.env').write_text('COMPOSE_PROFILES=core,anime,tunnel\nPREMIUMIZE_API_KEY=fixture-only\n')
+            (data / '.env').write_text('AIO_ANIME_REPLICAS=1\nAIO_TUNNEL_REPLICAS=1\nCLOUDFLARE_TUNNEL_TOKEN=eyJtok\nPREMIUMIZE_API_KEY=fixture-only\n')
             prepare_env.prepare(root, data, default_environment)
-            self.assertEqual(saved()['COMPOSE_PROFILES'], 'core,anime,tunnel')
+            self.assertEqual(saved()['AIO_ANIME_REPLICAS'], '1')
+            self.assertEqual(saved()['AIO_TUNNEL_REPLICAS'], '1')
             self.assertEqual(saved()['PREMIUMIZE_API_KEY'], 'fixture-only')
-            prepare_env.prepare(root, data, {'COMPOSE_PROFILES': 'core'})
-            self.assertEqual(saved()['COMPOSE_PROFILES'], 'core')
+            prepare_env.prepare(root, data, {'AIO_ANIME_REPLICAS': '0'})
+            self.assertEqual(saved()['AIO_ANIME_REPLICAS'], '0')
             self.assertEqual(saved()['PREMIUMIZE_API_KEY'], 'fixture-only')
 
     def test_prepare_migrates_legacy_profiles(self):
@@ -86,23 +90,39 @@ class ApplianceTests(unittest.TestCase):
                 (root / 'probe').unlink()
             except OSError:
                 self.skipTest('Symlink creation requires OS permission')
-            (root / '.env.example').write_text('COMPOSE_PROFILES=core\nADDON_PASSWORD=\n')
+            (root / '.env.example').write_text('AIO_ANIME_REPLICAS=0\nAIO_TUNNEL_REPLICAS=0\nENABLE_ANIME_SOURCES=false\nCLOUDFLARE_TUNNEL_TOKEN=\nADDON_PASSWORD=\n')
             (root / '.env').write_text('COMPOSE_PROFILES="scrapers,anime-db,tunnel" # legacy comment\nADDON_PASSWORD=fixture-master-password\n')
             prepare_env.prepare(root, data, {})
             text = (data / '.env').read_text()
             values = dict(line.split('=', 1) for line in text.splitlines() if '=' in line)
-            self.assertEqual(values['COMPOSE_PROFILES'], 'core,anime,tunnel')
+            self.assertNotIn('COMPOSE_PROFILES', values)
+            self.assertEqual(values['AIO_ANIME_REPLICAS'], '1')
+            self.assertEqual(values['AIO_TUNNEL_REPLICAS'], '1')
+            self.assertEqual(values['ENABLE_ANIME_SOURCES'], 'true')
 
-            # Legacy single 'scrapers' profile
-            (data / '.env').write_text('COMPOSE_PROFILES=scrapers\nADDON_PASSWORD=fixture-master-password\n')
+            # Idempotent re-run after migration removes COMPOSE_PROFILES.
+            prepare_env.prepare(root, data, {})
+            self.assertEqual((data / '.env').read_text(), text)
+
+            # Legacy single 'scrapers' profile -> core always on, anime stays 0
+            (data / '.env').write_text('COMPOSE_PROFILES=scrapers\nENABLE_ANIME_SOURCES=false\nADDON_PASSWORD=fixture-master-password\n')
             prepare_env.prepare(root, data, {})
             values = dict(line.split('=', 1) for line in (data / '.env').read_text().splitlines() if '=' in line)
-            self.assertEqual(values['COMPOSE_PROFILES'], 'core')
+            self.assertNotIn('COMPOSE_PROFILES', values)
+            self.assertEqual(values['AIO_ANIME_REPLICAS'], '0')
+            self.assertEqual(values['AIO_TUNNEL_REPLICAS'], '0')
+            self.assertEqual(values['ENABLE_ANIME_SOURCES'], 'false')
 
-            # Incoming COMPOSE_PROFILES='scrapers' in environment dict migrates to core
-            prepare_env.prepare(root, data, {'COMPOSE_PROFILES': 'scrapers'})
+            # CLOUDFLARE_TUNNEL_TOKEN derives AIO_TUNNEL_REPLICAS=1; clearing token derives 0
+            prepare_env.prepare(root, data, {'CLOUDFLARE_TUNNEL_TOKEN': 'eyJhIjoiMSJ9'})
             values = dict(line.split('=', 1) for line in (data / '.env').read_text().splitlines() if '=' in line)
-            self.assertEqual(values['COMPOSE_PROFILES'], 'core')
+            self.assertEqual(values['AIO_TUNNEL_REPLICAS'], '1')
+
+            # Incoming COMPOSE_PROFILES='all' in environment dict migrates to anime=1
+            prepare_env.prepare(root, data, {'COMPOSE_PROFILES': 'all'})
+            values = dict(line.split('=', 1) for line in (data / '.env').read_text().splitlines() if '=' in line)
+            self.assertNotIn('COMPOSE_PROFILES', values)
+            self.assertEqual(values['AIO_ANIME_REPLICAS'], '1')
 
     def test_prepare_generates_missing_internal_secrets_and_replaces_defaults(self):
         with tempfile.TemporaryDirectory() as directory:

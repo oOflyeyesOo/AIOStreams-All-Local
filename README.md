@@ -28,8 +28,8 @@ Self-hosting a fast, private streaming setup normally means deploying a dozen se
   Local Debrid Media Manager (DMM) hash matching in milliseconds, Prowlarr torrent search with Byparr Cloudflare bypass, and StremThru debrid store/proxy integration—without relying on overloaded public scrapers.
 - **Local Subtitles (`SubSense`)**
   Aggregates OpenSubtitles, SubDL, SubSource, and YIFY subtitles through a local Redis-backed service.
-- **Optional Self-Hosted Anime (`anime` profile)**
-  Add local **Anime Kitsu** + **Jikan REST API** + MongoDB with `COMPOSE_PROFILES=core,anime` for anime catalogs and AniSkip support, or stay on `core` to save ~800 MiB of RAM on lightweight VMs.
+- **Optional Self-Hosted Anime (`AIO_ANIME_REPLICAS=1`)**
+  Enable the Anime toggle in the Setup Portal (or set `AIO_ANIME_REPLICAS=1` and `ENABLE_ANIME_SOURCES=true` in `.env`) to run **Anime Kitsu** + **Jikan REST API** + MongoDB, or leave it off (`0`) to save ~800 MiB of RAM on lightweight VMs.
 - **Portal Operations & Multi-User Controls (`aio-portal` · port `8088`)**
   - **Setup & Stack Tuning**: Masked secret indicators (`SAVED`), unsaved-changes guard, editable `ZILEAN_*` / `TZ` settings, and single-service or full-stack restarts directly from Settings.
   - **Player Users**: Create isolated family/guest Web Player invite links with optional 8-digit PINs and separate or shared watch history.
@@ -60,21 +60,21 @@ flowchart LR
 
 ## Quick Start
 
-**Requirements:** Git and Docker Engine (or Docker Desktop) with Docker Compose v2 (`v2.24+` recommended). A host with **4 GB+ RAM** is recommended for the full `core` stack (~2–3 GB active, with Zilean/LumiereDB headroom).
+**Requirements:** Git and Docker Engine (or Docker Desktop) with Docker Compose v2 (`v2.24+` recommended). A host with **4 GB+ RAM** is recommended for the core stack (~2–3 GB active, with Zilean/LumiereDB headroom).
 
 ```sh
 git clone https://github.com/oOflyeyesOo/AIOStreams-All-Local.git
 cd AIOStreams-All-Local
-./setup.sh start core
+./setup.sh start
 ```
 
 On Windows PowerShell:
 
 ```powershell
-.\setup.ps1 -Start -Profile core
+.\setup.ps1 -Start
 ```
 
-1. Both scripts initialize a private `.env` with freshly generated internal secrets and start the `core` profile.
+1. Both scripts initialize a private `.env` with freshly generated internal secrets and start the always-on core services (with anime and Cloudflare Tunnel off by default until enabled).
 2. Open **http://localhost:8088** in your browser.
 3. Add your Debrid/Usenet provider key and **TMDB API key** (plus optional domain/Cloudflare settings), then click **Connect my stack**.
 4. Copy your **AIOStreams** (and optional **AIOMetadata**) manifest URLs from **Overview** into Stremio or Nuvio.
@@ -83,7 +83,7 @@ For manual Compose startup without the helper script:
 
 ```sh
 SETUP_UID="$(id -u)" SETUP_GID="$(id -g)" docker compose -f compose.setup.yml --profile setup run --rm env-init
-docker compose --profile core up -d --build
+docker compose up -d --build
 ```
 
 ### Prebuilt All-In-One Appliance (`docker run`)

@@ -49,7 +49,15 @@ ENV_EXAMPLE_PATH = os.path.join(WEB_ROOT, ".env.example")
 APP_VERSION = os.environ.get("APP_VERSION", "1.6.0")
 if WEB_ROOT not in sys.path:
     sys.path.insert(0, WEB_ROOT)
-from init.service_inventory import APPLICATION_SERVICE_COUNT, INTEGRATIONS
+from init.service_inventory import (
+    APPLICATION_SERVICE_COUNT,
+    INTEGRATIONS,
+    LEGACY_COMPOSE_PROFILES_KEY,
+    derive_replica_flags,
+    is_service_active,
+    migrate_compose_profiles,
+    validate_legacy_profiles,
+)
 from tools.usenet_config import EXTRA_SOURCES, extra_sources, form_updates, public_settings, credential, newznab_indexers
 from tools.metadata_config import prepare_metadata_template, request_metadata, MetadataRequestError
 ENV_LOCK = threading.RLock()
@@ -70,7 +78,8 @@ _PROTECTED_PROCESS_ENV_EXACT = {
 _PROTECTED_PROCESS_ENV_PREFIXES = ("PYTHON", "LD_")
 
 ALLOWED_SAVE_ENV_KEYS = {
-    "BASE_URL", "AIOMETADATA_HOST", "AIOMETADATA_TEMPLATE", "COMPOSE_PROFILES",
+    "BASE_URL", "AIOMETADATA_HOST", "AIOMETADATA_TEMPLATE",
+    "AIO_ANIME_REPLICAS", "AIO_TUNNEL_REPLICAS", LEGACY_COMPOSE_PROFILES_KEY,
     "PORT_PORTAL", "PORT_AIOSTREAMS", "PORT_AIOMETADATA", "PORT_SUBSENSE",
     "KITSU_URL", "NUVIO_ORIGIN",
     "STREAMING_MODE", "BACKUP_SCHEDULE", "ADDON_PASSWORD", "TZ",
@@ -376,33 +385,7 @@ def probe_integration(item):
     import socket
     name, host, port, group = item
     env_vars = read_saved_env()
-    raw_profiles = {p.strip().strip("\"'") for p in env_vars.get("COMPOSE_PROFILES", "").split("#", 1)[0].split(",") if p.strip().strip("\"'")}
-    profiles = set()
-    for p in raw_profiles:
-        if p == "scrapers":
-            profiles.add("core")
-            profiles.add("scrapers")
-        elif p == "anime-db":
-            profiles.add("anime")
-            profiles.add("anime-db")
-        else:
-            profiles.add(p)
-    if not profiles:
-        profiles = {"core"}
-    service_profiles = {
-        "aiometadata": {"core", "scrapers", "all"},
-        "postersplus": {"core", "scrapers", "all"},
-        "subsense": {"core", "scrapers", "all"},
-        "lumiere-db": {"core", "scrapers", "all"},
-        "prowlarr": {"core", "scrapers", "all"},
-        "flaresolverr": {"core", "scrapers", "all"},
-        "zilean": {"core", "scrapers", "all"},
-        "stremthru": {"core", "scrapers", "all"},
-        "anime-kitsu": {"anime", "anime-db", "scrapers", "all"},
-        "jikan-api": {"anime", "anime-db", "all"},
-        "jikan-mongo": {"anime", "anime-db", "all"},
-    }
-    enabled = host == "aiostreams" or bool(profiles & service_profiles.get(host, {"core", "scrapers", "all"}))
+    enabled = is_service_active(host, env_vars)
 
     reachable = False
     if enabled:
@@ -851,10 +834,10 @@ def playback_readiness():
     # Port acceptance alone does not mean the selected application path is usable.
     env = read_saved_env()
     aio_url = os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/")
-    targets = [("Configured streaming manifest", aio_url + "/stremio/u/local/manifest.json", True)]
-    profiles = {p.strip().strip("\"'") for p in env.get("COMPOSE_PROFILES", "core").split("#", 1)[0].split(",") if p.strip().strip("\"'")}
-    if profiles & {"core", "scrapers", "all"}:
-        targets += [("Prowlarr", "http://prowlarr:9696/ping", False)]
+    targets = [
+        ("Configured streaming manifest", aio_url + "/stremio/u/local/manifest.json", True),
+        ("Prowlarr", "http://prowlarr:9696/ping", False),
+    ]
     def check_http(target):
         name, url, manifest = target
         try:
@@ -1129,15 +1112,18 @@ def run_smoke_test(kind, content_id):
 
 def config_export():
     env_vars = read_saved_env()
+    flags = derive_replica_flags(env_vars)
     values = {
         "BASE_URL": env_vars.get("BASE_URL", ""),
-        "COMPOSE_PROFILES": env_vars.get("COMPOSE_PROFILES") or "core",
+        "AIO_ANIME_REPLICAS": flags["AIO_ANIME_REPLICAS"],
+        "AIO_TUNNEL_REPLICAS": flags["AIO_TUNNEL_REPLICAS"],
         "ENABLE_ANIME_SOURCES": env_vars.get("ENABLE_ANIME_SOURCES", "false"),
     }
     return {
         "format": "aio-local-config-v1",
         "baseUrl": env_vars.get("BASE_URL", ""),
-        "profile": env_vars.get("COMPOSE_PROFILES") or "core",
+        "animeReplicas": flags["AIO_ANIME_REPLICAS"],
+        "tunnelReplicas": flags["AIO_TUNNEL_REPLICAS"],
         "values": values,
         "configuredKeys": sorted(key for key, value in env_vars.items() if value and re.search(r"KEY|PASSWORD|TOKEN|SECRET|CLIENT_ID|_ID|MANIFEST_URL", key)),
         "secrets": {key: bool(value) for key, value in env_vars.items() if re.search(r"KEY|PASSWORD|TOKEN|SECRET|CLIENT_ID|_ID|MANIFEST_URL", key)},
@@ -1227,9 +1213,11 @@ def optimized_profile_export():
                 except Exception:
                     pass
 
+    saved_flags = derive_replica_flags(saved_env)
     return {
         "format": "aio-local-optimized-profile-v1",
-        "profile": saved_env.get("COMPOSE_PROFILES") or "core",
+        "animeReplicas": saved_flags["AIO_ANIME_REPLICAS"],
+        "tunnelReplicas": saved_flags["AIO_TUNNEL_REPLICAS"],
         "providerKeys": sorted(
             key for key in ("REALDEBRID_API_KEY", "TORBOX_API_KEY", "ALLDEBRID_API_KEY",
                             "PREMIUMIZE_API_KEY", "DEBRIDLINK_API_KEY", "EASYDEBRID_API_KEY",
@@ -1350,6 +1338,34 @@ def proxy_config(kind, base_url, origin_url=None):
     raise ValueError("Unsupported proxy format")
 
 
+def _normalize_replica_updates(updates, saved=None):
+    """Normalize replica flags, migrate legacy profiles, and derive tunnel replicas."""
+    normalized = dict(updates)
+    saved_env = saved if saved is not None else read_saved_env()
+    has_incoming_legacy = LEGACY_COMPOSE_PROFILES_KEY in normalized
+    if has_incoming_legacy:
+        validate_legacy_profiles(normalized[LEGACY_COMPOSE_PROFILES_KEY])
+    if has_incoming_legacy or LEGACY_COMPOSE_PROFILES_KEY in saved_env:
+        try:
+            migrated, _ = migrate_compose_profiles(saved_env, normalized)
+        except Exception:
+            migrated = {}
+        normalized.pop(LEGACY_COMPOSE_PROFILES_KEY, None)
+        for key, value in migrated.items():
+            normalized.setdefault(key, value)
+    for flag_key in ("AIO_ANIME_REPLICAS", "AIO_TUNNEL_REPLICAS"):
+        if flag_key in normalized:
+            val = str(normalized[flag_key]).strip()
+            if val not in ("0", "1"):
+                raise ValueError(f"{flag_key} must be 0 or 1")
+            normalized[flag_key] = val
+    if "CLOUDFLARE_TUNNEL_TOKEN" in normalized:
+        normalized["AIO_TUNNEL_REPLICAS"] = "1" if str(normalized["CLOUDFLARE_TUNNEL_TOKEN"] or "").strip() else "0"
+    elif str(saved_env.get("CLOUDFLARE_TUNNEL_TOKEN") or "").strip():
+        normalized["AIO_TUNNEL_REPLICAS"] = "1"
+    return normalized
+
+
 def save_env_updates(updates):
     """Serialize concurrent portal writes and replace the file only when complete."""
     # Local import follows this file's convention for tools/* helpers.
@@ -1361,20 +1377,9 @@ def save_env_updates(updates):
                 raise ValueError("Invalid environment variable name")
             if v is not None and (not isinstance(v, (str, int, float, bool)) or any(c in str(v) for c in "\r\n\x00")):
                 raise ValueError("Environment values must be single-line scalars without newlines or null bytes")
-        if "COMPOSE_PROFILES" in updates:
-            raw = str(updates["COMPOSE_PROFILES"]).split("#", 1)[0]
-            normalized = []
-            for p in raw.split(","):
-                p = p.strip().strip("\"'")
-                if not p:
-                    continue
-                norm = "core" if p == "scrapers" else ("anime" if p == "anime-db" else p)
-                if norm not in normalized:
-                    normalized.append(norm)
-            if normalized:
-                updates = {**updates, "COMPOSE_PROFILES": ",".join(normalized)}
+        saved = read_saved_env()
+        updates = _normalize_replica_updates(updates, saved=saved)
         if "ADDON_PASSWORD" in updates:
-            saved = read_saved_env()
             prior = saved.get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD") or "admin"
             if prior != updates["ADDON_PASSWORD"] or saved.get("AIO_PORTAL_MANAGED_PASSWORD") != "true":
                 if saved.get("AIO_PASSWORD_PREVIOUS") and prior != updates["ADDON_PASSWORD"]:
@@ -1397,6 +1402,8 @@ def save_env_updates(updates):
             parsed = parse_env_line(line)
             if parsed is not None:
                 key = parsed[0]
+                if key == LEGACY_COMPOSE_PROFILES_KEY:
+                    continue
                 if key in updates:
                     if key not in found:
                         result.append(f"{key}={updates[key]}")
@@ -1428,6 +1435,7 @@ def save_env_updates(updates):
         for key, value in updates.items():
             if not _is_protected_process_env(key) and value is not None:
                 os.environ[str(key)] = str(value)
+        os.environ.pop(LEGACY_COMPOSE_PROFILES_KEY, None)
         _ENV_CACHE.update(data={}, mtime=0.0, source="")
 
 def normalize_base_url(url_str, default_port=3001):
@@ -3340,7 +3348,8 @@ button:hover {{ background: #0369a1; }}
                     self.json_response({"error": "Use an aio-local-config-v1 export and provide values."}, 400)
                     return
                 allowed = {
-                    "BASE_URL", "AIOMETADATA_HOST", "AIOMETADATA_TEMPLATE", "COMPOSE_PROFILES",
+                    "BASE_URL", "AIOMETADATA_HOST", "AIOMETADATA_TEMPLATE",
+                    "AIO_ANIME_REPLICAS", "AIO_TUNNEL_REPLICAS", LEGACY_COMPOSE_PROFILES_KEY,
                     "ENABLE_ANIME_SOURCES", "STREAMING_MODE", "BACKUP_SCHEDULE",
                     "ENABLE_TORRENTIO", "TORRENTIO_URL", "ENABLE_DMM", "ZILEAN_ENABLE_SCRAPING", "ZILEAN_SCRAPE_SCHEDULE", "ZILEAN_BATCH_SIZE", "ZILEAN_THREADS", "ZILEAN_GC_SERVER", "TZ", "ENABLE_REMUXDB",
                     "JELLYFIN_ENABLED", "AIO_PRECACHE_NEXT_EPISODE",
@@ -3396,21 +3405,9 @@ button:hover {{ background: #0369a1; }}
                     if nzb_url.scheme not in ("http", "https") or not nzb_url.hostname or nzb_url.username or nzb_url.password:
                         raise ValueError("Invalid NZB indexer URL")
                     _validate_resolved_origin_ip(nzb_url.hostname)
-                if "COMPOSE_PROFILES" in supplied:
-                    profiles = {profile.strip().strip("\"'") for profile in supplied["COMPOSE_PROFILES"].split(",") if profile.strip().strip("\"'")}
-                    if not profiles or not profiles.issubset({"core", "anime", "tunnel", "all", "scrapers", "anime-db"}):
-                        self.json_response({"error": "COMPOSE_PROFILES contains an unsupported profile."}, 400)
-                        return
-                    normalized = []
-                    for p in supplied["COMPOSE_PROFILES"].split(","):
-                        p = p.strip().strip("\"'")
-                        if not p:
-                            continue
-                        norm = "core" if p == "scrapers" else ("anime" if p == "anime-db" else p)
-                        if norm not in normalized:
-                            normalized.append(norm)
-                    supplied["COMPOSE_PROFILES"] = ",".join(normalized)
-                updates = form_updates(supplied, read_saved_env())
+                saved_env = read_saved_env()
+                supplied = _normalize_replica_updates(supplied, saved=saved_env)
+                updates = form_updates(supplied, saved_env)
                 if updates.get('ENABLE_ANIME_SOURCES','false') not in ('true','false'):
                     raise ValueError('Invalid optional-source state')
                 if updates.get('AIO_PRECACHE_NEXT_EPISODE', 'false').lower() not in ('true', 'false', '1', '0'):
@@ -3694,7 +3691,10 @@ button:hover {{ background: #0369a1; }}
                 "AIO_LIVE_TV_XTREAM_USERNAME": env_vars.get("AIO_LIVE_TV_XTREAM_USERNAME") or os.environ.get("AIO_LIVE_TV_XTREAM_USERNAME") or "",
                 "AIO_LIVE_TV_XTREAM_PASSWORD_SAVED": bool(env_vars.get("AIO_LIVE_TV_XTREAM_PASSWORD")),
                 "USENET_PAR2_REBUILD": env_vars.get("USENET_PAR2_REBUILD") or os.environ.get("USENET_PAR2_REBUILD") or "false",
-                "COMPOSE_PROFILES": env_vars.get("COMPOSE_PROFILES") or os.environ.get("COMPOSE_PROFILES") or "core",
+                **derive_replica_flags({
+                    key: (env_vars[key] if key in env_vars else os.environ.get(key, ""))
+                    for key in ("AIO_ANIME_REPLICAS", "AIO_TUNNEL_REPLICAS", "CLOUDFLARE_TUNNEL_TOKEN", LEGACY_COMPOSE_PROFILES_KEY)
+                }),
                 "EASYNEWS_USER": env_vars.get("EASYNEWS_USER", ""),
                 "EASYNEWS_PASSWORD_SAVED": bool(env_vars.get("EASYNEWS_PASSWORD")),
                 "OPENSUBTITLES_API_KEY_SAVED": bool(env_vars.get("OPENSUBTITLES_API_KEY")),
@@ -4157,7 +4157,8 @@ button:hover {{ background: #0369a1; }}
                         val = val.strip("\"'")
                     data[cf_key] = val.strip()
 
-            data = form_updates(data, read_saved_env())
+            saved_env = read_saved_env()
+            data = form_updates(data, saved_env)
             for key, value in data.items():
                 if not re.fullmatch(r"[A-Z][A-Z0-9_]*", key):
                     raise ValueError("Invalid environment variable name")
@@ -4170,19 +4171,7 @@ button:hover {{ background: #0369a1; }}
                 raise ValueError('Invalid streaming mode; must be debrid, usenet, or hybrid')
             if keys_to_update.get('ENABLE_ANIME_SOURCES','false') not in ('true','false'):
                 raise ValueError('Anime sources must be enabled or disabled')
-            if "COMPOSE_PROFILES" in keys_to_update:
-                profiles = {profile.strip().strip("\"'") for profile in keys_to_update["COMPOSE_PROFILES"].split(",") if profile.strip().strip("\"'")}
-                if not profiles or not profiles.issubset({"core", "anime", "tunnel", "all", "scrapers", "anime-db"}):
-                    raise ValueError("COMPOSE_PROFILES contains an unsupported profile.")
-                normalized = []
-                for p in keys_to_update["COMPOSE_PROFILES"].split(","):
-                    p = p.strip().strip("\"'")
-                    if not p:
-                        continue
-                    norm = "core" if p == "scrapers" else ("anime" if p == "anime-db" else p)
-                    if norm not in normalized:
-                        normalized.append(norm)
-                keys_to_update["COMPOSE_PROFILES"] = ",".join(normalized)
+            keys_to_update = _normalize_replica_updates(keys_to_update, saved=saved_env)
             for bkey in ('ENABLE_TORRENTIO', 'ENABLE_DMM', 'ZILEAN_ENABLE_SCRAPING', 'ENABLE_REMUXDB', 'JELLYFIN_ENABLED', 'JELLYFIN_PIN_SIGN_IN', 'AIO_PRECACHE_NEXT_EPISODE', 'AIO_AUTO_REMOVE_DOWNLOADS', 'AIO_PRELOAD_STREAMS', 'AIO_ARE_YOU_STILL_THERE', 'AIO_PRECACHE_FAILOVER', 'AIO_LIVE_TV_ENABLED', 'USENET_PAR2_REBUILD'):
                 if bkey in keys_to_update and keys_to_update[bkey].lower() not in ('true', 'false', '1', '0'):
                     raise ValueError(f'{bkey} must be true or false')

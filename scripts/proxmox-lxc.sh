@@ -36,8 +36,10 @@ SCRIPT_VERSION="1.4.2"
 CONFIG_FILE=""
 # Optional Docker data-root relocation (--docker-data-dir); empty = Docker default.
 DOCKER_DATA_DIR=""
-# Compose profiles staged into .env.generated (--aio-profiles); default core.
-AIO_PROFILES="core"
+# Optional anime toggle staged into .env.generated / .env (--aio-anime yes|no); default 0 (off).
+AIO_ANIME="0"
+# Deprecated alias (--aio-profiles); mapped to AIO_ANIME during validation.
+AIO_PROFILES=""
 # Optional AIOStreams project backup timer (--aio-backup); off by default.
 # Auto-start after provisioning is ON by default — the stack starts
 # automatically so one command leaves a working stack; --no-aio-up opts
@@ -518,9 +520,11 @@ Options:
       --aio-compose <host_file>   Optional host compose YAML pre-staged into AIOStreams dir if absent
       --aio-repo <git_url>        Optional HTTPS/SSH Git URL cloned into AIOStreams dir if absent
       --aio-branch <ref>          Optional Git branch or tag for --aio-repo
-      --aio-profiles <list>       Compose profiles to stage (comma-separated, e.g.
-                                  core,anime; default: core). Known: core, anime,
-                                  anime-db, scrapers, tunnel, all, test
+      --aio-anime <yes|no>        Enable or disable local Anime Kitsu & Jikan containers
+                                  and native anime sources (default: no; stages
+                                  AIO_ANIME_REPLICAS=0|1 and ENABLE_ANIME_SOURCES)
+      --aio-profiles <list>       [deprecated alias] Maps legacy Compose profiles
+                                  (anime/anime-db/all -> --aio-anime yes) with a warning
       --aio-backup                Install a daily backup timer for the AIOStreams
                                   project inside the LXC (timestamped tar.gz in
                                   <aio-dir>/backups, 7-day retention)
@@ -639,7 +643,7 @@ Config file (--config <file>):
   long-option names without '--' (ctid, hostname, os, storage, cores,
   memory, swap, disk, bridge, vlan, mtu, ip, gw, dns, timezone,
   ssh-pubkey-file, admin-user, gpu, docktun-port, docker-data-dir,
-  media-dir, domain, aio-compose, aio-repo, aio-branch, aio-profiles,
+  media-dir, domain, aio-compose, aio-repo, aio-branch, aio-anime, aio-profiles,
   aio-env-file, aio-indexers-file)
   and booleans (non-interactive, dry-run, skip-host-prep, cleanup-on-failure,
   chown-media-dir, with-fuse, with-wolf-input, with-zeroconf, no-zeroconf,
@@ -696,6 +700,7 @@ parse_args() {
       --self-update) (( has_eq )) && die "${opt} does not accept a value"; SELF_UPDATE_MODE=1; shift ;;
       --config) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--config requires a file"; val="$2"; shift; }; [[ -n "$val" ]] || die "--config cannot be empty"; CONFIG_FILE="$val"; shift ;;
       --docker-data-dir) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--docker-data-dir requires a value"; val="$2"; shift; }; DOCKER_DATA_DIR="$val"; shift ;;
+      --aio-anime) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--aio-anime requires yes|no"; val="$2"; shift; }; AIO_ANIME="$val"; wizard_mark_given aio-anime; shift ;;
       --aio-profiles) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--aio-profiles requires a value"; val="$2"; shift; }; AIO_PROFILES="$val"; wizard_mark_given aio-profiles; shift ;;
       --aio-backup) (( has_eq )) && die "${opt} does not accept a value"; AIO_BACKUP=1; wizard_mark_given aio-backup; shift ;;
       --aio-up) (( has_eq )) && die "${opt} does not accept a value"; AIO_UP=1; shift ;;
@@ -809,6 +814,7 @@ load_config_file() {
       aio-compose) AIO_COMPOSE_FILE="$val"; wizard_mark_given aio-compose ;;
       aio-repo) AIO_REPO_URL="$val"; wizard_mark_given aio-repo ;;
       aio-branch) AIO_REPO_BRANCH="$val" ;;
+      aio-anime) AIO_ANIME="$val"; wizard_mark_given aio-anime ;;
       aio-profiles) AIO_PROFILES="$val"; wizard_mark_given aio-profiles ;;
       aio-env-file) AIO_ENV_FILE="$val"; wizard_mark_given aio-env-file ;;
       aio-indexers-file) AIO_INDEXERS_FILE="$val"; wizard_mark_given aio-indexers-file ;;
@@ -1446,8 +1452,12 @@ print_summary_banner() {
       printf '  GPU & Extras  : mode=%s (%s)%s, wolf=%s, fuse=%s\n' \
         "$GPU_MODE" "$gpu_desc" "${PCI_SLOT:+ slot=${PCI_SLOT}}" "$wolf_desc" "$WITH_FUSE"
     fi
-    printf '  DockTun / AIO : port=%s, mDNS=%s, dir=%s, domain=%s%s%s%s\n' \
-      "$DOCKTUN_PORT" "$mdns_desc" "$DOCKTUN_DIR" "$AIO_DOMAIN" "${AIO_COMPOSE_FILE:+ compose=${AIO_COMPOSE_FILE}}" "${AIO_REPO_URL:+ repo=${AIO_REPO_URL}${AIO_REPO_BRANCH:+ (${AIO_REPO_BRANCH})}}" "${AIO_PROFILES:+ profiles=${AIO_PROFILES}}"
+    local anime_desc="off"
+    case "${AIO_ANIME,,}" in
+      1|yes|true|on) anime_desc="on" ;;
+    esac
+    printf '  DockTun / AIO : port=%s, mDNS=%s, dir=%s, domain=%s%s%s anime=%s\n' \
+      "$DOCKTUN_PORT" "$mdns_desc" "$DOCKTUN_DIR" "$AIO_DOMAIN" "${AIO_COMPOSE_FILE:+ compose=${AIO_COMPOSE_FILE}}" "${AIO_REPO_URL:+ repo=${AIO_REPO_URL}${AIO_REPO_BRANCH:+ (${AIO_REPO_BRANCH})}}" "$anime_desc"
     local aio_opts=""
     [[ -n "$DOCKER_DATA_DIR" ]] && aio_opts+="docker-data-dir=${DOCKER_DATA_DIR} "
     (( AIO_BACKUP )) && aio_opts+="backup=daily "
@@ -2390,7 +2400,7 @@ load_existing_ct_reprovision_defaults() {
     envf="${dt_dir}/projects/aiostreams/.env"
     [[ -f "$envf" ]] || envf="${dt_dir}/projects/aiostreams/.env.generated"
     if [[ -r "$envf" ]]; then
-      grep -E "^[[:space:]]*(export[[:space:]]+)?(BASE_URL|COMPOSE_PROFILES)=" "$envf" 2>/dev/null || true
+      grep -E "^[[:space:]]*(export[[:space:]]+)?(BASE_URL|AIO_ANIME_REPLICAS|COMPOSE_PROFILES)=" "$envf" 2>/dev/null || true
     fi
     if command -v systemctl >/dev/null 2>&1 && systemctl is-enabled aio-backup.timer >/dev/null 2>&1; then
       echo "AIO_BACKUP_ENABLED=1"
@@ -2408,11 +2418,20 @@ load_existing_ct_reprovision_defaults() {
           [[ -n "$val" ]] && AIO_DOMAIN="$val"
         fi
         ;;
+      *AIO_ANIME_REPLICAS=*)
+        if ! wizard_was_given aio-anime && ! wizard_was_given aio-profiles; then
+          val="${line#*AIO_ANIME_REPLICAS=}"
+          val="${val%%#*}" ; val="${val//\"/}" ; val="${val//\'/}" ; val="${val//[[:space:]]/}"
+          [[ "$val" == "1" ]] && AIO_ANIME="1"
+        fi
+        ;;
       *COMPOSE_PROFILES=*)
-        if ! wizard_was_given aio-profiles; then
+        if ! wizard_was_given aio-anime && ! wizard_was_given aio-profiles; then
           val="${line#*COMPOSE_PROFILES=}"
-          val="${val#\"}" ; val="${val%\"}" ; val="${val#\'}" ; val="${val%\'}"
-          [[ -n "$val" ]] && AIO_PROFILES="$val"
+          val="${val%%#*}" ; val="${val#\"}" ; val="${val%\"}" ; val="${val#\'}" ; val="${val%\'}"
+          case ",${val}," in
+            *,anime,*|*,anime-db,*|*,all,*) AIO_ANIME="1" ;;
+          esac
         fi
         ;;
       AIO_BACKUP_ENABLED=1)
@@ -3335,29 +3354,42 @@ validate_docker_data_dir() {
   fi
 }
 
-# --aio-profiles: comma-separated compose profile names from the repo's
-# known set (docker-compose.yml profiles, normalized by
-# init/service_inventory.py parse_compose_profiles).
+# --aio-anime yes|no: normalized to 1 or 0.
+# --aio-profiles (deprecated): mapped with the migration rules and a warning.
 validate_aio_profiles() {
-  [[ -n "$AIO_PROFILES" ]] || die "--aio-profiles cannot be empty"
-  local -a profs=()
-  local p="" seen=""
-  IFS=',' read -ra profs <<< "$AIO_PROFILES"
-  for p in "${profs[@]}"; do
-    p="${p#"${p%%[![:space:]]*}"}"
-    p="${p%"${p##*[![:space:]]}"}"
-    case "$p" in
-      core|anime|anime-db|scrapers|tunnel|all|test) ;;
-      *) die "Invalid profile '${p}' in --aio-profiles '${AIO_PROFILES}' (expected: core, anime, anime-db, scrapers, tunnel, all, test)" ;;
-    esac
-    case " $seen " in
-      *" $p "*) die "Duplicate profile '${p}' in --aio-profiles '${AIO_PROFILES}'" ;;
-    esac
-    seen+="$p "
-  done
-  # Normalize (strip spaces) so the staged env is canonical.
-  AIO_PROFILES="$(printf '%s' "$AIO_PROFILES" | tr -d '[:space:]')"
-  [[ -n "$AIO_PROFILES" ]] || die "--aio-profiles cannot be empty"
+  case "${AIO_ANIME,,}" in
+    1|yes|true|on) AIO_ANIME="1" ;;
+    0|no|false|off|"") AIO_ANIME="0" ;;
+    *) die "Invalid --aio-anime '${AIO_ANIME}' (expected: yes or no)" ;;
+  esac
+  if [[ -n "$AIO_PROFILES" ]]; then
+    local -a profs=()
+    local p="" seen="" cleaned="" legacy_anime="0"
+    cleaned="${AIO_PROFILES%%#*}"
+    IFS=',' read -ra profs <<< "$cleaned"
+    [[ "${#profs[@]}" -gt 0 ]] || die "--aio-profiles cannot be empty"
+    for p in "${profs[@]}"; do
+      p="${p#"${p%%[![:space:]]*}"}"
+      p="${p%"${p##*[![:space:]]}"}"
+      p="${p#\"}" ; p="${p%\"}" ; p="${p#\'}" ; p="${p%\'}"
+      p="${p,,}"
+      [[ -n "$p" ]] || continue
+      case "$p" in
+        anime|anime-db|all) legacy_anime="1" ;;
+        core|scrapers|tunnel|test) ;;
+        *) die "Invalid profile '${p}' in --aio-profiles '${AIO_PROFILES}' (expected: core, anime, anime-db, scrapers, tunnel, all, test)" ;;
+      esac
+      case " $seen " in
+        *" $p "*) die "Duplicate profile '${p}' in --aio-profiles '${AIO_PROFILES}'" ;;
+      esac
+      seen+="$p "
+    done
+    [[ -n "$seen" ]] || die "--aio-profiles cannot be empty"
+    if ! wizard_was_given aio-anime; then
+      AIO_ANIME="$legacy_anime"
+    fi
+    log_warn "--aio-profiles is deprecated; use --aio-anime $( (( AIO_ANIME )) && echo yes || echo no ) instead."
+  fi
 }
 
 validate_timezone_value() {
@@ -5459,7 +5491,8 @@ AIO_COMPOSE_B64="${AIO_COMPOSE_B64:-}"
 AIO_REPO_URL="${AIO_REPO_URL:-}"
 AIO_REPO_BRANCH="${AIO_REPO_BRANCH:-}"
 DOCKER_DATA_DIR="${DOCKER_DATA_DIR:-}"
-AIO_PROFILES="${AIO_PROFILES:-core}"
+AIO_ANIME="${AIO_ANIME:-0}"
+AIO_PROFILES="${AIO_PROFILES:-}"
 AIO_BACKUP="${AIO_BACKUP:-0}"
 AIO_UP="${AIO_UP:-0}"
 SCRIPT_VERSION="${SCRIPT_VERSION:-unknown}"
@@ -7239,6 +7272,15 @@ lxc_render_aio_env() {
     posters_key="$mode_or_val"
     strem_auth="$mode_or_val"
   fi
+  local anime_replicas="0" enable_anime="false"
+  case "${AIO_ANIME,,}" in
+    1|yes|true|on) anime_replicas="1"; enable_anime="true" ;;
+  esac
+  if [[ "$anime_replicas" == "0" && -n "${AIO_PROFILES:-}" ]]; then
+    case ",${AIO_PROFILES// /}," in
+      *,anime,*|*,anime-db,*|*,all,*) anime_replicas="1"; enable_anime="true" ;;
+    esac
+  fi
   local aiometa_host="" base_url=""
   lxc_resolve_aio_urls base_url aiometa_host
   cat <<EOF
@@ -7248,7 +7290,9 @@ lxc_render_aio_env() {
 # Or for standalone/DockTun stacks: cp -n .env.generated .env && chmod 0600 .env
 # Note: Never rotate SECRET_KEY or POSTGRES_PASSWORD after data/ has been initialized.
 
-COMPOSE_PROFILES=${AIO_PROFILES:-core}
+AIO_ANIME_REPLICAS=${anime_replicas}
+ENABLE_ANIME_SOURCES=${enable_anime}
+AIO_TUNNEL_REPLICAS=0
 
 # Required Secrets (generated uniquely per key; do NOT use default 'admin')
 ADDON_PASSWORD=${addon_pw}
@@ -7372,6 +7416,50 @@ lxc_merge_aio_env_file() {
   if (( ${#merged_keys[@]} > 0 )); then
     lxc_log_info "Merged ${#merged_keys[@]} key(s) from ${source_label} into ${target}: ${merged_keys[*]}"
   fi
+}
+
+# Migrate any legacy COMPOSE_PROFILES= line inside an existing .env / .env.generated
+# into AIO_ANIME_REPLICAS, AIO_TUNNEL_REPLICAS, and ENABLE_ANIME_SOURCES, and remove COMPOSE_PROFILES.
+lxc_migrate_legacy_aio_env() {
+  local target="$1"
+  [[ -f "$target" ]] || return 0
+  if ! grep -qE '^[[:space:]]*(export[[:space:]]+)?COMPOSE_PROFILES=' "$target" 2>/dev/null; then
+    return 0
+  fi
+  local raw_prof="" legacy_anime="0" legacy_tunnel="0"
+  raw_prof="$(grep -E '^[[:space:]]*(export[[:space:]]+)?COMPOSE_PROFILES=' "$target" 2>/dev/null | tail -n1 || true)"
+  raw_prof="${raw_prof#*=}"
+  raw_prof="${raw_prof%%#*}"
+  raw_prof="${raw_prof//\"/}" ; raw_prof="${raw_prof//\'/}" ; raw_prof="${raw_prof//[[:space:]]/}"
+  raw_prof="${raw_prof,,}"
+  case ",${raw_prof}," in
+    *,anime,*|*,anime-db,*|*,all,*) legacy_anime="1" ;;
+  esac
+  case ",${raw_prof}," in
+    *,tunnel,*) legacy_tunnel="1" ;;
+  esac
+  local has_anime=0 has_tunnel=0 has_sources=0 has_cf_token=0
+  grep -qE '^[[:space:]]*AIO_ANIME_REPLICAS=' "$target" 2>/dev/null && has_anime=1
+  grep -qE '^[[:space:]]*AIO_TUNNEL_REPLICAS=' "$target" 2>/dev/null && has_tunnel=1
+  grep -qE '^[[:space:]]*ENABLE_ANIME_SOURCES=(true|false)[[:space:]]*($|#)' "$target" 2>/dev/null && has_sources=1
+  local cf_val=""
+  cf_val="$(lxc_read_env_value "$target" "CLOUDFLARE_TUNNEL_TOKEN" 2>/dev/null || true)"
+  [[ -n "${cf_val//[[:space:]]/}" ]] && has_cf_token=1
+  local tmp_mig=""
+  lxc_mktemp tmp_mig "${target}.migrate.XXXXXX" || lxc_die "Cannot create temp file for legacy env migration."
+  grep -vE '^[[:space:]]*(export[[:space:]]+)?COMPOSE_PROFILES=' "$target" > "$tmp_mig" || true
+  if (( ! has_anime )); then
+    printf 'AIO_ANIME_REPLICAS=%s\n' "$legacy_anime" >> "$tmp_mig"
+  fi
+  if (( legacy_anime && ! has_sources )); then
+    printf 'ENABLE_ANIME_SOURCES=true\n' >> "$tmp_mig"
+  fi
+  if (( ! has_tunnel )); then
+    printf 'AIO_TUNNEL_REPLICAS=%s\n' "$(( (legacy_tunnel || has_cf_token) ? 1 : 0 ))" >> "$tmp_mig"
+  fi
+  cp "$tmp_mig" "$target"
+  rm -f "$tmp_mig"
+  lxc_log_info "Migrated legacy COMPOSE_PROFILES to replica flags in ${target}."
 }
 
 lxc_prepare_aiostreams() {
@@ -7836,7 +7924,7 @@ This directory is mounted inside the DockTun container as \`/opt/projects/aiostr
 | File / Folder | Purpose |
 |---|---|
 | \`data/\` | Persistent application data directory (\`chmod 2775\`, owned by \`${ADMIN_USER}:docker\` when initially empty). |
-| \`.env.generated\` | Pre-generated \`0600\` env starter containing unique 64-char hex values for \`ADDON_PASSWORD\`, \`SECRET_KEY\`, \`POSTGRES_PASSWORD\`, \`PROWLARR_API_KEY\`, \`POSTERSPLUS_ACCESS_KEY\`, \`STREMTHRU_AUTH\`, \`COMPOSE_PROFILES=${AIO_PROFILES:-core}\`, \`INTERNAL_BIND_IP=127.0.0.1\`, \`BASE_URL=https://${AIO_DOMAIN}\`, \`AIOMETADATA_HOST\`, and \`NODE_OPTIONS=--dns-result-order=ipv4first\`. *(Under \`--template-hygiene\`, regenerated cleanly per key on clone first boot.)* |
+| \`.env.generated\` | Pre-generated \`0600\` env starter containing unique 64-char hex values for \`ADDON_PASSWORD\`, \`SECRET_KEY\`, \`POSTGRES_PASSWORD\`, \`PROWLARR_API_KEY\`, \`POSTERSPLUS_ACCESS_KEY\`, \`STREMTHRU_AUTH\`, \`AIO_ANIME_REPLICAS=0|1\`, \`AIO_TUNNEL_REPLICAS=0\`, \`INTERNAL_BIND_IP=127.0.0.1\`, \`BASE_URL=https://${AIO_DOMAIN}\`, \`AIOMETADATA_HOST\`, and \`NODE_OPTIONS=--dns-result-order=ipv4first\`. *(Under \`--template-hygiene\`, regenerated cleanly per key on clone first boot.)* |
 | \`.env.template\` | Non-secret reference template (\`REPLACE_WITH_64_HEX_CHARS\` for all 6 secret keys). Safe to keep in Git. |
 | \`nginx-proxy-streaming.conf.example\` | TLS reverse proxy config with \`proxy_buffering off\`, HTTP \`206\` byte-range headers, and WebSocket upgrades (includes Debian 12 Nginx 1.22 \`http2\` note). |
 | \`check-readiness.sh\` | Diagnostic check for \`/dev/net/tun\`, Docker, \`/dev/shm\`, root-disk free space, \`nofile=65536\`, DNS, GPU (\`nvidia-smi\`/\`vainfo\`), UFW + \`DOCKER-USER\`, DockTun \`/healthz\`, stack HTTP endpoints (AIOStreams \`:3001\`, AIOMetadata \`:4005\`, portal \`:8088\` — warn only, the stack may not be deployed yet), and port conflicts. |
@@ -7847,7 +7935,7 @@ This directory is mounted inside the DockTun container as \`/opt/projects/aiostr
 - **Source / AIO Compose with \`compose.setup.yml\` (\`AIOStreams-All-Local\`)**: If your checkout includes \`compose.setup.yml\`, generate/complete \`.env\` (\`0600\`) from \`.env.example\` **before** starting Compose so all 6 secrets are created safely (and never rotated once \`data/\` contains saved files):
   \`\`\`bash
   SETUP_UID="\$(id -u)" SETUP_GID="\$(id -g)" docker compose -f compose.setup.yml --profile setup run --rm env-init
-  docker compose --profile core up -d --build
+  docker compose up -d --build
   \`\`\`
 - **Management-App / DockTun Stack (\`compose.manager.yml\` or DockTun UI)**: DockTun UI deploys Compose stacks without running \`compose.setup.yml\`'s \`env-init\` container. Run \`cp -n .env.generated .env && chmod 0600 .env\` (or run \`env-init\` first), verify \`ADDON_PASSWORD\`, \`SECRET_KEY\`, \`POSTGRES_PASSWORD\`, \`BASE_URL\`, and \`AIOMETADATA_HOST\`, then deploy via DockTun UI (\`/opt/projects/aiostreams\`).
 - **Prebuilt All-in-One \`docker run\` (\`ghcr.io/ooflyeyesoo/aiostreams-aio:latest\`)**: Does **not** create or read a host \`.env\` file—pass a unique \`-e ADDON_PASSWORD=...\` (via private \`--env-file\`), \`-e BASE_URL=...\`, and \`-e AIOMETADATA_HOST=...\`, mount \`-v aio-data:/data\` (internal \`prepare_env.py\` persists the remaining 5 secrets in \`/data/.env\` and sets \`INTERNAL_BIND_IP=0.0.0.0\` inside DinD). *Note: standalone \`docker run\` requires \`--privileged\` DinD, so inside this unprivileged Proxmox LXC use standard Docker Compose (\`docker-compose.yml\` / \`compose.manager.yml\`) instead.*
@@ -8572,38 +8660,51 @@ lxc_aio_up() {
   compose_file="$(lxc_find_existing_compose "${AIO_DIR}" 2>/dev/null || true)"
   if [[ -z "$compose_file" ]]; then
     lxc_log_warn "auto-start requested but no compose file found in ${AIO_DIR}; skipping auto-start (stage one with --aio-compose or --aio-repo)."
+    printf 'AIO_UP_RESULT=skipped-no-compose\n'
     return 0
+  fi
+  local anime_replicas="0" enable_anime="false"
+  case "${AIO_ANIME,,}" in
+    1|yes|true|on) anime_replicas="1"; enable_anime="true" ;;
+  esac
+  if [[ "$anime_replicas" == "0" && -n "${AIO_PROFILES:-}" ]]; then
+    case ",${AIO_PROFILES// /}," in
+      *,anime,*|*,anime-db,*|*,all,*) anime_replicas="1"; enable_anime="true" ;;
+    esac
   fi
   if [[ ! -f "${AIO_DIR}/.env" ]]; then
     if [[ -f "${AIO_DIR}/compose.setup.yml" ]]; then
       lxc_log_info "auto-start: generating .env via env-init..."
       if ! (cd "${AIO_DIR}" && SETUP_UID="$(id -u "$ADMIN_USER" 2>/dev/null || echo 1000)" SETUP_GID="$(id -g "$ADMIN_USER" 2>/dev/null || echo 1000)" docker compose -f compose.setup.yml --profile setup run --rm env-init); then
         lxc_log_warn "auto-start: env-init failed; skipping auto-start."
+        printf 'AIO_UP_RESULT=skipped-env-init\n'
         return 0
       fi
       # env-init creates .env from .env.example (without reading .env.generated),
-      # so apply the provisioned domain URLs and Compose profiles before
-      # merging --aio-env-file (which can still override them).
+      # so apply the provisioned domain URLs and anime toggle before merging
+      # --aio-env-file (which can still override them).
       local base_url="" aiometa_host="" defaults_file=""
       lxc_resolve_aio_urls base_url aiometa_host
       lxc_mktemp defaults_file /tmp/aio-env-defaults.XXXXXX || defaults_file=""
       if [[ -n "$defaults_file" ]]; then
         chmod 0600 "$defaults_file"
         {
-          printf 'COMPOSE_PROFILES=%s\n' "${AIO_PROFILES:-core}"
+          printf 'AIO_ANIME_REPLICAS=%s\n' "$anime_replicas"
+          printf 'ENABLE_ANIME_SOURCES=%s\n' "$enable_anime"
           printf 'BASE_URL=%s\n' "$base_url"
           printf 'AIOMETADATA_HOST=%s\n' "$aiometa_host"
         } > "$defaults_file"
         lxc_merge_aio_env_file "${AIO_DIR}/.env" "$defaults_file" "provisioned settings"
         rm -f "$defaults_file"
       else
-        lxc_log_warn "auto-start: could not create temp file to apply AIO_DOMAIN/AIO_PROFILES to ${AIO_DIR}/.env."
+        lxc_log_warn "auto-start: could not create temp file to apply AIO_DOMAIN/AIO_ANIME to ${AIO_DIR}/.env."
       fi
     elif [[ -f "${AIO_DIR}/.env.generated" ]]; then
       cp -n "${AIO_DIR}/.env.generated" "${AIO_DIR}/.env"
       chmod 0600 "${AIO_DIR}/.env"
     else
       lxc_log_warn "auto-start: no .env, compose.setup.yml or .env.generated in ${AIO_DIR}; skipping auto-start."
+      printf 'AIO_UP_RESULT=skipped-no-env\n'
       return 0
     fi
   fi
@@ -8637,6 +8738,20 @@ lxc_aio_up() {
     fi
   fi
   if [[ -f "${AIO_DIR}/.env" ]]; then
+    if [[ "${AIO_ANIME_EXPLICIT:-0}" == "1" ]]; then
+      local explicit_file=""
+      lxc_mktemp explicit_file /tmp/aio-anime-explicit.XXXXXX || explicit_file=""
+      if [[ -n "$explicit_file" ]]; then
+        chmod 0600 "$explicit_file"
+        {
+          printf 'AIO_ANIME_REPLICAS=%s\n' "$anime_replicas"
+          printf 'ENABLE_ANIME_SOURCES=%s\n' "$enable_anime"
+        } > "$explicit_file"
+        lxc_merge_aio_env_file "${AIO_DIR}/.env" "$explicit_file" "--aio-anime"
+        rm -f "$explicit_file"
+      fi
+    fi
+    lxc_migrate_legacy_aio_env "${AIO_DIR}/.env"
     chown "$ADMIN_USER:docker" "${AIO_DIR}/.env" 2>/dev/null || true
   fi
   lxc_log_info "auto-start: starting the AIOStreams stack (docker compose up -d)..."
@@ -8644,8 +8759,10 @@ lxc_aio_up() {
   if (cd "${AIO_DIR}" && docker compose -f "$compose_file" up -d); then
     lxc_log_success "AIOStreams stack started (auto-start)."
     up_ok=1
+    printf 'AIO_UP_RESULT=ran\n'
   else
     lxc_log_warn "auto-start: 'docker compose up -d' failed; provisioning is complete but the stack is not running. Check 'docker compose -f ${compose_file} logs' inside the LXC."
+    printf 'AIO_UP_RESULT=failed\n'
   fi
   if [[ -n "$idx_env_file" ]]; then
     if (( up_ok )); then
@@ -8822,6 +8939,8 @@ stream_lxc_payload() {
     printf 'PVE_MAJOR=%q\n' "${PVE_MAJOR:-}"
     printf 'PVE_MINOR=%q\n' "${PVE_MINOR:-}"
     printf 'TEMPLATE_HYGIENE=%q\n' "$TEMPLATE_HYGIENE"
+    printf 'AIO_ANIME=%q\n' "$AIO_ANIME"
+    printf 'AIO_ANIME_EXPLICIT=%q\n' "$( (wizard_was_given aio-anime || wizard_was_given aio-profiles) && echo 1 || echo 0 )"
     printf 'AIO_PROFILES=%q\n' "$AIO_PROFILES"
     printf 'AIO_BACKUP=%q\n' "$AIO_BACKUP"
     printf 'AIO_UP=%q\n' "$AIO_UP"
@@ -8848,6 +8967,10 @@ stream_lxc_payload() {
   fi
   if grep -q 'AIO_INDEXERS_APPLY_RESULT=' "$payload_out" 2>/dev/null; then
     AIO_INDEXERS_APPLY_RESULT="$(grep 'AIO_INDEXERS_APPLY_RESULT=' "$payload_out" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '[:space:]')"
+  fi
+  AIO_UP_RESULT=""
+  if grep -q 'AIO_UP_RESULT=' "$payload_out" 2>/dev/null; then
+    AIO_UP_RESULT="$(grep 'AIO_UP_RESULT=' "$payload_out" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '[:space:]')"
   fi
 }
 
@@ -9178,7 +9301,6 @@ print_post_install_cheat_sheet() {
   fi
 
   local aio_dir="${DOCKTUN_DIR}/projects/aiostreams"
-  local profile_flags="--profile ${AIO_PROFILES//,/ --profile }"
   local gpu_line=""
   if (( DO_NVIDIA || DO_INTEL || DO_AMD )); then
     local -a gpu_on=()
@@ -9213,7 +9335,7 @@ print_post_install_cheat_sheet() {
     printf '  GPU               : %s\n' "$gpu_line"
     printf '  AIOStreams Setup  :\n'
     printf '    1. On booted clone: .env.generated is auto-created with unique secrets; run: cd %s && cp -n .env.generated .env && chmod 0600 .env (or use compose.setup.yml env-init)\n' "$aio_dir"
-    printf '    2. Deploy via DockTun UI (/opt/projects/aiostreams) or docker compose %s up -d\n' "$profile_flags"
+    printf '    2. Deploy via DockTun UI (/opt/projects/aiostreams) or docker compose up -d\n'
     printf '    3. Verify on booted clone: %s/check-readiness.sh\n' "$aio_dir"
     printf '    4. Reverse proxy & directory guide: %s/nginx-proxy-streaming.conf.example (https://%s) | %s/README.md\n' "$aio_dir" "$AIO_DOMAIN" "$aio_dir"
     printf '  Template Convert  : pct stop %s && pct template %s\n' "$CTID" "$CTID"
@@ -9230,14 +9352,21 @@ print_post_install_cheat_sheet() {
     printf '  GPU               : %s\n' "$gpu_line"
     printf '  AIOStreams Setup  :\n'
     printf '    1. pct exec %s -- bash -lc '\''cd %s && if [ -f compose.setup.yml ]; then SETUP_UID="\$(id -u)" SETUP_GID="\$(id -g)" docker compose -f compose.setup.yml --profile setup run --rm env-init; else cp -n .env.generated .env && chmod 0600 .env; fi'\''\n' "$CTID" "$aio_dir"
-    printf '    2. Deploy via DockTun UI (/opt/projects/aiostreams) or docker compose %s up -d\n' "$profile_flags"
+    printf '    2. Deploy via DockTun UI (/opt/projects/aiostreams) or docker compose up -d\n'
     printf '    3. Re-verify anytime: pct exec %s -- %s/check-readiness.sh\n' "$CTID" "$aio_dir"
     printf '    4. Reverse proxy & directory guide: %s/nginx-proxy-streaming.conf.example (https://%s) | %s/README.md\n' "$aio_dir" "$AIO_DOMAIN" "$aio_dir"
     printf '  Watchdog          : aio-watchdog.service (systemctl status aio-watchdog inside the LXC)\n'
     printf '  Disk watch        : aio-disk-watch.timer, hourly (alerts at 85%%/95%% via DISCORD_WEBHOOK_URL; quiet when unset)\n'
     (( AIO_BACKUP )) && printf '  Backups           : daily aio-backup.timer (archives in %s/backups, 7-day retention)\n' "$aio_dir"
     if (( AIO_UP )); then
-      printf '  Auto-start        : on (docker compose up -d ran after provisioning)\n'
+      case "${AIO_UP_RESULT:-}" in
+        ran) printf '  Auto-start        : on (docker compose up -d ran after provisioning)\n' ;;
+        skipped-no-compose) printf '  Auto-start        : skipped (no compose file found in %s)\n' "$aio_dir" ;;
+        skipped-env-init) printf '  Auto-start        : skipped (env-init failed inside %s)\n' "$aio_dir" ;;
+        skipped-no-env) printf '  Auto-start        : skipped (no .env, compose.setup.yml or .env.generated found)\n' ;;
+        failed) printf '  Auto-start        : failed (docker compose up -d failed; check compose logs inside CT %s)\n' "$CTID" ;;
+        *) printf '  Auto-start        : on (finished without compose start status)\n' ;;
+      esac
     else
       printf '  Auto-start        : off (--no-aio-up; start the stack with: docker compose up -d inside %s)\n' "$aio_dir"
     fi

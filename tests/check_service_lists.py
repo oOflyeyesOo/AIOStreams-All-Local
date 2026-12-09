@@ -28,9 +28,9 @@ import os
 from pathlib import Path
 import sys
 
-# Watchdog filters candidates by profile; pin to "all" so the result is
-# deterministic regardless of the caller's environment.
-os.environ["COMPOSE_PROFILES"] = "all"
+# Watchdog filters optional services by replica flag; enable anime so the
+# result is deterministic regardless of the caller's environment.
+os.environ["AIO_ANIME_REPLICAS"] = "1"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 

@@ -17,9 +17,8 @@ try:
     from init.service_inventory import (
         HEALTH_PROBES,
         SERVICE_PORT_MAP,
-        SERVICE_PROFILES,
         TCP_PORTS,
-        parse_compose_profiles,
+        is_service_active,
     )
 except ImportError:
     # Direct execution (`python tests/check_stack.py`) puts tests/ — not the
@@ -29,9 +28,8 @@ except ImportError:
     from init.service_inventory import (
         HEALTH_PROBES,
         SERVICE_PORT_MAP,
-        SERVICE_PROFILES,
         TCP_PORTS,
-        parse_compose_profiles,
+        is_service_active,
     )
 
 # HTTP check URLs derive from the canonical HEALTH_PROBES table (container
@@ -76,12 +74,11 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirect)
 
 
-def active_checks(profiles=None):
-    selected = parse_compose_profiles(os.environ.get("COMPOSE_PROFILES")) if profiles is None else profiles
+def active_checks(env_vars=None):
+    env_map = os.environ if env_vars is None else env_vars
     http_names = [
         name for name in HTTP_CHECKS
-        if (name != "anime-kitsu" or bool(selected.intersection(SERVICE_PROFILES["anime-kitsu"])))
-        and (name != "jikan-api" or bool(selected.intersection(SERVICE_PROFILES["jikan-api"])))
+        if is_service_active(name, env_map)
     ]
     return http_names + list(TCP_CHECKS)
 

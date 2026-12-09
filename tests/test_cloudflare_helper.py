@@ -303,9 +303,10 @@ class TestCloudflareHelper(unittest.TestCase):
             with patch.dict(os.environ, {"AIO_PROJECT_NAME": "existing-stack"}):
                 result = manage_local_tunnel("start", cwd=directory, token="fixture-token")
             self.assertTrue(result["success"])
-            prefix = ["docker", "compose", "-p", "existing-stack", "-f", str(definition.resolve()), "--profile", "tunnel"]
-            self.assertEqual(mock_run.call_args_list[0].args[0][:len(prefix)], prefix)
-            self.assertEqual(mock_run.call_args_list[1].args[0][:len(prefix)], prefix)
+            prefix = ["docker", "compose", "-p", "existing-stack", "-f", str(definition.resolve())]
+            self.assertEqual(mock_run.call_args_list[0].args[0][:len(prefix) + 2], [*prefix, "up", "-d"])
+            self.assertEqual(mock_run.call_args_list[0].kwargs["env"].get("AIO_TUNNEL_REPLICAS"), "1")
+            self.assertEqual(mock_run.call_args_list[1].args[0][:len(prefix) + 1], [*prefix, "ps"])
             self.assertEqual(mock_run.call_args_list[2].args[0][-1], "generated-container-id")
             mock_run.reset_mock()
             with patch.dict(os.environ, {"AIO_PROJECT_NAME": "", "COMPOSE_PROJECT_NAME": ""}):

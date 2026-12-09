@@ -10,6 +10,7 @@ for _tools_root in (Path(__file__).resolve().parents[2], Path('/opt/aio'), Path(
             sys.path.insert(0, str(_tools_root))
         break
 
+from init.service_inventory import LEGACY_COMPOSE_PROFILES_KEY, migrate_compose_profiles
 from tools.env_secrets import (
     ACTIVE_SETTING,
     missing_secrets,
@@ -53,7 +54,7 @@ def seed(source, destination, environment):
     managed_keys = {key for key in environment if key.startswith('PORT_')}
     updates = {}
     for key in managed_keys | {
-        'COMPOSE_PROFILES', 'ENABLE_ANIME_SOURCES', 'ADDON_PASSWORD',
+        'AIO_ANIME_REPLICAS', 'AIO_TUNNEL_REPLICAS', 'ENABLE_ANIME_SOURCES', 'ADDON_PASSWORD',
         'PORTAL_AUTH_REQUIRED', 'PORTAL_BIND_IP',
         'AIO_RELEASE_LOCK_B64', 'AIO_IMAGE_TAG', 'AIO_IMAGE_PREFIX',
         'PORT_PORTAL', 'INTERNAL_BIND_IP', 'BASE_URL', 'AIOMETADATA_HOST', 'DOCKER_SOCKET',
@@ -66,11 +67,17 @@ def seed(source, destination, environment):
                 raise ValueError(f'{key} contains unsupported configuration characters')
             updates[key] = value
             values[key] = value
-    # No manager override: retain portal choices across upgrades, with core as
-    # the fresh-install default rather than starting every optional integration.
-    if not values.get('COMPOSE_PROFILES', '').strip():
-        updates['COMPOSE_PROFILES'] = 'core'
-        values['COMPOSE_PROFILES'] = 'core'
+    legacy_env_val = environment.get(LEGACY_COMPOSE_PROFILES_KEY)
+    migration_incoming = dict(updates)
+    if legacy_env_val:
+        if any(char in legacy_env_val for char in ('\n', '\r', '$', '"', "'", '#')):
+            raise ValueError(f'{LEGACY_COMPOSE_PROFILES_KEY} contains unsupported configuration characters')
+        migration_incoming[LEGACY_COMPOSE_PROFILES_KEY] = legacy_env_val
+    migrated, remove_keys = migrate_compose_profiles(values, migration_incoming)
+    for mkey, mval in migrated.items():
+        if mkey not in updates and (mkey in remove_keys or mkey not in values or normalized_value(values.get(mkey, '')) != mval):
+            updates[mkey] = mval
+            values[mkey] = mval
     preserve_keys = secrets_to_preserve(destination / 'data', values)
     generated = missing_secrets(values, preserve_keys=preserve_keys)
     updates.update(generated)
@@ -83,7 +90,7 @@ def seed(source, destination, environment):
         if line.lstrip().startswith('#'):
             continue
         match = ACTIVE_SETTING.match(line)
-        if match:
+        if match and match.group(1) not in remove_keys:
             last_active_idx[match.group(1)] = idx
 
     output = []
@@ -95,7 +102,7 @@ def seed(source, destination, environment):
         match = ACTIVE_SETTING.match(line)
         if match:
             key = match.group(1)
-            if idx != last_active_idx[key]:
+            if key in remove_keys or idx != last_active_idx.get(key):
                 continue
             if key in updates:
                 output.append(f'{key}={updates[key]}')

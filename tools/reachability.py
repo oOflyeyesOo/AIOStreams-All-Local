@@ -2,7 +2,7 @@
 End-to-End Stack & Cloudflare Origin Reachability Verification
 ==============================================================
 Probes:
-1. Internal Docker-network service endpoints for active COMPOSE_PROFILES.
+1. Internal Docker-network service endpoints for active stack services.
 2. Published host ports (e.g. 127.0.0.1:3001, :4005, :8088, etc.).
 3. Portal routes (/healthz, /ready, /watch/).
 4. Cloudflare tunnel origin target reachability & topology validation
@@ -29,7 +29,6 @@ from init.service_inventory import (
     INTEGRATIONS,
     SERVICE_PORT_MAP,
     is_service_active,
-    parse_compose_profiles,
 )
 from tools.cloudflare_helper import (
     check_cloudflare_containers,
@@ -315,12 +314,14 @@ def _make_check(
 
 
 def active_reachability_services(env_vars: dict = None) -> list[str]:
-    """Return ordered list of active services for current COMPOSE_PROFILES."""
-    env_map = env_vars if isinstance(env_vars, dict) else {}
-    raw_profiles = env_map.get("COMPOSE_PROFILES") or os.environ.get("COMPOSE_PROFILES") or "core"
-    profiles = parse_compose_profiles(raw_profiles)
+    """Return ordered list of active services for the active replica flags."""
+    env_map = dict(env_vars) if isinstance(env_vars, dict) else dict(os.environ)
+    if isinstance(env_vars, dict):
+        for key in ("AIO_ANIME_REPLICAS", "AIO_TUNNEL_REPLICAS", "CLOUDFLARE_TUNNEL_TOKEN"):
+            if key not in env_map and os.environ.get(key):
+                env_map[key] = os.environ[key]
     ordered = [host for _, host, _, _ in INTEGRATIONS] + ["jikan-api"]
-    return [svc for svc in ordered if is_service_active(svc, profiles)]
+    return [svc for svc in ordered if is_service_active(svc, env_map)]
 
 
 def _check_internal_service(service: str, env_vars: dict, timeout: float, inside_container: bool) -> dict:

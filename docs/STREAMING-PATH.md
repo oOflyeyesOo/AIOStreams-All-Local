@@ -2,7 +2,7 @@
 
 The stack connects a player to AIOStreams for stream resolution and playback.
 AIOMetadata provides catalogs and metadata; the other services are supporting
-integrations selected by the active Compose profile and AIOStreams configuration.
+integrations configured via `.env` and AIOStreams settings.
 
 ```text
 Stremio / web player
@@ -26,9 +26,10 @@ Stremio / web player
 4. Playback uses the URL returned by the selected source. Depending on the
    provider and configuration, traffic may pass through AIOStreams' BuiltinProxy.
 
-The available sources vary with provider credentials, Compose profiles, and
-changes made in the AIOStreams configurator. Prowlarr is used for torrent
-indexers; Newznab and NNTP settings are configured directly in AIOStreams.
+The available sources vary with provider credentials, optional anime settings
+(`AIO_ANIME_REPLICAS`, `ENABLE_ANIME_SOURCES`), and changes made in the
+AIOStreams configurator. Prowlarr is used for torrent indexers; Newznab and NNTP
+settings are configured directly in AIOStreams.
 
 ## Important limits
 
@@ -41,4 +42,4 @@ indexers; Newznab and NNTP settings are configured directly in AIOStreams.
 - Keep the setup portal private even when AIOStreams is available remotely.
 
 For remote routing, see [Remote access](CLOUDFLARE-AND-WEB-PLAYER.md). For
-installation and port details, see [Compose services and profiles](../COMPOSE.md).
+installation and port details, see [Compose services and optional replicas](../COMPOSE.md).
