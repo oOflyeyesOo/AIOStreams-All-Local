@@ -32,6 +32,7 @@ AIO_PROFILES="core"
 # out (and --aio-up is accepted as a no-op for backward compatibility).
 AIO_BACKUP=0
 AIO_UP=1
+declare -a ORIG_ARGS=()
 # Standalone update modes (--check-update / --self-update); both exit
 # before any provisioning.
 CHECK_UPDATE_MODE=0
@@ -682,7 +683,7 @@ parse_args() {
       --self-update) (( has_eq )) && die "${opt} does not accept a value"; SELF_UPDATE_MODE=1; shift ;;
       --config) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--config requires a file"; val="$2"; shift; }; [[ -n "$val" ]] || die "--config cannot be empty"; CONFIG_FILE="$val"; shift ;;
       --docker-data-dir) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--docker-data-dir requires a value"; val="$2"; shift; }; DOCKER_DATA_DIR="$val"; shift ;;
-      --aio-profiles) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--aio-profiles requires a value"; val="$2"; shift; }; AIO_PROFILES="$val"; shift ;;
+      --aio-profiles) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--aio-profiles requires a value"; val="$2"; shift; }; AIO_PROFILES="$val"; wizard_mark_given aio-profiles; shift ;;
       --aio-backup) (( has_eq )) && die "${opt} does not accept a value"; AIO_BACKUP=1; wizard_mark_given aio-backup; shift ;;
       --aio-up) (( has_eq )) && die "${opt} does not accept a value"; AIO_UP=1; shift ;;
       --no-aio-up) (( has_eq )) && die "${opt} does not accept a value"; AIO_UP=0; shift ;;
@@ -712,11 +713,11 @@ parse_args() {
       --timezone) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--timezone requires a value"; val="$2"; shift; }; AIO_TIMEZONE="$val"; shift ;;
       --ssh-pubkey-file) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--ssh-pubkey-file requires a value"; val="$2"; shift; }; SSH_PUBKEY_FILE="$val"; shift ;;
       --ssh-pubkey) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--ssh-pubkey requires a value"; val="$2"; shift; }; SSH_PUBKEY="$val"; shift ;;
-      --admin-user) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--admin-user requires a value"; val="$2"; shift; }; ADMIN_USER="$val"; shift ;;
+      --admin-user) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--admin-user requires a value"; val="$2"; shift; }; ADMIN_USER="$val"; wizard_mark_given admin-user; shift ;;
       --gpu) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--gpu requires a value"; val="$2"; shift; }; GPU_MODE="${val,,}"; wizard_mark_given gpu; shift ;;
       --pci-slot) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--pci-slot requires a value"; val="$2"; shift; }; PCI_SLOT="$val"; shift ;;
-      --docktun-port) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--docktun-port requires a value"; val="$2"; shift; }; DOCKTUN_PORT="$val"; shift ;;
-      --docktun-dir) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--docktun-dir requires a value"; val="$2"; shift; }; DOCKTUN_DIR="$val"; shift ;;
+      --docktun-port) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--docktun-port requires a value"; val="$2"; shift; }; DOCKTUN_PORT="$val"; wizard_mark_given docktun-port; shift ;;
+      --docktun-dir) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--docktun-dir requires a value"; val="$2"; shift; }; DOCKTUN_DIR="$val"; wizard_mark_given docktun-dir; shift ;;
       --docktun-admin-user) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--docktun-admin-user requires a value"; val="$2"; shift; }; DOCKTUN_ADMIN_USER="$val"; shift ;;
       --docktun-admin-password) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--docktun-admin-password requires a value"; val="$2"; shift; }; DOCKTUN_ADMIN_PASSWORD="$val"; shift ;;
       --lan-subnets) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--lan-subnets requires a value"; val="$2"; shift; }; LAN_SUBNETS="$val"; shift ;;
@@ -780,11 +781,11 @@ load_config_file() {
       timezone) AIO_TIMEZONE="$val" ;;
       ssh-pubkey-file) SSH_PUBKEY_FILE="$val" ;;
       ssh-pubkey) SSH_PUBKEY="$val" ;;
-      admin-user) ADMIN_USER="$val" ;;
+      admin-user) ADMIN_USER="$val"; wizard_mark_given admin-user ;;
       gpu) GPU_MODE="${val,,}"; wizard_mark_given gpu ;;
       pci-slot) PCI_SLOT="$val" ;;
-      docktun-port) DOCKTUN_PORT="$val" ;;
-      docktun-dir) DOCKTUN_DIR="$val" ;;
+      docktun-port) DOCKTUN_PORT="$val"; wizard_mark_given docktun-port ;;
+      docktun-dir) DOCKTUN_DIR="$val"; wizard_mark_given docktun-dir ;;
       docktun-admin-user) DOCKTUN_ADMIN_USER="$val" ;;
       docktun-admin-password) DOCKTUN_ADMIN_PASSWORD="$val" ;;
       lan-subnets) LAN_SUBNETS="$val" ;;
@@ -795,7 +796,7 @@ load_config_file() {
       aio-compose) AIO_COMPOSE_FILE="$val" ;;
       aio-repo) AIO_REPO_URL="$val" ;;
       aio-branch) AIO_REPO_BRANCH="$val" ;;
-      aio-profiles) AIO_PROFILES="$val" ;;
+      aio-profiles) AIO_PROFILES="$val"; wizard_mark_given aio-profiles ;;
       aio-env-file) AIO_ENV_FILE="$val"; wizard_mark_given aio-env-file ;;
       aio-indexers-file) AIO_INDEXERS_FILE="$val"; wizard_mark_given aio-indexers-file ;;
       domain) AIO_DOMAIN="$val"; wizard_mark_given domain ;;
@@ -1411,23 +1412,27 @@ print_summary_banner() {
   printf '  Host          : PVE %s (%s %s), Host Prep: %s\n' \
     "$pve_str" "${OS_ID:-unknown}" "${OS_CODENAME:-unknown}" "$host_prep_str"
   if [[ "$HOST_PREP_ONLY" != "1" ]]; then
-    printf '  LXC Container : CTID=%s, Hostname=%s, OS=%s, TZ=%s\n' "$CTID" "$HOSTNAME" "$OS_CHOICE" "${AIO_TIMEZONE:-UTC}"
-    local shm_note=""
-    if [[ "$MEMORY" =~ ^[0-9]+$ ]] && (( 10#$MEMORY < 1024 )); then
-      shm_note=" (WARN: /dev/shm < 512 MiB)"
+    if (( PROVISION_ONLY )); then
+      printf '  Mode          : Update / re-provision existing LXC (CTID=%s, Hostname=%s)\n' "$CTID" "$HOSTNAME"
+    else
+      printf '  LXC Container : CTID=%s, Hostname=%s, OS=%s, TZ=%s\n' "$CTID" "$HOSTNAME" "$OS_CHOICE" "${AIO_TIMEZONE:-UTC}"
+      local shm_note=""
+      if [[ "$MEMORY" =~ ^[0-9]+$ ]] && (( 10#$MEMORY < 1024 )); then
+        shm_note=" (WARN: /dev/shm < 512 MiB)"
+      fi
+      printf '  Compute/Disk  : %s cores, %s MiB RAM%s, %s MiB swap, %s GiB (%s / tpl:%s)%s\n' \
+        "$CORES" "$MEMORY" "$shm_note" "$SWAP" "$DISK" "$STORAGE" "$TEMPLATE_STORAGE" "${STARTUP_SPEC:+ startup=${STARTUP_SPEC}}"
+      local gw_display=""
+      if [[ "${IP_ADDR,,}" != "dhcp" && -n "$GW_ADDR" ]]; then
+        gw_display=" gw=${GW_ADDR}"
+      fi
+      printf '  Network       : bridge=%s%s%s, ip=%s%s, dns=%s\n' \
+        "$BRIDGE" "${VLAN_TAG:+ vlan=${VLAN_TAG}}" "${MTU_BYTES:+ mtu=${MTU_BYTES}}" "$IP_ADDR" "$gw_display" "$DNS_ADDR"
+      printf '  Security      : admin=%s, ssh=%s, AppArmor=%s\n' \
+        "$ADMIN_USER" "$ssh_desc" "$( (( ALLOW_UNCONFINED_APPARMOR )) && echo 'unconfined (opt-in)' || echo 'confined (default)' )"
+      printf '  GPU & Extras  : mode=%s (%s)%s, wolf=%s, fuse=%s\n' \
+        "$GPU_MODE" "$gpu_desc" "${PCI_SLOT:+ slot=${PCI_SLOT}}" "$wolf_desc" "$WITH_FUSE"
     fi
-    printf '  Compute/Disk  : %s cores, %s MiB RAM%s, %s MiB swap, %s GiB (%s / tpl:%s)%s\n' \
-      "$CORES" "$MEMORY" "$shm_note" "$SWAP" "$DISK" "$STORAGE" "$TEMPLATE_STORAGE" "${STARTUP_SPEC:+ startup=${STARTUP_SPEC}}"
-    local gw_display=""
-    if [[ "${IP_ADDR,,}" != "dhcp" && -n "$GW_ADDR" ]]; then
-      gw_display=" gw=${GW_ADDR}"
-    fi
-    printf '  Network       : bridge=%s%s%s, ip=%s%s, dns=%s\n' \
-      "$BRIDGE" "${VLAN_TAG:+ vlan=${VLAN_TAG}}" "${MTU_BYTES:+ mtu=${MTU_BYTES}}" "$IP_ADDR" "$gw_display" "$DNS_ADDR"
-    printf '  Security      : admin=%s, ssh=%s, AppArmor=%s\n' \
-      "$ADMIN_USER" "$ssh_desc" "$( (( ALLOW_UNCONFINED_APPARMOR )) && echo 'unconfined (opt-in)' || echo 'confined (default)' )"
-    printf '  GPU & Extras  : mode=%s (%s)%s, wolf=%s, fuse=%s\n' \
-      "$GPU_MODE" "$gpu_desc" "${PCI_SLOT:+ slot=${PCI_SLOT}}" "$wolf_desc" "$WITH_FUSE"
     printf '  DockTun / AIO : port=%s, mDNS=%s, dir=%s, domain=%s%s%s%s\n' \
       "$DOCKTUN_PORT" "$mdns_desc" "$DOCKTUN_DIR" "$AIO_DOMAIN" "${AIO_COMPOSE_FILE:+ compose=${AIO_COMPOSE_FILE}}" "${AIO_REPO_URL:+ repo=${AIO_REPO_URL}${AIO_REPO_BRANCH:+ (${AIO_REPO_BRANCH})}}" "${AIO_PROFILES:+ profiles=${AIO_PROFILES}}"
     local aio_opts=""
@@ -2085,8 +2090,139 @@ wizard_indexers_file_step() {
   done
 }
 
+# Pull existing domain, profile, port, hostname, and backup settings from an
+# already-installed CT so interactive re-provisioning preserves user choices
+# unless overridden on the CLI or via --config.
+load_existing_ct_reprovision_defaults() {
+  local ctid="${1:-$CTID}"
+  [[ "${DRY_RUN}" != "1" ]] && command -v pct >/dev/null 2>&1 || return 0
+  local status_out="" cfg="" cfg_hostname=""
+  status_out="$(pct status "$ctid" 2>/dev/null || true)"
+  [[ -n "$status_out" ]] || return 0
+  cfg="$(strip_pct_snapshots "$(pct config "$ctid" 2>/dev/null || true)")"
+  if ! wizard_was_given hostname; then
+    cfg_hostname="$(awk -F': ' '/^hostname:/ {print $2; exit}' <<< "$cfg" || true)"
+    [[ -n "$cfg_hostname" ]] && HOSTNAME="$cfg_hostname"
+  fi
+  [[ "$status_out" == *"running"* ]] || return 0
+  if ! wizard_was_given docktun-port; then
+    local detected_port=""
+    detected_port="$(detect_ct_docktun_port "$ctid")"
+    [[ -n "$detected_port" ]] && DOCKTUN_PORT="$detected_port"
+  fi
+  local ct_meta=""
+  ct_meta="$(pct exec "$ctid" -- bash -c '
+    dt_dir="${1:-/opt/docktun}"
+    envf="${dt_dir}/projects/aiostreams/.env"
+    [[ -f "$envf" ]] || envf="${dt_dir}/projects/aiostreams/.env.generated"
+    if [[ -r "$envf" ]]; then
+      grep -E "^[[:space:]]*(export[[:space:]]+)?(BASE_URL|COMPOSE_PROFILES)=" "$envf" 2>/dev/null || true
+    fi
+    if command -v systemctl >/dev/null 2>&1 && systemctl is-enabled aio-backup.timer >/dev/null 2>&1; then
+      echo "AIO_BACKUP_ENABLED=1"
+    fi
+  ' _ "$DOCKTUN_DIR" 2>/dev/null || true)"
+  local line="" val=""
+  while IFS= read -r line; do
+    line="${line%$'\r'}"
+    case "$line" in
+      *BASE_URL=*)
+        if ! wizard_was_given domain; then
+          val="${line#*BASE_URL=}"
+          val="${val#\"}" ; val="${val%\"}" ; val="${val#\'}" ; val="${val%\'}"
+          val="${val#https://}" ; val="${val#http://}" ; val="${val%%/*}" ; val="${val%%:*}"
+          [[ -n "$val" ]] && AIO_DOMAIN="$val"
+        fi
+        ;;
+      *COMPOSE_PROFILES=*)
+        if ! wizard_was_given aio-profiles; then
+          val="${line#*COMPOSE_PROFILES=}"
+          val="${val#\"}" ; val="${val%\"}" ; val="${val#\'}" ; val="${val%\'}"
+          [[ -n "$val" ]] && AIO_PROFILES="$val"
+        fi
+        ;;
+      AIO_BACKUP_ENABLED=1)
+        if ! wizard_was_given aio-backup; then
+          AIO_BACKUP=1
+        fi
+        ;;
+    esac
+  done <<< "$ct_meta"
+}
+
+wizard_maybe_self_update() {
+  [[ "${DRY_RUN}" != "1" ]] || return 0
+  [[ "${PROXMOX_LXC_SKIP_SELF_UPDATE_CHECK:-0}" != "1" ]] || return 0
+  local self_path="${SCRIPT_SOURCE:-$0}"
+  [[ -f "$self_path" && "$self_path" != *"aio-lxc-install."* ]] || return 0
+  grep -q '^SCRIPT_VERSION=' "$self_path" 2>/dev/null || return 0
+  command -v curl >/dev/null 2>&1 || return 0
+  local latest=""
+  latest="$(latest_proxmox_lxc_release_tag 2 || true)"
+  [[ -n "$latest" ]] || return 0
+  local latest_ver="${latest#proxmox-lxc-v}"
+  [[ "$latest_ver" != "$SCRIPT_VERSION" ]] || return 0
+  [[ "$(printf '%s\n%s\n' "$SCRIPT_VERSION" "$latest_ver" | sort -V | tail -n1)" == "$latest_ver" ]] || return 0
+  if prompt_yn "A newer proxmox-lxc.sh release (${latest}) is available (current: ${SCRIPT_VERSION}). Update the script before continuing?" "y"; then
+    run_self_update_mode
+    log_info "Restarting updated proxmox-lxc.sh..."
+    if (( ${#ORIG_ARGS[@]} > 0 )); then
+      exec bash "$self_path" "${ORIG_ARGS[@]}" </dev/tty
+    else
+      exec bash "$self_path" </dev/tty
+    fi
+  fi
+}
+
+wizard_offer_existing_ct_update() {
+  (( ! PROVISION_ONLY )) || return 0
+  ! wizard_was_given ctid || return 0
+  (( ${#CREATION_FLAGS_USED[@]} == 0 )) || return 0
+  local found=""
+  found="$(find_docktun_lxcs)"
+  [[ -n "$found" ]] || return 0
+
+  local -a ctids=() labels=()
+  local vmid="" st="" name="" tags="" cfg_ip=""
+  while IFS='|' read -r vmid st name tags cfg_ip; do
+    [[ -n "$vmid" ]] || continue
+    ctids+=("$vmid")
+    labels+=("Update / re-provision existing LXC ${vmid} (${name:-unknown}, ${st}) — import keys/indexers & update setup")
+  done <<< "$found"
+  (( ${#ctids[@]} > 0 )) || return 0
+
+  log_info "Detected existing AIOStreams/DockTun LXC container(s) on this Proxmox host."
+  local new_idx=$(( ${#ctids[@]} + 1 ))
+  local abort_idx=$(( ${#ctids[@]} + 2 ))
+  local choice=""
+  choice="$(wizard_choice "An installation already exists — what would you like to do?" "1" \
+    "${labels[@]}" \
+    "Create a new LXC (CTID ${CTID})" \
+    "Abort")"
+  if (( choice == abort_idx )); then
+    log_info "Aborted by user — nothing was modified."
+    exit 0
+  fi
+  if (( choice < new_idx )); then
+    CTID="${ctids[$((choice - 1))]}"
+    MODE_CTID="$CTID"
+    PROVISION_ONLY=1
+    resolve_run_host_prep
+    load_existing_ct_reprovision_defaults "$CTID"
+  fi
+}
+
+wizard_run_reprovision_steps() {
+  load_existing_ct_reprovision_defaults "$CTID"
+  print_summary_banner
+  log_info "Updating / re-provisioning existing LXC ${CTID} (${HOSTNAME}) — existing containers and data are preserved; Enter imports your filled-out files."
+  wizard_keys_file_step
+  wizard_indexers_file_step
+  WIZARD_RAN=1
+}
+
 run_interactive_wizard() {
-  if [[ "${NON_INTERACTIVE:-0}" == "1" || "$DOCTOR_MODE" == "1" || "$PROVISION_ONLY" == "1" || "$LIST_MODE" == "1" || "$DESTROY_MODE" == "1" || "$RESIZE_MODE" == "1" ]]; then
+  if [[ "${NON_INTERACTIVE:-0}" == "1" || "$DOCTOR_MODE" == "1" || "$LIST_MODE" == "1" || "$DESTROY_MODE" == "1" || "$RESIZE_MODE" == "1" ]]; then
     return 0
   fi
 
@@ -2102,6 +2238,14 @@ run_interactive_wizard() {
       log_info "Aborted by user (nothing was created)."
       exit 0
     fi
+    return 0
+  fi
+
+  wizard_maybe_self_update
+  wizard_offer_existing_ct_update
+
+  if (( PROVISION_ONLY )); then
+    wizard_run_reprovision_steps
     return 0
   fi
 
@@ -2126,6 +2270,17 @@ run_interactive_wizard() {
     while true; do
       prompt_val CTID "CTID" "$CTID"
       if [[ "$CTID" =~ ^[1-9][0-9]*$ ]] && (( 10#$CTID >= 100 )); then
+        if check_ctid_exists_cluster "$CTID"; then
+          if prompt_yn "CTID ${CTID} already exists. Update / re-provision it instead (import keys/indexers & refresh setup)?" "y"; then
+            PROVISION_ONLY=1
+            MODE_CTID="$CTID"
+            resolve_run_host_prep
+            wizard_run_reprovision_steps
+            return 0
+          fi
+          CTID="$_ctid_default"
+          continue
+        fi
         break
       fi
       log_warn "Invalid CTID '${CTID}' (must be an integer >= 100 without leading zeros)."
@@ -2237,7 +2392,11 @@ wizard_confirm() {
   printf '  Preflight         : passed (warnings, if any, were shown above)\n'
   printf '\n'
   if ! prompt_yn "Proceed?" "y"; then
-    log_info "Aborted by user — nothing was created."
+    if (( PROVISION_ONLY )); then
+      log_info "Aborted by user — no changes were made."
+    else
+      log_info "Aborted by user — nothing was created."
+    fi
     exit 0
   fi
 }
@@ -7803,21 +7962,44 @@ lxc_read_env_value() {
   printf '%s' "$val"
 }
 
-lxc_apply_aio_indexers_file() {
-  local compose_file="$1" env_file="$2"
-  [[ -f "$env_file" ]] || return 0
-  local usenet_enabled="" usenet_host=""
-  usenet_enabled="$(lxc_read_env_value "${AIO_DIR}/.env" "USENET_ENABLED" | tr '[:upper:]' '[:lower:]')"
-  usenet_host="$(lxc_read_env_value "${AIO_DIR}/.env" "USENET_HOST")"
-  if [[ "$usenet_enabled" != "true" || -z "$usenet_host" ]]; then
-    lxc_log_warn "--aio-indexers-file saved to .env but Usenet is not enabled with a primary server (USENET_ENABLED=true and USENET_HOST in --aio-env-file); the extra indexers/servers were NOT applied. Enable Usenet and re-run the stack setup, or add them in the portal's Usenet settings."
-    printf 'AIO_INDEXERS_APPLY_RESULT=skipped-usenet-disabled\n'
-    return 0
-  fi
+# Copy active KEY=value entries from $1 to $2 while excluding the 6 generated
+# stack secrets so `--env-from-file` never overrides `.env`'s saved secrets.
+_lxc_filter_bootstrap_env() {
+  local src="$1" dst="$2"
+  [[ -f "$src" ]] || return 0
+  local line="" key="" val=""
+  : > "$dst"
+  chmod 0600 "$dst"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ -z "${line//[[:space:]]/}" ]] && continue
+    [[ "$line" =~ ^[[:space:]]*# ]] && continue
+    if [[ "$line" =~ ^[[:space:]]*export[[:space:]]+(.*)$ ]]; then
+      line="${BASH_REMATCH[1]}"
+    fi
+    [[ "$line" == *=* ]] || continue
+    key="${line%%=*}"
+    val="${line#*=}"
+    key="${key#"${key%%[![:space:]]*}"}"
+    key="${key%"${key##*[![:space:]]}"}"
+    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    case "$key" in
+      ADDON_PASSWORD|SECRET_KEY|POSTGRES_PASSWORD|PROWLARR_API_KEY|POSTERSPLUS_ACCESS_KEY|STREMTHRU_AUTH)
+        continue
+        ;;
+    esac
+    printf '%s=%s\n' "$key" "$val" >> "$dst"
+  done < "$src"
+}
+
+# Wait for any in-flight initial stack-bootstrap run and invoke
+# `docker compose run --rm -T --no-deps --env-from-file <env_file> stack-bootstrap`.
+# Returns: 0 (success), 2 (partial), 10 (no stack-bootstrap service),
+#          11 (timed out waiting), or stack-bootstrap's non-zero exit status.
+_lxc_run_stack_bootstrap() {
+  local compose_file="$1" env_file="$2" log_path="${3:-}"
   if ! (cd "${AIO_DIR}" && docker compose -f "$compose_file" config --services 2>/dev/null) | grep -qx "stack-bootstrap"; then
-    lxc_log_warn "--aio-indexers-file saved to .env but the compose file has no stack-bootstrap service; the extra indexers/servers were NOT applied. Add them in the portal's Usenet settings."
-    printf 'AIO_INDEXERS_APPLY_RESULT=skipped-no-bootstrap\n'
-    return 0
+    return 10
   fi
   # Wait for any initial stack-bootstrap run (started by `up -d`) to
   # finish; two setup_stack runs must never overlap. Use --all so exited
@@ -7835,19 +8017,58 @@ lxc_apply_aio_indexers_file() {
     waited=$((waited + 10))
   done
   if (( waited >= 900 )); then
-    lxc_log_warn "stack-bootstrap is still running after 15 minutes; skipping --aio-indexers-file apply to avoid overlapping setup runs (entries saved to .env)."
-    printf 'AIO_INDEXERS_APPLY_RESULT=skipped-bootstrap-busy\n'
+    return 11
+  fi
+  local rc=0
+  if [[ -n "$log_path" ]]; then
+    (cd "${AIO_DIR}" && docker compose -f "$compose_file" run --rm -T --no-deps --env-from-file "$env_file" stack-bootstrap) 2>&1 | tee "$log_path"
+    rc=${PIPESTATUS[0]}
+  else
+    (cd "${AIO_DIR}" && docker compose -f "$compose_file" run --rm -T --no-deps --env-from-file "$env_file" stack-bootstrap)
+    rc=$?
+  fi
+  return "$rc"
+}
+
+_lxc_apply_aio_env_file_bootstrap() {
+  local compose_file="$1" env_file="$2"
+  [[ -s "$env_file" ]] || return 0
+  local env_rc=0
+  _lxc_run_stack_bootstrap "$compose_file" "$env_file" || env_rc=$?
+  if (( env_rc == 0 )); then
+    lxc_log_success "--aio-env-file keys applied via stack setup."
+  elif (( env_rc == 2 )); then
+    lxc_log_warn "Stack setup exited 2 (partial run) while applying --aio-env-file; check the portal for details."
+  elif (( env_rc != 10 )); then
+    lxc_log_warn "Stack setup exited ${env_rc} while applying --aio-env-file; keys were saved to .env."
+  fi
+}
+
+lxc_apply_aio_indexers_file() {
+  local compose_file="$1" env_file="$2"
+  [[ -f "$env_file" ]] || return 0
+  local usenet_enabled="" usenet_host=""
+  usenet_enabled="$(lxc_read_env_value "${AIO_DIR}/.env" "USENET_ENABLED" | tr '[:upper:]' '[:lower:]')"
+  usenet_host="$(lxc_read_env_value "${AIO_DIR}/.env" "USENET_HOST")"
+  if [[ "$usenet_enabled" != "true" || -z "$usenet_host" ]]; then
+    lxc_log_warn "--aio-indexers-file saved to .env but Usenet is not enabled with a primary server (USENET_ENABLED=true and USENET_HOST in --aio-env-file); the extra indexers/servers were NOT applied. Enable Usenet and re-run the stack setup, or add them in the portal's Usenet settings."
+    printf 'AIO_INDEXERS_APPLY_RESULT=skipped-usenet-disabled\n'
     return 0
   fi
   lxc_log_info "Applying --aio-indexers-file via stack setup (docker compose run stack-bootstrap)..."
   local run_log="" rc=0
   lxc_mktemp run_log /tmp/aio-indexers-apply.XXXXXX || run_log=""
-  if [[ -n "$run_log" ]]; then
-    (cd "${AIO_DIR}" && docker compose -f "$compose_file" run --rm -T --no-deps --env-from-file "$env_file" stack-bootstrap) 2>&1 | tee "$run_log"
-    rc=${PIPESTATUS[0]}
-  else
-    (cd "${AIO_DIR}" && docker compose -f "$compose_file" run --rm -T --no-deps --env-from-file "$env_file" stack-bootstrap)
-    rc=$?
+  _lxc_run_stack_bootstrap "$compose_file" "$env_file" "$run_log" || rc=$?
+  if (( rc == 10 )); then
+    [[ -n "$run_log" ]] && rm -f "$run_log"
+    lxc_log_warn "--aio-indexers-file saved to .env but the compose file has no stack-bootstrap service; the extra indexers/servers were NOT applied. Add them in the portal's Usenet settings."
+    printf 'AIO_INDEXERS_APPLY_RESULT=skipped-no-bootstrap\n'
+    return 0
+  elif (( rc == 11 )); then
+    [[ -n "$run_log" ]] && rm -f "$run_log"
+    lxc_log_warn "stack-bootstrap is still running after 15 minutes; skipping --aio-indexers-file apply to avoid overlapping setup runs (entries saved to .env)."
+    printf 'AIO_INDEXERS_APPLY_RESULT=skipped-bootstrap-busy\n'
+    return 0
   fi
   if [[ -n "$run_log" ]]; then
     local summary_lines=""
@@ -7878,7 +8099,7 @@ lxc_aio_up() {
   if [[ "${DRY_RUN}" == "1" ]]; then
     lxc_log_info "[DRY-RUN] Would run 'docker compose up -d' for the staged AIOStreams project in ${AIO_DIR} (env-init / .env.generated copy first if .env is missing)."
     if [[ -n "${AIO_ENV_FILE_B64:-}" ]]; then
-      lxc_log_info "[DRY-RUN] Would merge --aio-env-file keys into ${AIO_DIR}/.env before starting the stack (values never printed; generated secrets kept)."
+      lxc_log_info "[DRY-RUN] Would merge --aio-env-file keys into ${AIO_DIR}/.env before starting the stack and push them via stack setup (values never printed; generated secrets kept)."
     fi
     return 0
   fi
@@ -7923,12 +8144,20 @@ lxc_aio_up() {
   fi
   # --aio-env-file: env-init creates .env from .env.example (it does not
   # read .env.generated), so merge the user's keys here, after .env exists
-  # and before the stack starts.
+  # and before the stack starts. Keep a filtered copy (no generated
+  # secrets) so stack-bootstrap can also receive all keys on re-provision
+  # or in compose.manager.yml where `./` is not bind-mounted into /app.
+  local bootstrap_env_file=""
   if [[ -n "${AIO_ENV_FILE_B64:-}" ]]; then
     local env_file=""
     lxc_decode_aio_env_file env_file
     if [[ -n "$env_file" ]]; then
       lxc_merge_aio_env_file "${AIO_DIR}/.env" "$env_file"
+      lxc_mktemp bootstrap_env_file /tmp/aio-bootstrap-env.XXXXXX || bootstrap_env_file=""
+      if [[ -n "$bootstrap_env_file" ]]; then
+        _lxc_filter_bootstrap_env "$env_file" "$bootstrap_env_file"
+        [[ -s "$bootstrap_env_file" ]] || { rm -f "$bootstrap_env_file"; bootstrap_env_file=""; }
+      fi
       rm -f "$env_file"
     fi
   fi
@@ -7955,13 +8184,33 @@ lxc_aio_up() {
   fi
   if [[ -n "$idx_env_file" ]]; then
     if (( up_ok )); then
-      lxc_apply_aio_indexers_file "$compose_file" "$idx_env_file"
+      local idx_source="$idx_env_file"
+      if [[ -n "$bootstrap_env_file" ]]; then
+        cat "$idx_env_file" >> "$bootstrap_env_file"
+        idx_source="$bootstrap_env_file"
+      fi
+      lxc_apply_aio_indexers_file "$compose_file" "$idx_source"
+      # If indexers were skipped because Usenet is disabled, still apply --aio-env-file keys if present.
+      if [[ -n "$bootstrap_env_file" ]]; then
+        local _usenet_en="" _usenet_h=""
+        _usenet_en="$(lxc_read_env_value "${AIO_DIR}/.env" "USENET_ENABLED" | tr '[:upper:]' '[:lower:]')"
+        _usenet_h="$(lxc_read_env_value "${AIO_DIR}/.env" "USENET_HOST")"
+        if [[ "$_usenet_en" != "true" || -z "$_usenet_h" ]]; then
+          _lxc_apply_aio_env_file_bootstrap "$compose_file" "$bootstrap_env_file"
+        fi
+      fi
     else
       lxc_log_info "--aio-indexers-file saved to .env but the stack did not start; the extras were NOT applied. Start the stack and add them in the portal's Usenet settings."
       printf 'AIO_INDEXERS_APPLY_RESULT=skipped-stack-down\n'
     fi
     rm -f "$idx_env_file"
+  elif [[ -n "$bootstrap_env_file" ]] && (( up_ok )); then
+    _lxc_apply_aio_env_file_bootstrap "$compose_file" "$bootstrap_env_file"
   fi
+  if [[ -n "$bootstrap_env_file" ]]; then
+    rm -f "$bootstrap_env_file"
+  fi
+  return 0
 }
 
 lxc_payload_main() {
@@ -8872,6 +9121,26 @@ run_doctor_mode() {
   log_success "Doctor check completed cleanly for CT ${CTID}."
 }
 
+# Print 'ctid|status|name|tags|cfg_ip' lines for all docktun-tagged Proxmox LXCs.
+find_docktun_lxcs() {
+  command -v pct >/dev/null 2>&1 || return 0
+  local list_out=""
+  list_out="$(pct list 2>/dev/null || true)"
+  [[ -n "$list_out" ]] || return 0
+  local vmid="" status="" name="" cfg="" tags="" cfg_ip=""
+  while read -r vmid status _; do
+    [[ "$vmid" =~ ^[0-9]+$ ]] || continue
+    cfg="$(strip_pct_snapshots "$(pct config "$vmid" 2>/dev/null || true)")"
+    tags="$(awk -F': ' '/^tags:/ {print $2; exit}' <<< "$cfg" || true)"
+    if ! grep -qE '(^|[;,[:space:]])docktun([;,[:space:]]|$)' <<< "$tags"; then
+      continue
+    fi
+    name="$(awk -F': ' '/^hostname:/ {print $2; exit}' <<< "$cfg" || true)"
+    cfg_ip="$(sed -nE 's/^net0:.*ip=([^,]+).*/\1/p' <<< "$cfg" | head -n1 || true)"
+    printf '%s|%s|%s|%s|%s\n' "$vmid" "$status" "${name:-unknown}" "$tags" "${cfg_ip:-dhcp}"
+  done < <(awk 'NR>1 {print $1, $2}' <<< "$list_out")
+}
+
 run_list_mode() {
   if [[ "${DRY_RUN}" == "1" ]]; then
     log_info "[DRY-RUN] Would list docktun-tagged Proxmox LXCs via 'pct list' and 'pct config'"
@@ -8886,27 +9155,21 @@ run_list_mode() {
     return 0
   fi
 
+  local entries=""
+  entries="$(find_docktun_lxcs)"
   printf '%-8s %-10s %-20s %-18s %s\n' "CTID" "STATUS" "NAME" "IP" "TAGS"
-  local vmid="" status="" name="" cfg="" tags="" ip="" found=0
-  while read -r vmid status _; do
-    [[ "$vmid" =~ ^[0-9]+$ ]] || continue
-    cfg="$(strip_pct_snapshots "$(pct config "$vmid" 2>/dev/null || true)")"
-    tags="$(awk -F': ' '/^tags:/ {print $2; exit}' <<< "$cfg" || true)"
-    if ! grep -qE '(^|[;,[:space:]])docktun([;,[:space:]]|$)' <<< "$tags"; then
-      continue
-    fi
+  local vmid="" status="" name="" tags="" cfg_ip="" ip="" found=0
+  while IFS='|' read -r vmid status name tags cfg_ip; do
+    [[ -n "$vmid" ]] || continue
     found=1
-    name="$(awk -F': ' '/^hostname:/ {print $2; exit}' <<< "$cfg" || true)"
     if [[ "$status" == "running" ]]; then
       ip="$(detect_ct_eth0_ip "$vmid")"
     else
       ip=""
     fi
-    if [[ -z "$ip" ]]; then
-      ip="$(sed -nE 's/^net0:.*ip=([^,]+).*/\1/p' <<< "$cfg" | head -n1 || true)"
-    fi
+    [[ -n "$ip" ]] || ip="$cfg_ip"
     printf '%-8s %-10s %-20s %-18s %s\n' "$vmid" "$status" "${name:-unknown}" "${ip:-dhcp}" "$tags"
-  done < <(awk 'NR>1 {print $1, $2}' <<< "$list_out")
+  done <<< "$entries"
 
   if (( ! found )); then
     log_info "No docktun-tagged LXCs found."
@@ -8943,10 +9206,11 @@ storage_supports_lxc_snapshot() {
 # Unauthenticated API calls are rate-limited to 60/hour — fine for a
 # manual check.
 latest_proxmox_lxc_release_tag() {
+  local timeout_sec="${1:-10}"
   local api_url="https://api.github.com/repos/${UPDATE_REPO}/releases?per_page=30"
   local body=""
   command -v curl >/dev/null 2>&1 || return 1
-  body="$(curl -fsSL --proto '=https' --max-time 10 "$api_url" 2>/dev/null || true)"
+  body="$(curl -fsSL --proto '=https' --max-time "$timeout_sec" "$api_url" 2>/dev/null || true)"
   [[ -n "$body" ]] || return 1
   local tag=""
   tag="$(grep -o '"tag_name": *"proxmox-lxc-v[0-9][^"]*"' <<< "$body" 2>/dev/null | sed 's/.*"proxmox-lxc-v//; s/"//' | sort -V | tail -n1 || true)"
@@ -9155,6 +9419,7 @@ main() {
   trap cleanup EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
+  ORIG_ARGS=("$@")
 
   # --config is loaded before parse_args so CLI flags always override it.
   local _arg="" _prev="" _cfg=""

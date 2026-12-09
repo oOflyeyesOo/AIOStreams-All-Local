@@ -449,6 +449,86 @@ class ProxmoxLxcScriptTests(unittest.TestCase):
             self.assertIn("BASE_URL=https://override.fixture.invalid\n", env_text2)
             self.assertIn("AIOMETADATA_HOST=https://aiometa.fixture.invalid\n", env_text2)
 
+    def test_lxc_aio_up_applies_aio_env_file_via_stack_bootstrap_without_clobbering_secrets(self):
+        if not self.bash:
+            self.skipTest("No working bash executable available")
+        with tempfile.TemporaryDirectory() as directory:
+            tmp_dir = Path(directory)
+            loader = tmp_dir / "loader.sh"
+            loader.write_text(self._source_outer_and_payload_script(), encoding="utf-8", newline="\n")
+            aio_dir = tmp_dir / "aio"
+            aio_dir.mkdir()
+            (aio_dir / "compose.yml").write_text("services: {}\n", encoding="utf-8")
+            (aio_dir / ".env").write_text(
+                "SECRET_KEY=saved_secret_should_stay\n"
+                "ADDON_PASSWORD=saved_pw\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            bin_dir = tmp_dir / "bin"
+            bin_dir.mkdir()
+            docker_calls = tmp_dir / "docker.calls"
+            captured_bootstrap_env = tmp_dir / "captured_bootstrap.env"
+            docker_mock = bin_dir / "docker"
+            docker_mock.write_text(
+                '#!/usr/bin/env bash\n'
+                'echo "$*" >> "$MOCK_DOCKER_LOG"\n'
+                'if [[ "$1" == "compose" ]]; then\n'
+                '  shift\n'
+                '  while [[ "$#" -gt 0 ]]; do\n'
+                '    case "$1" in\n'
+                '      -f) shift 2 ;;\n'
+                '      config) echo "stack-bootstrap"; exit 0 ;;\n'
+                '      ps) exit 0 ;;\n'
+                '      up) exit 0 ;;\n'
+                '      run)\n'
+                '        while [[ "$#" -gt 0 ]]; do\n'
+                '          if [[ "$1" == "--env-from-file" ]]; then\n'
+                '            cp "$2" "$CAPTURED_BOOTSTRAP_ENV"\n'
+                '            shift 2\n'
+                '          else\n'
+                '            shift\n'
+                '          fi\n'
+                '        done\n'
+                '        exit 0 ;;\n'
+                '      *) shift ;;\n'
+                '    esac\n'
+                '  done\n'
+                'fi\n'
+                'exit 0\n',
+                encoding="utf-8",
+                newline="\n",
+            )
+            if os.name != "nt":
+                docker_mock.chmod(0o755)
+            env_b64 = base64.b64encode(
+                b"SECRET_KEY=attacker_or_new\nREALDEBRID_API_KEY=rd-fixture\nSUBDL_API_KEY=subdl-fixture\n"
+            ).decode()
+            res = self._run_bash(
+                f'export PATH="$PWD/bin:$PATH"\n'
+                f'export MOCK_DOCKER_LOG="$PWD/docker.calls"\n'
+                f'export CAPTURED_BOOTSTRAP_ENV="$PWD/captured_bootstrap.env"\n'
+                f'source ./loader.sh\n'
+                f'eval "$(emit_lxc_payload | sed \'s/^lxc_payload_main "\\$@"/:/\')"\n'
+                f'AIO_DIR="$PWD/aio"\n'
+                f'AIO_UP=1\n'
+                f'DRY_RUN=0\n'
+                f'AIO_ENV_FILE_B64="{env_b64}"\n'
+                f'lxc_aio_up\n',
+                cwd=tmp_dir,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+            calls = docker_calls.read_text(encoding="utf-8")
+            self.assertIn("--env-from-file", calls)
+            self.assertIn("stack-bootstrap", calls)
+            captured = captured_bootstrap_env.read_text(encoding="utf-8")
+            self.assertIn("REALDEBRID_API_KEY=rd-fixture\n", captured)
+            self.assertIn("SUBDL_API_KEY=subdl-fixture\n", captured)
+            self.assertNotIn("SECRET_KEY=", captured)
+            env_text = (aio_dir / ".env").read_text(encoding="utf-8")
+            self.assertIn("SECRET_KEY=saved_secret_should_stay\n", env_text)
+            self.assertIn("REALDEBRID_API_KEY=rd-fixture\n", env_text)
+
     def test_systemd_unit_paths_are_unquoted_and_port_portal_used(self):
         self.assertIn("ConditionPathExists=${AIO_DIR}/tools/watchdog.py\n", self.script_text)
         self.assertIn("WorkingDirectory=${AIO_DIR}\n", self.script_text)

@@ -155,6 +155,49 @@ class GuidedLxcKeysTests(unittest.TestCase):
         self.assert_ok(result)
         self.assertEqual(files["target.env"], "fixture-original\n")
 
+    def test_existing_ct_prompts_to_update_and_imports_keys_and_indexers(self):
+        result, _ = self.run_fixture(
+            'pct() {\n'
+            '  case "${1:-}" in\n'
+            '    list) printf "VMID       Status     Lock         Name\\n106        running                 media-lxc\\n" ;;\n'
+            '    config) printf "hostname: media-lxc\\ntags: media;docker;docktun\\nnet0: name=eth0,ip=dhcp\\n" ;;\n'
+            '    status) echo "status: running" ;;\n'
+            '    exec) echo "" ;;\n'
+            '  esac\n'
+            '}\n'
+            'has_controlling_tty() { return 0; }\n'
+            'check_ctid_exists_cluster() { [[ "$1" == "106" ]]; }\n'
+            'PROXMOX_LXC_SKIP_SELF_UPDATE_CHECK=1\n'
+            'CTID=107; DRY_RUN=0\n'
+            'wizard_keys_file_step() { AIO_ENV_FILE=./import.env; return 0; }\n'
+            'wizard_indexers_file_step() { AIO_INDEXERS_FILE=./import.json; return 0; }\n'
+            'run_interactive_wizard\n'
+            '[[ "$PROVISION_ONLY" == "1" ]]\n'
+            '[[ "$CTID" == "106" ]]\n'
+            '[[ "$WIZARD_RAN" == "1" ]]\n'
+            '[[ "$AIO_ENV_FILE" == "./import.env" ]]\n'
+            '[[ "$AIO_INDEXERS_FILE" == "./import.json" ]]\n',
+            {"import.env": "REALDEBRID_API_KEY=fixture-only\n", "import.json": "{}\n"},
+            answers=["1"],
+        )
+        self.assert_ok(result)
+        self.assertIn("Detected existing AIOStreams/DockTun LXC", result.stdout + result.stderr)
+
+    def test_interactive_provision_only_runs_keys_and_indexers_prompts(self):
+        result, _ = self.run_fixture(
+            'has_controlling_tty() { return 0; }\n'
+            'DRY_RUN=1; PROVISION_ONLY=1; CTID=106; HOSTNAME=media-lxc\n'
+            'wizard_keys_file_step() { AIO_ENV_FILE=./import.env; echo "KEYS_STEP_RAN"; return 0; }\n'
+            'wizard_indexers_file_step() { AIO_INDEXERS_FILE=./import.json; echo "INDEXERS_STEP_RAN"; return 0; }\n'
+            'run_interactive_wizard\n'
+            '[[ "$WIZARD_RAN" == "1" ]]\n'
+            '[[ "$AIO_ENV_FILE" == "./import.env" ]]\n'
+            '[[ "$AIO_INDEXERS_FILE" == "./import.json" ]]\n',
+        )
+        self.assert_ok(result)
+        self.assertIn("KEYS_STEP_RAN", result.stdout + result.stderr)
+        self.assertIn("INDEXERS_STEP_RAN", result.stdout + result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
