@@ -22,7 +22,8 @@ services:
     security_opt:
     - no-new-privileges:true
     environment:
-    - COMPOSE_PROFILES=${COMPOSE_PROFILES:-core}
+    - AIO_ANIME_REPLICAS=${AIO_ANIME_REPLICAS:-0}
+    - AIO_TUNNEL_REPLICAS=${AIO_TUNNEL_REPLICAS:-0}
     volumes:
     - aiostreams-data:/app/data/aiostreams:ro
     command: python3 /check_stack.py
@@ -103,6 +104,8 @@ services:
     working_dir: /app
     environment:
     - AIO_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-}
+    - AIO_ANIME_REPLICAS=${AIO_ANIME_REPLICAS:-0}
+    - AIO_TUNNEL_REPLICAS=${AIO_TUNNEL_REPLICAS:-0}
     - COMPOSE_CONTROL_SOCKET=/runtime/control.sock
     - AIOSTREAMS_URL=${AIOSTREAMS_URL:-http://aiostreams:3000}
     - AIOMETADATA_URL=${AIOMETADATA_URL:-http://aiometadata:4005}
@@ -131,7 +134,8 @@ services:
     - DISCORD_WEBHOOK_URL=${DISCORD_WEBHOOK_URL:-}
     - ENABLE_ANIME_SOURCES=${ENABLE_ANIME_SOURCES:-}
     - JELLYFIN_ENABLED=${JELLYFIN_ENABLED:-true}
-    - COMPOSE_PROFILES=${COMPOSE_PROFILES:-}
+    - AIO_ANIME_REPLICAS=${AIO_ANIME_REPLICAS:-0}
+    - AIO_TUNNEL_REPLICAS=${AIO_TUNNEL_REPLICAS:-0}
     - AIO_IMAGE_TAG=${AIO_IMAGE_TAG:-latest}
     - AIO_IMAGE_PREFIX=${AIO_IMAGE_PREFIX:-ghcr.io/ooflyeyesoo/aio-local}
     - PORT_PORTAL=${PORT_PORTAL:-8088}
@@ -574,8 +578,8 @@ services:
     - shared-redis
   cloudflared:
     image: cloudflare/cloudflared:2026.12.0
-    profiles:
-    - tunnel
+    deploy:
+      replicas: ${AIO_TUNNEL_REPLICAS:-0}
     restart: unless-stopped
     logging:
       driver: json-file
@@ -597,11 +601,8 @@ services:
         - aio-tunnel
     volumes: []
   anime-kitsu:
-    profiles:
-    - anime
-    - anime-db
-    - scrapers
-    - all
+    deploy:
+      replicas: ${AIO_ANIME_REPLICAS:-0}
     restart: unless-stopped
     logging:
       driver: json-file
@@ -749,10 +750,8 @@ services:
         condition: service_completed_successfully
   jikan-mongo:
     image: mongo:7-jammy
-    profiles:
-    - anime
-    - anime-db
-    - all
+    deploy:
+      replicas: ${AIO_ANIME_REPLICAS:-0}
     restart: unless-stopped
     logging:
       driver: json-file
@@ -783,10 +782,8 @@ services:
         - jikan-mongo
   jikan-api:
     image: ghcr.io/jikan-me/jikan-rest:v4.2.4
-    profiles:
-    - anime
-    - anime-db
-    - all
+    deploy:
+      replicas: ${AIO_ANIME_REPLICAS:-0}
     restart: unless-stopped
     logging:
       driver: json-file
