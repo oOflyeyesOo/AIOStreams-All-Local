@@ -27,6 +27,8 @@ param (
     [switch]$Benchmark,
     [switch]$BuildAppliance,
     [switch]$CleanCache,
+    [switch]$DryRun,
+    [switch]$All,
     [switch]$Doctor,
     [switch]$Repair,
     [switch]$Resources,
@@ -52,13 +54,20 @@ function Write-Info    { param([string]$Msg) Write-Host "[i] $Msg" -ForegroundCo
 function Write-Warn    { param([string]$Msg) Write-Host "[!] $Msg" -ForegroundColor Yellow }
 function Write-Err     { param([string]$Msg) Write-Host "[-] $Msg" -ForegroundColor Red }
 
+# Return a usable Python executable name if found in PATH, or $null.
+function Find-PythonCommand {
+    $py = Get-Command python, python3 -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($py) { return $py.Name }
+    return $null
+}
+
 # Resolve a usable Python interpreter or fail with a clear message.
 function Get-PythonCommand {
-    $py = Get-Command python, python3 -ErrorAction SilentlyContinue | Select-Object -First 1
+    $py = Find-PythonCommand
     if (-not $py) {
         throw "Python 3 was not found in PATH. Install Python 3 (https://www.python.org/downloads/) and re-run this command."
     }
-    return $py.Name
+    return $py
 }
 
 # Poll the portal health endpoint until it answers (the portal installs its
@@ -180,9 +189,9 @@ function Test-SystemPrerequisites {
     $runningContainers = @(docker ps -q 2>$null)
     if ($runningContainers.Count -gt 0 -and (Test-Path "tools/doctor.py")) {
         Write-Info "Active containers detected ($($runningContainers.Count) running). Running comprehensive stack diagnostic doctor..."
-        $py = Get-Command python, python3 -ErrorAction SilentlyContinue | Select-Object -First 1
+        $py = Find-PythonCommand
         if ($py) {
-            & $py.Name tools/doctor.py
+            & $py tools/doctor.py
             return $true
         }
     }
@@ -449,7 +458,7 @@ function Invoke-Update {
     $stages = @(
         @{ Message = "Pulling container images"; Arguments = @("compose", "pull") },
         @{ Message = "Rebuilding custom images"; Arguments = @("compose", "build", "--pull") },
-        @{ Message = "Starting updated services"; Arguments = @("compose", "up", "-d") },
+        @{ Message = "Starting updated services"; Arguments = @("compose", "up", "-d", "--remove-orphans") },
         @{ Message = "Checking stack health"; Arguments = @("compose", "--profile", "test", "run", "--rm", "--no-deps", "stack-check") }
     )
     foreach ($stage in $stages) {
@@ -468,9 +477,9 @@ function Invoke-CleanCache {
     $cmdArgs = @("tools/clean_cache.py")
     if ($DryRun) { $cmdArgs += "--dry-run" }
     if ($All) { $cmdArgs += "--all" }
-    $py = Get-Command python -ErrorAction SilentlyContinue
+    $py = Find-PythonCommand
     if ($py) {
-        & python @cmdArgs
+        & $py @cmdArgs
     } else {
         # Keep the flags in the Docker fallback too (they were dropped before).
         docker run --rm -v "${PWD}:/workspace" -w /workspace python:3.11-slim python @cmdArgs
@@ -479,9 +488,9 @@ function Invoke-CleanCache {
 
 function Invoke-Watchdog {
     Write-Header "Running Self-Healing Watchdog Probe"
-    $py = Get-Command python -ErrorAction SilentlyContinue
+    $py = Find-PythonCommand
     if ($py) {
-        & python tools/watchdog.py --check-once
+        & $py tools/watchdog.py --check-once
     } else {
         docker exec aio-portal python3 /app/tools/watchdog.py --check-once
     }
@@ -490,9 +499,9 @@ function Invoke-Watchdog {
 function Invoke-PruneBackups {
     param([int]$Keep = 5)
     Write-Header "Pruning Old Stack Backups (Retaining last $Keep)"
-    $py = Get-Command python -ErrorAction SilentlyContinue
+    $py = Find-PythonCommand
     if ($py) {
-        & python tools/backup.py --prune $Keep
+        & $py tools/backup.py --prune $Keep
     } else {
         docker exec aio-portal python3 /app/tools/backup.py --prune $Keep
     }
@@ -500,9 +509,9 @@ function Invoke-PruneBackups {
 
 function Show-StackResources {
     Write-Header "AIO Local Live Container Resource Monitor"
-    $py = Get-Command python -ErrorAction SilentlyContinue
+    $py = Find-PythonCommand
     if ($py) {
-        & python tools/resources.py
+        & $py tools/resources.py
     } else {
         docker stats --no-stream
     }
@@ -586,7 +595,7 @@ if ($Portal -or $Serve) {
 } elseif ($Benchmark) {
     Invoke-Benchmarks
 } elseif ($CleanCache) {
-    Invoke-CleanCache
+    Invoke-CleanCache -DryRun:$DryRun -All:$All
 } elseif ($Doctor -or $Repair) {
     $doctorArgs = @("tools/doctor.py")
     if ($Repair) { $doctorArgs += "--repair" }

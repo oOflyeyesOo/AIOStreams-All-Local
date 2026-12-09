@@ -1,5 +1,6 @@
 import io
 import http.server
+import socket
 import threading
 import unittest
 from unittest.mock import patch
@@ -60,7 +61,17 @@ class IndexerValidationTests(unittest.TestCase):
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
-            result = validate_indexer({}, "private-fixture", f"http://127.0.0.1:{server.server_port}")
+            # Loopback targets must be rejected before making an HTTP request.
+            blocked = validate_indexer({}, "private-fixture", f"http://127.0.0.1:{server.server_port}")
+            self.assertEqual(blocked["status"], "invalid")
+            self.assertEqual(len(requests), 0)
+
+            # With external-host check bypassed for the local test server, OPENER still blocks redirects.
+            with (
+                patch("tools.usenet_config.validate_external_host"),
+                patch("tools.indexer_validation._validate_external_target"),
+            ):
+                result = validate_indexer({}, "private-fixture", f"http://127.0.0.1:{server.server_port}")
             self.assertEqual(result["status"], "rejected")
             self.assertIn("redirected", result["detail"])
             self.assertEqual(len(requests), 1)
@@ -69,3 +80,70 @@ class IndexerValidationTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
             worker.join()
+
+    def test_ssrf_targets_and_private_dns_resolutions_are_blocked(self):
+        for bad_url in (
+            "http://127.0.0.1:8088",
+            "http://[::1]:8088",
+            "http://[::ffff:127.0.0.1]:8088",
+            "http://169.254.169.254/latest/meta-data",
+            "http://10.0.0.1:9696",
+            "http://172.16.0.5:3000",
+            "http://192.168.1.10:8088",
+            "http://[fc00::1]:8088",
+            "http://localhost:8088",
+            "http://prowlarr:9696",
+            "http://metadata.google.internal",
+        ):
+            with self.subTest(bad_url=bad_url), patch("tools.indexer_validation.OPENER.open") as opened:
+                result = validate_indexer({}, "fixture-key", bad_url)
+                self.assertEqual(result["status"], "invalid")
+                opened.assert_not_called()
+
+        for resolved_ip in ("127.0.0.1", "169.254.169.254", "10.1.2.3", "fc00::1", "fe80::1", "::ffff:169.254.169.254"):
+            addr_info = [(socket.AF_INET6 if ":" in resolved_ip else socket.AF_INET, socket.SOCK_STREAM, 0, "", (resolved_ip, 443))]
+            with (
+                self.subTest(resolved_ip=resolved_ip),
+                patch("tools.usenet_config.socket.getaddrinfo", return_value=addr_info),
+                patch("tools.indexer_validation.OPENER.open") as opened,
+            ):
+                result = validate_indexer({}, "fixture-key", "https://rebind.example")
+                self.assertEqual(result["status"], "invalid")
+                opened.assert_not_called()
+
+        public_info = [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", 443))]
+        with (
+            patch("tools.usenet_config.socket.getaddrinfo", return_value=public_info),
+            patch("tools.indexer_validation.OPENER.open", return_value=io.BytesIO(b"<caps><searching/></caps>")) as opened,
+        ):
+            result = validate_indexer({}, "fixture-key", "https://public-indexer.example")
+            self.assertEqual(result["status"], "valid")
+            opened.assert_called_once()
+
+    def test_indexer_address_blocks_literal_and_resolved_ssrf_targets(self):
+        from tools.usenet_config import indexer_address
+
+        for bad_url in (
+            "http://127.0.0.1:8088",
+            "http://169.254.169.254",
+            "http://10.0.0.5:9696",
+            "http://172.16.0.1",
+            "http://192.168.1.1",
+            "http://[::1]:8088",
+            "http://[::ffff:127.0.0.1]",
+            "http://localhost:3000",
+            "http://metadata.google.internal",
+            "http://prowlarr.local",
+        ):
+            with self.subTest(bad_url=bad_url), self.assertRaises(ValueError):
+                indexer_address(bad_url)
+
+        for resolved_ip in ("127.0.0.1", "169.254.169.254", "10.0.0.1", "fc00::1"):
+            addr_info = [(socket.AF_INET6 if ":" in resolved_ip else socket.AF_INET, socket.SOCK_STREAM, 0, "", (resolved_ip, None))]
+            with self.subTest(resolved_ip=resolved_ip), patch("tools.usenet_config.socket.getaddrinfo", return_value=addr_info):
+                with self.assertRaises(ValueError):
+                    indexer_address("https://rebind.example")
+
+        public_info = [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", None))]
+        with patch("tools.usenet_config.socket.getaddrinfo", return_value=public_info):
+            self.assertEqual(indexer_address("https://public.example/"), "https://public.example")

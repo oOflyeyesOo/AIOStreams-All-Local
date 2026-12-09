@@ -36,7 +36,10 @@ ensure_directories() {
              templates/aiometadata-configs \
              templates/builtin
     chmod +x init/postgres/init-databases.sh 2>/dev/null || true
-    [ -d .git ] && git config core.hooksPath .githooks 2>/dev/null || true
+    # Only set the repo's hooks path when the user has not configured their own.
+    if [ -d .git ] && [ -z "$(git config --get core.hooksPath 2>/dev/null || true)" ]; then
+        git config core.hooksPath .githooks 2>/dev/null || true
+    fi
     echo -e "${GREEN}[✓] Directories ready.${NC}"
 }
 

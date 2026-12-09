@@ -12,6 +12,7 @@ setup.sh's cli_wizard are each other's only, by design.
 
 import base64
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -19,6 +20,8 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+
+import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -99,6 +102,40 @@ class ScriptParityTests(unittest.TestCase):
             extract_portal_urls(sample),
             [("AIOMetadata", "http://localhost:4006")],
         )
+
+    def test_setup_ps1_supports_dryrun_all_remove_orphans_and_python_discovery(self):
+        self.assertRegex(self.ps1_text, r"\[switch\]\$DryRun")
+        self.assertRegex(self.ps1_text, r"\[switch\]\$All")
+        self.assertIn("Invoke-CleanCache -DryRun:$DryRun -All:$All", self.ps1_text)
+        self.assertIn('@("compose", "up", "-d", "--remove-orphans")', self.ps1_text)
+        self.assertIn("function Find-PythonCommand", self.ps1_text)
+        self.assertNotIn("Get-Command python -ErrorAction SilentlyContinue", self.ps1_text)
+
+    def test_setup_sh_preserves_existing_hooks_path(self):
+        self.assertIn("git config --get core.hooksPath", self.sh_text)
+        bash = _find_working_bash()
+        if not bash:
+            self.skipTest("No working bash executable available")
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            subprocess.run(["git", "config", "core.hooksPath", "/custom/hooks"], cwd=repo, check=True)
+            fn_end = self.sh_text.index("\ncheck_prerequisites()")
+            ensure_fn = self.sh_text[:fn_end]
+            res = subprocess.run(
+                [bash, "-c", f"set -e\n{ensure_fn}\nensure_directories >/dev/null"],
+                cwd=repo,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            hooks = subprocess.check_output(
+                ["git", "config", "--get", "core.hooksPath"],
+                cwd=repo,
+                text=True,
+            ).strip()
+            self.assertEqual(hooks, "/custom/hooks")
 
 
 def _find_working_bash() -> str | None:
@@ -411,6 +448,297 @@ class ProxmoxLxcScriptTests(unittest.TestCase):
             self.assertIn("COMPOSE_PROFILES=scrapers\n", env_text2)
             self.assertIn("BASE_URL=https://override.fixture.invalid\n", env_text2)
             self.assertIn("AIOMETADATA_HOST=https://aiometa.fixture.invalid\n", env_text2)
+
+    def test_lxc_aio_up_applies_aio_env_file_via_stack_bootstrap_without_clobbering_secrets(self):
+        if not self.bash:
+            self.skipTest("No working bash executable available")
+        with tempfile.TemporaryDirectory() as directory:
+            tmp_dir = Path(directory)
+            loader = tmp_dir / "loader.sh"
+            loader.write_text(self._source_outer_and_payload_script(), encoding="utf-8", newline="\n")
+            aio_dir = tmp_dir / "aio"
+            aio_dir.mkdir()
+            (aio_dir / "compose.yml").write_text("services: {}\n", encoding="utf-8")
+            (aio_dir / ".env").write_text(
+                "SECRET_KEY=saved_secret_should_stay\n"
+                "ADDON_PASSWORD=saved_pw\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            bin_dir = tmp_dir / "bin"
+            bin_dir.mkdir()
+            docker_calls = tmp_dir / "docker.calls"
+            captured_bootstrap_env = tmp_dir / "captured_bootstrap.env"
+            docker_mock = bin_dir / "docker"
+            docker_mock.write_text(
+                '#!/usr/bin/env bash\n'
+                'echo "$*" >> "$MOCK_DOCKER_LOG"\n'
+                'if [[ "$1" == "compose" ]]; then\n'
+                '  shift\n'
+                '  while [[ "$#" -gt 0 ]]; do\n'
+                '    case "$1" in\n'
+                '      -f) shift 2 ;;\n'
+                '      config) echo "stack-bootstrap"; exit 0 ;;\n'
+                '      ps) exit 0 ;;\n'
+                '      up) exit 0 ;;\n'
+                '      run)\n'
+                '        while [[ "$#" -gt 0 ]]; do\n'
+                '          if [[ "$1" == "--env-from-file" ]]; then\n'
+                '            cp "$2" "$CAPTURED_BOOTSTRAP_ENV"\n'
+                '            shift 2\n'
+                '          else\n'
+                '            shift\n'
+                '          fi\n'
+                '        done\n'
+                '        exit 0 ;;\n'
+                '      *) shift ;;\n'
+                '    esac\n'
+                '  done\n'
+                'fi\n'
+                'exit 0\n',
+                encoding="utf-8",
+                newline="\n",
+            )
+            if os.name != "nt":
+                docker_mock.chmod(0o755)
+            env_b64 = base64.b64encode(
+                b"SECRET_KEY=attacker_or_new\nREALDEBRID_API_KEY=rd-fixture\nSUBDL_API_KEY=subdl-fixture\n"
+            ).decode()
+            res = self._run_bash(
+                f'export PATH="$PWD/bin:$PATH"\n'
+                f'export MOCK_DOCKER_LOG="$PWD/docker.calls"\n'
+                f'export CAPTURED_BOOTSTRAP_ENV="$PWD/captured_bootstrap.env"\n'
+                f'source ./loader.sh\n'
+                f'eval "$(emit_lxc_payload | sed \'s/^lxc_payload_main "\\$@"/:/\')"\n'
+                f'AIO_DIR="$PWD/aio"\n'
+                f'AIO_UP=1\n'
+                f'DRY_RUN=0\n'
+                f'AIO_ENV_FILE_B64="{env_b64}"\n'
+                f'lxc_aio_up\n',
+                cwd=tmp_dir,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+            calls = docker_calls.read_text(encoding="utf-8")
+            self.assertIn("--env-from-file", calls)
+            self.assertIn("stack-bootstrap", calls)
+            captured = captured_bootstrap_env.read_text(encoding="utf-8")
+            self.assertIn("REALDEBRID_API_KEY=rd-fixture\n", captured)
+            self.assertIn("SUBDL_API_KEY=subdl-fixture\n", captured)
+            self.assertNotIn("SECRET_KEY=", captured)
+            env_text = (aio_dir / ".env").read_text(encoding="utf-8")
+            self.assertIn("SECRET_KEY=saved_secret_should_stay\n", env_text)
+            self.assertIn("REALDEBRID_API_KEY=rd-fixture\n", env_text)
+
+    def test_systemd_unit_paths_are_unquoted_and_port_portal_used(self):
+        self.assertIn("ConditionPathExists=${AIO_DIR}/tools/watchdog.py\n", self.script_text)
+        self.assertIn("WorkingDirectory=${AIO_DIR}\n", self.script_text)
+        self.assertIn("ConditionPathExists=${AIO_DIR}/.env\n", self.script_text)
+        self.assertNotIn('ConditionPathExists="${AIO_DIR}', self.script_text)
+        self.assertNotIn('WorkingDirectory="${AIO_DIR}"', self.script_text)
+        self.assertIn("PORT_PORTAL=8088\n", self.script_text)
+        self.assertNotIn("PORTAL_PORT", self.script_text)
+
+    def test_temp_files_use_lxc_mktemp_and_cleanup_tracks_host_temps(self):
+        for fn in (
+            "lxc_decode_aio_env_file",
+            "lxc_decode_aio_indexers_file",
+            "lxc_merge_aio_env_file",
+            "lxc_apply_aio_indexers_file",
+            "lxc_aio_up",
+        ):
+            match = re.search(rf"^{fn}\(\)\s*\{{.*?\n\}}", self.script_text, re.MULTILINE | re.DOTALL)
+            self.assertIsNotNone(match, fn)
+            self.assertNotIn("$(mktemp", match.group(0), fn)
+
+        if not self.bash:
+            self.skipTest("No working bash executable available")
+        with tempfile.TemporaryDirectory() as directory:
+            tmp_dir = Path(directory)
+            loader = tmp_dir / "loader.sh"
+            loader.write_text(self._source_outer_and_payload_script(), encoding="utf-8", newline="\n")
+            env_b64 = base64.b64encode(b"FOO=bar\n").decode()
+            idx_b64 = base64.b64encode(b"USENET_EXTRA_SERVERS_B64=Zml4dHVyZQ==\n").decode()
+            res = self._run_bash(
+                f'source ./loader.sh\n'
+                f'host_mktemp htmp "$PWD/host-tmp.XXXXXX"\n'
+                f'[[ -f "$htmp" ]]\n'
+                f'cleanup\n'
+                f'[[ ! -e "$htmp" ]]\n'
+                f'eval "$(emit_lxc_payload | sed \'s/^lxc_payload_main "\\$@"/:/\')"\n'
+                f'AIO_ENV_FILE_B64="{env_b64}"\n'
+                f'AIO_INDEXERS_B64="{idx_b64}"\n'
+                f'lxc_decode_aio_env_file env_f\n'
+                f'lxc_decode_aio_indexers_file idx_f\n'
+                f'[[ -f "$env_f" && -f "$idx_f" ]]\n'
+                f'[[ " ${{TMP_LXC_FILES[*]}} " == *" $env_f "* ]]\n'
+                f'[[ " ${{TMP_LXC_FILES[*]}} " == *" $idx_f "* ]]\n'
+                f'lxc_cleanup\n'
+                f'[[ ! -e "$env_f" && ! -e "$idx_f" ]]\n',
+                cwd=tmp_dir,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+
+    def test_aio_disk_watch_escapes_json_and_validates_https_webhook(self):
+        if not self.bash:
+            self.skipTest("No working bash executable available")
+        with tempfile.TemporaryDirectory() as directory:
+            tmp_dir = Path(directory)
+            loader = tmp_dir / "loader.sh"
+            loader.write_text(self._source_outer_and_payload_script(), encoding="utf-8", newline="\n")
+            watch_script = tmp_dir / "aio-disk-watch.sh"
+            aio_dir = tmp_dir / "aio"
+            aio_dir.mkdir()
+            bin_dir = tmp_dir / "bin"
+            bin_dir.mkdir()
+            curl_log = tmp_dir / "curl.args"
+            payload_log = tmp_dir / "curl.payload"
+
+            (bin_dir / "hostname").write_text(
+                '#!/usr/bin/env bash\nprintf \'host"with\\quotes\\n\'\n',
+                encoding="utf-8", newline="\n",
+            )
+            (bin_dir / "df").write_text(
+                '#!/usr/bin/env bash\nprintf "Filesystem 1024-blocks Used Available Capacity Mounted on\\n/dev/sda1 100 96 4 96%% /\\n"\n',
+                encoding="utf-8", newline="\n",
+            )
+            (bin_dir / "curl").write_text(
+                '#!/usr/bin/env bash\n'
+                'printf "%s\\n" "$@" > "$TEST_CURL_ARGS"\n'
+                'while [[ "$#" -gt 0 ]]; do\n'
+                '  if [[ "$1" == "-d" ]]; then printf "%s" "$2" > "$TEST_CURL_PAYLOAD"; fi\n'
+                '  shift\n'
+                'done\n',
+                encoding="utf-8", newline="\n",
+            )
+            if os.name != "nt":
+                for tool in ("hostname", "df", "curl"):
+                    (bin_dir / tool).chmod(0o755)
+
+            gen = self._run_bash(
+                f'source ./loader.sh\n'
+                f'eval "$(emit_lxc_payload | sed \'s/^lxc_payload_main "\\$@"/:/\')"\n'
+                f'lxc_write_file() {{\n'
+                f'  local target="$1"\n'
+                f'  if [[ "$target" == "/usr/local/bin/aio-disk-watch.sh" ]]; then\n'
+                f'    cat > "$PWD/aio-disk-watch.sh"\n'
+                f'  else\n'
+                f'    cat >/dev/null\n'
+                f'  fi\n'
+                f'}}\n'
+                f'DRY_RUN=1\n'
+                f'AIO_DIR="$PWD/aio"\n'
+                f'lxc_install_aio_disk_watch\n',
+                cwd=tmp_dir,
+            )
+            self.assertEqual(gen.returncode, 0, gen.stderr + gen.stdout)
+            self.assertTrue(watch_script.is_file())
+
+            # Non-HTTPS webhook must be ignored without invoking curl.
+            res_http = self._run_bash(
+                f'export PATH="$PWD/bin:$PATH"\n'
+                f'export TEST_CURL_ARGS="$PWD/curl.args"\n'
+                f'export TEST_CURL_PAYLOAD="$PWD/curl.payload"\n'
+                f'DISCORD_WEBHOOK_URL="http://insecure.example/hook" bash ./aio-disk-watch.sh\n',
+                cwd=tmp_dir,
+            )
+            self.assertEqual(res_http.returncode, 0, res_http.stderr)
+            self.assertFalse(curl_log.exists())
+
+            # HTTPS webhook passes --proto =https and --, and sends valid escaped JSON.
+            res_https = self._run_bash(
+                f'export PATH="$PWD/bin:$PATH"\n'
+                f'export TEST_CURL_ARGS="$PWD/curl.args"\n'
+                f'export TEST_CURL_PAYLOAD="$PWD/curl.payload"\n'
+                f'DISCORD_WEBHOOK_URL="https://discord.example/api/webhooks/123" bash ./aio-disk-watch.sh\n',
+                cwd=tmp_dir,
+            )
+            self.assertEqual(res_https.returncode, 0, res_https.stderr)
+            args = curl_log.read_text(encoding="utf-8").splitlines()
+            self.assertIn("--proto", args)
+            self.assertIn("=https", args)
+            self.assertIn("--", args)
+            self.assertEqual(args[-2:], ["--", "https://discord.example/api/webhooks/123"])
+            parsed = json.loads(payload_log.read_text(encoding="utf-8"))
+            self.assertIn('host"with\\quotes', parsed["embeds"][0]["title"])
+            self.assertIn('host"with\\quotes', parsed["embeds"][0]["description"])
+
+    def test_wizard_run_editor_supports_multiword_editor(self):
+        if not self.bash:
+            self.skipTest("No working bash executable available")
+        with tempfile.TemporaryDirectory() as directory:
+            tmp_dir = Path(directory)
+            loader = tmp_dir / "loader.sh"
+            loader.write_text(self._source_outer_and_payload_script(), encoding="utf-8", newline="\n")
+            bin_dir = tmp_dir / "bin"
+            bin_dir.mkdir()
+            ed_log = tmp_dir / "editor.args"
+            ed_script = bin_dir / "mock-ed"
+            ed_script.write_text(
+                '#!/usr/bin/env bash\nprintf "%s\\n" "$@" > "$MOCK_ED_LOG"\n',
+                encoding="utf-8", newline="\n",
+            )
+            if os.name != "nt":
+                ed_script.chmod(0o755)
+            target = tmp_dir / "keys.env"
+            target.write_text("BASE_URL=\n", encoding="utf-8", newline="\n")
+            res = self._run_bash(
+                f'export PATH="$PWD/bin:$PATH"\n'
+                f'export MOCK_ED_LOG="$PWD/editor.args"\n'
+                f'source ./loader.sh\n'
+                f'has_controlling_tty() {{ return 1; }}\n'
+                f'EDITOR="mock-ed --wait --new-window" wizard_run_editor "$PWD/keys.env"\n',
+                cwd=tmp_dir,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+            args = ed_log.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(args[:2], ["--wait", "--new-window"])
+            self.assertTrue(args[2].endswith("keys.env"))
+
+    def test_verify_checksum_rejects_non_64_hex_checksum(self):
+        if not self.bash:
+            self.skipTest("No working bash executable available")
+        with tempfile.TemporaryDirectory() as directory:
+            tmp_dir = Path(directory)
+            bad_sums = tmp_dir / "bad.sha256"
+            bad_sums.write_text("not-a-valid-sha256  proxmox-lxc.sh\n", encoding="utf-8", newline="\n")
+            res = self._run_bash(
+                f'bash "{self.script_path.as_posix()}" --verify-checksum '
+                f'"{self.script_path.as_posix()}" "{bad_sums.as_posix()}"',
+                cwd=tmp_dir,
+            )
+            self.assertNotEqual(res.returncode, 0)
+
+    def test_workflows_hardened_permissions_env_and_paths(self):
+        aio_wf = yaml.safe_load((ROOT / ".github" / "workflows" / "build-all-in-one.yml").read_text(encoding="utf-8"))
+        mgr_wf = yaml.safe_load((ROOT / ".github" / "workflows" / "build-manager-images.yml").read_text(encoding="utf-8"))
+        # PyYAML parses top-level YAML `on:` as boolean True.
+        aio_on = aio_wf.get("on", aio_wf.get(True))
+        self.assertIn("scripts/**", aio_on["push"]["paths"])
+        self.assertEqual(aio_wf["permissions"], {"contents": "read"})
+        self.assertEqual(mgr_wf["permissions"], {"contents": "read"})
+        self.assertFalse(aio_wf["concurrency"]["cancel-in-progress"])
+        self.assertFalse(mgr_wf["concurrency"]["cancel-in-progress"])
+
+        self.assertEqual(aio_wf["jobs"]["build-and-push"]["permissions"], {"contents": "read", "packages": "write"})
+        self.assertEqual(aio_wf["jobs"]["retag-release"]["permissions"], {"contents": "read", "packages": "write"})
+        self.assertNotIn("permissions", mgr_wf["jobs"]["verify"])
+        self.assertEqual(mgr_wf["jobs"]["release-bundle"]["permissions"], {"contents": "read", "packages": "read"})
+        self.assertEqual(mgr_wf["jobs"]["publish"]["permissions"], {"contents": "read", "packages": "write"})
+        self.assertEqual(mgr_wf["jobs"]["retag-release"]["permissions"], {"contents": "read", "packages": "write"})
+
+        build_steps = aio_wf["jobs"]["build-and-push"]["steps"]
+        test_idx = next(i for i, s in enumerate(build_steps) if "check_appliance.py" in s.get("run", ""))
+        login_idx = next(i for i, s in enumerate(build_steps) if s.get("uses", "").startswith("docker/login-action"))
+        push_idx = next(i for i, s in enumerate(build_steps) if "docker push" in s.get("run", ""))
+        self.assertLess(test_idx, login_idx)
+        self.assertLess(login_idx, push_idx)
+
+        for label, wf in (("build-all-in-one.yml", aio_wf), ("build-manager-images.yml", mgr_wf)):
+            for job_name, job in wf["jobs"].items():
+                for step in job["steps"]:
+                    run_cmd_text = step.get("run", "")
+                    self.assertNotIn("${{ github.event.release.tag_name }}", run_cmd_text, f"{label}:{job_name}")
+                    self.assertNotIn("${{ github.repository_owner }}", run_cmd_text, f"{label}:{job_name}")
 
 
 if __name__ == "__main__":

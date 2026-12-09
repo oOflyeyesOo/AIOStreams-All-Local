@@ -6,9 +6,12 @@ calls providers."""
 
 import base64
 import json
+import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -186,8 +189,12 @@ class WizardPromptTests(unittest.TestCase):
             (root / "loader.sh").write_text(loader, encoding="utf-8", newline="\n")
             for name, value in (files or {}).items():
                 (root / name).write_text(value, encoding="utf-8", newline="\n")
+            py_shim = ""
+            if os.name == "nt":
+                py_exec = shlex.quote(Path(sys.executable).as_posix())
+                py_shim = f'python3() {{ {py_exec} "$@"; }}; export -f python3\n'
             result = subprocess.run(
-                [self.bash, "-c", 'source ./loader.sh\n' + body],
+                [self.bash, "-c", py_shim + 'source ./loader.sh\n' + body],
                 cwd=root, capture_output=True, text=True, timeout=30,
             )
             contents = {
@@ -210,11 +217,16 @@ class WizardPromptTests(unittest.TestCase):
             (root / "loader.sh").write_text(loader, encoding="utf-8", newline="\n")
             for name, value in (files or {}).items():
                 (root / name).write_text(value, encoding="utf-8", newline="\n")
+            py_shim = ""
+            if os.name == "nt":
+                py_exec = shlex.quote(Path(sys.executable).as_posix())
+                py_shim = f'python3() {{ {py_exec} "$@"; }}; export -f python3\n'
             script = (
-                "source ./loader.sh\n"
-                "emit_lxc_payload > payload.sh\n"
-                "sed -i '/^lxc_payload_main \"\\$@\"$/d' payload.sh\n"
-                "source ./payload.sh\n"
+                py_shim
+                + "source ./loader.sh\n"
+                + "emit_lxc_payload > payload.sh\n"
+                + "sed -i '/^lxc_payload_main \"\\$@\"$/d' payload.sh\n"
+                + "source ./payload.sh\n"
                 + body
             )
             result = subprocess.run(

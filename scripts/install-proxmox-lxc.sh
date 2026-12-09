@@ -54,8 +54,8 @@ trap 'exit 143' TERM
 script_path="${stage_dir}/proxmox-lxc.sh"
 checksum_path="${stage_dir}/proxmox-lxc.sh.sha256"
 echo "Downloading proxmox-lxc.sh ${TAG} from ${REPO}..."
-curl -fsSL -o "$script_path" "${BASE}/proxmox-lxc.sh"
-curl -fsSL -o "$checksum_path" "${BASE}/proxmox-lxc.sh.sha256"
+curl -fsSL --proto '=https' -o "$script_path" "${BASE}/proxmox-lxc.sh"
+curl -fsSL --proto '=https' -o "$checksum_path" "${BASE}/proxmox-lxc.sh.sha256"
 
 echo "Verifying checksum before running anything..."
 # Verify with sha256sum HERE, in this trusted installer — never by

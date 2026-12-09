@@ -2275,19 +2275,30 @@ async function pollSetup() {
       toggleBtn.textContent = (setupDetails && setupDetails.open) ? 'Hide setup output ▴' : 'View setup output ▾';
     }
     const running = job.status === 'running';
+    const finished = job.status === 'complete' || job.status === 'partial';
     document.getElementById('setup-button').disabled = running;
     document.getElementById('setup-button').firstElementChild.textContent = running ? 'Connecting your stack…' : 'Connect my stack';
-    if (running || job.status === 'failed') {
-      setProgress(job.step, running ? 'See setup output for details.' : 'Review the last error and inspect the affected service.', running);
+    if (running || job.status === 'failed' || job.status === 'partial') {
+      const detail = running
+        ? 'See setup output for details.'
+        : (job.status === 'partial'
+          ? 'Manifest is ready, though optional sections reported warnings. Check setup output.'
+          : 'Review the last error and inspect the affected service.');
+      setProgress(job.step, detail, running);
     }
     const progressPanel = document.getElementById('progress-panel');
-    if (progressPanel) progressPanel.classList.toggle('setup-complete', job.status === 'complete');
-    if (job.status === 'complete' && lastJobStatus !== 'complete') {
+    if (progressPanel) progressPanel.classList.toggle('setup-complete', finished);
+    if (finished && lastJobStatus !== job.status) {
       if (progressPanel) progressPanel.hidden = false;
-      if (setupDetails) setupDetails.open = false;
+      if (setupDetails) setupDetails.open = job.status === 'partial';
       await Promise.allSettled([loadManifest().finally(refreshServices)]);
       if (lastJobStatus === 'running') {
-        notify('✓ Stack connected successfully! Manifest & Web Player ready.', false);
+        notify(
+          job.status === 'partial'
+            ? '⚠ Stack connected with warnings. Manifest & Web Player ready.'
+            : '✓ Stack connected successfully! Manifest & Web Player ready.',
+          false
+        );
         const readiness = document.getElementById('startup-readiness') || document.getElementById('progress-panel');
         if (readiness) {
           readiness.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -2297,7 +2308,7 @@ async function pollSetup() {
     lastJobStatus = job.status;
     renderQuickSettingsState();
     renderPlaybackReadiness();
-    pollTimer = setTimeout(pollSetup, running ? 1600 : (job.status === 'complete' ? 30000 : 5000));
+    pollTimer = setTimeout(pollSetup, running ? 1600 : (finished ? 30000 : 5000));
   } catch(error) {
     if (lastJobStatus === 'running' && ++reconnectAttempts < 90) {
       setProgress('Services are restarting','Reconnecting to the setup controller…',true);
@@ -2674,7 +2685,10 @@ function updateTemplateDisplay() {
   if (!select) return;
   const val = select.value || 'tamtaro-aiometadata-with-anime.json';
   const isAnime = val.includes('with-anime');
-  const href = `/templates/aiometadata-configs/${val}`;
+  const isUsenetOnly = val === 'usenet-only.json';
+  const href = isUsenetOnly
+    ? '/templates/builtin/usenet-only.json'
+    : `/templates/aiometadata-configs/${val}`;
   const downloadLink = document.getElementById('download-template-json');
   if (downloadLink) {
     downloadLink.href = href;
@@ -2682,15 +2696,17 @@ function updateTemplateDisplay() {
   }
   const manifestLink = document.getElementById('download-aiometa-json');
   if (manifestLink) {
-    manifestLink.href = href;
-    manifestLink.download = val;
+    manifestLink.href = isUsenetOnly ? '/templates/aiometadata-configs/tamtaro-aiometadata-with-anime.json' : href;
+    manifestLink.download = isUsenetOnly ? 'tamtaro-aiometadata-with-anime.json' : val;
     manifestLink.textContent = isAnime
       ? 'Download AIOMetadata anime config JSON ↓'
       : 'Download AIOMetadata config JSON ↓';
   }
   const desc = document.getElementById('template-description');
   if (desc) {
-    desc.textContent = isAnime
+    desc.textContent = isUsenetOnly
+      ? 'Usenet-only AIOStreams profile using native NNTP and direct Newznab indexers, paired with the full AIOMetadata catalog preset.'
+      : isAnime
       ? 'Includes 20+ Anime catalogs (Jikan MAL airing schedule, upcoming, seasons, studios, top rankings) mapped to TVDB/IMDb with Posters+ rating badges.'
       : val.includes('grabberhawk')
       ? 'Curated Grabberhawk metadata configuration with extensive movie & TV series discovery, spotlight collections, and Posters+ artwork.'
@@ -2732,7 +2748,13 @@ if (copyTemplateBtn) {
     const select = document.getElementById('aiometadata-template');
     const val = select ? (select.value || 'tamtaro-aiometadata-with-anime.json') : 'tamtaro-aiometadata-with-anime.json';
     try {
-      const res = await fetch(`/templates/aiometadata-configs/${val}`);
+      const primaryHref = val === 'usenet-only.json'
+        ? '/templates/builtin/usenet-only.json'
+        : `/templates/aiometadata-configs/${val}`;
+      let res = await fetch(primaryHref);
+      if (!res.ok && val === 'usenet-only.json') {
+        res = await fetch('/templates/aiometadata-configs/tamtaro-aiometadata-with-anime.json');
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const text = await res.text();
       copyToClipboard(text, `${val} JSON copied to clipboard.`, e.currentTarget);
@@ -2857,7 +2879,7 @@ function renderQuickSettingsState() {
   const apply = document.getElementById('quick-settings-apply');
   if (typeof renderZileanScrapingStatus === 'function') renderZileanScrapingStatus();
   if (!status) return;
-  const state = setupFormDirty ? 'draft' : lastJobStatus === 'running' ? 'running' : lastJobStatus === 'failed' ? 'failed' : lastJobStatus === 'complete' ? 'applied' : 'saved';
+  const state = setupFormDirty ? 'draft' : lastJobStatus === 'running' ? 'running' : lastJobStatus === 'failed' ? 'failed' : (lastJobStatus === 'complete' || lastJobStatus === 'partial') ? 'applied' : 'saved';
   const labels = {
     draft: 'Unsaved changes',
     running: 'Applying settings…',
@@ -5433,9 +5455,29 @@ async function runOperations() {
       if (res && res.found) {
         const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
         const parts = [];
-        if (res.skip_times?.op) parts.push(`Opening (OP): ${fmt(res.skip_times.op[0])} – ${fmt(res.skip_times.op[1])}`);
-        if (res.skip_times?.ed) parts.push(`Ending (ED): ${fmt(res.skip_times.ed[0])} – ${fmt(res.skip_times.ed[1])}`);
-        if (resBox) resBox.textContent = `✓ AniSkip Found (MAL ID: ${res.mal_id}): ${parts.join(' · ') || 'Timestamps detected'}`;
+        const labelMap = {
+          'op': 'Opening (OP)',
+          'mixed-op': 'Mixed OP',
+          'ed': 'Ending (ED)',
+          'mixed-ed': 'Mixed ED',
+          'recap': 'Recap'
+        };
+        if (Array.isArray(res.results)) {
+          for (const item of res.results) {
+            const start = item?.interval?.startTime;
+            const end = item?.interval?.endTime;
+            if (typeof start === 'number' && typeof end === 'number') {
+              const label = labelMap[item.skipType] || String(item.skipType || 'Skip').toUpperCase();
+              parts.push(`${label}: ${fmt(start)} – ${fmt(end)}`);
+            }
+          }
+        }
+        if (parts.length === 0) {
+          if (res.skip_times?.op) parts.push(`Opening (OP): ${fmt(res.skip_times.op[0])} – ${fmt(res.skip_times.op[1])}`);
+          if (res.skip_times?.ed) parts.push(`Ending (ED): ${fmt(res.skip_times.ed[0])} – ${fmt(res.skip_times.ed[1])}`);
+        }
+        const malId = res.malId ?? res.mal_id ?? '?';
+        if (resBox) resBox.textContent = `✓ AniSkip Found (MAL ID: ${malId}): ${parts.join(' · ') || 'Timestamps detected'}`;
       } else {
         if (resBox) resBox.textContent = `ℹ ${res.reason || 'No skip intervals indexed yet for this episode.'}`;
       }
@@ -5816,8 +5858,9 @@ function applyTelemetrySnapshot(data, { stream = false } = {}) {
   const wdEl = document.getElementById('health-watchdog-state');
   if (wdEl && (!stream || wd.total_services !== undefined)) {
     const idxText = idx.total_indexers ? ` (${idx.healthy_indexers}/${idx.total_indexers} Indexers)` : '';
+    const wdHealthy = (wd.overall || wd.overall_status) === 'healthy';
     wdEl.textContent = `${wd.healthy_count || 0} / ${wd.total_services || 0} Online${idxText}`;
-    wdEl.className = wd.overall === 'healthy' ? 'stat-val text-green' : 'stat-val text-amber';
+    wdEl.className = wdHealthy ? 'stat-val text-green' : 'stat-val text-amber';
   }
 
   const bkEl = document.getElementById('health-backup-summary');
@@ -5971,9 +6014,22 @@ let healthEventSource = null;
 
 function applyHealthStreamPayload(data) {
   if (!data) return;
+  const isFlatProbe = !data.watchdog && (Array.isArray(data.services) || data.overall_status !== undefined || data.healthy_count !== undefined);
   const res = data.resources || {};
-  const wd = data.watchdog || {};
-  const zil = data.zilean || {};
+  const wd = isFlatProbe ? data : (data.watchdog || {});
+  const zil = data.zilean || data.zilean_stats || {};
+  const normalized = isFlatProbe
+    ? {
+        timestamp: data.timestamp,
+        resources: res,
+        watchdog: { ...wd, overall: wd.overall || wd.overall_status },
+        zilean: zil,
+        indexer_health: data.indexer_health || {}
+      }
+    : {
+        ...data,
+        watchdog: { ...wd, overall: wd.overall || wd.overall_status }
+      };
 
   const latencyBadge = document.getElementById('topbar-latency-badge');
   if (latencyBadge) {
@@ -5990,7 +6046,7 @@ function applyHealthStreamPayload(data) {
     latencyBadge.className = 'latency-badge ' + (latencyMs < 50 ? 'latency-green' : (latencyMs < 200 ? 'latency-yellow' : 'latency-red'));
   }
 
-  applyTelemetrySnapshot(data, { stream: true });
+  applyTelemetrySnapshot(normalized, { stream: true });
 
   if (zil && Object.keys(zil).length > 0) {
     updateZileanCacheStats(zil);
@@ -6011,14 +6067,16 @@ function startHealthStream() {
   }
   try {
     healthEventSource = new EventSource('/api/health-stream');
-    healthEventSource.addEventListener('telemetry', (e) => {
+    const onTelemetry = (e) => {
       try {
         const payload = JSON.parse(e.data);
         applyHealthStreamPayload(payload);
       } catch (err) {
         console.warn('Failed to parse SSE telemetry:', err);
       }
-    });
+    };
+    healthEventSource.addEventListener('telemetry', onTelemetry);
+    healthEventSource.onmessage = onTelemetry;
     healthEventSource.onerror = () => {
       if (healthEventSource) {
         healthEventSource.close();
@@ -6130,6 +6188,72 @@ async function deriveAesGcmKey(passphrase, saltBytes, iterations = 600000) {
     false,
     ['encrypt', 'decrypt']
   );
+}
+
+const BUNDLE_IMPORT_ALLOWED_KEYS = new Set([
+  'BASE_URL', 'AIOMETADATA_HOST', 'AIOMETADATA_TEMPLATE', 'COMPOSE_PROFILES',
+  'PORT_PORTAL', 'PORT_AIOSTREAMS', 'PORT_AIOMETADATA', 'PORT_SUBSENSE',
+  'KITSU_URL', 'NUVIO_ORIGIN',
+  'STREAMING_MODE', 'BACKUP_SCHEDULE', 'ADDON_PASSWORD', 'TZ',
+  'ENABLE_ANIME_SOURCES', 'ENABLE_TORRENTIO', 'TORRENTIO_URL', 'ENABLE_DMM',
+  'ZILEAN_ENABLE_SCRAPING', 'ZILEAN_SCRAPE_SCHEDULE', 'ZILEAN_BATCH_SIZE', 'ZILEAN_THREADS', 'ZILEAN_GC_SERVER',
+  'ENABLE_REMUXDB', 'JELLYFIN_ENABLED', 'JELLYFIN_PIN_SIGN_IN',
+  'AIO_PRECACHE_NEXT_EPISODE', 'AIO_PRECACHE_FAILOVER',
+  'AIO_AUTO_REMOVE_DOWNLOADS', 'AIO_PRELOAD_STREAMS', 'AIO_AUTOPLAY_METHOD',
+  'AIO_ARE_YOU_STILL_THERE', 'AIO_AYST_EPISODES', 'AIO_AYST_COOLDOWN_MINUTES',
+  'AIO_RESULT_LIMIT_GLOBAL', 'AIO_RESULT_LIMIT_RESOLUTION', 'AIO_PREFERRED_RESOLUTION',
+  'AIO_LIVE_TV_ENABLED', 'AIO_LIVE_TV_M3U_URL', 'AIO_LIVE_TV_XMLTV_URL',
+  'AIO_LIVE_TV_XTREAM_SERVER', 'AIO_LIVE_TV_XTREAM_USERNAME', 'AIO_LIVE_TV_XTREAM_PASSWORD',
+  'DISCORD_WEBHOOK_URL',
+  'CLOUDFLARE_TUNNEL_TOKEN', 'CLOUDFLARE_ZONE_ID', 'CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ORIGIN_URL',
+  'TMDB_API_KEY', 'TVDB_API_KEY', 'FANART_API_KEY', 'MDBLIST_API_KEY', 'GEMINI_API_KEY', 'RPDB_API_KEY',
+  'REALDEBRID_API_KEY', 'TORBOX_API_KEY', 'PREMIUMIZE_API_KEY', 'ALLDEBRID_API_KEY',
+  'DEBRIDLINK_API_KEY', 'EASYDEBRID_API_KEY', 'OFFCLOUD_API_KEY', 'SEEDR_API_KEY',
+  'EASYNEWS_USER', 'EASYNEWS_PASSWORD',
+  'TRAKT_CLIENT_ID', 'TRAKT_CLIENT_SECRET', 'SIMKL_CLIENT_ID', 'SIMKL_CLIENT_SECRET',
+  'ANILIST_CLIENT_ID', 'ANILIST_CLIENT_SECRET', 'ANILIST_TOKEN',
+  'SUBDL_API_KEY', 'SUBSOURCE_API_KEY', 'WYZIE_API_KEY', 'OPENSUBTITLES_API_KEY',
+  'USENET_ENABLED', 'USENET_HOST', 'USENET_PORT', 'USENET_USER', 'USENET_PASS',
+  'USENET_CONNECTIONS', 'USENET_SSL', 'USENET_PRIORITY', 'USENET_PAR2_REBUILD',
+  'USENET_EXTRA_SERVERS', 'USENET_EXTRA_INDEXERS',
+  'NZB_INDEXER_URL', 'NZB_INDEXER_API_KEY'
+]);
+
+function decodeBase64Utf8(b64) {
+  if (!b64 || typeof b64 !== 'string') return '';
+  const bytes = new Uint8Array(base64ToArrayBuffer(b64));
+  return new TextDecoder().decode(bytes);
+}
+
+function filterImportedBundleEnv(rawEnv) {
+  if (!rawEnv || typeof rawEnv !== 'object' || Array.isArray(rawEnv)) return {};
+  const working = { ...rawEnv };
+  if (working.USENET_USER_B64 && !working.USENET_USER) {
+    try { working.USENET_USER = decodeBase64Utf8(working.USENET_USER_B64); } catch (_) {}
+  }
+  if (working.USENET_PASS_B64 && !working.USENET_PASS) {
+    try { working.USENET_PASS = decodeBase64Utf8(working.USENET_PASS_B64); } catch (_) {}
+  }
+  for (const field of ['USENET_EXTRA_SERVERS', 'USENET_EXTRA_INDEXERS']) {
+    const b64Key = `${field}_B64`;
+    if (working[b64Key] && !working[field]) {
+      try {
+        const parsed = JSON.parse(decodeBase64Utf8(working[b64Key]));
+        if (Array.isArray(parsed)) working[field] = parsed;
+      } catch (_) {}
+    }
+  }
+  const filtered = {};
+  for (const [key, val] of Object.entries(working)) {
+    if (key.endsWith('_B64')) continue;
+    if (key === 'AIO_PORTAL_MANAGED_PASSWORD' || key === 'AIOMETADATA_APPLIED_TEMPLATE' || key === 'AIO_PASSWORD_PREVIOUS') continue;
+    if (!BUNDLE_IMPORT_ALLOWED_KEYS.has(key)) continue;
+    if (val === undefined || val === null) continue;
+    if (key === 'ADDON_PASSWORD' && (typeof val !== 'string' || !/^[A-Za-z0-9_.!@%+~=-]{8,64}$/.test(val))) continue;
+    if (key === 'COMPOSE_PROFILES' && !String(val).trim()) continue;
+    filtered[key] = val;
+  }
+  return filtered;
 }
 
 function initEncryptedBundle() {
@@ -6269,11 +6393,12 @@ function initEncryptedBundle() {
       let restoredEnv = false;
       let restoredPrefs = false;
 
-      if (data.env && Object.keys(data.env).length > 0) {
+      const filteredEnv = filterImportedBundleEnv(data.env);
+      if (Object.keys(filteredEnv).length > 0) {
         await api('/api/save-env', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(data.env)
+          body: JSON.stringify(filteredEnv)
         });
         restoredEnv = true;
       }

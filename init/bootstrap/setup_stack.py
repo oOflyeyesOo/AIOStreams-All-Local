@@ -32,7 +32,7 @@ for parent in (*Path(__file__).resolve().parents, Path('/app')):
     if (parent / 'tools' / 'usenet_config.py').is_file():
         sys.path.insert(0, str(parent))
         break
-from tools.usenet_config import newznab_indexers, newznab_endpoint, credential, extra_sources, server_priority
+from tools.usenet_config import EXTRA_SOURCES, newznab_indexers, newznab_endpoint, credential, extra_sources, server_priority
 from tools.env_secrets import parse_env_line
 try:
     from init.service_inventory import SERVICE_PORT_MAP
@@ -75,13 +75,81 @@ if __name__ == "__main__":
     load_env_file()
 
 
+_SECRET_KEY_PARTS = (
+    "KEY",
+    "PASSWORD",
+    "TOKEN",
+    "SECRET",
+    "ENCRYPTED",
+    "MANIFEST_URL",
+    "USENET_PASS",
+    "USENET_USER",
+)
+
+
+def _collect_secret_values():
+    """Collect configured secret strings (including decoded _B64 values) for log redaction."""
+    secrets = set()
+    for name, value in os.environ.items():
+        if not isinstance(value, str) or not value:
+            continue
+        upper_name = name.upper()
+        if not (upper_name == "STREMTHRU_AUTH" or any(part in upper_name for part in _SECRET_KEY_PARTS)):
+            continue
+        if len(value) >= 4:
+            secrets.add(value)
+        if upper_name.endswith("_B64"):
+            try:
+                decoded = base64.b64decode(value, validate=True).decode("utf-8", errors="ignore")
+            except (ValueError, TypeError):
+                decoded = ""
+            if len(decoded) >= 4:
+                secrets.add(decoded)
+
+    for usenet_key in ("USENET_PASS", "USENET_USER"):
+        try:
+            decoded = credential(os.environ, usenet_key)
+        except (ValueError, TypeError):
+            decoded = ""
+        if isinstance(decoded, str) and len(decoded) >= 4:
+            secrets.add(decoded)
+
+    try:
+        for field, secret_field in EXTRA_SOURCES.items():
+            for row in extra_sources(os.environ, field):
+                sec_val = row.get(secret_field, "")
+                if isinstance(sec_val, str) and len(sec_val) >= 4:
+                    secrets.add(sec_val)
+    except (ValueError, TypeError):
+        pass
+
+    addon_pw = globals().get("ADDON_PASSWORD", "")
+    if isinstance(addon_pw, str) and addon_pw != "admin" and len(addon_pw) >= 4:
+        secrets.add(addon_pw)
+    return secrets
+
+
+def redact_secrets(message):
+    """Mask configured secrets, decoded _B64 values, and URL-encoded forms from text."""
+    text = str(message)
+    for secret in sorted(_collect_secret_values(), key=len, reverse=True):
+        text = text.replace(secret, "[REDACTED]")
+        for encoded in (urllib.parse.quote(secret, safe=""), urllib.parse.quote_plus(secret)):
+            if len(encoded) >= 4 and encoded != secret:
+                text = text.replace(encoded, "[REDACTED]")
+    text = re.sub(r"(/stremio/)[^/\s]+/[^/\s]+", r"\1[REDACTED]", text)
+    text = re.sub(
+        r"([?&](?:api[_-]?key|access[_-]?key|apikey|token|password|secret)=)[^&\s]+",
+        r"\1[REDACTED]",
+        text,
+        flags=re.IGNORECASE,
+    )
+    return text
+
+
 def print(*values, **kwargs):
     """Keep provider keys and install tokens out of bootstrap container logs."""
-    message = kwargs.pop("sep", " ").join(str(value) for value in values)
-    for name, value in os.environ.items():
-        if len(value) >= 6 and any(part in name for part in ("KEY", "PASSWORD", "TOKEN", "ENCRYPTED", "MANIFEST_URL", "USENET_PASS", "USENET_USER")):
-            message = message.replace(value, "[REDACTED]")
-    message = re.sub(r"(/stremio/)[^/\s]+/[^/\s]+", r"\1[REDACTED]", message)
+    message = redact_secrets(kwargs.pop("sep", " ").join(str(value) for value in values))
     # Encode safely when stdout uses a narrow codec (e.g. cp1252 on Windows).
     enc = getattr(sys.stdout, "encoding", None) or "utf-8"
     try:
@@ -290,15 +358,14 @@ def resolve_aiometadata_template_path(template_name=""):
     elif selected in ("usenet", "usenet-only", "tamtaro-usenet-only", "usenet-only.json"):
         selected = "tamtaro-aiometadata-with-anime.json"
 
-    candidates = [
-        selected,
-        resolve_path(f"templates/aiometadata-configs/{selected}", f"/templates/aiometadata-configs/{selected}"),
-        resolve_path(f"templates/{selected}", f"/templates/{selected}"),
-        resolve_path(selected, selected)
-    ]
-    for cand in candidates:
-        if cand and os.path.isfile(cand):
-            return cand
+    base_dir = Path(resolve_path("templates/aiometadata-configs", "/templates/aiometadata-configs")).resolve()
+    if selected and "\x00" not in selected:
+        try:
+            candidate = (base_dir / selected).resolve()
+            if candidate != base_dir and candidate.is_relative_to(base_dir) and candidate.is_file():
+                return str(candidate)
+        except (OSError, ValueError):
+            pass
     return AIOMETADATA_CONFIG_PATH
 
 TARGET_INDEXERS = [
@@ -317,6 +384,29 @@ TARGET_INDEXERS = [
 
 SCRAPER_TIMEOUT_MS = int(os.environ.get("SCRAPER_TIMEOUT_MS", "3000"))
 
+_CROSS_ORIGIN_SENSITIVE_HEADERS = frozenset({"authorization", "x-api-key", "x-admin-key", "cookie"})
+
+
+def _origin_key(url):
+    parsed = urllib.parse.urlsplit(url)
+    scheme = (parsed.scheme or "").lower()
+    host = (parsed.hostname or "").lower()
+    default_port = 443 if scheme == "https" else (80 if scheme == "http" else None)
+    try:
+        port = parsed.port if parsed.port is not None else default_port
+    except ValueError:
+        port = default_port
+    return (scheme, host, port)
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirectHandler())
+
+
 def make_request(url, method="GET", data=None, headers=None, timeout=12, max_redirects=5, allow_fallback=True):
     default_headers = {
         "Content-Type": "application/json",
@@ -331,7 +421,7 @@ def make_request(url, method="GET", data=None, headers=None, timeout=12, max_red
         return {"error": -1, "message": f"Invalid request configuration: {e}"}
 
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _NO_REDIRECT_OPENER.open(req, timeout=timeout) as resp:
             content = resp.read().decode("utf-8", errors="ignore")
             if content.strip().startswith(("{", "[")):
                 try:
@@ -340,9 +430,31 @@ def make_request(url, method="GET", data=None, headers=None, timeout=12, max_red
                     return {"status": resp.status, "text": content}
             return {"status": resp.status, "text": content}
     except urllib.error.HTTPError as e:
-        if e.code in (301, 302, 307, 308) and e.headers.get("Location") and max_redirects > 0:
+        if e.code in (301, 302, 303, 307, 308) and e.headers.get("Location") and max_redirects > 0:
             redirect_url = urllib.parse.urljoin(url, e.headers.get("Location"))
-            return make_request(redirect_url, method=method, data=data, headers=headers, timeout=timeout, max_redirects=max_redirects - 1, allow_fallback=allow_fallback)
+            try:
+                e.close()
+            except Exception:
+                pass
+            if urllib.parse.urlsplit(redirect_url).scheme.lower() not in ("http", "https"):
+                return {"error": e.code, "message": "Blocked redirect to unsupported scheme"}
+            next_headers = dict(headers) if headers else None
+            if next_headers and _origin_key(url) != _origin_key(redirect_url):
+                next_headers = {
+                    k: v for k, v in next_headers.items()
+                    if k.lower() not in _CROSS_ORIGIN_SENSITIVE_HEADERS
+                }
+            next_method = "GET" if e.code == 303 else method
+            next_data = None if e.code == 303 else data
+            return make_request(
+                redirect_url,
+                method=next_method,
+                data=next_data,
+                headers=next_headers,
+                timeout=timeout,
+                max_redirects=max_redirects - 1,
+                allow_fallback=allow_fallback,
+            )
         err_msg = ""
         try:
             err_msg = e.read().decode("utf-8", errors="ignore")

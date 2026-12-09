@@ -1,4 +1,5 @@
 import importlib.util
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -193,3 +194,48 @@ class PackagedPortalTests(unittest.TestCase):
         ]
         self.assertEqual(len(matched), 2)
         self.assertTrue(all(p['enabled'] for p in matched))
+
+    def test_seed_uses_shared_env_parser_preserves_comments_and_initializes_secrets(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / 'image'
+            source.mkdir()
+            (source / '.env.example').write_text(
+                '# Keep header comment\n'
+                '  # Indented comment with FOO=bar\n'
+                'COMPOSE_PROFILES=core\n'
+                'SECRET_KEY=\n'
+                'POSTGRES_PASSWORD=\n'
+                'PROWLARR_API_KEY=\n'
+                'POSTERSPLUS_ACCESS_KEY=\n'
+                'STREMTHRU_AUTH=\n',
+                encoding='utf-8',
+            )
+            target = root / 'config'
+            entrypoint.seed(source, target, {'ADDON_PASSWORD': 'fixture-password'})
+            env_text = (target / '.env').read_text(encoding='utf-8')
+            self.assertIn('# Keep header comment', env_text)
+            self.assertIn('  # Indented comment with FOO=bar', env_text)
+            self.assertNotRegex(env_text, r'(?m)^FOO=bar$')
+            self.assertRegex(env_text, r'(?m)^SECRET_KEY=[0-9a-f]{64}$')
+            if os.name != 'nt':
+                self.assertEqual((target / '.env').stat().st_mode & 0o777, 0o600)
+
+            # Spaced export keys should update cleanly without duplicating entries.
+            (target / '.env').write_text(
+                '  # COMMENTED=ignored\n'
+                'export COMPOSE_PROFILES = "core,anime"\n'
+                'SECRET_KEY=custom-existing-secret\n',
+                encoding='utf-8',
+            )
+            entrypoint.seed(source, target, {'COMPOSE_PROFILES': 'core'})
+            updated = (target / '.env').read_text(encoding='utf-8')
+            self.assertIn('  # COMMENTED=ignored', updated)
+            self.assertEqual(updated.count('COMPOSE_PROFILES='), 1)
+            self.assertIn('COMPOSE_PROFILES=core\n', updated)
+            self.assertIn('SECRET_KEY=custom-existing-secret\n', updated)
+
+    def test_anime_kitsu_dockerfile_runs_as_non_root_node_user(self):
+        dockerfile = (ROOT / 'docker/anime-kitsu/Dockerfile').read_text(encoding='utf-8')
+        self.assertRegex(dockerfile, r'(?m)^USER\s+node\s*$')
+        self.assertIn('--chown=node:node', dockerfile)

@@ -116,7 +116,7 @@ fi
 
 # 6. Check for ALIASED_CONFIGURATIONS or auto-hydrate from persistent install metadata
 case "$ALIASED_CONFIGURATIONS" in
-  *null*|*undefined*|*": "*|*" :*"|"")
+  ""|null|undefined|null:*|undefined:*|*:null:*|*:undefined:*|*:null|*:undefined|*,null:*|*,undefined:*|*:null,*|*:undefined,*|*": "*|*" :"*)
     unset ALIASED_CONFIGURATIONS
     ;;
 esac
@@ -197,7 +197,7 @@ fi
 # Final safety check: validate ALIASED_CONFIGURATIONS format before server launch
 if [ -n "$ALIASED_CONFIGURATIONS" ]; then
   case "$ALIASED_CONFIGURATIONS" in
-    *null*|*undefined*|*": "*|*" :*")
+    null|undefined|null:*|undefined:*|*:null:*|*:undefined:*|*:null|*:undefined|*,null:*|*,undefined:*|*:null,*|*:undefined,*|*": "*|*" :"*)
       echo "[AIOStreams] Unsetting malformed ALIASED_CONFIGURATIONS to prevent startup crash."
       unset ALIASED_CONFIGURATIONS
       ;;
@@ -323,8 +323,10 @@ if [ -x "$NODE_EXEC" ] || command -v node >/dev/null 2>&1; then
           console.log("[AIOStreams] Tuned HTTP keepAliveTimeout=120s, headersTimeout=125s, requestTimeout=0 for proxy/stream stability");
         }
       }
-    } catch (err) {}
-  ' 2>/dev/null || true
+    } catch (err) {
+      console.error("[AIOStreams] Warning: runtime patch failed:", err && err.message ? err.message : err);
+    }
+  ' || true
 fi
 
 echo "[AIOStreams] 🚀 Starting server with validated SECRET_KEY (${#SECRET_KEY} chars) and BASE_URL: $BASE_URL"

@@ -419,7 +419,7 @@ def restore_backup(archive_path: Path, root: Path = None) -> bool:
         return False
 
     with tempfile.TemporaryDirectory() as tmp_dir:
-        tmp_path = Path(tmp_dir)
+        tmp_path = Path(tmp_dir).resolve()
         with tarfile.open(archive_path, "r:gz") as tar:
             members = tar.getmembers()
             for member in members:
@@ -442,8 +442,13 @@ def restore_backup(archive_path: Path, root: Path = None) -> bool:
 
         # 1. Restore .env
         env_backup = tmp_path / ".env"
+        env_target = destination / ".env"
         if env_backup.is_file():
-            shutil.copy2(env_backup, root / ".env")
+            if env_backup.is_symlink() or env_target.is_symlink() or (root / ".env").is_symlink():
+                print("[!] Error: Refusing to restore .env across a symbolic link.", file=sys.stderr)
+                return False
+            shutil.copy2(env_backup, env_target)
+            os.chmod(env_target, 0o600)
             print("  [✓] Restored .env")
 
         # 2. Restore data directory

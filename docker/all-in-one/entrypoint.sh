@@ -87,6 +87,23 @@ fi
 # 4. Launch internal Docker daemon (DinD) with smart fallback for LXC / ZFS
 echo "[2/4] Starting internal container runtime engine..."
 
+stop_pid() {
+    local pid="$1"
+    local max_wait="${2:-15}"
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+        kill "$pid" 2>/dev/null || true
+        local waited=0
+        while kill -0 "$pid" 2>/dev/null && [ "$waited" -lt "$max_wait" ]; do
+            sleep 1
+            waited=$((waited + 1))
+        done
+        if kill -0 "$pid" 2>/dev/null; then
+            kill -9 "$pid" 2>/dev/null || true
+        fi
+        wait "$pid" 2>/dev/null || true
+    fi
+}
+
 DOCKERD_PID=""
 start_dockerd() {
     local driver="$1"
@@ -118,34 +135,40 @@ while [ $retries -lt $max_retries ]; do
         break
     fi
 
-    # Check if dockerd process exited unexpectedly
+    # Check if dockerd process exited unexpectedly or hung past max_retries
     if [ -n "$DOCKERD_PID" ] && ! kill -0 $DOCKERD_PID 2>/dev/null; then
         echo "[!] Container daemon process exited. Last 15 log lines:"
         tail -n 15 /var/log/dockerd.log 2>/dev/null || true
-
-        # Fallback order: auto -> fuse-overlayfs (avoids vfs ZFS copy-up) -> vfs
-        if [ "$attempted_fuse_overlayfs" != "true" ] && command -v fuse-overlayfs >/dev/null 2>&1; then
-            echo "[i] Retrying container engine with fallback fuse-overlayfs storage driver..."
-            attempted_fuse_overlayfs=true
-            start_dockerd "fuse-overlayfs"
-            retries=0
-            sleep 2
-            continue
-        fi
-        if [ "$attempted_vfs" != "true" ]; then
-            echo "[i] Retrying container engine with fallback vfs storage driver..."
-            attempted_vfs=true
-            start_dockerd "vfs"
-            retries=0
-            sleep 2
-            continue
-        fi
-        echo "[ERROR] Container daemon failed to start with available storage drivers."
-        break
+    elif [ $((retries + 1)) -lt $max_retries ]; then
+        sleep 1
+        retries=$((retries + 1))
+        continue
+    else
+        echo "[!] Container daemon timed out after ${max_retries}s. Stopping hung daemon and trying fallback..."
+        tail -n 15 /var/log/dockerd.log 2>/dev/null || true
+        stop_pid "$DOCKERD_PID" 10
+        DOCKERD_PID=""
     fi
 
-    sleep 1
-    retries=$((retries + 1))
+    # Fallback order: auto -> fuse-overlayfs (avoids vfs ZFS copy-up) -> vfs
+    if [ "$attempted_fuse_overlayfs" != "true" ] && command -v fuse-overlayfs >/dev/null 2>&1; then
+        echo "[i] Retrying container engine with fallback fuse-overlayfs storage driver..."
+        attempted_fuse_overlayfs=true
+        start_dockerd "fuse-overlayfs"
+        retries=0
+        sleep 2
+        continue
+    fi
+    if [ "$attempted_vfs" != "true" ]; then
+        echo "[i] Retrying container engine with fallback vfs storage driver..."
+        attempted_vfs=true
+        start_dockerd "vfs"
+        retries=0
+        sleep 2
+        continue
+    fi
+    echo "[ERROR] Container daemon failed to start with available storage drivers."
+    break
 done
 
 # 5. Handle stack startup if daemon is ready
@@ -261,8 +284,10 @@ if [ "$daemon_ready" = "true" ]; then
         echo ""
         echo "[!] Stopping all stack services cleanly..."
         docker compose down -t 60
-        [ -n "$PORTAL_PID" ] && kill $PORTAL_PID 2>/dev/null || true
-        [ -n "$DOCKERD_PID" ] && kill $DOCKERD_PID 2>/dev/null || true
+        stop_pid "$PORTAL_PID" 10
+        PORTAL_PID=""
+        stop_pid "$DOCKERD_PID" 20
+        DOCKERD_PID=""
         echo "[✓] All services halted."
         exit 0
     }
@@ -280,8 +305,10 @@ else
     cleanup_idle() {
         echo ""
         echo "[!] Shutting down appliance..."
-        [ -n "$PORTAL_PID" ] && kill $PORTAL_PID 2>/dev/null || true
-        [ -n "$DOCKERD_PID" ] && kill $DOCKERD_PID 2>/dev/null || true
+        stop_pid "$PORTAL_PID" 10
+        PORTAL_PID=""
+        stop_pid "$DOCKERD_PID" 20
+        DOCKERD_PID=""
         exit 0
     }
     trap cleanup_idle SIGTERM SIGINT

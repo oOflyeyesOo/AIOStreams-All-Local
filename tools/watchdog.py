@@ -18,10 +18,12 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -120,15 +122,40 @@ _WATCHDOG_PROBE_ORDER = (
 )
 
 
+def _resolve_env_file(in_docker: bool | None = None) -> Path:
+    if in_docker is None:
+        in_docker = is_running_in_docker()
+    if in_docker:
+        docker_env = Path("/data/.env")
+        if docker_env.is_file():
+            return docker_env
+    cwd_env = Path.cwd() / ".env"
+    if cwd_env.is_file():
+        return cwd_env
+    return Path(__file__).resolve().parent.parent / ".env"
+
+
+def _resolve_port_override(env_var: str, default_port: int, env_file: Path) -> int:
+    raw = os.environ.get(env_var, "").strip()
+    if not raw:
+        raw = _env_file_value(env_file, env_var).strip()
+    if raw:
+        try:
+            port = int(raw)
+            if 1 <= port <= 65535:
+                return port
+        except (TypeError, ValueError):
+            pass
+    return default_port
+
+
 def get_service_endpoints() -> list:
     """Return endpoint probe configurations for all stack services enabled in profiles."""
     in_docker = is_running_in_docker()
+    env_file = _resolve_env_file(in_docker)
 
     raw_profiles = os.environ.get("COMPOSE_PROFILES")
     if not raw_profiles:
-        env_file = Path("/data/.env") if in_docker else (Path.cwd() / ".env")
-        if not env_file.is_file():
-            env_file = Path(__file__).resolve().parent.parent / ".env"
         raw_profiles = _env_file_value(env_file, "COMPOSE_PROFILES") or raw_profiles
     profiles = parse_compose_profiles(raw_profiles) if parse_compose_profiles else None
 
@@ -143,17 +170,18 @@ def get_service_endpoints() -> list:
     # appended. Endpoints are derived from the canonical HEALTH_PROBES
     # table and SERVICE_PORT_MAP — do not hardcode URLs here.
     # In-Docker: internal DNS host + container port. Host: loopback +
-    # published host port; skipped when the probe is not host-exposed.
+    # published host port (honoring PORT_* overrides); skipped when not host-exposed.
     candidates = []
     for service in _WATCHDOG_PROBE_ORDER:
         probe = HEALTH_PROBES[service]
-        container_port, host_port, _env_var = SERVICE_PORT_MAP[service]
+        container_port, default_host_port, env_var = SERVICE_PORT_MAP[service]
         container = (SERVICE_CONTAINERS or {}).get(service, service)
         if in_docker:
             url = f"http://{service}:{container_port}{probe['path']}"
         else:
             if not probe["host_exposed"]:
                 continue
+            host_port = _resolve_port_override(env_var, default_host_port, env_file)
             url = f"http://127.0.0.1:{host_port}{probe['path']}"
         candidates.append({
             "service": service,
@@ -181,22 +209,48 @@ ALERT_WINDOW_SECONDS = 60
 THROTTLED_ALERTS_COUNT = 0
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirectHandler())
+
+
+def is_safe_webhook_url(url_str: str) -> tuple[bool, str]:
+    """Accept only HTTPS Discord webhook endpoints, never arbitrary outbound targets."""
+    if not isinstance(url_str, str) or not url_str or any(ord(c) <= 32 for c in url_str):
+        return False, "Invalid Discord webhook URL"
+    try:
+        parsed = urllib.parse.urlsplit(url_str)
+        if (
+            parsed.scheme != "https"
+            or (parsed.hostname or "").lower() not in ("discord.com", "discordapp.com")
+            or parsed.port not in (None, 443)
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.fragment
+        ):
+            return False, "Use an HTTPS Discord webhook URL from Discord server settings"
+        if not re.fullmatch(r"/api(?:/v[0-9]+)?/webhooks/[0-9]+/[A-Za-z0-9_-]+", parsed.path):
+            return False, "Invalid Discord webhook endpoint"
+    except ValueError:
+        return False, "Invalid Discord webhook URL"
+    return True, ""
+
+
 def get_webhook_url() -> str:
     """Read DISCORD_WEBHOOK_URL from environment or .env file."""
     url = os.environ.get("DISCORD_WEBHOOK_URL", "").strip()
     if url:
         return url
-    env_file = Path.cwd() / ".env"
-    if not env_file.is_file():
-        script_dir = Path(__file__).resolve().parent.parent
-        env_file = script_dir / ".env"
-    return _env_file_value(env_file, "DISCORD_WEBHOOK_URL")
+    return _env_file_value(_resolve_env_file(), "DISCORD_WEBHOOK_URL")
 
 
 _DEFAULT_PROWLARR_API_KEY = "prowlarr_internal_secret_key_99"
 
 
-def get_prowlarr_api_key() -> str:
+def get_prowlarr_api_key(env_file: Path = None) -> str:
     """Resolve the Prowlarr API key: environment, then the project .env, then the default.
 
     Installs generate a unique PROWLARR_API_KEY into .env. A host-run watchdog does
@@ -207,13 +261,8 @@ def get_prowlarr_api_key() -> str:
     key = os.environ.get("PROWLARR_API_KEY", "").strip()
     if key:
         return key
-    if is_running_in_docker():
-        env_file = Path("/data/.env")
-    else:
-        env_file = Path.cwd() / ".env"
-        if not env_file.is_file():
-            env_file = Path(__file__).resolve().parent.parent / ".env"
-    return _env_file_value(env_file, "PROWLARR_API_KEY").strip() or _DEFAULT_PROWLARR_API_KEY
+    target_env = env_file if env_file is not None else _resolve_env_file()
+    return _env_file_value(target_env, "PROWLARR_API_KEY").strip() or _DEFAULT_PROWLARR_API_KEY
 
 
 def send_discord_alert(title: str, description: str, color: int = 0x3498DB, fields: list = None) -> bool:
@@ -221,6 +270,10 @@ def send_discord_alert(title: str, description: str, color: int = 0x3498DB, fiel
     global THROTTLED_ALERTS_COUNT
     webhook_url = get_webhook_url()
     if not webhook_url:
+        return False
+    safe, err = is_safe_webhook_url(webhook_url)
+    if not safe:
+        print(f"  [!] Skipping unsafe Discord webhook URL: {err}", file=sys.stderr)
         return False
 
     now = time.monotonic()
@@ -261,7 +314,7 @@ def send_discord_alert(title: str, description: str, color: int = 0x3498DB, fiel
                 "User-Agent": "AIO-Watchdog/2.0"
             }
         )
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        with _NO_REDIRECT_OPENER.open(req, timeout=5) as resp:
             if resp.status in (200, 204):
                 DISCORD_ALERT_HISTORY.append(now)
                 return True
@@ -478,8 +531,14 @@ def check_memory_pressure(threshold_percent: float = 95.0, auto_restart: bool = 
 def check_prowlarr_indexers() -> dict:
     """Probe Prowlarr indexer inventory and identify degraded or rate-limited indexers."""
     in_docker = is_running_in_docker()
-    prowlarr_base = "http://prowlarr:9696" if in_docker else "http://127.0.0.1:9696"
-    api_key = get_prowlarr_api_key()
+    env_file = _resolve_env_file(in_docker)
+    if in_docker:
+        prowlarr_base = "http://prowlarr:9696"
+    else:
+        _, default_port, env_var = (SERVICE_PORT_MAP or {}).get("prowlarr", (9696, 9696, "PORT_PROWLARR"))
+        host_port = _resolve_port_override(env_var, default_port, env_file)
+        prowlarr_base = f"http://127.0.0.1:{host_port}"
+    api_key = get_prowlarr_api_key(env_file)
     headers = {"X-Api-Key": api_key, "User-Agent": "AIO-Watchdog/2.0"}
 
     try:
@@ -511,7 +570,13 @@ def check_prowlarr_indexers() -> dict:
 def get_zilean_stats() -> dict:
     """Probe Zilean DMM hash search engine and report latency and status."""
     in_docker = is_running_in_docker()
-    zilean_base = "http://zilean:8181" if in_docker else "http://127.0.0.1:8181"
+    env_file = _resolve_env_file(in_docker)
+    if in_docker:
+        zilean_base = "http://zilean:8181"
+    else:
+        _, default_port, env_var = (SERVICE_PORT_MAP or {}).get("zilean", (8181, 8181, "PORT_ZILEAN"))
+        host_port = _resolve_port_override(env_var, default_port, env_file)
+        zilean_base = f"http://127.0.0.1:{host_port}"
     start = time.monotonic()
     try:
         req = urllib.request.Request(f"{zilean_base}/dmm/filtered?query=ping", headers={"User-Agent": "AIO-Watchdog/2.0"})
@@ -586,41 +651,50 @@ def probe_all_services(auto_restart: bool = False, max_failures: int = 3, cooldo
                 last_r = LAST_RESTART.get(cnt)
                 if last_r is None or now - last_r >= cooldown_sec:
                     LAST_RESTART[cnt] = now
-                    print(f"  [!] Triggering self-healing restart for {cnt} (failed {failures} checks)...", flush=True)
-                    restarted = restart_container(cnt)
-                    if restarted:
-                        restarts_triggered.append(cnt)
-                        send_discord_alert(
-                            title=f"⚠️ AIO Watchdog Alert: Restart Triggered ({svc})",
-                            description=f"Service `{svc}` failed {failures} consecutive health probes.\nAutomatic restart executed successfully.",
-                            color=0xE67E22,
-                            fields=[
-                                {"name": "Container", "value": cnt, "inline": True},
-                                {"name": "Error", "value": probe["error"] or "Timeout", "inline": True},
-                                {"name": "Consecutive Failures", "value": str(failures), "inline": True}
-                            ]
+                    if not _container_is_managed(cnt):
+                        probe["restart_skipped_unmanaged"] = True
+                        print(
+                            f"  [!] Skipping service restart for unmanaged container {cnt} "
+                            f"(service '{svc}'): not in Compose project "
+                            f"'{_expected_compose_project()}' or not an approved service.",
+                            flush=True,
                         )
                     else:
-                        # A failed restart used to be silent: no alert, no
-                        # record, so a container the watchdog could not
-                        # restart looked like any other degraded service.
-                        # Alert once per restart attempt; attempts are
-                        # already gated by the LAST_RESTART cooldown above
-                        # (one attempt per cooldown window per container),
-                        # and send_discord_alert adds its own storm
-                        # throttle, so a flapping service cannot spam the
-                        # webhook.
-                        restarts_failed.append(cnt)
-                        send_discord_alert(
-                            title=f"⚠️ AIO Watchdog Alert: Restart Failed ({svc})",
-                            description=f"Service `{svc}` ({cnt}) failed {failures} consecutive health probes, but the automatic restart did not succeed.\nLast error: {probe['error'] or 'Timeout'}",
-                            color=0xE74C3C,
-                            fields=[
-                                {"name": "Container", "value": cnt, "inline": True},
-                                {"name": "Error", "value": probe["error"] or "Timeout", "inline": True},
-                                {"name": "Consecutive Failures", "value": str(failures), "inline": True}
-                            ]
-                        )
+                        print(f"  [!] Triggering self-healing restart for {cnt} (failed {failures} checks)...", flush=True)
+                        restarted = restart_container(cnt)
+                        if restarted:
+                            restarts_triggered.append(cnt)
+                            send_discord_alert(
+                                title=f"⚠️ AIO Watchdog Alert: Restart Triggered ({svc})",
+                                description=f"Service `{svc}` failed {failures} consecutive health probes.\nAutomatic restart executed successfully.",
+                                color=0xE67E22,
+                                fields=[
+                                    {"name": "Container", "value": cnt, "inline": True},
+                                    {"name": "Error", "value": probe["error"] or "Timeout", "inline": True},
+                                    {"name": "Consecutive Failures", "value": str(failures), "inline": True}
+                                ]
+                            )
+                        else:
+                            # A failed restart used to be silent: no alert, no
+                            # record, so a container the watchdog could not
+                            # restart looked like any other degraded service.
+                            # Alert once per restart attempt; attempts are
+                            # already gated by the LAST_RESTART cooldown above
+                            # (one attempt per cooldown window per container),
+                            # and send_discord_alert adds its own storm
+                            # throttle, so a flapping service cannot spam the
+                            # webhook.
+                            restarts_failed.append(cnt)
+                            send_discord_alert(
+                                title=f"⚠️ AIO Watchdog Alert: Restart Failed ({svc})",
+                                description=f"Service `{svc}` ({cnt}) failed {failures} consecutive health probes, but the automatic restart did not succeed.\nLast error: {probe['error'] or 'Timeout'}",
+                                color=0xE74C3C,
+                                fields=[
+                                    {"name": "Container", "value": cnt, "inline": True},
+                                    {"name": "Error", "value": probe["error"] or "Timeout", "inline": True},
+                                    {"name": "Consecutive Failures", "value": str(failures), "inline": True}
+                                ]
+                            )
                 else:
                     remaining = int(cooldown_sec - (now - last_r))
                     probe["cooldown_remaining_sec"] = remaining
@@ -674,7 +748,9 @@ def probe_all_services(auto_restart: bool = False, max_failures: int = 3, cooldo
         "restarts_triggered": len(restarts_triggered),
         "restarts_failed": len(restarts_failed),
         "services": [{"service": p["service"], "status": p["status"]} for p in results],
-        "unknown_services": [u["service"] for u in unknown_services]
+        "unknown_services": [u["service"] for u in unknown_services],
+        "indexer_health": prowlarr_idx,
+        "zilean_stats": zilean_stats,
     })
     if len(PROBE_HISTORY) > MAX_HISTORY:
         PROBE_HISTORY.pop(0)
@@ -710,6 +786,12 @@ def get_watchdog_telemetry() -> dict:
             for service in _WATCHDOG_PROBE_ORDER
         ]
         overall = "unknown"
+    indexer_health = latest.get("indexer_health") if latest is not None else None
+    if indexer_health is None:
+        indexer_health = check_prowlarr_indexers()
+    zilean_stats = latest.get("zilean_stats") if latest is not None else None
+    if zilean_stats is None:
+        zilean_stats = get_zilean_stats()
     return {
         "status": "active",
         "last_probe": latest["timestamp"] if latest else None,
@@ -718,8 +800,8 @@ def get_watchdog_telemetry() -> dict:
         "overall": overall,
         "services": services,
         "failure_counts": dict(FAILURE_COUNTS),
-        "indexer_health": PROBE_HISTORY[-1].get("indexer_health") if PROBE_HISTORY else check_prowlarr_indexers(),
-        "zilean_stats": PROBE_HISTORY[-1].get("zilean_stats") if PROBE_HISTORY else get_zilean_stats(),
+        "indexer_health": indexer_health,
+        "zilean_stats": zilean_stats,
         "history": list(PROBE_HISTORY)
     }
 

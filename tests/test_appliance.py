@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 from tools.usenet_config import credential
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -249,3 +250,92 @@ class ApplianceTests(unittest.TestCase):
         # Graceful 60s timeout on compose down and no mojibake
         self.assertIn('docker compose down -t 60', script)
         self.assertNotIn('âœ“', script)
+        # cleanup() and cleanup_idle() must wait on stopped PIDs rather than exiting immediately
+        self.assertIn('wait "$pid"', script)
+        self.assertIn('stop_pid "$DOCKERD_PID"', script)
+        self.assertIn('Stopping hung daemon and trying fallback', script)
+
+    def test_prepare_allows_special_characters_in_passwords_and_sets_portal_bind_ip(self):
+        for password in ("pa$ssword", "pa'ssword", 'pa"ssword', "pa$ss'word\"1"):
+            with self.subTest(password=password), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory) / 'app'
+                data = Path(directory) / 'data'
+                root.mkdir()
+                (root / '.env.example').write_text((ROOT / '.env.example').read_text(encoding='utf-8'))
+                with patch.object(Path, 'symlink_to'):
+                    prepare_env.prepare(root, data, {
+                        'ADDON_PASSWORD': password,
+                        'POSTGRES_PASSWORD': 'db$pass"word',
+                        'PORTAL_BIND_IP': '0.0.0.0',
+                        'INTERNAL_BIND_IP': '0.0.0.0',
+                    })
+                saved = (data / '.env').read_text(encoding='utf-8')
+                self.assertIn('PORTAL_BIND_IP=0.0.0.0', saved)
+                self.assertIn("POSTGRES_PASSWORD='db$pass\"word'", saved)
+                if '$' in password and "'" not in password:
+                    self.assertIn(f"ADDON_PASSWORD='{password}'", saved)
+                else:
+                    self.assertIn(f"ADDON_PASSWORD={password}", saved)
+                # Restart with empty env preserves saved password without crashing
+                with patch.object(Path, 'symlink_to'):
+                    prepare_env.prepare(root, data, {})
+                self.assertEqual((data / '.env').read_text(encoding='utf-8'), saved)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'app'
+            data = Path(directory) / 'data'
+            root.mkdir()
+            (root / '.env.example').write_text('ADDON_PASSWORD=\nBASE_URL=\n')
+            with self.assertRaisesRegex(ValueError, 'unsupported configuration characters'):
+                prepare_env.prepare(root, data, {'ADDON_PASSWORD': 'fixture-master-password', 'BASE_URL': 'https://example.com/$bad'})
+            with self.assertRaisesRegex(ValueError, 'unsupported configuration characters'):
+                prepare_env.prepare(root, data, {'ADDON_PASSWORD': 'bad\nEVIL=1'})
+
+    def test_portal_auth_and_compose_hardening_defaults(self):
+        import yaml
+        env_example = (ROOT / '.env.example').read_text(encoding='utf-8')
+        self.assertRegex(env_example, r'(?m)^PORTAL_AUTH_REQUIRED=true$')
+        self.assertRegex(env_example, r'(?m)^PORTAL_BIND_IP=127\.0\.0\.1$')
+
+        aio = yaml.safe_load((ROOT / 'docker-compose.aio.yml').read_text(encoding='utf-8'))['services']['aio-stack']
+        self.assertIn('PORTAL_AUTH_REQUIRED=${PORTAL_AUTH_REQUIRED:-true}', aio['environment'])
+        self.assertIn('PORTAL_BIND_IP=0.0.0.0', aio['environment'])
+        self.assertTrue(any('PORT_PORTAL' in str(p) and str(p).endswith(':8088') for p in aio['ports']))
+
+        for filename in ('docker-compose.yml', 'compose.manager.yml'):
+            doc = yaml.safe_load((ROOT / filename).read_text(encoding='utf-8'))
+            services = doc['services']
+            portal = services['portal']
+            self.assertEqual(portal['ports'], ['${PORTAL_BIND_IP:-127.0.0.1}:${PORT_PORTAL:-8088}:8088'])
+            self.assertIn('PORTAL_AUTH_REQUIRED=${PORTAL_AUTH_REQUIRED:-true}', portal['environment'])
+            self.assertIn('DISCORD_WEBHOOK_URL=${DISCORD_WEBHOOK_URL:-}', portal['environment'])
+            self.assertIn('ENABLE_ANIME_SOURCES=${ENABLE_ANIME_SOURCES:-}', portal['environment'])
+            self.assertNotIn('DISCORD_WEBHOOK_URL=', portal['environment'])
+            self.assertNotIn('ENABLE_ANIME_SOURCES=', portal['environment'])
+
+            cloudflared = services['cloudflared']
+            self.assertEqual(cloudflared['command'], 'tunnel run')
+            self.assertIn('TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN:-}', cloudflared['environment'])
+            self.assertNotIn('--token', str(cloudflared['command']))
+
+            init_configs = services['init-configs']
+            self.assertIn('PROWLARR_API_KEY=${PROWLARR_API_KEY:-prowlarr_internal_secret_key_99}', init_configs['environment'])
+            cmd_text = ' '.join(init_configs['command']) if isinstance(init_configs['command'], list) else str(init_configs['command'])
+            self.assertNotIn('777', cmd_text)
+            self.assertIn('chmod 0600 /prowlarr/config.xml', cmd_text)
+            self.assertIn('ENVIRON["PROWLARR_API_KEY"]', cmd_text)
+
+            for svc_name in ('controller', 'stack-bootstrap', 'cloudflared'):
+                self.assertIn('mem_limit', services[svc_name], f'{filename}:{svc_name} missing mem_limit')
+            for svc_name in ('postersplus', 'subsense'):
+                self.assertIn('healthcheck', services[svc_name], f'{filename}:{svc_name} missing healthcheck')
+            for svc_name, svc in services.items():
+                self.assertIn('no-new-privileges:true', svc.get('security_opt', []), f'{filename}:{svc_name} missing no-new-privileges')
+                self.assertIn('pids_limit', svc, f'{filename}:{svc_name} missing pids_limit')
+
+    def test_aiostreams_entrypoint_handles_null_substrings_and_logs_patch_errors(self):
+        script = (ROOT / 'docker/aiostreams/entrypoint.sh').read_text(encoding='utf-8')
+        self.assertNotIn('*null*', script)
+        self.assertNotIn('*undefined*', script)
+        self.assertNotIn('catch (err) {}', script)
+        self.assertIn('Warning: runtime patch failed', script)

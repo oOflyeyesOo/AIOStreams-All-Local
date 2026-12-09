@@ -37,8 +37,8 @@ class LxcInstallerSecurityTests(unittest.TestCase):
         fake_curl.write_text(
             '#!/usr/bin/env bash\nset -eu\n'
             '[[ "${TEST_DOWNLOAD_FAIL:-0}" != 1 ]] || exit 22\n'
-            '[[ "$1" == -fsSL && "$2" == -o ]] || exit 99\n'
-            'cp "$TEST_FIXTURES/${4##*/}" "$3"\n',
+            '[[ "$1" == -fsSL && "$2" == --proto && "$3" == "=https" && "$4" == -o ]] || exit 99\n'
+            'cp "$TEST_FIXTURES/${6##*/}" "$5"\n',
             encoding="utf-8", newline="\n")
         fake_curl.chmod(0o755)
         self.wrapper = self.base / "installer.sh"

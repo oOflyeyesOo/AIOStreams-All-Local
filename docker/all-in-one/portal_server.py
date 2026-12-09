@@ -18,6 +18,7 @@ import urllib.error
 import subprocess
 import hmac
 import pathlib
+import posixpath
 from pathlib import Path
 from datetime import datetime, timezone
 import shutil
@@ -32,7 +33,7 @@ import http.client
 import math
 import html
 from concurrent.futures import ThreadPoolExecutor
-from collections import deque
+from collections import OrderedDict, deque
 
 # Ensure unbuffered logging
 if hasattr(sys.stdout, 'reconfigure'):
@@ -56,8 +57,93 @@ SETUP_LOCK = threading.Lock()
 SETUP_TIMEOUT_SECONDS = 300
 SETUP_JOB = {"status": "idle", "step": "Ready to configure", "logs": deque(maxlen=80), "exit_code": None}
 AUTH_FAILURES = {}
+AUTH_LOCK = threading.Lock()
 AUTH_FAILURE_WINDOW = 60
 AUTH_FAILURE_LIMIT = 10
+
+_PROTECTED_PROCESS_ENV_EXACT = {
+    "PORTAL_AUTH_REQUIRED", "AIOSTREAMS_URL", "AIOMETADATA_URL",
+    "PROWLARR_URL", "FLARESOLVERR_URL", "ZILEAN_URL",
+    "DOCKER_HOST", "COMPOSE_CONTROL_SOCKET", "WEB_ROOT",
+    "PORTAL_PORT", "AIO_STARTUP_ONLY", "PATH", "HOME", "TMPDIR", "TEMP", "TMP",
+}
+_PROTECTED_PROCESS_ENV_PREFIXES = ("PYTHON", "LD_")
+
+ALLOWED_SAVE_ENV_KEYS = {
+    "BASE_URL", "AIOMETADATA_HOST", "AIOMETADATA_TEMPLATE", "COMPOSE_PROFILES",
+    "PORT_PORTAL", "PORT_AIOSTREAMS", "PORT_AIOMETADATA", "PORT_SUBSENSE",
+    "KITSU_URL", "NUVIO_ORIGIN",
+    "STREAMING_MODE", "BACKUP_SCHEDULE", "ADDON_PASSWORD", "TZ",
+    "ENABLE_ANIME_SOURCES", "ENABLE_TORRENTIO", "TORRENTIO_URL", "ENABLE_DMM",
+    "ZILEAN_ENABLE_SCRAPING", "ZILEAN_SCRAPE_SCHEDULE", "ZILEAN_BATCH_SIZE", "ZILEAN_THREADS", "ZILEAN_GC_SERVER",
+    "ENABLE_REMUXDB", "JELLYFIN_ENABLED", "JELLYFIN_PIN_SIGN_IN",
+    "AIO_PRECACHE_NEXT_EPISODE", "AIO_PRECACHE_FAILOVER",
+    "AIO_AUTO_REMOVE_DOWNLOADS", "AIO_PRELOAD_STREAMS", "AIO_AUTOPLAY_METHOD",
+    "AIO_ARE_YOU_STILL_THERE", "AIO_AYST_EPISODES", "AIO_AYST_COOLDOWN_MINUTES",
+    "AIO_RESULT_LIMIT_GLOBAL", "AIO_RESULT_LIMIT_RESOLUTION", "AIO_PREFERRED_RESOLUTION",
+    "AIO_LIVE_TV_ENABLED", "AIO_LIVE_TV_M3U_URL", "AIO_LIVE_TV_XMLTV_URL",
+    "AIO_LIVE_TV_XTREAM_SERVER", "AIO_LIVE_TV_XTREAM_USERNAME", "AIO_LIVE_TV_XTREAM_PASSWORD",
+    "DISCORD_WEBHOOK_URL",
+    "CLOUDFLARE_TUNNEL_TOKEN", "CLOUDFLARE_ZONE_ID", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ORIGIN_URL",
+    "TMDB_API_KEY", "TVDB_API_KEY", "FANART_API_KEY", "MDBLIST_API_KEY", "GEMINI_API_KEY", "RPDB_API_KEY",
+    "REALDEBRID_API_KEY", "TORBOX_API_KEY", "PREMIUMIZE_API_KEY", "ALLDEBRID_API_KEY",
+    "DEBRIDLINK_API_KEY", "EASYDEBRID_API_KEY", "OFFCLOUD_API_KEY", "SEEDR_API_KEY",
+    "EASYNEWS_USER", "EASYNEWS_PASSWORD",
+    "TRAKT_CLIENT_ID", "TRAKT_CLIENT_SECRET", "SIMKL_CLIENT_ID", "SIMKL_CLIENT_SECRET",
+    "ANILIST_CLIENT_ID", "ANILIST_CLIENT_SECRET", "ANILIST_TOKEN",
+    "SUBDL_API_KEY", "SUBSOURCE_API_KEY", "WYZIE_API_KEY", "OPENSUBTITLES_API_KEY",
+    "USENET_ENABLED", "USENET_HOST", "USENET_PORT", "USENET_USER", "USENET_PASS",
+    "USENET_CONNECTIONS", "USENET_SSL", "USENET_PRIORITY", "USENET_PAR2_REBUILD",
+    "USENET_EXTRA_SERVERS", "USENET_EXTRA_INDEXERS",
+    "NZB_INDEXER_URL", "NZB_INDEXER_API_KEY",
+}
+
+
+def _is_protected_process_env(key):
+    return key in _PROTECTED_PROCESS_ENV_EXACT or str(key).startswith(_PROTECTED_PROCESS_ENV_PREFIXES)
+
+
+def _normalize_request_path(raw_path):
+    """Canonicalize an HTTP request path for routing and authorization checks."""
+    unquoted = urllib.parse.unquote(raw_path or "/")
+    if any(ord(c) < 32 or ord(c) == 127 for c in unquoted):
+        return unquoted
+    collapsed = re.sub(r"/+", "/", unquoted)
+    norm = posixpath.normpath(collapsed)
+    if not norm.startswith("/"):
+        norm = "/" + norm
+    if collapsed.endswith("/") and norm != "/":
+        norm += "/"
+    return norm
+
+
+def redact_log_text(output):
+    """Mask configured secrets, credentials, and stremio/query tokens in log output."""
+    if not isinstance(output, str):
+        output = str(output)
+    values = {**os.environ, **read_saved_env()}
+    private = {value for key, value in values.items() if value and re.search(r'KEY|PASS|TOKEN|SECRET|ENCRYPTED', key)}
+    try:
+        private.add(credential(values, 'USENET_PASS'))
+        for field, secret in EXTRA_SOURCES.items():
+            private.update(row.get(secret, '') for row in extra_sources(values, field))
+    except ValueError:
+        pass
+    for value in sorted(filter(None, private), key=len, reverse=True):
+        if len(value) >= 4:
+            output = output.replace(value, '[REDACTED]').replace(urllib.parse.quote(value, safe=''), '[REDACTED]')
+    output = re.sub(r'(/stremio/)[^/\s]+/[^/\s]+', r'\1[REDACTED]', output)
+    return re.sub(r'([?&](?:api[_-]?key|access[_-]?key|token|password)=)[^&\s]+', r'\1[REDACTED]', output, flags=re.I)
+
+
+def redact_setup_snapshot(snapshot):
+    """Return a copy of setup_snapshot() with any logged secrets redacted."""
+    if not isinstance(snapshot, dict):
+        return snapshot
+    logs = snapshot.get("logs")
+    if isinstance(logs, list):
+        return {**snapshot, "logs": [redact_log_text(line) for line in logs]}
+    return snapshot
 
 
 def validate_zilean_and_tz_updates(updates):
@@ -140,9 +226,13 @@ def launch_setup():
             with tempfile.TemporaryDirectory(prefix="aio-setup-") as directory:
                 output_path = os.path.join(directory, "output.log")
                 with open(output_path, "w", encoding="utf-8") as output:
+                    child_env = dict(os.environ)
+                    for k, v in read_saved_env().items():
+                        if not _is_protected_process_env(k):
+                            child_env[k] = v
                     process = subprocess.Popen(
                         [sys.executable, "-u", os.path.join(WEB_ROOT, "init/bootstrap/setup_stack.py")],
-                        cwd=WEB_ROOT, env=dict(os.environ), stdout=output,
+                        cwd=WEB_ROOT, env=child_env, stdout=output,
                         stderr=subprocess.STDOUT, text=True, errors="replace")
                     deadline = time.monotonic() + SETUP_TIMEOUT_SECONDS
                     pending = ""
@@ -176,8 +266,12 @@ def launch_setup():
                                 break
                             time.sleep(0.1)
             with SETUP_LOCK:
-                SETUP_JOB.update(status="complete" if code == 0 else "failed", exit_code=code,
-                                 step="Your manifest is ready" if code == 0 else "Setup needs attention")
+                if code == 0:
+                    SETUP_JOB.update(status="complete", exit_code=0, step="Your manifest is ready")
+                elif code == 2:
+                    SETUP_JOB.update(status="partial", exit_code=2, step="Your manifest is ready (with warnings)")
+                else:
+                    SETUP_JOB.update(status="failed", exit_code=code, step="Setup needs attention")
         except Exception:
             with SETUP_LOCK:
                 SETUP_JOB.update(status="failed", step="Could not start setup", exit_code=-1)
@@ -410,7 +504,7 @@ def diagnostics_snapshot():
         "status": "ready" if reachable else "attention",
         "detail": f"{reachable}/{sum(item.get('enabled',True) for item in integrations)} enabled application services reachable",
     })
-    setup = setup_snapshot()
+    setup = redact_setup_snapshot(setup_snapshot())
     # Setup warnings (e.g. the controller's "SubSense could not start"
     # warning) lived only in the setup job logs, which the Diagnostics tab
     # never rendered; surface them explicitly in the diagnostics output.
@@ -737,7 +831,7 @@ def playback_readiness():
         job = setup_snapshot()
     except Exception:
         return {"ready": False, "state": "unavailable", "message": "Cannot check setup. Reconnecting…", "checks": []}
-    if job.get("status") not in ("idle", "complete"):
+    if job.get("status") not in ("idle", "complete", "partial"):
         failed = job.get("status") == "failed"
         return {"ready": False, "state": "failed" if failed else "starting",
                 "message": "Setup needs attention. Review setup details and reconnect your stack." if failed else "Setup is still running. Wait before testing playback.", "checks": []}
@@ -780,7 +874,7 @@ def playback_readiness():
     checks.append({"name": "RemuxDB & MediaInfo Probes", "status": "ready" if remux_enabled else "off"})
     # Setup may have begun while network probes were running.
     try:
-        stable = setup_snapshot().get("status") in ("idle", "complete")
+        stable = setup_snapshot().get("status") in ("idle", "complete", "partial")
     except Exception:
         stable = False
     ready = stable and all(c["status"] in ("ready", "off", "optional") for c in checks)
@@ -1293,20 +1387,33 @@ def save_env_updates(updates):
         if os.path.isfile(target):
             with open(target, encoding="utf-8") as source:
                 lines = source.read().splitlines()
+        active_keys = set()
+        for line in lines:
+            parsed = parse_env_line(line)
+            if parsed is not None:
+                active_keys.add(parsed[0])
         result, found = [], set()
         for line in lines:
-            # The key comes from the shared parser (it also strips an
-            # "export " prefix and surrounding quotes); the fallback keeps
-            # the old behaviour for lines without "=" (e.g. a bare key).
-            stripped = line.strip().lstrip("#").strip()
-            parsed = parse_env_line(stripped)
-            key = parsed[0] if parsed is not None else stripped.split("=", 1)[0]
-            if key in updates:
-                if key not in found:
+            parsed = parse_env_line(line)
+            if parsed is not None:
+                key = parsed[0]
+                if key in updates:
+                    if key not in found:
+                        result.append(f"{key}={updates[key]}")
+                        found.add(key)
+                    continue
+            elif line.lstrip().startswith("#"):
+                comment_body = line.strip().lstrip("#").strip()
+                comment_parsed = parse_env_line(comment_body)
+                if (comment_parsed is not None
+                        and comment_parsed[0] in updates
+                        and comment_parsed[0] not in active_keys
+                        and comment_parsed[0] not in found):
+                    key = comment_parsed[0]
                     result.append(f"{key}={updates[key]}")
                     found.add(key)
-            else:
-                result.append(line)
+                    continue
+            result.append(line)
         result.extend(f"{key}={value}" for key, value in updates.items() if key not in found)
         target_path = os.path.realpath(ENV_PATH)
         target_dir = os.path.dirname(target_path) or os.path.dirname(ENV_PATH)
@@ -1318,7 +1425,9 @@ def save_env_updates(updates):
         finally:
             if os.path.exists(temporary):
                 os.unlink(temporary)
-        os.environ.update(updates)
+        for key, value in updates.items():
+            if not _is_protected_process_env(key) and value is not None:
+                os.environ[str(key)] = str(value)
         _ENV_CACHE.update(data={}, mtime=0.0, source="")
 
 def normalize_base_url(url_str, default_port=3001):
@@ -1503,17 +1612,39 @@ def public_service_urls(base_url):
     return urls
 
 
-ANISKIP_CACHE = {}
-ANIME_ID_MAP_CACHE = {}
+ANISKIP_CACHE = OrderedDict()
+ANIME_ID_MAP_CACHE = OrderedDict()
+ANISKIP_CACHE_LOCK = threading.Lock()
+MAX_ANISKIP_CACHE_SIZE = 1024
+
+
+def _cache_get(cache, key):
+    with ANISKIP_CACHE_LOCK:
+        if key in cache:
+            cache.move_to_end(key)
+            return True, cache[key]
+    return False, None
+
+
+def _cache_set(cache, key, value):
+    with ANISKIP_CACHE_LOCK:
+        if key in cache:
+            cache.move_to_end(key)
+        cache[key] = value
+        while len(cache) > MAX_ANISKIP_CACHE_SIZE:
+            cache.popitem(last=False)
+
 
 def resolve_mal_id(raw_id, season=1):
     cache_key = (raw_id, int(season))
-    if cache_key in ANIME_ID_MAP_CACHE:
-        return ANIME_ID_MAP_CACHE[cache_key]
+    hit, cached = _cache_get(ANIME_ID_MAP_CACHE, cache_key)
+    if hit:
+        return cached
 
     db_path = os.path.join(WEB_ROOT, "data", "postersplus", "anime_ids.db")
     if not os.path.isfile(db_path):
         return None
+    conn = None
     try:
         clean_path = os.path.abspath(db_path).replace("\\", "/")
         if not clean_path.startswith("/"):
@@ -1526,7 +1657,7 @@ def resolve_mal_id(raw_id, season=1):
             cur.execute("SELECT mal_id FROM anime_mal_map WHERE kitsu_id = ?", (k_id,))
             row = cur.fetchone()
             mal_id = row[0] if row else None
-            ANIME_ID_MAP_CACHE[cache_key] = mal_id
+            _cache_set(ANIME_ID_MAP_CACHE, cache_key, mal_id)
             return mal_id
 
         cur.execute("SELECT namespace, anime_id FROM anime_id_map WHERE imdb_id = ? AND season = ?", (raw_id, int(season)))
@@ -1542,18 +1673,28 @@ def resolve_mal_id(raw_id, season=1):
             cur.execute("SELECT mal_id FROM anime_mal_map WHERE kitsu_id = ?", (aid,))
         elif ns == "anilist":
             cur.execute("SELECT mal_id FROM anime_mal_map WHERE anilist_id = ?", (aid,))
+        else:
+            return None
         res = cur.fetchone()
         mal_id = res[0] if res else None
-        ANIME_ID_MAP_CACHE[cache_key] = mal_id
+        _cache_set(ANIME_ID_MAP_CACHE, cache_key, mal_id)
         return mal_id
     except Exception:
         return None
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
 
 def get_aniskip_times(mal_id, episode=1, duration=0):
     cache_key = (mal_id, int(episode))
     now = time.monotonic()
-    if cache_key in ANISKIP_CACHE:
-        stamp, data = ANISKIP_CACHE[cache_key]
+    hit, entry = _cache_get(ANISKIP_CACHE, cache_key)
+    if hit:
+        stamp, data = entry
         if now - stamp < 86400:
             return data
 
@@ -1562,12 +1703,55 @@ def get_aniskip_times(mal_id, episode=1, duration=0):
     try:
         with urllib.request.urlopen(req, timeout=4) as resp:
             data = json.loads(resp.read().decode())
-            ANISKIP_CACHE[cache_key] = (now, data)
+            _cache_set(ANISKIP_CACHE, cache_key, (now, data))
             return data
     except Exception:
         res = {"found": False}
-        ANISKIP_CACHE[cache_key] = (now, res)
+        _cache_set(ANISKIP_CACHE, cache_key, (now, res))
         return res
+
+def _validate_resolved_origin_ip(host):
+    """Reject link-local, unspecified, or multicast targets after DNS resolution."""
+    if not host:
+        raise ValueError("Origin service URL is missing a hostname or IP.")
+    lower = host.lower().rstrip(".")
+    if lower in ("metadata", "metadata.google.internal"):
+        raise ValueError("Origin service URL cannot target link-local or metadata endpoints.")
+    try:
+        ip_obj = ipaddress.ip_address(lower)
+        if ip_obj.is_link_local or ip_obj.is_unspecified or ip_obj.is_multicast:
+            raise ValueError("Origin service URL cannot target link-local, unspecified, or multicast IP addresses.")
+        return
+    except ValueError as exc:
+        if "Origin service URL" in str(exc):
+            raise
+    if lower in ("localhost", "host.docker.internal", "aiostreams", "aiometadata"):
+        return
+    try:
+        infos = socket.getaddrinfo(lower, None, type=socket.SOCK_STREAM)
+    except OSError:
+        return
+    for info in infos:
+        sockaddr = info[4]
+        if not sockaddr:
+            continue
+        raw_ip = sockaddr[0].split("%", 1)[0]
+        try:
+            ip_obj = ipaddress.ip_address(raw_ip)
+            if ip_obj.is_link_local or ip_obj.is_unspecified or ip_obj.is_multicast:
+                raise ValueError("Origin service URL cannot resolve to link-local, unspecified, or multicast IP addresses.")
+        except ValueError as exc:
+            if "Origin service URL" in str(exc):
+                raise
+
+
+def _validate_origin_url(url_str):
+    from tools.cloudflare_helper import validate_service_url
+    normalized = validate_service_url(url_str)
+    host = urllib.parse.urlsplit(normalized).hostname or ""
+    _validate_resolved_origin_ip(host)
+    return normalized
+
 
 def is_safe_webhook_url(url_str):
     """Accept only Discord webhook endpoints, never arbitrary outbound targets."""
@@ -1581,6 +1765,15 @@ def is_safe_webhook_url(url_str):
             return False, "Use an HTTPS Discord webhook URL from Discord server settings"
         if not re.fullmatch(r"/api(?:/v[0-9]+)?/webhooks/[0-9]+/[A-Za-z0-9_-]+", parsed.path):
             return False, "Invalid Discord webhook endpoint"
+        try:
+            infos = socket.getaddrinfo(parsed.hostname, 443, type=socket.SOCK_STREAM)
+        except OSError:
+            infos = []
+        for info in infos:
+            raw_ip = info[4][0].split("%", 1)[0]
+            ip_obj = ipaddress.ip_address(raw_ip)
+            if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_unspecified or ip_obj.is_multicast or ip_obj.is_reserved:
+                return False, "Discord webhook hostname resolved to a disallowed IP address"
     except ValueError:
         return False, "Invalid Discord webhook URL"
     return True, ""
@@ -1688,7 +1881,7 @@ PORTAL_API_POST_PATHS = {
 _TELEMETRY_CACHE = {"data": None, "timestamp": 0.0, "lock": threading.Lock()}
 
 def get_cached_watchdog_telemetry(max_age=3.0):
-    """Retrieve cached watchdog probe results to prevent thundering herd on live SSE streams."""
+    """Retrieve cached telemetry payload to prevent thundering herd on live SSE streams."""
     now = time.monotonic()
     with _TELEMETRY_CACHE["lock"]:
         if _TELEMETRY_CACHE["data"] is not None and (now - _TELEMETRY_CACHE["timestamp"]) < max_age:
@@ -1696,7 +1889,24 @@ def get_cached_watchdog_telemetry(max_age=3.0):
         try:
             sys.path.insert(0, str(WEB_ROOT))
             import tools.watchdog as stack_watchdog
-            data = stack_watchdog.probe_all_services(auto_restart=False)
+            wd = stack_watchdog.probe_all_services(auto_restart=False)
+            res_stats = {}
+            try:
+                import tools.resources as stack_res
+                res_stats = stack_res.get_stack_resources(filter_aio=True)
+            except Exception:
+                res_stats = {}
+            wd_norm = {
+                **(wd if isinstance(wd, dict) else {}),
+                "overall": (wd or {}).get("overall") or (wd or {}).get("overall_status") or "unknown",
+            }
+            data = {
+                "timestamp": wd_norm.get("timestamp") or datetime.now(timezone.utc).isoformat(),
+                "resources": res_stats,
+                "watchdog": wd_norm,
+                "zilean": wd_norm.get("zilean_stats") or {},
+                "indexer_health": wd_norm.get("indexer_health") or {},
+            }
             _TELEMETRY_CACHE["data"] = data
             _TELEMETRY_CACHE["timestamp"] = now
             return data
@@ -1706,7 +1916,13 @@ def get_cached_watchdog_telemetry(max_age=3.0):
             # No probe data at all: report "unknown", not 0/0 healthy —
             # an empty result must not read as "everything failed" or
             # "everything fine".
-            return {"healthy_count": 0, "total_probed": 0, "services": [], "overall": "unknown", "error": str(e)}
+            return {
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "resources": {},
+                "watchdog": {"healthy_count": 0, "total_probed": 0, "services": [], "overall": "unknown", "error": str(e)},
+                "zilean": {},
+                "indexer_health": {},
+            }
 
 PREFERENCES_FILE = os.path.join(WEB_ROOT, "data/player_preferences.json")
 _PLAYER_PREFS_MEMORY_CACHE = None
@@ -1807,9 +2023,11 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
         if getattr(self, "_is_proxy_response", False):
             super().end_headers()
             return
-        if hasattr(self, "path") and self.path in ("/", "/index.html", "/dashboard", "/admin", "/dashboard.html"):
-            self.send_header("Set-Cookie", "active_service_proxy=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0")
-        if hasattr(self, "path") and (self.path.startswith("/assets/") or "/assets/" in self.path):
+        raw_path = urllib.parse.urlsplit(self.path).path if hasattr(self, "path") else ""
+        norm_path = _normalize_request_path(raw_path) if raw_path else ""
+        if norm_path in ("/", "/index.html", "/dashboard", "/admin", "/dashboard.html"):
+            self.send_header("Set-Cookie", "active_service_proxy=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; HttpOnly; SameSite=Lax")
+        if norm_path.startswith("/assets/") or "/assets/" in norm_path:
             self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
         else:
             self.send_header("Cache-Control", "no-store")
@@ -1855,22 +2073,94 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
             raise ValueError("Request body must be a JSON object")
         return payload
 
-    def request_origin_is_local(self):
-        origin = self.headers.get("Origin")
-        if not origin:
-            return True
-        host = (self.headers.get("X-Forwarded-Host") or self.headers.get("Host", "")).split(",")[0].strip().lower()
+    def _is_trusted_proxy(self):
+        peer = (self.client_address[0] or "").split("%", 1)[0]
         try:
-            origin_split = urllib.parse.urlsplit(origin)
-            origin_netloc = origin_split.netloc.lower()
-            if origin_netloc == host:
-                return True
-            # Normalize implicit vs explicit standard HTTP/HTTPS ports (80/443)
-            clean_host = host.split(":")[0] if (host.endswith(":80") or host.endswith(":443")) else host
-            clean_origin = origin_netloc.split(":")[0] if (origin_netloc.endswith(":80") or origin_netloc.endswith(":443")) else origin_netloc
-            return clean_origin == clean_host
+            ip = ipaddress.ip_address(peer)
+            return ip.is_loopback or ip.is_private
         except ValueError:
             return False
+
+    def _auth_client_key(self):
+        peer = self.client_address[0]
+        if self._is_trusted_proxy():
+            xff = self.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+            if xff:
+                return f"{peer}:{xff}"
+        return peer
+
+    def _safe_request_host(self):
+        host_hdr = (self.headers.get("Host") or "localhost").strip()
+        try:
+            normalized = normalize_base_url(f"http://{host_hdr}")
+            parsed = urllib.parse.urlsplit(normalized)
+            if parsed.path or not parsed.hostname:
+                return "localhost"
+            host = parsed.hostname
+            return f"[{host}]" if ":" in host else host
+        except ValueError:
+            return "localhost"
+
+    def _origin_matches_target(self, url_value):
+        try:
+            parsed = urllib.parse.urlsplit(url_value)
+            scheme = (parsed.scheme or "").lower()
+            if scheme not in ("http", "https") or parsed.username or parsed.password:
+                return False
+            origin_host = (parsed.hostname or "").lower().rstrip(".")
+            if not origin_host:
+                return False
+            origin_port = parsed.port
+            if (scheme == "http" and origin_port == 443) or (scheme == "https" and origin_port == 80):
+                return False
+            effective_origin_port = origin_port if origin_port is not None else (443 if scheme == "https" else 80)
+        except ValueError:
+            return False
+
+        raw_host = ""
+        if self._is_trusted_proxy() and self.headers.get("X-Forwarded-Host"):
+            raw_host = self.headers.get("X-Forwarded-Host", "").split(",")[0].strip()
+        if not raw_host:
+            raw_host = (self.headers.get("Host") or "").strip()
+        if not raw_host:
+            return False
+        try:
+            host_split = urllib.parse.urlsplit("//" + raw_host)
+            if host_split.username or host_split.password or host_split.path or host_split.query or host_split.fragment:
+                return False
+            target_host = (host_split.hostname or "").lower().rstrip(".")
+            if not target_host:
+                return False
+            target_port = host_split.port
+        except ValueError:
+            return False
+
+        if origin_host != target_host:
+            return False
+
+        xfp = self.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower() if self._is_trusted_proxy() else ""
+        if xfp in ("http", "https") and scheme != xfp:
+            return False
+
+        if target_port is not None:
+            if (scheme == "http" and target_port == 443) or (scheme == "https" and target_port == 80):
+                return False
+            return effective_origin_port == target_port
+
+        expected_port = 443 if scheme == "https" else 80
+        return effective_origin_port == expected_port
+
+    def request_origin_is_local(self):
+        origin = self.headers.get("Origin")
+        if origin:
+            return self._origin_matches_target(origin)
+        sec_fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+        if sec_fetch_site and sec_fetch_site not in ("same-origin", "none"):
+            return False
+        referer = self.headers.get("Referer")
+        if referer:
+            return self._origin_matches_target(referer)
+        return True
 
     def authorize(self):
         auth_required = (os.environ.get("PORTAL_AUTH_REQUIRED") or read_saved_env().get("PORTAL_AUTH_REQUIRED", "true")).lower() in ("true", "1", "yes")
@@ -1881,27 +2171,35 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
              # If auth is required but no password is set, fail.
              self.send_error(401, "No authentication password configured.")
              return False
-        client = self.client_address[0]
+        client = self._auth_client_key()
         now = time.monotonic()
-        if len(AUTH_FAILURES) > 100:
-            for ip in list(AUTH_FAILURES.keys()):
-                stamps = [s for s in AUTH_FAILURES[ip] if now - s < AUTH_FAILURE_WINDOW]
-                if stamps:
-                    AUTH_FAILURES[ip] = stamps
-                else:
-                    AUTH_FAILURES.pop(ip, None)
-        recent = [stamp for stamp in AUTH_FAILURES.get(client, []) if now - stamp < AUTH_FAILURE_WINDOW]
-        if len(recent) >= AUTH_FAILURE_LIMIT:
+        with AUTH_LOCK:
+            if len(AUTH_FAILURES) > 100:
+                for ip in list(AUTH_FAILURES.keys()):
+                    stamps = [s for s in AUTH_FAILURES[ip] if now - s < AUTH_FAILURE_WINDOW]
+                    if stamps:
+                        AUTH_FAILURES[ip] = stamps
+                    else:
+                        AUTH_FAILURES.pop(ip, None)
+            recent = [stamp for stamp in AUTH_FAILURES.get(client, []) if now - stamp < AUTH_FAILURE_WINDOW]
+            if len(recent) >= AUTH_FAILURE_LIMIT:
+                rate_limited = True
+            else:
+                rate_limited = False
+        if rate_limited:
             self.send_error(429, "Too many authentication attempts")
             return False
         expected = "Basic " + base64.b64encode(
             ("admin:" + password).encode()
         ).decode()
         if hmac.compare_digest(self.headers.get("Authorization", "").encode(), expected.encode()):
-            AUTH_FAILURES.pop(client, None)
+            with AUTH_LOCK:
+                AUTH_FAILURES.pop(client, None)
             return True
-        recent.append(now)
-        AUTH_FAILURES[client] = recent
+        with AUTH_LOCK:
+            recent = [stamp for stamp in AUTH_FAILURES.get(client, []) if now - stamp < AUTH_FAILURE_WINDOW]
+            recent.append(now)
+            AUTH_FAILURES[client] = recent
         if self.command == "POST":
             try:
                 length = int(self.headers.get("Content-Length", 0) or 0)
@@ -1941,6 +2239,8 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
             if self.check_proxy_referer_fallback(url_parts.path, url_parts.query):
                 return None
             self.send_error(404)
+            return None
+        if relative.as_posix() in ("index.html", "dashboard.html") and not self.authorize():
             return None
         return super().send_head()
 
@@ -1985,9 +2285,13 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
                 return
 
         try:
-            content_length = int(self.headers.get("Content-Length", "0"))
+            content_length = int(self.headers.get("Content-Length") or 0)
         except (ValueError, TypeError):
-            content_length = 0
+            self.send_error(400, "Invalid Content-Length")
+            return
+        if content_length < 0:
+            self.send_error(400, "Invalid Content-Length")
+            return
         if content_length > 32 * 1024 * 1024:
             self.send_error(413, "Request body too large")
             return
@@ -1995,7 +2299,8 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
 
         hop_by_hop = {
             "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
-            "te", "trailers", "transfer-encoding", "upgrade", "host"
+            "te", "trailers", "transfer-encoding", "upgrade", "host",
+            "authorization",
         }
         forward_headers = {k: v for k, v in self.headers.items() if k.lower() not in hop_by_hop}
         forward_headers["X-Forwarded-For"] = self.client_address[0]
@@ -2141,6 +2446,7 @@ button:hover {{ background: #0369a1; }}
         self._is_proxy_response = True
         try:
             self.send_response(status_code)
+            scope_path = "/jellyfin/" if is_alias else f"/service-proxy/{service}/"
             for k, v in resp_headers.items():
                 k_lower = k.lower()
                 if k_lower in ("transfer-encoding", "content-length", "connection", "accept-ranges"):
@@ -2155,9 +2461,26 @@ button:hover {{ background: #0369a1; }}
                 if k_lower == "location" and location:
                     self.send_header("Location", location)
                     continue
+                if k_lower == "set-cookie":
+                    parts = [p.strip() for p in v.split(";") if p.strip()]
+                    if parts:
+                        kept = [parts[0]]
+                        has_samesite = False
+                        for attr in parts[1:]:
+                            attr_l = attr.lower()
+                            if attr_l.startswith("path=") or attr_l.startswith("domain="):
+                                continue
+                            if attr_l.startswith("samesite="):
+                                has_samesite = True
+                            kept.append(attr)
+                        kept.append(f"Path={scope_path}")
+                        if not has_samesite:
+                            kept.append("SameSite=Lax")
+                        self.send_header("Set-Cookie", "; ".join(kept))
+                    continue
                 self.send_header(k, v)
 
-            self.send_header("Set-Cookie", f"active_service_proxy={service}; Path=/service-proxy/; SameSite=Lax")
+            self.send_header("Set-Cookie", f"active_service_proxy={service}; Path=/service-proxy/; HttpOnly; SameSite=Lax")
 
             if "x-frame-options" not in [k.lower() for k in resp_headers.keys()]:
                 self.send_header("X-Frame-Options", "SAMEORIGIN")
@@ -2191,7 +2514,7 @@ button:hover {{ background: #0369a1; }}
             return
 
     def get_active_service_from_request(self):
-        clean_path = urllib.parse.urlsplit(self.path).path
+        clean_path = _normalize_request_path(urllib.parse.urlsplit(self.path).path)
         if (clean_path.startswith("/assets/") or clean_path.startswith("/templates/")
                 or clean_path in ("/", "/index.html", "/dashboard", "/admin", "/dashboard.html", "/app.webmanifest", "/favicon.ico")
                 or clean_path in PORTAL_API_GET_PATHS or clean_path in PORTAL_API_POST_PATHS):
@@ -2219,7 +2542,7 @@ button:hover {{ background: #0369a1; }}
 
     def do_OPTIONS(self):
         url_parts = urllib.parse.urlsplit(self.path)
-        path = url_parts.path
+        path = _normalize_request_path(url_parts.path)
         if path.startswith("/service-proxy") or path == "/jellyfin" or path.startswith("/jellyfin/"):
             self.handle_proxy_route(path, url_parts.query)
             return
@@ -2333,13 +2656,18 @@ button:hover {{ background: #0369a1; }}
         # Redirect /watch to native Jellyfin Web Player on the AIOStreams port (3001)
         env_vars = read_saved_env()
         base_url = env_vars.get("BASE_URL") or os.environ.get("BASE_URL")
-        host_hdr = (self.headers.get("X-Forwarded-Host") or self.headers.get("Host", "localhost")).split(",")[0].strip()
-        raw_host = host_hdr[:host_hdr.rfind("]") + 1] if (host_hdr.startswith("[") and "]" in host_hdr) else (host_hdr.rsplit(":", 1)[0] if ":" in host_hdr else host_hdr)
-        aio_port = env_vars.get("PORT_AIOSTREAMS") or os.environ.get("PORT_AIOSTREAMS", "3001")
-        proto = "https" if (self.headers.get("X-Forwarded-Proto") == "https" or (base_url and base_url.startswith("https://"))) else "http"
+        raw_host = self._safe_request_host()
+        raw_port = env_vars.get("PORT_AIOSTREAMS") or os.environ.get("PORT_AIOSTREAMS", "3001")
+        try:
+            aio_port = int(raw_port)
+            if not 1 <= aio_port <= 65535:
+                aio_port = 3001
+        except (TypeError, ValueError):
+            aio_port = 3001
+        proto = "https" if ((self._is_trusted_proxy() and self.headers.get("X-Forwarded-Proto") == "https") or (base_url and base_url.startswith("https://"))) else "http"
 
         if base_url and not any(h in base_url for h in ("localhost:3000", "127.0.0.1:3000", "aiostreams:3000")):
-            aio_base = base_url.rstrip("/")
+            aio_base = normalize_base_url(base_url, aio_port).rstrip("/")
         else:
             aio_base = f"{proto}://{raw_host}:{aio_port}"
 
@@ -2350,6 +2678,9 @@ button:hover {{ background: #0369a1; }}
         else:
             stripped = re.sub(r"^web(?=/|$)", "", sub).lstrip("/")
             target = f"{aio_base}/jellyfin/{uuid}/{encrypted_password}/web/{stripped}{qs}"
+        if any(ord(c) < 32 for c in target):
+            self.send_error(400, "Invalid redirect target")
+            return
 
         self.send_response(302)
         self.send_header("Location", target)
@@ -2357,17 +2688,21 @@ button:hover {{ background: #0369a1; }}
         return
 
     def do_GET(self):
-        url_parts = urllib.parse.urlparse(self.path)
-        path = url_parts.path
+        url_parts = urllib.parse.urlsplit(self.path)
+        path = _normalize_request_path(url_parts.path)
 
         # /watch — credential-free Jellyfin web player alias
         if path == "/watch":
+            if not self.authorize():
+                return
             qs = f"?{url_parts.query}" if url_parts.query else ""
             self.send_response(302)
             self.send_header("Location", f"/watch/{qs}")
             self.end_headers()
             return
         if path.startswith("/watch/"):
+            if not self.authorize():
+                return
             subpath = path[len("/watch"):]  # e.g. "/" or "/Items/..."
             self.handle_watch_route(subpath or "/", url_parts.query)
             return
@@ -2526,7 +2861,7 @@ button:hover {{ background: #0369a1; }}
             return
         if path == "/api/setup-status":
             try:
-                self.json_response(setup_snapshot())
+                self.json_response(redact_setup_snapshot(setup_snapshot()))
             except (OSError, ValueError):
                 self.json_response({"error": "Compose controller is not available yet."}, 503)
             return
@@ -2733,13 +3068,18 @@ button:hover {{ background: #0369a1; }}
             # If client requests root manifest on appliance portal, redirect to AIOStreams master manifest
             env_vars = read_saved_env()
             base_url = env_vars.get("BASE_URL") or os.environ.get("BASE_URL")
+            raw_port = env_vars.get("PORT_AIOSTREAMS") or os.environ.get("PORT_AIOSTREAMS", "3001")
+            try:
+                aio_port = int(raw_port)
+                if not 1 <= aio_port <= 65535:
+                    aio_port = 3001
+            except (TypeError, ValueError):
+                aio_port = 3001
             if base_url and not any(h in base_url for h in ("localhost:3000", "127.0.0.1:3000", "aiostreams:3000")):
-                target = f"{base_url.rstrip('/')}/stremio/u/local/manifest.json"
+                target = f"{normalize_base_url(base_url, aio_port).rstrip('/')}/stremio/u/local/manifest.json"
             else:
-                host_hdr = (self.headers.get("X-Forwarded-Host") or self.headers.get("Host", "localhost")).split(",")[0].strip()
-                raw_host = host_hdr[:host_hdr.rfind("]") + 1] if (host_hdr.startswith("[") and "]" in host_hdr) else (host_hdr.rsplit(":", 1)[0] if ":" in host_hdr else host_hdr)
-                aio_port = env_vars.get("PORT_AIOSTREAMS") or os.environ.get("PORT_AIOSTREAMS", "3001")
-                proto = "https" if self.headers.get("X-Forwarded-Proto") == "https" else "http"
+                raw_host = self._safe_request_host()
+                proto = "https" if (self._is_trusted_proxy() and self.headers.get("X-Forwarded-Proto") == "https") else "http"
                 target = f"{proto}://{raw_host}:{aio_port}/stremio/u/local/manifest.json"
             self.send_response(302)
             self.send_header("Location", target)
@@ -2829,7 +3169,7 @@ button:hover {{ background: #0369a1; }}
 
     def do_POST(self):
         url_parts = urllib.parse.urlsplit(self.path)
-        path = url_parts.path
+        path = _normalize_request_path(url_parts.path)
         if path.startswith("/service-proxy") or path == "/jellyfin" or path.startswith("/jellyfin/"):
             self.handle_proxy_route(path, url_parts.query)
             return
@@ -3024,11 +3364,38 @@ button:hover {{ background: #0369a1; }}
                 if unknown:
                     self.json_response({"error": f"Unsupported configuration keys: {', '.join(unknown)}"}, 400)
                     return
-                if not supplied or any(not isinstance(value, str) or "\n" in value or "\r" in value or "$" in value for value in supplied.values()):
-                    self.json_response({"error": "Configuration values must be single-line strings without interpolation."}, 400)
+                if not supplied or any(
+                    not isinstance(value, str) or any(c in value for c in "\r\n\x00$'\"")
+                    for value in supplied.values()
+                ):
+                    self.json_response({"error": "Configuration values must be single-line strings without quotes or interpolation."}, 400)
                     return
                 if "BASE_URL" in supplied:
                     normalize_base_url(supplied["BASE_URL"])
+                if supplied.get("AIOMETADATA_HOST"):
+                    normalize_base_url(supplied["AIOMETADATA_HOST"], 4005)
+                if supplied.get("AIOMETADATA_TEMPLATE"):
+                    tmpl = supplied["AIOMETADATA_TEMPLATE"]
+                    if not tmpl or tmpl.startswith(".") or ".." in tmpl or not re.fullmatch(r"[A-Za-z0-9_.-]+", tmpl):
+                        raise ValueError("Invalid AIOMetadata template name")
+                if supplied.get("TORRENTIO_URL"):
+                    t_url = urllib.parse.urlsplit(supplied["TORRENTIO_URL"])
+                    if t_url.scheme not in ("http", "https") or not t_url.hostname or t_url.username or t_url.password:
+                        raise ValueError("Invalid Torrentio URL")
+                    _validate_resolved_origin_ip(t_url.hostname)
+                if supplied.get("DISCORD_WEBHOOK_URL"):
+                    safe_wh, wh_err = is_safe_webhook_url(supplied["DISCORD_WEBHOOK_URL"])
+                    if not safe_wh:
+                        raise ValueError(wh_err)
+                if supplied.get("USENET_PORT"):
+                    u_port = int(supplied["USENET_PORT"])
+                    if not (1 <= u_port <= 65535):
+                        raise ValueError("USENET_PORT must be between 1 and 65535")
+                if supplied.get("NZB_INDEXER_URL"):
+                    nzb_url = urllib.parse.urlsplit(supplied["NZB_INDEXER_URL"])
+                    if nzb_url.scheme not in ("http", "https") or not nzb_url.hostname or nzb_url.username or nzb_url.password:
+                        raise ValueError("Invalid NZB indexer URL")
+                    _validate_resolved_origin_ip(nzb_url.hostname)
                 if "COMPOSE_PROFILES" in supplied:
                     profiles = {profile.strip().strip("\"'") for profile in supplied["COMPOSE_PROFILES"].split(",") if profile.strip().strip("\"'")}
                     if not profiles or not profiles.issubset({"core", "anime", "tunnel", "all", "scrapers", "anime-db"}):
@@ -3043,7 +3410,7 @@ button:hover {{ background: #0369a1; }}
                         if norm not in normalized:
                             normalized.append(norm)
                     supplied["COMPOSE_PROFILES"] = ",".join(normalized)
-                updates = supplied
+                updates = form_updates(supplied, read_saved_env())
                 if updates.get('ENABLE_ANIME_SOURCES','false') not in ('true','false'):
                     raise ValueError('Invalid optional-source state')
                 if updates.get('AIO_PRECACHE_NEXT_EPISODE', 'false').lower() not in ('true', 'false', '1', '0'):
@@ -3154,7 +3521,7 @@ button:hover {{ background: #0369a1; }}
 
     def do_HEAD(self):
         url_parts = urllib.parse.urlsplit(self.path)
-        path = url_parts.path
+        path = _normalize_request_path(url_parts.path)
         if path.startswith("/service-proxy") or path == "/jellyfin" or path.startswith("/jellyfin/"):
             if not self.authorize():
                 return
@@ -3166,7 +3533,7 @@ button:hover {{ background: #0369a1; }}
 
     def do_PUT(self):
         url_parts = urllib.parse.urlsplit(self.path)
-        path = url_parts.path
+        path = _normalize_request_path(url_parts.path)
         if path.startswith("/service-proxy") or path == "/jellyfin" or path.startswith("/jellyfin/"):
             if not self.authorize():
                 return
@@ -3181,7 +3548,7 @@ button:hover {{ background: #0369a1; }}
 
     def do_DELETE(self):
         url_parts = urllib.parse.urlsplit(self.path)
-        path = url_parts.path
+        path = _normalize_request_path(url_parts.path)
         if path.startswith("/service-proxy") or path == "/jellyfin" or path.startswith("/jellyfin/"):
             if not self.authorize():
                 return
@@ -3196,7 +3563,7 @@ button:hover {{ background: #0369a1; }}
 
     def do_PATCH(self):
         url_parts = urllib.parse.urlsplit(self.path)
-        path = url_parts.path
+        path = _normalize_request_path(url_parts.path)
         if path.startswith("/service-proxy") or path == "/jellyfin" or path.startswith("/jellyfin/"):
             if not self.authorize():
                 return
@@ -3452,14 +3819,18 @@ button:hover {{ background: #0369a1; }}
         except OSError:
             self.json_response({"success": False, "error": "Could not start the re-push."}, 503)
             return
-        if result.returncode != 0:
+        if result.returncode not in (0, 2):
             tail = "\n".join([line for line in (result.stdout or "").splitlines() if line.strip()][-3:])
             if tail:
                 tail = self.redact_service_logs(tail)
             detail = f" Re-push output: {tail}" if tail else ""
             self.json_response({"success": False, "error": f"Re-push failed (exit {result.returncode}).{detail}"}, 500)
             return
-        self.json_response({"success": True, "message": "AIOStreams configuration re-pushed."})
+        self.json_response({
+            "success": True,
+            "partial": result.returncode == 2,
+            "message": "AIOStreams configuration re-pushed with warnings." if result.returncode == 2 else "AIOStreams configuration re-pushed.",
+        })
 
     def handle_api_player_users(self, mutate=False):
         from tools.player_users import list_users, mutate_user, PlayerUsersError
@@ -3579,20 +3950,7 @@ button:hover {{ background: #0369a1; }}
             self.json_response({"error": "Internal server error occurred while retrieving manifest info."}, 500)
 
     def redact_service_logs(self, output):
-        values = {**os.environ, **read_saved_env()}
-        private = {value for key, value in values.items() if value and re.search(r'KEY|PASS|TOKEN|SECRET|ENCRYPTED', key)}
-        try:
-            private.add(credential(values, 'USENET_PASS'))
-            for field, secret in EXTRA_SOURCES.items():
-                private.update(row.get(secret, '') for row in extra_sources(values, field))
-        except ValueError:
-            pass
-        for value in sorted(filter(None, private), key=len, reverse=True):
-            # Very short values can appear inside ordinary log words.
-            if len(value) >= 4:
-                output = output.replace(value, '[REDACTED]').replace(urllib.parse.quote(value, safe=''), '[REDACTED]')
-        output = re.sub(r'(/stremio/)[^/\s]+/[^/\s]+', r'\1[REDACTED]', output)
-        return re.sub(r'([?&](?:api[_-]?key|access[_-]?key|token|password)=)[^&\s]+', r'\1[REDACTED]', output, flags=re.I)
+        return redact_log_text(output)
 
     def handle_api_logs(self):
         url_parts = urllib.parse.urlsplit(self.path)
@@ -3635,7 +3993,7 @@ button:hover {{ background: #0369a1; }}
                                       '{{index .Config.Labels "com.docker.compose.project"}}', os.environ.get("HOSTNAME", "")],
                                      capture_output=True, text=True, timeout=4)
                 project = own.stdout.strip()
-                if own.returncode == 0 and re.fullmatch(r"[a-z0-9][a-z0-9_-]*", project):
+                if own.returncode == 0 and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", project) and ".." not in project:
                     found = subprocess.run(["docker", "ps", "-aq", "--filter", f"label=com.docker.compose.project={project}",
                                             "--filter", f"label=com.docker.compose.service={container}"],
                                            capture_output=True, text=True, timeout=4)
@@ -3773,6 +4131,9 @@ button:hover {{ background: #0369a1; }}
             data = self.read_json_body()
             if {"AIO_PASSWORD_PREVIOUS", "AIO_PORTAL_MANAGED_PASSWORD", "AIOMETADATA_APPLIED_TEMPLATE"} & data.keys():
                 raise ValueError("Password migration and applied metadata preset settings are managed by the stack")
+            unknown = sorted(key for key in data if key not in ALLOWED_SAVE_ENV_KEYS)
+            if unknown:
+                raise ValueError(f"Unsupported environment variable(s): {', '.join(unknown)}")
             if "ADDON_PASSWORD" in data:
                 password = data["ADDON_PASSWORD"]
                 if not isinstance(password, str) or not re.fullmatch(r"[A-Za-z0-9_.!@%+~=-]{8,64}", password):
@@ -3822,7 +4183,7 @@ button:hover {{ background: #0369a1; }}
                     if norm not in normalized:
                         normalized.append(norm)
                 keys_to_update["COMPOSE_PROFILES"] = ",".join(normalized)
-            for bkey in ('ENABLE_TORRENTIO', 'ENABLE_DMM', 'ZILEAN_ENABLE_SCRAPING', 'ENABLE_REMUXDB', 'JELLYFIN_ENABLED', 'AIO_PRECACHE_NEXT_EPISODE', 'AIO_AUTO_REMOVE_DOWNLOADS', 'AIO_PRELOAD_STREAMS', 'AIO_ARE_YOU_STILL_THERE', 'AIO_PRECACHE_FAILOVER', 'AIO_LIVE_TV_ENABLED', 'USENET_PAR2_REBUILD'):
+            for bkey in ('ENABLE_TORRENTIO', 'ENABLE_DMM', 'ZILEAN_ENABLE_SCRAPING', 'ENABLE_REMUXDB', 'JELLYFIN_ENABLED', 'JELLYFIN_PIN_SIGN_IN', 'AIO_PRECACHE_NEXT_EPISODE', 'AIO_AUTO_REMOVE_DOWNLOADS', 'AIO_PRELOAD_STREAMS', 'AIO_ARE_YOU_STILL_THERE', 'AIO_PRECACHE_FAILOVER', 'AIO_LIVE_TV_ENABLED', 'USENET_PAR2_REBUILD'):
                 if bkey in keys_to_update and keys_to_update[bkey].lower() not in ('true', 'false', '1', '0'):
                     raise ValueError(f'{bkey} must be true or false')
             for ukey in ('AIO_LIVE_TV_M3U_URL', 'AIO_LIVE_TV_XMLTV_URL', 'AIO_LIVE_TV_XTREAM_SERVER'):
@@ -3858,9 +4219,18 @@ button:hover {{ background: #0369a1; }}
                 t_url = urllib.parse.urlsplit(keys_to_update['TORRENTIO_URL'])
                 if t_url.scheme not in ('http', 'https') or not t_url.hostname or t_url.username or t_url.password:
                     raise ValueError('Enter a valid HTTP(S) URL for Torrentio endpoint')
+                _validate_resolved_origin_ip(t_url.hostname)
+            if keys_to_update.get('DISCORD_WEBHOOK_URL'):
+                safe_wh, wh_err = is_safe_webhook_url(keys_to_update['DISCORD_WEBHOOK_URL'])
+                if not safe_wh:
+                    raise ValueError(wh_err)
+            if keys_to_update.get('AIOMETADATA_HOST'):
+                keys_to_update['AIOMETADATA_HOST'] = normalize_base_url(keys_to_update['AIOMETADATA_HOST'], 4005)
+            if keys_to_update.get('NZB_INDEXER_URL'):
+                nzb_url = urllib.parse.urlsplit(keys_to_update['NZB_INDEXER_URL'])
+                _validate_resolved_origin_ip(nzb_url.hostname or "")
             if keys_to_update.get('CLOUDFLARE_ORIGIN_URL'):
-                from tools.cloudflare_helper import validate_service_url
-                keys_to_update['CLOUDFLARE_ORIGIN_URL'] = validate_service_url(keys_to_update['CLOUDFLARE_ORIGIN_URL'])
+                keys_to_update['CLOUDFLARE_ORIGIN_URL'] = _validate_origin_url(keys_to_update['CLOUDFLARE_ORIGIN_URL'])
             if keys_to_update.get('AIOMETADATA_TEMPLATE'):
                 tmpl = keys_to_update['AIOMETADATA_TEMPLATE']
                 if not tmpl or tmpl.startswith(".") or ".." in tmpl or not re.fullmatch(r"[A-Za-z0-9_.-]+", tmpl):
@@ -4052,22 +4422,24 @@ button:hover {{ background: #0369a1; }}
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
         self.send_header("Connection", "keep-alive")
-        self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
 
-        for _ in range(30):
-            try:
-                data = get_cached_watchdog_telemetry(max_age=3.0)
-                payload = f"data: {json.dumps(data)}\n\n".encode("utf-8")
-                self.wfile.write(payload)
-                self.wfile.flush()
-                time.sleep(3.0)
-                self.wfile.write(b": keep-alive\n\n")
-                self.wfile.flush()
-            except (BrokenPipeError, ConnectionResetError, OSError):
-                break
-            except Exception:
-                break
+        try:
+            for _ in range(30):
+                try:
+                    data = get_cached_watchdog_telemetry(max_age=3.0)
+                    payload = f"event: telemetry\ndata: {json.dumps(data)}\n\n".encode("utf-8")
+                    self.wfile.write(payload)
+                    self.wfile.flush()
+                    time.sleep(3.0)
+                    self.wfile.write(b": keep-alive\n\n")
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    break
+                except Exception:
+                    break
+        finally:
+            self.close_connection = True
 
     def handle_api_player_preferences_get(self):
         self.json_response(get_player_preferences())
@@ -4422,7 +4794,7 @@ button:hover {{ background: #0369a1; }}
                 return
 
             raw_service_url = self._str_field(payload, "service_url")
-            service_url = validate_service_url(raw_service_url) if raw_service_url else None
+            service_url = _validate_origin_url(raw_service_url) if raw_service_url else None
             aiometadata_hostname = self._str_field(payload, "aiometadata_hostname") or None
 
             # Resolve target and metadata
@@ -4591,7 +4963,6 @@ button:hover {{ background: #0369a1; }}
             return
         try:
             sys.path.insert(0, str(WEB_ROOT))
-            from tools.cloudflare_helper import validate_service_url
             from tools.reachability import run_reachability_checks
 
             origin_url = None
@@ -4601,14 +4972,14 @@ button:hover {{ background: #0369a1; }}
                 payload = self.read_json_body()
                 raw_origin = self._str_field(payload, "origin_url") or self._str_field(payload, "service_url")
                 if raw_origin:
-                    origin_url = validate_service_url(raw_origin)
+                    origin_url = _validate_origin_url(raw_origin)
                 include_remote = self._bool_field(payload, "include_remote", True)
                 include_streaming = self._bool_field(payload, "include_streaming", True)
             elif query:
                 params = urllib.parse.parse_qs(query)
                 raw_origin = (params.get("origin_url") or params.get("service_url") or [""])[0].strip()
                 if raw_origin:
-                    origin_url = validate_service_url(raw_origin)
+                    origin_url = _validate_origin_url(raw_origin)
                 if "include_remote" in params:
                     include_remote = params["include_remote"][0].strip().lower() not in ("false", "0", "no")
                 if "include_streaming" in params:

@@ -10,6 +10,10 @@ services:
     profiles: ["test"]
     image: python:3.11-alpine
     logging: *default-logging
+    mem_limit: 256m
+    pids_limit: 100
+    security_opt:
+      - no-new-privileges:true
     environment:
       - COMPOSE_PROFILES=${COMPOSE_PROFILES:-core}
     volumes:
@@ -34,6 +38,8 @@ services:
       dockerfile: docker/controller/Dockerfile
     logging: *default-logging
     restart: unless-stopped
+    mem_limit: ${CONTROLLER_MEM_LIMIT:-256m}
+    pids_limit: 100
     network_mode: none
     read_only: true
     tmpfs:
@@ -67,8 +73,11 @@ services:
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${PORTAL_MEM_LIMIT:-256m}
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
     ports:
-      - "8088:8088"
+      - "${PORTAL_BIND_IP:-127.0.0.1}:${PORT_PORTAL:-8088}:8088"
     volumes:
       - ./:/app
       - ./data:/data
@@ -88,7 +97,7 @@ services:
       - ZILEAN_URL=${ZILEAN_URL:-http://zilean:8181}
       - STREMTHRU_URL=${STREMTHRU_URL:-http://stremthru:8080}
       - ADDON_PASSWORD=${ADDON_PASSWORD:-}
-      - PORTAL_AUTH_REQUIRED=${PORTAL_AUTH_REQUIRED:-false}
+      - PORTAL_AUTH_REQUIRED=${PORTAL_AUTH_REQUIRED:-true}
       - BASE_URL=${BASE_URL:-}
       - AIOMETADATA_HOST=${AIOMETADATA_HOST:-}
       - SIMKL_CLIENT_ID=${SIMKL_CLIENT_ID:-}
@@ -103,8 +112,8 @@ services:
       - TORRENTIO_URL=${TORRENTIO_URL:-}
       - ENABLE_REMUXDB=${ENABLE_REMUXDB:-true}
       - ENABLE_DMM=${ENABLE_DMM:-true}
-      - DISCORD_WEBHOOK_URL=
-      - ENABLE_ANIME_SOURCES=
+      - DISCORD_WEBHOOK_URL=${DISCORD_WEBHOOK_URL:-}
+      - ENABLE_ANIME_SOURCES=${ENABLE_ANIME_SOURCES:-}
       - JELLYFIN_ENABLED=${JELLYFIN_ENABLED:-true}
     healthcheck:
       test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:8088/healthz')\" || exit 1"]
@@ -133,6 +142,9 @@ services:
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${AIOSTREAMS_MEM_LIMIT:-1024m}
+    pids_limit: 256
+    security_opt:
+      - no-new-privileges:true
     dns:
       - 1.1.1.1
       - 8.8.8.8
@@ -243,13 +255,17 @@ services:
     cpu_shares: ${ZILEAN_CPU_SHARES:-256}
     cpus: ${ZILEAN_CPU_LIMIT:-1.0}
     mem_limit: ${ZILEAN_MEM_LIMIT:-3072m}
+    pids_limit: 256
+    security_opt:
+      - no-new-privileges:true
     deploy:
       resources:
         limits:
           cpus: '${ZILEAN_CPU_LIMIT:-1.0}'
           memory: ${ZILEAN_MEM_LIMIT:-3072m}
+          pids: 256
     ports:
-      - "${INTERNAL_BIND_IP:-127.0.0.1}:8181:8181"
+      - "${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_ZILEAN:-8181}:8181"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsSL 'http://localhost:8181/dmm/filtered?query=ping' > /dev/null || exit 1"]
       interval: 15s
@@ -285,27 +301,108 @@ services:
     container_name: init-configs
     restart: "no"
     logging: *default-logging
+    mem_limit: 64m
+    pids_limit: 64
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - PROWLARR_API_KEY=${PROWLARR_API_KEY:-prowlarr_internal_secret_key_99}
     volumes:
       - ./data/prowlarr:/prowlarr
       - ./data/aiometadata:/aiometadata
       - ./data/postersplus:/postersplus
       - ./data/aiostreams:/aiostreams
       - ./data/lumiere-db:/lumiere-db
-    command: >
-      sh -c "
-        mkdir -p /prowlarr /aiometadata /postersplus /aiostreams /lumiere-db;
-        if grep -q '\"uuid\": *null' /aiostreams/aiostreams_install.json 2>/dev/null; then rm -f /aiostreams/aiostreams_install.json; fi;
+    command:
+      - sh
+      - -ec
+      - |
+        umask 077
+        mkdir -p /prowlarr /aiometadata /postersplus /aiostreams /lumiere-db
+        if grep -q '"uuid": *null' /aiostreams/aiostreams_install.json 2>/dev/null; then
+          rm -f /aiostreams/aiostreams_install.json
+        fi
         if [ ! -f /prowlarr/config.xml ]; then
-          echo '<Config><Port>9696</Port><UrlBase></UrlBase><BindAddress>*</BindAddress><ApiKey>${PROWLARR_API_KEY:-prowlarr_internal_secret_key_99}</ApiKey><AuthenticationMethod>External</AuthenticationMethod><AuthenticationRequired>DisabledForLocalAddresses</AuthenticationRequired><LogLevel>info</LogLevel><Branch>master</Branch><LaunchBrowser>False</LaunchBrowser><UpdateMechanism>BuiltIn</UpdateMechanism></Config>' > /prowlarr/config.xml;
+          awk '
+            function xml_escape(s, out, i, c) {
+              out = ""
+              for (i = 1; i <= length(s); i++) {
+                c = substr(s, i, 1)
+                if (c == "&") out = out "&amp;"
+                else if (c == "<") out = out "&lt;"
+                else if (c == ">") out = out "&gt;"
+                else if (c == "\"") out = out "&quot;"
+                else if (c == "\047") out = out "&apos;"
+                else out = out c
+              }
+              return out
+            }
+            BEGIN {
+              k = xml_escape(ENVIRON["PROWLARR_API_KEY"])
+              printf "<Config><Port>9696</Port><UrlBase></UrlBase><BindAddress>*</BindAddress><ApiKey>%s</ApiKey><AuthenticationMethod>External</AuthenticationMethod><AuthenticationRequired>DisabledForLocalAddresses</AuthenticationRequired><LogLevel>info</LogLevel><Branch>master</Branch><LaunchBrowser>False</LaunchBrowser><UpdateMechanism>BuiltIn</UpdateMechanism></Config>\n", k
+            }
+          ' > /prowlarr/config.xml
         else
-          sed -i 's|<ApiKey>.*</ApiKey>|<ApiKey>${PROWLARR_API_KEY:-prowlarr_internal_secret_key_99}</ApiKey>|g' /prowlarr/config.xml;
-          sed -i 's|<AuthenticationMethod>.*</AuthenticationMethod>|<AuthenticationMethod>External</AuthenticationMethod>|g' /prowlarr/config.xml;
-          if ! grep -q '<AuthenticationRequired>' /prowlarr/config.xml; then
-            sed -i 's|<AuthenticationMethod>External</AuthenticationMethod>|<AuthenticationMethod>External</AuthenticationMethod><AuthenticationRequired>DisabledForLocalAddresses</AuthenticationRequired>|g' /prowlarr/config.xml;
-          fi;
-        fi;
-        chmod -R 777 /prowlarr /aiometadata /postersplus /aiostreams /lumiere-db 2>/dev/null || true;
-      "
+          awk '
+            function xml_escape(s, out, i, c) {
+              out = ""
+              for (i = 1; i <= length(s); i++) {
+                c = substr(s, i, 1)
+                if (c == "&") out = out "&amp;"
+                else if (c == "<") out = out "&lt;"
+                else if (c == ">") out = out "&gt;"
+                else if (c == "\"") out = out "&quot;"
+                else if (c == "\047") out = out "&apos;"
+                else out = out c
+              }
+              return out
+            }
+            function replace_tag(line, tag, val, open_tag, close_tag, s, e) {
+              open_tag = "<" tag ">"
+              close_tag = "</" tag ">"
+              s = index(line, open_tag)
+              e = index(line, close_tag)
+              if (s > 0 && e > s) {
+                return substr(line, 1, s + length(open_tag) - 1) val substr(line, e)
+              }
+              return line
+            }
+            BEGIN {
+              k = xml_escape(ENVIRON["PROWLARR_API_KEY"])
+              has_auth_req = 0
+              n = 0
+              while ((getline line < ARGV[1]) > 0) {
+                line = replace_tag(line, "ApiKey", k)
+                line = replace_tag(line, "AuthenticationMethod", "External")
+                if (index(line, "<AuthenticationRequired>") > 0) {
+                  has_auth_req = 1
+                }
+                lines[++n] = line
+              }
+              close(ARGV[1])
+              for (i = 1; i <= n; i++) {
+                line = lines[i]
+                if (!has_auth_req) {
+                  pos = index(line, "<AuthenticationMethod>External</AuthenticationMethod>")
+                  if (pos > 0) {
+                    end_pos = pos + length("<AuthenticationMethod>External</AuthenticationMethod>") - 1
+                    line = substr(line, 1, end_pos) "<AuthenticationRequired>DisabledForLocalAddresses</AuthenticationRequired>" substr(line, end_pos + 1)
+                    has_auth_req = 1
+                  }
+                }
+                print line
+              }
+              exit 0
+            }
+          ' /prowlarr/config.xml > /prowlarr/config.xml.tmp
+          mv /prowlarr/config.xml.tmp /prowlarr/config.xml
+        fi
+        chown 1000:1000 /prowlarr /prowlarr/config.xml
+        chown 1001:1001 /aiometadata
+        chown 65532:65532 /lumiere-db
+        chmod 0750 /prowlarr /aiostreams /aiometadata /lumiere-db
+        chmod 0755 /postersplus
+        chmod 0600 /prowlarr/config.xml
 
   prowlarr:
     image: lscr.io/linuxserver/prowlarr:version-3.1.0.5799
@@ -314,11 +411,14 @@ services:
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${PROWLARR_MEM_LIMIT:-384m}
+    pids_limit: 200
+    security_opt:
+      - no-new-privileges:true
     dns:
       - 1.1.1.1
       - 8.8.8.8
     ports:
-      - "${INTERNAL_BIND_IP:-127.0.0.1}:9696:9696"
+      - "${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_PROWLARR:-9696}:9696"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsSL http://localhost:9696/ping > /dev/null || exit 1"]
       interval: 15s
@@ -345,6 +445,10 @@ services:
     container_name: stack-bootstrap
     restart: "no"
     logging: *default-logging
+    mem_limit: ${BOOTSTRAP_MEM_LIMIT:-256m}
+    pids_limit: 100
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       - aiostreams
     volumes:
@@ -419,8 +523,10 @@ services:
     profiles: ["core", "scrapers", "all"]
     restart: unless-stopped
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
     ports:
-      - "${INTERNAL_BIND_IP:-127.0.0.1}:8191:8191"
+      - "${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_FLARESOLVERR:-8191}:8191"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsSL http://localhost:8191/ > /dev/null || curl -fsSL http://localhost:8191/docs > /dev/null || curl -fsSL http://localhost:8191/health > /dev/null || exit 1"]
       interval: 15s
@@ -447,11 +553,14 @@ services:
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${STREMTHRU_MEM_LIMIT:-768m}
+    pids_limit: 200
+    security_opt:
+      - no-new-privileges:true
     dns:
       - 1.1.1.1
       - 8.8.8.8
     ports:
-      - "${INTERNAL_BIND_IP:-127.0.0.1}:8080:8080"
+      - "${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_STREMTHRU:-8080}:8080"
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O - http://localhost:8080/v0/health > /dev/null || exit 1"]
       interval: 15s
@@ -497,7 +606,13 @@ services:
     profiles: ["tunnel"]
     restart: unless-stopped
     logging: *default-logging
-    command: tunnel run --token ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    mem_limit: ${CLOUDFLARE_MEM_LIMIT:-128m}
+    pids_limit: 100
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN:-}
+    command: tunnel run
     networks:
       stremio-net:
         aliases:
@@ -517,8 +632,11 @@ services:
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${KITSU_MEM_LIMIT:-256m}
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
     ports:
-      - "${INTERNAL_BIND_IP:-127.0.0.1}:7005:7000"
+      - "${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_ANIME_KITSU:-7005}:7000"
     healthcheck:
       test: ["CMD-SHELL", "node -e \"http=require('http');http.get('http://localhost:7000/manifest.json',r=>{process.exit(r.statusCode===200?0:1)})\" || exit 1"]
       interval: 15s
@@ -545,8 +663,11 @@ services:
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${AIOMETADATA_MEM_LIMIT:-512m}
+    pids_limit: 200
+    security_opt:
+      - no-new-privileges:true
     ports:
-      - "4005:4005"
+      - "${PORT_AIOMETADATA:-4005}:4005"
     environment:
       - PORT=4005
       - HOST_NAME=${AIOMETADATA_HOST:-http://localhost:4005}
@@ -611,6 +732,9 @@ services:
     stop_grace_period: 75s
     logging: *default-logging
     mem_limit: ${LUMIERE_MEM_LIMIT:-512m}
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
     environment:
       - PORT=8000
       - ETL_POLL_INTERVAL=${ETL_POLL_INTERVAL:-12h}
@@ -644,6 +768,9 @@ services:
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${JIKAN_MONGO_MEM_LIMIT:-512m}
+    pids_limit: 256
+    security_opt:
+      - no-new-privileges:true
     command: mongod --wiredTigerCacheSizeGB 0.25
     healthcheck:
       test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
@@ -665,6 +792,9 @@ services:
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${JIKAN_API_MEM_LIMIT:-384m}
+    pids_limit: 200
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_JIKAN_API:-8001}:8080"
     healthcheck:
@@ -693,14 +823,23 @@ services:
 
   # Posters+ (Dynamic poster rating overlays, Oscars/Emmy badges, 4K/HDR quality badges)
   postersplus:
-    image: ghcr.io/umbraprojects/postersplus@sha256:4cf03964629bfba05b4bee975b2f0aa02790d98c88bda2d84f791a551b0b0b15
+    image: ghcr.io/umbraprojects/postersplus@sha256:646e16e12120a14b0d3e642c233121d52cf3cfdda55b9701c080f2af96c32cc2
     container_name: postersplus
     profiles: ["core", "scrapers", "all"]
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${POSTERSPLUS_MEM_LIMIT:-384m}
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
     ports:
-      - "${INTERNAL_BIND_IP:-127.0.0.1}:9039:8000"
+      - "${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_POSTERSPLUS:-9039}:8000"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     environment:
       - PORT=8000
       - TMDB_API_KEY=${TMDB_API_KEY:-}
@@ -727,11 +866,20 @@ services:
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${SUBSENSE_MEM_LIMIT:-384m}
+    pids_limit: 200
+    security_opt:
+      - no-new-privileges:true
     dns:
       - 1.1.1.1
       - 8.8.8.8
     ports:
       - "${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_SUBSENSE:-3100}:3100"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsSL http://127.0.0.1:3100/ > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     environment:
       - PORT=3100
       - HOST=0.0.0.0
@@ -763,6 +911,9 @@ services:
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${REDIS_MEM_LIMIT:-256m}
+    pids_limit: 100
+    security_opt:
+      - no-new-privileges:true
     command: redis-server --maxmemory 200mb --maxmemory-policy allkeys-lru --lazyfree-lazy-eviction yes --lazyfree-lazy-expire yes --lazyfree-lazy-server-del yes --save "" --appendonly no
     volumes:
       - ./data/redis:/data
@@ -783,6 +934,10 @@ services:
     container_name: init-postgres
     restart: "no"
     logging: *default-logging
+    mem_limit: 128m
+    pids_limit: 64
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       shared-postgres:
         condition: service_healthy
@@ -802,7 +957,6 @@ services:
           for db in zilean aiometadata; do
             psql -h shared-postgres -U postgres -d postgres -c "CREATE DATABASE $$db;" 2>/dev/null || true
           done
-          psql -h shared-postgres -U postgres -d postgres -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'aio') THEN CREATE USER aio WITH PASSWORD 'aio_local_secret' SUPERUSER; END IF; END \$\$;" 2>/dev/null || true
           psql -h shared-postgres -U postgres -d postgres -c "ALTER SYSTEM SET synchronous_commit = 'on'; ALTER SYSTEM SET autovacuum_vacuum_scale_factor = '0.05'; ALTER SYSTEM SET autovacuum_vacuum_cost_limit = '200'; ALTER SYSTEM SET checkpoint_completion_target = '0.9'; ALTER SYSTEM SET maintenance_work_mem = '128MB'; ALTER SYSTEM SET work_mem = '32MB'; ALTER SYSTEM SET shared_buffers = '256MB'; ALTER SYSTEM SET effective_cache_size = '512MB'; ALTER SYSTEM SET max_connections = '50'; SELECT pg_reload_conf();" 2>/dev/null || true
           echo "[init-postgres] Done!"
           exit 0
@@ -819,6 +973,9 @@ services:
     logging: *default-logging
     stop_grace_period: 60s
     mem_limit: ${POSTGRES_MEM_LIMIT:-1024m}
+    pids_limit: 256
+    security_opt:
+      - no-new-privileges:true
     shm_size: 512mb
     command: >
       postgres

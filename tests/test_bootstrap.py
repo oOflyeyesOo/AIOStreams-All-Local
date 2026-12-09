@@ -1195,3 +1195,146 @@ class ImportSideEffectTests(unittest.TestCase):
         ):
             bootstrap.ensure_aiometadata_host()
             persist.assert_not_called()
+
+
+class BootstrapSecurityHardeningTests(unittest.TestCase):
+    def test_resolve_aiometadata_template_path_blocks_traversal_and_outside_files(self):
+        default_path = bootstrap.AIOMETADATA_CONFIG_PATH
+        for bad_template in (
+            "../../.env",
+            "../builtin/all-local-selfhosted.json",
+            "../../docker-compose.yml",
+            "/etc/passwd",
+            str(Path(__file__).resolve()),
+            "tamtaro-aiometadata-with-anime.json\x00.txt",
+        ):
+            with self.subTest(bad_template=bad_template):
+                self.assertEqual(bootstrap.resolve_aiometadata_template_path(bad_template), default_path)
+
+        valid_path = Path(bootstrap.resolve_aiometadata_template_path("tamtaro-aiometadata-without-anime.json")).resolve()
+        expected_base = Path(bootstrap.resolve_path("templates/aiometadata-configs", "/templates/aiometadata-configs")).resolve()
+        self.assertTrue(valid_path.is_relative_to(expected_base))
+        self.assertTrue(valid_path.name == "tamtaro-aiometadata-without-anime.json")
+
+    def test_print_redacts_secret_keys_b64_urlencoded_and_short_passwords(self):
+        import base64
+        import urllib.parse
+
+        usenet_pass = "u$e net#9"
+        extra_srv = json.dumps([{"id": "1", "host": "news.example", "password": "srv-secret!"}]).encode("utf-8")
+        extra_idx = json.dumps([{"id": "2", "url": "https://idx.example", "apiKey": "idx-secret!"}]).encode("utf-8")
+        env = {
+            "TRAKT_CLIENT_SECRET": "trakt_secret_value",
+            "USENET_PASS_B64": base64.b64encode(usenet_pass.encode("utf-8")).decode("ascii"),
+            "USENET_EXTRA_SERVERS_B64": base64.b64encode(extra_srv).decode("ascii"),
+            "USENET_EXTRA_INDEXERS_B64": base64.b64encode(extra_idx).decode("ascii"),
+            "ADDON_PASSWORD": "p@s4",
+        }
+        out = io.StringIO()
+        with patch.dict(os.environ, env), contextlib.redirect_stdout(out):
+            bootstrap.print(
+                f"trakt={env['TRAKT_CLIENT_SECRET']}",
+                f"raw={usenet_pass}",
+                f"q={urllib.parse.quote(usenet_pass, safe='')}",
+                f"qp={urllib.parse.quote_plus(usenet_pass)}",
+                "srv=srv-secret!",
+                "idx=idx-secret!",
+                "short=p@s4",
+                "url=http://postersplus:8000/?access_key=admin",
+            )
+        rendered = out.getvalue()
+        for sensitive in (
+            "trakt_secret_value",
+            usenet_pass,
+            urllib.parse.quote(usenet_pass, safe=""),
+            urllib.parse.quote_plus(usenet_pass),
+            "srv-secret!",
+            "idx-secret!",
+            "p@s4",
+            "access_key=admin",
+        ):
+            self.assertNotIn(sensitive, rendered)
+        self.assertIn("[REDACTED]", rendered)
+
+    def test_make_request_strips_sensitive_headers_on_cross_origin_redirect_only(self):
+        import http.server
+        import threading
+
+        dest_headers = []
+
+        class DestHandler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                dest_headers.append({k.lower(): v for k, v in self.headers.items()})
+                body = b'{"ok":true}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        dest_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), DestHandler)
+
+        class SourceHandler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path == "/same-origin":
+                    self.send_response(302)
+                    self.send_header("Location", "/final")
+                    self.end_headers()
+                    return
+                if self.path == "/final":
+                    dest_headers.append({k.lower(): v for k, v in self.headers.items()})
+                    body = b'{"same":true}'
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                self.send_response(302)
+                self.send_header("Location", f"http://127.0.0.1:{dest_srv.server_port}/stolen")
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        src_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), SourceHandler)
+        t1 = threading.Thread(target=dest_srv.serve_forever, daemon=True)
+        t2 = threading.Thread(target=src_srv.serve_forever, daemon=True)
+        t1.start()
+        t2.start()
+        try:
+            headers = {
+                "Authorization": "Bearer top-secret-token",
+                "X-Api-Key": "top-secret-api-key",
+                "X-Custom": "safe-header",
+            }
+            # 1. Cross-origin redirect must strip Authorization and X-Api-Key.
+            res_cross = bootstrap.make_request(
+                f"http://127.0.0.1:{src_srv.server_port}/cross",
+                headers=headers,
+                allow_fallback=False,
+            )
+            self.assertEqual(res_cross, {"ok": True})
+            self.assertNotIn("authorization", dest_headers[-1])
+            self.assertNotIn("x-api-key", dest_headers[-1])
+            self.assertEqual(dest_headers[-1].get("x-custom"), "safe-header")
+
+            # 2. Same-origin redirect preserves headers.
+            res_same = bootstrap.make_request(
+                f"http://127.0.0.1:{src_srv.server_port}/same-origin",
+                headers=headers,
+                allow_fallback=False,
+            )
+            self.assertEqual(res_same, {"same": True})
+            self.assertEqual(dest_headers[-1].get("authorization"), "Bearer top-secret-token")
+            self.assertEqual(dest_headers[-1].get("x-api-key"), "top-secret-api-key")
+        finally:
+            src_srv.shutdown()
+            src_srv.server_close()
+            dest_srv.shutdown()
+            dest_srv.server_close()
+            t1.join()
+            t2.join()
