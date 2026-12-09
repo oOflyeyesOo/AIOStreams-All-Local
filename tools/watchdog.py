@@ -250,7 +250,7 @@ def get_webhook_url() -> str:
 _DEFAULT_PROWLARR_API_KEY = "prowlarr_internal_secret_key_99"
 
 
-def get_prowlarr_api_key() -> str:
+def get_prowlarr_api_key(env_file: Path = None) -> str:
     """Resolve the Prowlarr API key: environment, then the project .env, then the default.
 
     Installs generate a unique PROWLARR_API_KEY into .env. A host-run watchdog does
@@ -261,13 +261,8 @@ def get_prowlarr_api_key() -> str:
     key = os.environ.get("PROWLARR_API_KEY", "").strip()
     if key:
         return key
-    if is_running_in_docker():
-        env_file = Path("/data/.env")
-    else:
-        env_file = Path.cwd() / ".env"
-        if not env_file.is_file():
-            env_file = Path(__file__).resolve().parent.parent / ".env"
-    return _env_file_value(env_file, "PROWLARR_API_KEY").strip() or _DEFAULT_PROWLARR_API_KEY
+    target_env = env_file if env_file is not None else _resolve_env_file()
+    return _env_file_value(target_env, "PROWLARR_API_KEY").strip() or _DEFAULT_PROWLARR_API_KEY
 
 
 def send_discord_alert(title: str, description: str, color: int = 0x3498DB, fields: list = None) -> bool:
@@ -536,14 +531,14 @@ def check_memory_pressure(threshold_percent: float = 95.0, auto_restart: bool = 
 def check_prowlarr_indexers() -> dict:
     """Probe Prowlarr indexer inventory and identify degraded or rate-limited indexers."""
     in_docker = is_running_in_docker()
+    env_file = _resolve_env_file(in_docker)
     if in_docker:
         prowlarr_base = "http://prowlarr:9696"
     else:
-        env_file = _resolve_env_file(in_docker)
         _, default_port, env_var = (SERVICE_PORT_MAP or {}).get("prowlarr", (9696, 9696, "PORT_PROWLARR"))
         host_port = _resolve_port_override(env_var, default_port, env_file)
         prowlarr_base = f"http://127.0.0.1:{host_port}"
-    api_key = get_prowlarr_api_key()
+    api_key = get_prowlarr_api_key(env_file)
     headers = {"X-Api-Key": api_key, "User-Agent": "AIO-Watchdog/2.0"}
 
     try:

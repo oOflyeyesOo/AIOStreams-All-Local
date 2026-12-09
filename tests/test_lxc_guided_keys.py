@@ -244,10 +244,11 @@ class GuidedLxcKeysTests(unittest.TestCase):
         answers = ["y", "fixture-new", "", "", "", "", "",
                    "y", "", "", "", "",
                    "n", "n", "n", "n", "n", "n"]
+        mode_check = '[[ "$(stat -c %a ./keys.env)" == 600 ]]\n' if os.name != "nt" else ""
         result, files = self.run_fixture(
             "wizard_build_keys_file ./keys.env\n"
-            "[[ \"$(stat -c %a ./keys.env)\" == 600 ]]\n"
-            "if read -r _leftover <&3; then exit 91; fi\n",
+            + mode_check
+            + "if read -r _leftover <&3; then exit 91; fi\n",
             {"keys.env": original},
             answers=answers,
         )
@@ -292,6 +293,7 @@ class GuidedLxcKeysTests(unittest.TestCase):
         self.assert_ok(result)
         self.assertEqual(files["keys.env"], original)
 
+    @unittest.skipIf(os.name == "nt", "Requires POSIX permission and symlink semantics")
     def test_guided_entry_refuses_symlink(self):
         result, files = self.run_fixture(
             "ln -s ./target.env ./link.env\n"
