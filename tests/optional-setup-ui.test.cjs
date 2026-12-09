@@ -946,10 +946,10 @@ test('Cloudflare preview escapes raw, encoded and saved tunnel metadata',()=>{
   assert.equal(nodes.get('cf-cname-target').textContent,malicious);
 });
 
-test('setup-form loads and saves COMPOSE_PROFILES, OpenSubtitles, EasyNews, precache, and Jellyfin without blank-overwriting secrets',async()=>{
+test('setup-form loads and saves AIO_ANIME_REPLICAS, OpenSubtitles, EasyNews, precache, and Jellyfin without blank-overwriting secrets',async()=>{
   assert.match(source,/\['OPENSUBTITLES_API_KEY'/,'OPENSUBTITLES_API_KEY should be in extras/fields');
   const env=form({
-    COMPOSE_PROFILES:'scrapers,anime-db',
+    AIO_ANIME_REPLICAS:'1',
     configuredKeys:['PROVIDER_KEY','OPENSUBTITLES_API_KEY'],
     OPENSUBTITLES_API_KEY_SAVED:true,
     EASYNEWS_USER:'en-user',
@@ -960,7 +960,7 @@ test('setup-form loads and saves COMPOSE_PROFILES, OpenSubtitles, EasyNews, prec
   env.context.fields.push(['OPENSUBTITLES_API_KEY']);
   await vm.runInContext('loadSettings()',env.context);
 
-  assert.equal(env.nodes.get('compose-profiles').value,'core,anime');
+  assert.equal(env.nodes.get('aio-anime-replicas').value,'1');
   assert.equal(env.nodes.get('OPENSUBTITLES_API_KEY').value,'');
   assert.equal(env.nodes.get('OPENSUBTITLES_API_KEY').placeholder,'Saved · enter to replace');
   assert.equal(env.nodes.get('easynews-user').value,'en-user');
@@ -972,7 +972,7 @@ test('setup-form loads and saves COMPOSE_PROFILES, OpenSubtitles, EasyNews, prec
   // Submit with blank secrets: must preserve OPENSUBTITLES_API_KEY and EASYNEWS_PASSWORD
   await env.nodes.get('setup-form').handlers.submit({preventDefault(){}});
   const save1=env.calls.find(c=>c.path==='/api/save-env').payload;
-  assert.equal(save1.COMPOSE_PROFILES,'core,anime');
+  assert.equal(save1.AIO_ANIME_REPLICAS,'1');
   assert.equal(save1.EASYNEWS_USER,'en-user');
   assert.equal(save1.AIO_PRECACHE_NEXT_EPISODE,'true');
   assert.equal(save1.JELLYFIN_ENABLED,'false');
@@ -985,14 +985,14 @@ test('setup-form loads and saves COMPOSE_PROFILES, OpenSubtitles, EasyNews, prec
   env.nodes.get('easynews-pass').value='en-new-pass';
   env.nodes.get('aio-precache-next-episode').checked=false;
   env.nodes.get('jellyfin-enabled').checked=true;
-  env.nodes.get('compose-profiles').value='core,tunnel';
+  env.nodes.get('aio-anime-replicas').value='0';
   await env.nodes.get('setup-form').handlers.submit({preventDefault(){}});
   const save2=env.calls.find(c=>c.path==='/api/save-env').payload;
   assert.equal(save2.OPENSUBTITLES_API_KEY,'os-new-key');
   assert.equal(save2.EASYNEWS_PASSWORD,'en-new-pass');
   assert.equal(save2.AIO_PRECACHE_NEXT_EPISODE,'false');
   assert.equal(save2.JELLYFIN_ENABLED,'true');
-  assert.equal(save2.COMPOSE_PROFILES,'core,tunnel');
+  assert.equal(save2.AIO_ANIME_REPLICAS,'0');
 });
 
 test('setup-form loads and saves Tier 2 playback controls (auto-remove, preload, autoplay, AYST, limits, preferred resolution)',async()=>{
@@ -1221,7 +1221,7 @@ test('index.html exposes required diagnostics, log containers, playback inputs, 
     assert.match(html,new RegExp(`id="logs-container-select"[\\s\\S]*?value="${val}"`));
   }
   assert.match(html,/id="smoke-kind"[\s\S]*?value="anime"/);
-  for(const id of ['playback-test-kind','playback-test-id','compose-profiles','easynews-user','easynews-pass','aio-precache-next-episode','jellyfin-enabled','backup-keep-last','backup-archives-list','btn-maintenance-prune-backups','preview-cache','clean-cache-posters','btn-stop-cf-tunnel','btn-restart-cf-tunnel','btn-restart-stack','cf-origin-preset','cf-origin-target','cf-origin-candidates','cf-origin-warning','btn-test-cf-reachability','cf-reachability-results','card-reachability','btn-test-reachability','reachability-summary','reachability-results']){
+  for(const id of ['playback-test-kind','playback-test-id','aio-anime-replicas','easynews-user','easynews-pass','aio-precache-next-episode','jellyfin-enabled','backup-keep-last','backup-archives-list','btn-maintenance-prune-backups','preview-cache','clean-cache-posters','btn-stop-cf-tunnel','btn-restart-cf-tunnel','btn-restart-stack','cf-origin-preset','cf-origin-target','cf-origin-candidates','cf-origin-warning','btn-test-cf-reachability','cf-reachability-results','card-reachability','btn-test-reachability','reachability-summary','reachability-results']){
     assert.match(html,new RegExp(`id="${id}"`));
   }
 });
@@ -2158,16 +2158,16 @@ test('Stack tuning Save & Restart, Restart hint, Zilean search test, and Zilean 
   }
 });
 
-test('Anime Support toggle updates COMPOSE_PROFILES, AIOMetadata template, native sources, and status badges', async () => {
-  const env = form({ COMPOSE_PROFILES: 'core,tunnel', ENABLE_ANIME_SOURCES: 'false', configuredKeys: ['PROVIDER_KEY'] });
+test('Anime Support toggle updates AIO_ANIME_REPLICAS, AIOMetadata template, native sources, and status badges', async () => {
+  const env = form({ AIO_ANIME_REPLICAS: '0', AIO_TUNNEL_REPLICAS: '1', ENABLE_ANIME_SOURCES: 'false', configuredKeys: ['PROVIDER_KEY'] });
   await vm.runInContext('loadSettings()', env.context);
   assert.equal(env.nodes.get('enable-anime-support').checked, false);
   assert.equal(env.nodes.get('quick-enable-anime').checked, false);
   assert.equal(env.nodes.get('anime-status-pill').dataset.state, 'off');
 
-  // Turning Anime Support ON adds anime to core,tunnel -> core,anime,tunnel, switches template, and enables sources
+  // Turning Anime Support ON sets AIO_ANIME_REPLICAS=1, switches template, and enables sources
   vm.runInContext('applyAnimeExperienceToggle(true)', env.context);
-  assert.equal(env.nodes.get('compose-profiles').value, 'core,anime,tunnel');
+  assert.equal(env.nodes.get('aio-anime-replicas').value, '1');
   assert.equal(env.nodes.get('aiometadata-template').value, 'tamtaro-aiometadata-with-anime.json');
   assert.equal(env.nodes.get('enable-anime-sources').checked, true);
   assert.equal(env.nodes.get('enable-anime-support').checked, true);
@@ -2177,9 +2177,9 @@ test('Anime Support toggle updates COMPOSE_PROFILES, AIOMetadata template, nativ
   assert.equal(env.nodes.get('anime-catalog-badge').dataset.state, 'on');
   assert.equal(env.nodes.get('anime-sources-badge').dataset.state, 'on');
 
-  // Turning Anime Support OFF restores core,tunnel without anime and switches template back to standard
+  // Turning Anime Support OFF restores AIO_ANIME_REPLICAS=0 and switches template back to standard
   vm.runInContext('applyAnimeExperienceToggle(false)', env.context);
-  assert.equal(env.nodes.get('compose-profiles').value, 'core,tunnel');
+  assert.equal(env.nodes.get('aio-anime-replicas').value, '0');
   assert.equal(env.nodes.get('aiometadata-template').value, 'tamtaro-aiometadata-without-anime.json');
   assert.equal(env.nodes.get('enable-anime-sources').checked, false);
   assert.equal(env.nodes.get('enable-anime-support').checked, false);
@@ -2390,4 +2390,23 @@ test('startHealthStream handles both telemetry and unnamed SSE events', () => {
   assert.equal(applied.length, 2);
   assert.equal(applied[0].watchdog.overall, 'healthy');
   assert.equal(applied[1].watchdog.overall, 'degraded');
+});
+
+test('migrateLegacyComposeProfilesValue mirrors Python profile migration rules', () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(source.slice(source.indexOf('function migrateLegacyComposeProfilesValue('), source.indexOf('function isAnimeReplicasActive(')), ctx);
+  for (const [raw, anime, tunnel] of [
+    ['core', '0', '0'],
+    ['scrapers', '0', '0'],
+    ['anime', '1', '0'],
+    ['anime-db', '1', '0'],
+    ['all', '1', '0'],
+    ['tunnel', '0', '1'],
+    ['"scrapers,anime-db,tunnel" # legacy comment', '1', '1'],
+    [' core , anime , anime , tunnel ', '1', '1'],
+  ]) {
+    const res = ctx.migrateLegacyComposeProfilesValue(raw);
+    assert.equal(res.AIO_ANIME_REPLICAS, anime, raw);
+    assert.equal(res.AIO_TUNNEL_REPLICAS, tunnel, raw);
+  }
 });

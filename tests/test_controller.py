@@ -61,24 +61,29 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(controller.JOB['status'], 'failed')
         self.assertEqual(controller.JOB['exit_code'], 1)
 
-    def test_missing_profile_starts_core_without_optional_anime(self):
+    def test_apply_reconciles_unprofiled_services_and_skips_test_profiles(self):
         own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
                'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
         config = {'services': {'aiostreams': {},
-                              'zilean': {'profiles': ['core', 'all']},
-                              'jikan-api': {'profiles': ['anime', 'all']},
-                              'anime-kitsu': {'profiles': ['anime', 'all']},
+                              'zilean': {},
+                              'jikan-api': {'deploy': {'replicas': 0}},
+                              'anime-kitsu': {'deploy': {'replicas': 0}},
+                              'cloudflared': {'deploy': {'replicas': 0}},
+                              'stack-check': {'profiles': ['test']},
                               'stack-bootstrap': {'restart': 'no'}}}
         with tempfile.TemporaryDirectory() as directory, \
              patch.object(controller, 'ROOT', Path(directory)), \
              patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
-             patch.object(controller, 'command_json', side_effect=[[own], config]), \
+             patch.object(controller, 'command_json', side_effect=[[own], config]) as cmd_json, \
              patch.object(controller, 'log_command') as logged:
             controller.apply()
         self.assertEqual(controller.JOB['status'], 'complete')
+        self.assertNotIn('--profile', cmd_json.call_args_list[1].args[0])
         starts = [call.args[0] for call in logged.call_args_list if 'up' in call.args[0]]
         self.assertEqual(len(starts), 1)
-        self.assertEqual(starts[0][starts[0].index('--wait-timeout') + 2:], ['aiostreams', 'zilean'])
+        started = starts[0][starts[0].index('--wait-timeout') + 2:]
+        self.assertEqual(started, ['aiostreams', 'zilean', 'jikan-api', 'anime-kitsu', 'cloudflared'])
+        self.assertNotIn('stack-check', started)
 
     def test_read_env_values_first_wins_and_missing_file_is_empty(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -227,36 +232,46 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(logged.call_args.args[1], 'Refreshing AIOStreams player links')
         self.assertEqual(controller.JOB['status'], 'complete')
 
-    def test_controller_parses_and_normalizes_legacy_profiles(self):
+    def test_controller_derives_replica_flags_for_compose_render(self):
         own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
                'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
         config = {'services': {
-            'prowlarr': {'profiles': ['core', 'scrapers', 'all']},
-            'zilean': {'profiles': ['core', 'scrapers', 'all']},
-            'flaresolverr': {'profiles': ['core', 'scrapers', 'all']},
-            'stremthru': {'profiles': ['core', 'scrapers', 'all']},
-            'aiometadata': {'profiles': ['core', 'scrapers', 'all']},
-            'postersplus': {'profiles': ['core', 'scrapers', 'all']},
-            'lumiere-db': {'profiles': ['core', 'scrapers', 'all']},
-            'anime-kitsu': {'profiles': ['anime', 'anime-db', 'scrapers', 'all']},
-            'jikan-api': {'profiles': ['anime', 'anime-db', 'all']},
+            'prowlarr': {},
+            'zilean': {},
+            'flaresolverr': {},
+            'stremthru': {},
+            'aiometadata': {},
+            'postersplus': {},
+            'lumiere-db': {},
+            'anime-kitsu': {'deploy': {'replicas': 1}},
+            'jikan-api': {'deploy': {'replicas': 1}},
+            'cloudflared': {'deploy': {'replicas': 1}},
         }}
+        seen_env = {}
         started = []
+
+        def fake_cmd_json(args):
+            if 'inspect' in args:
+                return [own]
+            seen_env['AIO_ANIME_REPLICAS'] = controller.os.environ.get('AIO_ANIME_REPLICAS')
+            seen_env['AIO_TUNNEL_REPLICAS'] = controller.os.environ.get('AIO_TUNNEL_REPLICAS')
+            return config
+
         def command(args, step, **kwargs):
             if 'up' in args:
                 started.extend(args[args.index('--wait-timeout') + 2:])
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / '.env').write_text('COMPOSE_PROFILES="scrapers" # legacy comment\n')
+            (root / '.env').write_text('COMPOSE_PROFILES="scrapers,anime-db,tunnel" # legacy comment\n')
             with patch.object(controller, 'ROOT', root), patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
-                 patch.object(controller, 'command_json', side_effect=[[own], config]), \
+                 patch.object(controller, 'command_json', side_effect=fake_cmd_json), \
                  patch.object(controller, 'log_command', side_effect=command):
                 controller.apply()
 
-        for svc in ['prowlarr', 'zilean', 'flaresolverr', 'stremthru', 'aiometadata', 'postersplus', 'lumiere-db', 'anime-kitsu']:
+        self.assertEqual(seen_env, {'AIO_ANIME_REPLICAS': '1', 'AIO_TUNNEL_REPLICAS': '1'})
+        for svc in ['prowlarr', 'zilean', 'flaresolverr', 'stremthru', 'aiometadata', 'postersplus', 'lumiere-db', 'anime-kitsu', 'jikan-api', 'cloudflared']:
             self.assertIn(svc, started)
-        self.assertNotIn('jikan-api', started)
 
     def test_log_command_allows_configured_codes_and_rejects_others(self):
         proc_two = Mock(wait=Mock(return_value=2))

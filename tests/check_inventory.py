@@ -9,7 +9,7 @@ from init.service_inventory import APPLICATION_SERVICE_COUNT, INTEGRATIONS
 
 def main():
     result = subprocess.run(
-        ["docker", "compose", "--env-file", ".env.example", "--profile", "all", "config", "--services"],
+        ["docker", "compose", "--env-file", ".env.example", "config", "--services"],
         check=True,
         capture_output=True,
         text=True,

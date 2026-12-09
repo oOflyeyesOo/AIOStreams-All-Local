@@ -5,20 +5,20 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { checkProwlarr, profileRequiresProwlarr, waitForProwlarr } = require('../docker/aiostreams/wait-for-prowlarr.js');
 
-test('only profiles containing Prowlarr require readiness', () => {
-  for (const profile of ['core', 'scrapers', 'all', 'anime,core']) {
-    assert.equal(profileRequiresProwlarr(profile), true, profile);
+test('explicit wait values control readiness requirement while auto uses DNS discovery', () => {
+  for (const val of ['true', '1', 'yes', 'required', 'TRUE']) {
+    assert.equal(profileRequiresProwlarr(val), true, val);
   }
-  for (const profile of ['anime', 'anime-db', 'tunnel', '']) {
-    assert.equal(profileRequiresProwlarr(profile), false, profile);
+  for (const val of ['auto', 'false', '0', 'no', 'off', 'skip', '']) {
+    assert.equal(profileRequiresProwlarr(val), false, val);
   }
 });
 
-test('waits for the Prowlarr health endpoint when enabled', async () => {
+test('waits for the Prowlarr health endpoint when explicitly enabled', async () => {
   let probes = 0;
   let lookedUp = false;
   const result = await waitForProwlarr({
-    profileValue: 'core',
+    profileValue: 'true',
     baseUrl: 'http://prowlarr:9696',
     lookup: async (host) => {
       lookedUp = true;
@@ -38,11 +38,27 @@ test('waits for the Prowlarr health endpoint when enabled', async () => {
   assert.equal(lookedUp, false);
 });
 
-test('skips quickly when an optional profile has no Prowlarr service', async () => {
+test('skips immediately when Prowlarr wait is disabled', async () => {
   let probes = 0;
   let lookups = 0;
   const result = await waitForProwlarr({
-    profileValue: 'anime',
+    profileValue: 'false',
+    lookup: async () => { lookups += 1; },
+    probe: async () => { probes += 1; return false; },
+    pause: async () => {},
+    log: () => {},
+    retryIntervalMs: 0,
+  });
+  assert.equal(result, 'skipped');
+  assert.equal(lookups, 0);
+  assert.equal(probes, 0);
+});
+
+test('skips quickly in auto mode when Prowlarr service is absent from DNS', async () => {
+  let probes = 0;
+  let lookups = 0;
+  const result = await waitForProwlarr({
+    profileValue: 'auto',
     discoveryAttempts: 2,
     lookup: async (host) => {
       lookups += 1;
@@ -64,10 +80,10 @@ test('skips quickly when an optional profile has no Prowlarr service', async () 
   assert.equal(probes, 0);
 });
 
-test('still waits when Prowlarr is active through an additional CLI profile', async () => {
+test('waits for Prowlarr in auto mode when DNS resolves it', async () => {
   let probes = 0;
   const result = await waitForProwlarr({
-    profileValue: 'anime',
+    profileValue: 'auto',
     lookup: async (host) => assert.equal(host, 'prowlarr'),
     probe: async () => {
       probes += 1;
@@ -84,7 +100,7 @@ test('still waits when Prowlarr is active through an additional CLI profile', as
 test('fails visibly when a required Prowlarr service never becomes ready', async () => {
   await assert.rejects(
     waitForProwlarr({
-      profileValue: 'core',
+      profileValue: 'true',
       timeoutMs: 0,
       probe: async () => false,
       pause: async () => {},

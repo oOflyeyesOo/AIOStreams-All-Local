@@ -45,7 +45,7 @@ class _ProbeHandler(http.server.BaseHTTPRequestHandler):
 
 class EndpointDerivationTests(unittest.TestCase):
     def setUp(self):
-        self._env = mock.patch.dict(os.environ, {"COMPOSE_PROFILES": "all"})
+        self._env = mock.patch.dict(os.environ, {"AIO_ANIME_REPLICAS": "1"})
         self._env.start()
         self.addCleanup(self._env.stop)
 
@@ -87,8 +87,8 @@ class EndpointDerivationTests(unittest.TestCase):
                 f"http://127.0.0.1:{host_port}{probe['path']}",
             )
 
-    def test_profile_filter_excludes_anime_services_on_core(self):
-        with mock.patch.dict(os.environ, {"COMPOSE_PROFILES": "core"}):
+    def test_replica_filter_excludes_anime_services_when_off(self):
+        with mock.patch.dict(os.environ, {"AIO_ANIME_REPLICAS": "0"}):
             services = [e["service"] for e in self._endpoints(True)]
         self.assertNotIn("anime-kitsu", services)
         self.assertNotIn("jikan-api", services)
@@ -345,7 +345,7 @@ class ProbeStatusTests(unittest.TestCase):
 
     def test_unprobed_services_report_unknown(self):
         with (
-            mock.patch.dict(os.environ, {"COMPOSE_PROFILES": "core"}),
+            mock.patch.dict(os.environ, {"AIO_ANIME_REPLICAS": "0"}),
             mock.patch.object(watchdog, "is_running_in_docker", return_value=False),
             mock.patch.object(
                 watchdog, "probe_single_endpoint", side_effect=self._healthy_probe
@@ -393,7 +393,7 @@ class ProbeStatusTests(unittest.TestCase):
 
     def test_telemetry_after_probe_mixes_known_and_unknown(self):
         with (
-            mock.patch.dict(os.environ, {"COMPOSE_PROFILES": "core"}),
+            mock.patch.dict(os.environ, {"AIO_ANIME_REPLICAS": "0"}),
             mock.patch.object(watchdog, "is_running_in_docker", return_value=False),
             mock.patch.object(
                 watchdog, "probe_single_endpoint", side_effect=self._healthy_probe
@@ -751,9 +751,9 @@ class WatchdogSecurityAndTelemetryTests(unittest.TestCase):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
             env_file = Path(tmp) / ".env"
-            env_file.write_text("PORT_AIOSTREAMS=13001\nCOMPOSE_PROFILES=core\n", encoding="utf-8")
+            env_file.write_text("PORT_AIOSTREAMS=13001\nAIO_ANIME_REPLICAS=0\n", encoding="utf-8")
             with (
-                mock.patch.dict(os.environ, {"PORT_AIOMETADATA": "14005", "COMPOSE_PROFILES": "core"}),
+                mock.patch.dict(os.environ, {"PORT_AIOMETADATA": "14005", "AIO_ANIME_REPLICAS": "0"}),
                 mock.patch.object(watchdog, "is_running_in_docker", return_value=False),
                 mock.patch.object(watchdog, "_resolve_env_file", return_value=env_file),
             ):

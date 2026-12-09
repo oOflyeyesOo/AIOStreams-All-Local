@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class WizardPreservationTests(unittest.TestCase):
     def fixture(self, root):
         text = ''.join(f'{key}=fixture-{key}\n' for key in sorted(SECRET_KEYS))
-        text += ('# advanced configuration\nCOMPOSE_PROFILES=core,anime\n'
+        text += ('# advanced configuration\nAIO_ANIME_REPLICAS=1\nAIO_TUNNEL_REPLICAS=0\n'
                  'CUSTOM_KEY="literal $value"\nUSENET_PASS_B64=Zml4dHVyZQ==\n'
                  "TMDB_API_KEY='saved key' # keep this comment\n"
                  'BASE_URL=https://fixture.invalid # public endpoint\n')
@@ -39,10 +39,10 @@ class WizardPreservationTests(unittest.TestCase):
             self.assertFalse(initialize(root, {'TMDB_API_KEY': ''}))
             self.assertEqual((root / '.env').read_text(), original)
             (root / '.env').unlink()
-            (root / '.env.example').write_text('COMPOSE_PROFILES=core\n# template comment\n')
+            (root / '.env.example').write_text('AIO_ANIME_REPLICAS=0\nAIO_TUNNEL_REPLICAS=0\n# template comment\n')
             initialize(root, {'TMDB_API_KEY': 'fixture-new'})
             saved = (root / '.env').read_text()
-            self.assertIn('COMPOSE_PROFILES=core\n# template comment\n', saved)
+            self.assertIn('AIO_ANIME_REPLICAS=0\nAIO_TUNNEL_REPLICAS=0\n# template comment\n', saved)
             self.assertIn('TMDB_API_KEY=fixture-new\n', saved)
             for key in SECRET_KEYS:
                 self.assertIn(f'{key}=', saved)

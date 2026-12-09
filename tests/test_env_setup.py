@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from init.service_inventory import migrate_compose_profiles
 from tools.env_secrets import INTERNAL_SECRET_DEFAULTS, parse_env_line, parse_env_text
 from tools.init_env import initialize
 
@@ -86,14 +87,15 @@ class EnvironmentSetupTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / '.env.example').write_text(
-                'COMPOSE_PROFILES=core\nADDON_PASSWORD=\n'
+                'AIO_ANIME_REPLICAS=0\nAIO_TUNNEL_REPLICAS=0\nADDON_PASSWORD=\n'
                 '# SECRET_KEY=weak-template-value\nCUSTOM_SETTING=keep-me\n'
             )
 
             self.assertTrue(initialize(root))
             first = (root / '.env').read_text()
             values = self._values(root / '.env')
-            self.assertEqual(values['COMPOSE_PROFILES'], 'core')
+            self.assertEqual(values['AIO_ANIME_REPLICAS'], '0')
+            self.assertEqual(values['AIO_TUNNEL_REPLICAS'], '0')
             self.assertEqual(values['CUSTOM_SETTING'], 'keep-me')
             self._assert_generated_secrets(values)
             if os.name != 'nt':
@@ -105,7 +107,7 @@ class EnvironmentSetupTests(unittest.TestCase):
     def test_existing_values_and_unknown_settings_are_preserved(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / '.env.example').write_text('COMPOSE_PROFILES=core\n')
+            (root / '.env.example').write_text('AIO_ANIME_REPLICAS=0\nAIO_TUNNEL_REPLICAS=0\n')
             (root / '.env').write_text(
                 'ADDON_PASSWORD=fixture-addon-password\n'
                 'SECRET_KEY=fixture-existing-secret\n'
@@ -126,7 +128,7 @@ class EnvironmentSetupTests(unittest.TestCase):
     def test_known_weak_defaults_are_replaced_without_rotating_other_keys(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / '.env.example').write_text('COMPOSE_PROFILES=core\n')
+            (root / '.env.example').write_text('AIO_ANIME_REPLICAS=0\n')
             existing = {
                 'ADDON_PASSWORD': 'admin',
                 'SECRET_KEY': next(iter(INTERNAL_SECRET_DEFAULTS['SECRET_KEY'])),
@@ -154,7 +156,7 @@ class EnvironmentSetupTests(unittest.TestCase):
             state = root / 'data' / 'aiostreams'
             state.mkdir(parents=True)
             (state / 'aiostreams_install.json').write_text('{"uuid":"fixture"}')
-            (root / '.env.example').write_text('COMPOSE_PROFILES=core\n')
+            (root / '.env.example').write_text('AIO_ANIME_REPLICAS=0\n')
             legacy = {
                 key: next(iter(values))
                 for key, values in INTERNAL_SECRET_DEFAULTS.items()
@@ -195,6 +197,59 @@ class EnvironmentSetupTests(unittest.TestCase):
         for key in SECRET_KEYS:
             with self.subTest(key=key):
                 self.assertRegex(values[key], r'^[0-9a-f]{64}$')
+
+    def test_legacy_compose_profiles_migration_table_and_idempotency(self):
+        cases = [
+            ('core', {}, '0', '0', None),
+            ('scrapers', {}, '0', '0', None),
+            ('anime', {}, '1', '0', 'true'),
+            ('anime-db', {}, '1', '0', 'true'),
+            ('all', {}, '1', '0', 'true'),
+            ('tunnel', {}, '0', '1', None),
+            ('"scrapers,anime-db,tunnel" # legacy comment', {}, '1', '1', 'true'),
+            (' core , anime , anime , tunnel ', {}, '1', '1', 'true'),
+            ('anime', {'ENABLE_ANIME_SOURCES': 'false'}, '1', '0', None),
+            ('core', {'CLOUDFLARE_TUNNEL_TOKEN': 'eyJ0b2siOiIxIn0='}, '0', '1', None),
+        ]
+        for raw, extra, want_anime, want_tunnel, want_sources in cases:
+            with self.subTest(raw=raw, extra=extra):
+                existing = {'COMPOSE_PROFILES': raw, **extra}
+                updates, remove_keys = migrate_compose_profiles(existing)
+                self.assertEqual(remove_keys, {'COMPOSE_PROFILES'})
+                self.assertEqual(updates['AIO_ANIME_REPLICAS'], want_anime)
+                self.assertEqual(updates['AIO_TUNNEL_REPLICAS'], want_tunnel)
+                if want_sources is None:
+                    self.assertNotIn('ENABLE_ANIME_SOURCES', updates)
+                else:
+                    self.assertEqual(updates['ENABLE_ANIME_SOURCES'], want_sources)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / '.env.example').write_text('AIO_ANIME_REPLICAS=0\nAIO_TUNNEL_REPLICAS=0\nENABLE_ANIME_SOURCES=false\nADDON_PASSWORD=\n')
+            (root / '.env').write_text(
+                'ADDON_PASSWORD=fixture-addon-password\n'
+                'SECRET_KEY=fixture-existing-secret\n'
+                'POSTGRES_PASSWORD=fixture-existing-db-password\n'
+                'PROWLARR_API_KEY=fixture-existing-prowlarr-key\n'
+                'POSTERSPLUS_ACCESS_KEY=fixture-existing-posters-key\n'
+                'STREMTHRU_AUTH=fixture-existing-stremthru-auth\n'
+                'COMPOSE_PROFILES="scrapers,anime-db,tunnel" # legacy comment\n'
+            )
+            self.assertTrue(initialize(root))
+            first = (root / '.env').read_text()
+            self.assertNotIn('COMPOSE_PROFILES=', first)
+            values = self._values(root / '.env')
+            self.assertEqual(values['AIO_ANIME_REPLICAS'], '1')
+            self.assertEqual(values['AIO_TUNNEL_REPLICAS'], '1')
+            self.assertEqual(values['ENABLE_ANIME_SOURCES'], 'true')
+            self.assertFalse(initialize(root))
+            self.assertEqual((root / '.env').read_text(), first)
+
+    def test_tunnel_replicas_derived_from_token_in_migration_helper(self):
+        updates, _ = migrate_compose_profiles({'AIO_TUNNEL_REPLICAS': '0'}, {'CLOUDFLARE_TUNNEL_TOKEN': 'eyJhIjoiMSJ9'})
+        self.assertEqual(updates['AIO_TUNNEL_REPLICAS'], '1')
+        cleared, _ = migrate_compose_profiles({'AIO_TUNNEL_REPLICAS': '1', 'CLOUDFLARE_TUNNEL_TOKEN': 'eyJhIjoiMSJ9'}, {'CLOUDFLARE_TUNNEL_TOKEN': ''})
+        self.assertEqual(cleared['AIO_TUNNEL_REPLICAS'], '0')
 
 
 class ParseEnvLineTests(unittest.TestCase):
