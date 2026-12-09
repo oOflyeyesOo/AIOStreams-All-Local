@@ -1,4 +1,4 @@
-FROM node:22-alpine AS build
+FROM node:26-alpine AS build
 RUN apk add --no-cache git
 WORKDIR /home/node/app
 # Verified upstream source revision; review this pin when updating the patch.
@@ -8,7 +8,7 @@ RUN git init . && git remote add origin https://github.com/TheBeastLT/stremio-ki
 COPY docker/anime-kitsu/optional-fanart.cjs /tmp/optional-fanart.cjs
 RUN node /tmp/optional-fanart.cjs && npm ci --omit=dev
 
-FROM node:22-alpine
+FROM node:26-alpine
 WORKDIR /home/node/app
 RUN chown node:node /home/node/app
 COPY --chown=node:node --from=build /home/node/app ./
