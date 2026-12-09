@@ -1,7 +1,7 @@
 # Isolated fixture: no external network, host ports, live data, or credentials.
 services:
   database:
-    image: postgres@sha256:f4610795587492cd4fb887c2dc3de301b813278bb6f616992061141b5f15ac36
+    image: postgres@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     environment:
       POSTGRES_PASSWORD: synthetic-benchmark-only
       POSTGRES_DB: zilean
