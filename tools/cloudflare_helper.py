@@ -919,7 +919,8 @@ def manage_local_tunnel(action: str, cwd: str = None, token: str = None) -> dict
             return {"success": False, "action": action,
                     "error": "Compose project name is unavailable. Recreate the portal from your Docker manager before starting a tunnel."}
         compose.extend(["-f", str((root / "compose.manager.yml").resolve())])
-    compose.extend(["--profile", "tunnel"])
+    if action in ("start", "restart"):
+        run_env["AIO_TUNNEL_REPLICAS"] = "1"
     cmd = list(compose)
     if action == "start":
         cmd.extend(["up", "-d", "cloudflared"])

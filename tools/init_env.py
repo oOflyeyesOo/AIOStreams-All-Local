@@ -5,8 +5,9 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from init.service_inventory import migrate_compose_profiles
 from tools.env_secrets import (
-    ACTIVE_SETTING, has_saved_stack_data, missing_secrets, parse_settings,
+    ACTIVE_SETTING, has_saved_stack_data, missing_secrets, normalized_value, parse_settings,
     secrets_to_preserve,
 )
 
@@ -72,10 +73,33 @@ def initialize(root, updates=None):
         include_addon_password=True,
         preserve_keys=preserve_keys,
     )
-    replacements = {**generated, **updates}
-    if not replacements and target.exists():
+    migrated_updates, remove_keys = migrate_compose_profiles(values, updates)
+    migration_needed = {}
+    if remove_keys:
+        migration_needed = {
+            key: val for key, val in migrated_updates.items()
+            if key not in values or normalized_value(values.get(key, '')) != val
+        }
+    elif normalized_value(values.get('CLOUDFLARE_TUNNEL_TOKEN', '')):
+        if normalized_value(values.get('AIO_TUNNEL_REPLICAS', '')) != '1':
+            migration_needed['AIO_TUNNEL_REPLICAS'] = '1'
+    replacements = {**generated, **migration_needed, **updates}
+    has_removed_lines = any(
+        not line.lstrip().startswith('#')
+        and (match := ACTIVE_SETTING.match(line))
+        and match.group(1) in remove_keys
+        for line in lines
+    )
+    if not replacements and not has_removed_lines and target.exists():
         os.chmod(target, 0o600)
         return False
+
+    filtered_lines = []
+    for line in lines:
+        if not line.lstrip().startswith('#') and (match := ACTIVE_SETTING.match(line)) and match.group(1) in remove_keys:
+            continue
+        filtered_lines.append(line)
+    lines = filtered_lines
 
     for key, value in replacements.items():
         indices = [

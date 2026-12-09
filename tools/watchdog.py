@@ -41,11 +41,11 @@ if hasattr(sys.stderr, "reconfigure"):
 try:
     from init.service_inventory import (
         HEALTH_PROBES,
+        LEGACY_COMPOSE_PROFILES_KEY,
+        MANAGED_SERVICES,
         SERVICE_CONTAINERS,
         SERVICE_PORT_MAP,
-        SERVICE_PROFILES,
         is_service_active,
-        parse_compose_profiles,
     )
 except ImportError:
     repo_root = Path(__file__).resolve().parent.parent
@@ -54,19 +54,19 @@ except ImportError:
     try:
         from init.service_inventory import (
             HEALTH_PROBES,
+            LEGACY_COMPOSE_PROFILES_KEY,
+            MANAGED_SERVICES,
             SERVICE_CONTAINERS,
             SERVICE_PORT_MAP,
-            SERVICE_PROFILES,
             is_service_active,
-            parse_compose_profiles,
         )
     except ImportError:
         HEALTH_PROBES = None
+        LEGACY_COMPOSE_PROFILES_KEY = "COMPOSE_" + "PROFILES"
+        MANAGED_SERVICES = None
         SERVICE_CONTAINERS = None
         SERVICE_PORT_MAP = None
-        SERVICE_PROFILES = None
         is_service_active = None
-        parse_compose_profiles = None
 
 
 try:
@@ -150,14 +150,23 @@ def _resolve_port_override(env_var: str, default_port: int, env_file: Path) -> i
 
 
 def get_service_endpoints() -> list:
-    """Return endpoint probe configurations for all stack services enabled in profiles."""
+    """Return endpoint probe configurations for all active stack services."""
     in_docker = is_running_in_docker()
     env_file = _resolve_env_file(in_docker)
 
-    raw_profiles = os.environ.get("COMPOSE_PROFILES")
-    if not raw_profiles:
-        raw_profiles = _env_file_value(env_file, "COMPOSE_PROFILES") or raw_profiles
-    profiles = parse_compose_profiles(raw_profiles) if parse_compose_profiles else None
+    env_map = {}
+    for key in ("AIO_ANIME_REPLICAS", "AIO_TUNNEL_REPLICAS", "CLOUDFLARE_TUNNEL_TOKEN"):
+        val = os.environ.get(key)
+        if val is None or val == "":
+            val = _env_file_value(env_file, key)
+        if val:
+            env_map[key] = val
+    if "AIO_ANIME_REPLICAS" not in env_map:
+        legacy_val = os.environ.get(LEGACY_COMPOSE_PROFILES_KEY)
+        if legacy_val is None or legacy_val == "":
+            legacy_val = _env_file_value(env_file, LEGACY_COMPOSE_PROFILES_KEY)
+        if legacy_val:
+            env_map[LEGACY_COMPOSE_PROFILES_KEY] = legacy_val
 
     if HEALTH_PROBES is None or SERVICE_PORT_MAP is None:
         raise RuntimeError(
@@ -191,8 +200,8 @@ def get_service_endpoints() -> list:
             "critical": probe["critical"],
         })
 
-    if is_service_active and profiles:
-        return [c for c in candidates if is_service_active(c["service"], profiles)]
+    if is_service_active:
+        return [c for c in candidates if is_service_active(c["service"], env_map)]
     return candidates
 
 
@@ -401,8 +410,8 @@ def _expected_compose_project() -> str:
 
 def _approved_compose_services() -> set:
     """Compose service names the watchdog may restart (the stack's inventory)."""
-    if SERVICE_PROFILES:
-        return set(SERVICE_PROFILES)
+    if MANAGED_SERVICES:
+        return set(MANAGED_SERVICES)
     return set(_WATCHDOG_PROBE_ORDER)
 
 

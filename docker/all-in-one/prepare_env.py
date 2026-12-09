@@ -6,6 +6,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from init.service_inventory import LEGACY_COMPOSE_PROFILES_KEY, migrate_compose_profiles
 from tools.usenet_config import form_updates
 from tools.env_secrets import (
     INTERNAL_SECRET_DEFAULTS,
@@ -52,6 +53,7 @@ def prepare(root, data, environment):
     allowed = set(re.findall(r'^\s*(?:#\s*)?([A-Z][A-Z0-9_]*)=', template, re.M))
     existing = parse_settings(lines)
     incoming = {key: value for key, value in environment.items() if key in allowed and value}
+    legacy_incoming_profiles = environment.get(LEGACY_COMPOSE_PROFILES_KEY, '')
     if normalized_value(existing.get('AIO_PORTAL_MANAGED_PASSWORD')) == 'true':
         incoming.pop('ADDON_PASSWORD', None)
     updates = form_updates(incoming, existing)
@@ -70,23 +72,21 @@ def prepare(root, data, environment):
         combined_values,
         preserve_keys=preserve_keys,
     ))
-    profile_val = updates.get('COMPOSE_PROFILES', existing.get('COMPOSE_PROFILES', ''))
-    if profile_val:
-        cleaned = profile_val.split('#', 1)[0].strip().strip("\"'")
-        profile_parts = [p.strip().strip("\"'") for p in cleaned.split(',') if p.strip().strip("\"'")]
-        migrated = []
-        for p in profile_parts:
-            normalized = 'core' if p == 'scrapers' else ('anime' if p == 'anime-db' else p)
-            if normalized not in migrated:
-                migrated.append(normalized)
-        if migrated:
-            updates['COMPOSE_PROFILES'] = ','.join(migrated)
+    migration_incoming = dict(updates)
+    if legacy_incoming_profiles:
+        migration_incoming[LEGACY_COMPOSE_PROFILES_KEY] = legacy_incoming_profiles
+    migrated_updates, remove_keys = migrate_compose_profiles(existing, migration_incoming)
+    for mkey, mval in migrated_updates.items():
+        if mkey in updates or mkey in remove_keys or normalized_value(existing.get(mkey, '')) != mval or mkey not in existing:
+            updates[mkey] = mval
     for key in list(updates):
         updates[key] = _format_env_value(key, updates[key])
     output, found = [], set()
     for line in lines:
         match = ACTIVE_SETTING.match(line)
         key = match.group(1) if match else None
+        if key in remove_keys and not line.lstrip().startswith('#'):
+            continue
         if key in updates and not line.lstrip().startswith('#'):
             if key not in found:
                 output.append(f'{key}={updates[key]}')
