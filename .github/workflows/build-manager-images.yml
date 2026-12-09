@@ -38,7 +38,7 @@ jobs:
     if: github.event_name != 'release'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Validate packaged deployment
         run: |
           python3 -m pip install PyYAML==6.0.3
@@ -64,7 +64,7 @@ jobs:
           - {name: postgres-init, target: postgres-init, file: docker/packaged/Dockerfile}
           - {name: kitsu, target: '', file: docker/anime-kitsu/Dockerfile}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
       - name: Image namespace
         id: image
@@ -98,7 +98,7 @@ jobs:
       contents: read
       packages: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v3
         with:
