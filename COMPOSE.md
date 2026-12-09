@@ -1,8 +1,9 @@
-# Compose services and profiles
+# Compose services and optional replicas
 
-The source deployment uses [`docker-compose.yml`](docker-compose.yml). It runs
-AIOStreams, the setup portal, and the supporting services selected by
-`COMPOSE_PROFILES` in `.env`. The example environment selects `core`.
+The source deployment uses [`docker-compose.yml`](docker-compose.yml). Core
+streaming, indexer, metadata, proxy, subtitle, and database services are always
+enabled, while optional anime and tunnel services are controlled by replica
+variables in `.env`.
 
 For installation steps, see [Deployment options](DEPLOYMENT.md). For the packaged
 management-app stack, see [`compose.manager.yml`](compose.manager.yml).
@@ -13,7 +14,7 @@ Before manually starting the source stack, run the dedicated setup container:
 
 ```sh
 SETUP_UID="$(id -u)" SETUP_GID="$(id -g)" docker compose -f compose.setup.yml --profile setup run --rm env-init
-docker compose --profile core up -d --build
+docker compose up -d --build
 ```
 
 The first command creates `.env` from `.env.example` or adds only missing
@@ -43,25 +44,27 @@ the stack editor.
 Most service-to-service traffic uses the private `stremio-net` Docker network.
 Internal service host ports use `INTERNAL_BIND_IP` (default `127.0.0.1`).
 
-## Profiles
+## Optional service toggles (replicas)
 
-Set profiles in `.env` with `COMPOSE_PROFILES`, or pass them to `docker compose`.
-The source Compose file defines:
+Optional services use `deploy.replicas` driven directly from `.env` so a plain
+`docker compose up -d` starts or removes containers cleanly without `--profile`
+flags:
 
-| Profile | Purpose |
-| --- | --- |
-| `core` | Standard set of local supporting services; selected by `.env.example` |
-| `anime` | Self-hosted Jikan API/database and Anime Kitsu |
-| `anime-db` | Alias profile for the self-hosted anime services |
-| `scrapers` | Core services plus Anime Kitsu |
-| `tunnel` | Optional Cloudflare Tunnel connector |
-| `all` | Full core and anime service set; add `tunnel` separately if needed |
-| `test` | One-off stack health check; use against a running stack |
+| Variable | Services | Behavior |
+| --- | --- | --- |
+| `AIO_ANIME_REPLICAS` | `anime-kitsu`, `jikan-api`, `jikan-mongo` | `0` by default (off); `1` starts the local anime stack. Turning anime on in the portal sets `AIO_ANIME_REPLICAS=1` and `ENABLE_ANIME_SOURCES=true`. |
+| `AIO_TUNNEL_REPLICAS` | `cloudflared` | Derived automatically: `1` when `CLOUDFLARE_TUNNEL_TOKEN` is non-empty, otherwise `0`. |
 
-The portal, AIOStreams, and shared infrastructure are not gated by these
-optional-service profiles. Profile names select services; they do not represent
-separate products or player applications. To add the tunnel while retaining the
-default services, set `COMPOSE_PROFILES=core,tunnel` in `.env`.
+One internal exception remains: `stack-check` keeps `profiles: ["test"]` so
+`docker compose --profile test run --rm --no-deps stack-check` only runs on demand.
+
+### Migration from `COMPOSE_PROFILES`
+
+On upgrade, `env-init` / `prepare_env.py` automatically converts and removes
+`COMPOSE_PROFILES` from existing `.env` files:
+- `anime`, `anime-db`, or `all` -> `AIO_ANIME_REPLICAS=1` (preserving existing `ENABLE_ANIME_SOURCES`, or defaulting it to `true` if unset).
+- `tunnel` or a non-empty `CLOUDFLARE_TUNNEL_TOKEN` -> `AIO_TUNNEL_REPLICAS=1`.
+- `core` and `scrapers` -> no extra replicas needed because core services are always enabled; previous `scrapers` users now get `anime-kitsu` only when anime support (`AIO_ANIME_REPLICAS=1`) is enabled.
 
 ## Host ports and network access
 

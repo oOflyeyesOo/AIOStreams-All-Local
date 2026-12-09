@@ -24,12 +24,11 @@ jobs:
       - name: Validate Compose definitions
         run: |
           docker compose --env-file .env.example config --quiet
+          AIO_ANIME_REPLICAS=1 AIO_TUNNEL_REPLICAS=1 docker compose --env-file .env.example config --quiet
+          docker compose --env-file .env.example --profile test config --quiet
           docker compose --env-file .env.example -f docker-compose.aio.yml config --quiet
           docker compose --env-file .env.example -f compose.test.yml config --quiet
           docker compose --env-file .env.example -f compose.tools.yml config --quiet
-          for profile in core anime tunnel all; do
-            docker compose --env-file .env.example --profile "$profile" config --quiet
-          done
       - name: Verify application service inventory
         run: python3 -m tests.check_inventory
       - name: Check optional integration configuration

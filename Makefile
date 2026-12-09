@@ -2,7 +2,6 @@ SHELL := /bin/sh
 COMPOSE := docker compose --env-file .env.example
 IMAGE_PREFIX ?= aio-local
 IMAGE_TAG ?= release-test
-PROFILES := core anime anime-db scrapers tunnel all test
 
 .PHONY: validate test e2e integrations build backup restore
 
@@ -10,11 +9,10 @@ validate:
 	python3 scripts/generate_manager_compose.py --check
 	$(COMPOSE) -f compose.manager.yml config --quiet
 	$(COMPOSE) config --quiet
+	AIO_ANIME_REPLICAS=1 AIO_TUNNEL_REPLICAS=1 $(COMPOSE) config --quiet
+	$(COMPOSE) --profile test config --quiet
 	$(COMPOSE) -f docker-compose.aio.yml config --quiet
 	$(COMPOSE) -f compose.test.yml config --quiet
-	@for profile in $(PROFILES); do \
-		$(COMPOSE) --profile "$$profile" config --quiet || exit 1; \
-	done
 	python3 -m tests.check_inventory
 
 test:

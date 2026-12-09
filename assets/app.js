@@ -703,41 +703,29 @@ let easynewsPasswordSaved = false;
 let easynewsPasswordCleared = false;
 let liveTvXtreamPasswordSaved = false;
 
-function normalizeComposeProfilesValue(raw) {
-  const parts = String(raw || 'core')
+function migrateLegacyComposeProfilesValue(raw) {
+  const parts = String(raw || '')
     .split('#', 1)[0]
     .split(',')
-    .map(p => p.trim().replace(/^["']|["']$/g, ''))
+    .map(p => p.trim().replace(/^["']|["']$/g, '').toLowerCase())
     .filter(Boolean)
     .map(p => (p === 'scrapers' ? 'core' : (p === 'anime-db' ? 'anime' : p)));
-  const unique = [];
-  for (const p of parts) {
-    if (!unique.includes(p)) unique.push(p);
-  }
-  return unique.length ? unique.join(',') : 'core';
+  const unique = new Set(parts);
+  return {
+    AIO_ANIME_REPLICAS: (unique.has('anime') || unique.has('all')) ? '1' : '0',
+    AIO_TUNNEL_REPLICAS: unique.has('tunnel') ? '1' : '0',
+  };
 }
 
-function isAnimeProfileActive(raw) {
-  const parts = normalizeComposeProfilesValue(raw).split(',');
-  return parts.includes('anime') || parts.includes('all');
-}
-
-function updateComposeProfilesForAnime(raw, enabled) {
-  const parts = normalizeComposeProfilesValue(raw).split(',').filter(Boolean);
-  if (enabled) {
-    if (parts.includes('all') || parts.includes('anime')) return parts.join(',');
-    const coreIndex = parts.indexOf('core');
-    if (coreIndex >= 0) parts.splice(coreIndex + 1, 0, 'anime');
-    else parts.unshift('core', 'anime');
-    return parts.join(',');
-  }
-  const filtered = parts.filter(p => p !== 'anime' && p !== 'all');
-  if (!filtered.includes('core')) filtered.unshift('core');
-  return filtered.join(',');
+function isAnimeReplicasActive(raw) {
+  const cleaned = String(raw ?? '0').trim().toLowerCase();
+  if (cleaned === 'true' || cleaned === 'yes' || cleaned === 'on') return true;
+  const num = Number.parseInt(cleaned, 10);
+  return Number.isFinite(num) && num >= 1;
 }
 
 function syncAnimeControlsState() {
-  const profilesSelect = document.getElementById('compose-profiles');
+  const replicasInput = document.getElementById('aio-anime-replicas');
   const templateSelect = document.getElementById('aiometadata-template');
   const sourcesToggle = document.getElementById('enable-anime-sources');
   const masterToggle = document.getElementById('enable-anime-support');
@@ -750,13 +738,13 @@ function syncAnimeControlsState() {
   const sourcesBadge = document.getElementById('anime-sources-badge');
   const syncNote = document.getElementById('anime-profile-sync-note');
 
-  const profileVal = profilesSelect ? normalizeComposeProfilesValue(profilesSelect.value) : 'core';
-  const profileOn = isAnimeProfileActive(profileVal);
+  const replicasVal = replicasInput ? (isAnimeReplicasActive(replicasInput.value) ? '1' : '0') : '0';
+  const profileOn = replicasVal === '1';
   const templateVal = templateSelect?.value || '';
   // The checkboxes show the EFFECTIVE anime state (see
   // animeSourcesDisplayOn): the template is authoritative for Tamtaro
   // variants, the flag for other templates. Write it back to the sources
-  // checkbox too, so all four anime checkboxes agree — a flag-only click
+  // checkbox too, so all anime checkboxes agree — a flag-only click
   // against a Tamtaro template cannot change the presets (the template
   // wins in the builder), so the toggle that switches the template is
   // the way to change it.
@@ -796,29 +784,20 @@ function syncAnimeControlsState() {
     if (sourcesBadge.dataset) sourcesBadge.dataset.state = sourcesOn ? 'on' : 'off';
   }
   if (syncNote) {
-    const savedProfile = normalizeComposeProfilesValue(cachedEnv?.COMPOSE_PROFILES || 'core');
-    syncNote.hidden = !cachedEnv || savedProfile === profileVal;
+    const savedAnime = isAnimeReplicasActive(cachedEnv?.AIO_ANIME_REPLICAS || '0') ? '1' : '0';
+    syncNote.hidden = !cachedEnv || savedAnime === replicasVal;
   }
 }
 
 function applyAnimeExperienceToggle(enabled) {
   const on = Boolean(enabled);
-  const profilesSelect = document.getElementById('compose-profiles');
-  if (profilesSelect) {
-    const nextProfile = updateComposeProfilesForAnime(profilesSelect.value || 'core', on);
-    if (profilesSelect.options && typeof document.createElement === 'function' && !Array.from(profilesSelect.options).some(opt => opt.value === nextProfile)) {
-      const opt = document.createElement('option');
-      opt.value = nextProfile;
-      opt.textContent = `Custom (${nextProfile})`;
-      profilesSelect.appendChild(opt);
-    }
-    profilesSelect.value = nextProfile;
-  }
+  const replicasInput = document.getElementById('aio-anime-replicas');
+  if (replicasInput) replicasInput.value = on ? '1' : '0';
   const templateSelect = document.getElementById('aiometadata-template');
   if (templateSelect) {
     templateSelect.value = on ? 'tamtaro-aiometadata-with-anime.json' : 'tamtaro-aiometadata-without-anime.json';
     if (typeof updateTemplateDisplay === 'function') updateTemplateDisplay();
-  if (typeof syncAnimeControlsState === 'function') syncAnimeControlsState();
+    if (typeof syncAnimeControlsState === 'function') syncAnimeControlsState();
   }
   const sourcesToggle = document.getElementById('enable-anime-sources');
   if (sourcesToggle) sourcesToggle.checked = on;
@@ -875,16 +854,13 @@ async function loadSettings(options) {
     const el = document.getElementById(id);
     if (el) el[prop] = get(env);
   }
-  const profilesSelect = document.getElementById('compose-profiles');
-  if (profilesSelect) {
-    const normalizedProfiles = normalizeComposeProfilesValue(env.COMPOSE_PROFILES || 'core');
-    if (profilesSelect.options && typeof document.createElement === 'function' && !Array.from(profilesSelect.options).some(opt => opt.value === normalizedProfiles)) {
-      const customOpt = document.createElement('option');
-      customOpt.value = normalizedProfiles;
-      customOpt.textContent = `Custom (${normalizedProfiles})`;
-      profilesSelect.appendChild(customOpt);
-    }
-    profilesSelect.value = normalizedProfiles;
+  const animeReplicasEl = document.getElementById('aio-anime-replicas');
+  if (animeReplicasEl) {
+    const legacyKey = 'COMPOSE_' + 'PROFILES';
+    const rawAnime = env.AIO_ANIME_REPLICAS !== undefined
+      ? env.AIO_ANIME_REPLICAS
+      : (env[legacyKey] ? migrateLegacyComposeProfilesValue(env[legacyKey]).AIO_ANIME_REPLICAS : '0');
+    animeReplicasEl.value = isAnimeReplicasActive(rawAnime) ? '1' : '0';
   }
   // Live TV (optional): playlist address, guide address and Xtream login.
   // The password is never filled in from the server; the SAVED marker
@@ -2386,8 +2362,10 @@ document.getElementById('setup-form').addEventListener('submit',async event=>{
     AIOMETADATA_TEMPLATE: document.getElementById('aiometadata-template')?.value || 'tamtaro-aiometadata-with-anime.json',
     DISCORD_WEBHOOK_URL: document.getElementById('discord-webhook-url')?.value.trim() || ''
   };
-  const composeProfilesVal = document.getElementById('compose-profiles')?.value;
-  if (composeProfilesVal) payload.COMPOSE_PROFILES = composeProfilesVal;
+  const animeReplicasEl = document.getElementById('aio-anime-replicas');
+  if (animeReplicasEl) {
+    payload.AIO_ANIME_REPLICAS = isAnimeReplicasActive(animeReplicasEl.value) ? '1' : '0';
+  }
   const easynewsUserEl = document.getElementById('easynews-user');
   if (easynewsUserEl && easynewsUserEl.value !== undefined) {
     payload.EASYNEWS_USER = String(easynewsUserEl.value).trim();
@@ -4883,13 +4861,22 @@ async function runOperations() {
       // exports can contain them. NZB_INDEXER_URL is not a setup field
       // (it is a hidden input), so it stays as an explicit extra.
       const importKeys = [
-        'BASE_URL', 'AIOMETADATA_HOST', 'AIOMETADATA_TEMPLATE', 'COMPOSE_PROFILES',
+        'BASE_URL', 'AIOMETADATA_HOST', 'AIOMETADATA_TEMPLATE', 'AIO_ANIME_REPLICAS',
         ...fields.map(([key]) => key),
         'NZB_INDEXER_URL',
       ];
       for (const key of importKeys) {
         if (typeof data[key] === 'string') values[key] = data[key];
       }
+      const legacyProfileKey = 'COMPOSE_' + 'PROFILES';
+      const legacyProfileVal = typeof values[legacyProfileKey] === 'string'
+        ? values[legacyProfileKey]
+        : (typeof data[legacyProfileKey] === 'string' ? data[legacyProfileKey] : '');
+      if (legacyProfileVal && values.AIO_ANIME_REPLICAS === undefined) {
+        const migrated = migrateLegacyComposeProfilesValue(legacyProfileVal);
+        values.AIO_ANIME_REPLICAS = migrated.AIO_ANIME_REPLICAS;
+      }
+      delete values[legacyProfileKey];
       const result = await api('/api/config-import', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({format:'aio-local-config-v1', values})});
       const updatedCount = result.updated ? result.updated.length : 0;
       setPill('config-output', `✓ Imported ${updatedCount} supported settings.`, 'ok');
@@ -6191,7 +6178,7 @@ async function deriveAesGcmKey(passphrase, saltBytes, iterations = 600000) {
 }
 
 const BUNDLE_IMPORT_ALLOWED_KEYS = new Set([
-  'BASE_URL', 'AIOMETADATA_HOST', 'AIOMETADATA_TEMPLATE', 'COMPOSE_PROFILES',
+  'BASE_URL', 'AIOMETADATA_HOST', 'AIOMETADATA_TEMPLATE', 'AIO_ANIME_REPLICAS', 'AIO_TUNNEL_REPLICAS',
   'PORT_PORTAL', 'PORT_AIOSTREAMS', 'PORT_AIOMETADATA', 'PORT_SUBSENSE',
   'KITSU_URL', 'NUVIO_ORIGIN',
   'STREAMING_MODE', 'BACKUP_SCHEDULE', 'ADDON_PASSWORD', 'TZ',
@@ -6243,6 +6230,12 @@ function filterImportedBundleEnv(rawEnv) {
       } catch (_) {}
     }
   }
+  const legacyProfileKey = 'COMPOSE_' + 'PROFILES';
+  if (typeof working[legacyProfileKey] === 'string' && working[legacyProfileKey].trim()) {
+    const migrated = migrateLegacyComposeProfilesValue(working[legacyProfileKey]);
+    if (working.AIO_ANIME_REPLICAS === undefined) working.AIO_ANIME_REPLICAS = migrated.AIO_ANIME_REPLICAS;
+    if (working.AIO_TUNNEL_REPLICAS === undefined) working.AIO_TUNNEL_REPLICAS = migrated.AIO_TUNNEL_REPLICAS;
+  }
   const filtered = {};
   for (const [key, val] of Object.entries(working)) {
     if (key.endsWith('_B64')) continue;
@@ -6250,7 +6243,6 @@ function filterImportedBundleEnv(rawEnv) {
     if (!BUNDLE_IMPORT_ALLOWED_KEYS.has(key)) continue;
     if (val === undefined || val === null) continue;
     if (key === 'ADDON_PASSWORD' && (typeof val !== 'string' || !/^[A-Za-z0-9_.!@%+~=-]{8,64}$/.test(val))) continue;
-    if (key === 'COMPOSE_PROFILES' && !String(val).trim()) continue;
     filtered[key] = val;
   }
   return filtered;
@@ -6781,7 +6773,7 @@ document.getElementById('enable-anime-support')?.addEventListener('change', even
 document.getElementById('quick-enable-anime')?.addEventListener('change', event => {
   applyAnimeExperienceToggle(Boolean(event.currentTarget?.checked));
 });
-for (const animeDepId of ['compose-profiles', 'enable-anime-sources', 'aiometadata-template']) {
+for (const animeDepId of ['aio-anime-replicas', 'enable-anime-sources', 'aiometadata-template']) {
   document.getElementById(animeDepId)?.addEventListener('change', () => {
     syncAnimeControlsState();
   });

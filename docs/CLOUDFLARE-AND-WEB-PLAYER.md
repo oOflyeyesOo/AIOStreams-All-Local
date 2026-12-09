@@ -6,19 +6,20 @@ reverse proxy. Expose only the endpoints your clients need. Keep the setup porta
 
 ## Cloudflare Tunnel
 
-The `tunnel` Compose profile runs `cloudflared` on the stack's private Docker
-network. In the Cloudflare Zero Trust dashboard, create a Cloudflare Tunnel and
-copy its connector token into the ignored `.env` file:
+`cloudflared` runs on the stack's private Docker network whenever
+`AIO_TUNNEL_REPLICAS=1` (derived automatically when `CLOUDFLARE_TUNNEL_TOKEN` is
+non-empty, or `0` when cleared). In the Cloudflare Zero Trust dashboard, create a
+Cloudflare Tunnel and save its connector token in the portal or in `.env`:
 
 ```dotenv
 CLOUDFLARE_TUNNEL_TOKEN=your-tunnel-token
-COMPOSE_PROFILES=core,tunnel
+AIO_TUNNEL_REPLICAS=1
 ```
 
-Start the stack with the tunnel profile:
+Start or reconcile the stack:
 
 ```sh
-docker compose --profile tunnel up -d
+docker compose up -d
 ```
 
 In the tunnel's public-hostname settings, add a hostname and route it to the

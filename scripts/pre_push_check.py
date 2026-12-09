@@ -73,9 +73,26 @@ def main():
             if not run_gate(f"Compose Config Validation ({cf})", ["docker", "compose", "--env-file", ".env.example", "-f", cf, "config", "--quiet"]):
                 return 1
 
-        for profile in ["core", "anime", "tunnel", "all", "scrapers"]:
-            if not run_gate(f"Compose Profile Validation ({profile})", ["docker", "compose", "--env-file", ".env.example", "--profile", profile, "config", "--quiet"]):
+        if not run_gate("Compose Replica Validation (default replicas=0)", ["docker", "compose", "--env-file", ".env.example", "config", "--quiet"]):
+            return 1
+        prev_anime = os.environ.get("AIO_ANIME_REPLICAS")
+        prev_tunnel = os.environ.get("AIO_TUNNEL_REPLICAS")
+        try:
+            os.environ["AIO_ANIME_REPLICAS"] = "1"
+            os.environ["AIO_TUNNEL_REPLICAS"] = "1"
+            if not run_gate("Compose Replica Validation (optional replicas=1)", ["docker", "compose", "--env-file", ".env.example", "config", "--quiet"]):
                 return 1
+        finally:
+            if prev_anime is None:
+                os.environ.pop("AIO_ANIME_REPLICAS", None)
+            else:
+                os.environ["AIO_ANIME_REPLICAS"] = prev_anime
+            if prev_tunnel is None:
+                os.environ.pop("AIO_TUNNEL_REPLICAS", None)
+            else:
+                os.environ["AIO_TUNNEL_REPLICAS"] = prev_tunnel
+        if not run_gate("Compose Test Profile Validation (test)", ["docker", "compose", "--env-file", ".env.example", "--profile", "test", "config", "--quiet"]):
+            return 1
 
     # 7. Release Manager compose parsing verification
     from tools import release_manager

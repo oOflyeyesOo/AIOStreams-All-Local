@@ -364,17 +364,7 @@
     </div>
   </div>
 
-  <div class="optional-setup u-mt-14">
-    <label class="field-label" for="compose-profiles">Service Profile <span>COMPOSE_PROFILES</span></label>
-    <select id="compose-profiles" name="COMPOSE_PROFILES" aria-label="Docker Compose service profiles">
-      <option value="core" selected>Core Stack (Recommended — Streams, Indexers, Metadata)</option>
-      <option value="core,anime">Core + Anime Stack (Adds Anime Kitsu &amp; Jikan API)</option>
-      <option value="core,tunnel">Core + Built-in Cloudflare Tunnel</option>
-      <option value="core,anime,tunnel">Core + Anime + Built-in Cloudflare Tunnel</option>
-      <option value="all">All Services</option>
-    </select>
-    <p class="field-help">Select which Docker Compose service profiles run on your host.</p>
-  </div>
+  <input type="hidden" id="aio-anime-replicas" name="AIO_ANIME_REPLICAS" value="0">
 
   <div id="remote-access-guide" class="remote-access-guide-card" style="display:none;">
     <div class="remote-settings-heading">
@@ -729,12 +719,12 @@
         <input id="enable-anime-support" type="checkbox">
         <span>Enable Anime Support (Catalogs, Native Sources &amp; Local Kitsu/Jikan)</span>
       </label>
-      <p id="anime-profile-sync-note" class="field-help anime-sync-note" hidden>Compose profile selected — click <strong>Connect my stack</strong> to save and apply the change.</p>
+      <p id="anime-profile-sync-note" class="field-help anime-sync-note" hidden>Anime container toggle changed — click <strong>Connect my stack</strong> to save and apply the change.</p>
     </div>
     <div class="anime-feature-grid">
       <div class="anime-feature-tile">
         <div class="anime-tile-head"><strong>Local Containers</strong><span id="anime-profile-badge" class="anime-mini-badge" data-state="off">Core only</span></div>
-        <p>Adds <code>anime-kitsu</code>, <code>jikan-api</code>, and <code>jikan-mongo</code> via <code>COMPOSE_PROFILES</code> (~800 MiB RAM when active).</p>
+        <p>Controls <code>anime-kitsu</code>, <code>jikan-api</code>, and <code>jikan-mongo</code> via <code>AIO_ANIME_REPLICAS</code> (~800 MiB RAM when active).</p>
       </div>
       <div class="anime-feature-tile">
         <div class="anime-tile-head"><strong>Anime Catalogs</strong><span id="anime-catalog-badge" class="anime-mini-badge" data-state="off">Standard</span></div>

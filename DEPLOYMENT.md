@@ -105,7 +105,8 @@ environment settings, or use a private `--env-file`.
 
 | Variable | Requirement |
 | --- | --- |
-| `COMPOSE_PROFILES` | `core` for the standard service set |
+| `AIO_ANIME_REPLICAS` | Optional: `0` by default; `1` enables local Anime Kitsu & Jikan containers |
+| `AIO_TUNNEL_REPLICAS` | Optional: automatically `1` when `CLOUDFLARE_TUNNEL_TOKEN` is set, else `0` |
 | `ADDON_PASSWORD` | Unique, strong password; do not use the default `admin` |
 | `BASE_URL` | Public AIOStreams URL; use `http://localhost:3001` for local-only access |
 | `AIOMETADATA_HOST` | Public metadata URL; use `http://localhost:4005` for local-only access |
@@ -137,4 +138,4 @@ again in the portal if requested. Do not delete Compose volumes when removing
 or recreating containers unless you intend to erase application data.
 
 See [Operations](docs/OPERATIONS.md) for backup and recovery guidance, and
-[Compose services and profiles](COMPOSE.md) for source-stack details.
+[Compose services and optional replicas](COMPOSE.md) for source-stack details.

@@ -18,22 +18,20 @@ Docker Compose v2.24+ is expected for the test configuration. The normal local s
 
 ```sh
 cp .env.example .env       # or run the setup wizard
-./setup.sh start core      # lean profile
-./setup.sh start           # default/all services
+./setup.sh start           # core always on; optional anime/tunnel controlled via .env replicas
 docker compose up -d --build
 ```
 
 Useful management commands are exposed by `setup.sh`: `./setup.sh check`, `status`, `stop`, `links`, `test`, `benchmark`, `backup`, `restore`, `update`, `clean-cache`, `resources`, and `build`.
 
-Validate Compose files and every supported profile as CI does:
+Validate Compose files and optional replica combinations as CI does:
 
 ```sh
 docker compose --env-file .env.example config --quiet
+AIO_ANIME_REPLICAS=1 AIO_TUNNEL_REPLICAS=1 docker compose --env-file .env.example config --quiet
+docker compose --env-file .env.example --profile test config --quiet
 docker compose --env-file .env.example -f docker-compose.aio.yml config --quiet
 docker compose --env-file .env.example -f compose.test.yml config --quiet
-for profile in core anime anime-db scrapers tunnel all test; do
-  docker compose --env-file .env.example --profile "$profile" config --quiet
-done
 ```
 
 Run the CI regression suites:
@@ -74,8 +72,8 @@ There is no separate repository lint/format command or package manifest. For Pyt
 - Keep secrets in the ignored `.env`; use `.env.example` for defaults/documentation. Never print provider keys, passwords, tokens, encrypted manifest credentials, or credential-bearing URLs. The portal returns configured-key indicators rather than secret values, and the bootstrapper redacts secrets from logs.
 - Preserve the portal’s safe configuration behavior: validate scalar values before writing, reject newline/interpolation injection, serialize concurrent writes, and write through a temporary file followed by `os.replace`. Do not bypass these helpers with ad hoc `.env` writes.
 - Preserve URL derivation rules. `BASE_URL` drives public service URLs; remote deployments derive `aiometa.<domain>` for AIOMetadata, while local/private hosts use port 4005. Explicit non-placeholder service URLs must not be overwritten during portal saves.
-- Provisioning is intentionally best-effort for services excluded by the selected Compose profile, but required dependencies and invalid manifests must fail visibly. Keep health checks distinct from manifest readiness and preserve the `depends_on` conditions when changing service definitions.
+- Provisioning is intentionally best-effort for optional services disabled via replica flags (`AIO_ANIME_REPLICAS=0`, `AIO_TUNNEL_REPLICAS=0`), but required dependencies and invalid manifests must fail visibly. Keep health checks distinct from manifest readiness and preserve the `depends_on` conditions when changing service definitions.
 - AIOStreams configuration is assembled from local template JSON and internal Docker URLs, then exposed through both the canonical personalized manifest and the stable `/stremio/u/local/manifest.json` alias. Changes to template IDs, service IDs, or manifest paths require updating bootstrap diagnostics and relevant tests together.
-- Use Compose profiles consistently: `core`, `anime`, `anime-db`, `scrapers`, `tunnel`, `all`, and `test` select optional services. Internal host ports should remain loopback-bound by default; only the two remote ingress ports are intended for public exposure.
+- Core services are always enabled; optional anime containers use `deploy.replicas: ${AIO_ANIME_REPLICAS:-0}` and `cloudflared` uses `deploy.replicas: ${AIO_TUNNEL_REPLICAS:-0}` (derived from `CLOUDFLARE_TUNNEL_TOKEN`). Only `stack-check` retains `profiles: ["test"]`. Internal host ports should remain loopback-bound by default; only the two remote ingress ports are intended for public exposure.
 - Shared PostgreSQL is initialized by `init/postgres/init-databases.sh`/`01-init-dbs.sql`; changes to database names or initialization order must preserve repeat-safe startup because CI runs the initializer twice.
 - Prefer the existing standard-library implementations and Docker images over adding dependencies. Keep Python compatibility with the `python:3.11-alpine` test/runtime containers and use POSIX shell syntax in setup scripts.

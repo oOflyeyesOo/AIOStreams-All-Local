@@ -102,21 +102,16 @@ check_prerequisites() {
 }
 
 start_stack() {
-    local profile="${1:-}"
+    local legacy_arg="${1:-}"
     write_header "Starting Docker Compose Stack"
     ensure_directories
     initialize_environment
 
-    if [ -n "$profile" ]; then
-        # An explicit --profile overrides COMPOSE_PROFILES from .env.
-        echo -e "${CYAN}[i] Launching with profile: ${profile}...${NC}"
-        docker compose --profile "$profile" up -d --remove-orphans
-    else
-        # No argument: honour COMPOSE_PROFILES from .env (default: core)
-        # instead of forcing '--profile all' (which also starts anime/Mongo).
-        echo -e "${CYAN}[i] Launching with the profiles saved in .env (COMPOSE_PROFILES)...${NC}"
-        docker compose up -d --remove-orphans
+    if [ -n "$legacy_arg" ]; then
+        echo -e "${YELLOW}[!] Ignoring legacy profile argument '${legacy_arg}'; .env controls optional services (AIO_ANIME_REPLICAS / AIO_TUNNEL_REPLICAS).${NC}"
     fi
+    echo -e "${CYAN}[i] Launching Docker Compose stack from .env...${NC}"
+    docker compose up -d --remove-orphans
     echo -e "${GREEN}[✓] Docker stack started.${NC}"
     show_links
 }
@@ -129,9 +124,7 @@ initialize_environment() {
 
 stop_stack() {
     write_header "Stopping Docker Compose Stack"
-    # '--profile "*"' enables every profile so anime, tunnel and test
-    # containers are stopped too, not just the ones in COMPOSE_PROFILES.
-    docker compose --profile '*' down
+    docker compose --profile test down
     echo -e "${GREEN}[✓] Stack stopped.${NC}"
 }
 

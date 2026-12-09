@@ -345,15 +345,10 @@ function Start-Stack {
     Ensure-Directories
     Initialize-Environment
     if ($ComposeProfile) {
-        # An explicit --profile overrides COMPOSE_PROFILES from .env.
-        Write-Info "Launching with profile: $ComposeProfile..."
-        docker compose --profile $ComposeProfile up -d --remove-orphans
-    } else {
-        # No profile given: honour COMPOSE_PROFILES from .env (default: core)
-        # instead of forcing '--profile all', which also starts the anime stack.
-        Write-Info "Launching with the profiles saved in .env (COMPOSE_PROFILES)..."
-        docker compose up -d --remove-orphans
+        Write-Warn "Ignoring legacy -Profile '$ComposeProfile'; .env controls optional services (AIO_ANIME_REPLICAS / AIO_TUNNEL_REPLICAS)."
     }
+    Write-Info "Launching Docker Compose stack from .env..."
+    docker compose up -d --remove-orphans
     if ($LASTEXITCODE -ne 0) {
         throw "docker compose up failed (exit $LASTEXITCODE). See the output above."
     }
@@ -364,9 +359,7 @@ function Start-Stack {
 # Stop the stack
 function Stop-Stack {
     Write-Header "Stopping Docker Compose Stack"
-    # '--profile "*"' enables every profile so anime, tunnel and test containers
-    # are stopped too, not only the ones listed in COMPOSE_PROFILES.
-    docker compose --profile '*' down
+    docker compose --profile test down
     if ($LASTEXITCODE -ne 0) {
         throw "docker compose down failed (exit $LASTEXITCODE). See the output above."
     }
