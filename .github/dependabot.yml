@@ -17,8 +17,32 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 10
+    ignore:
+      # Postgres >= 17 requires a dump/restore migration and PG >= 18 changed
+      # /var/lib/postgresql/data mount semantics; bump major PG versions
+      # intentionally alongside tools/backup.py --dump-postgres / --restore-postgres.
+      - dependency-name: "postgres"
+        versions: [">= 17"]
   - package-ecosystem: "docker"
     directory: "/docker/packaged"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "postgres"
+        versions: [">= 17"]
+  - package-ecosystem: "docker"
+    directory: "/docker/all-in-one"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+  - package-ecosystem: "docker"
+    directory: "/docker/anime-kitsu"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+  - package-ecosystem: "github-actions"
+    directory: "/"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5

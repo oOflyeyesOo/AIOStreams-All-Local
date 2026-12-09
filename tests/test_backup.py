@@ -255,6 +255,45 @@ class BackupTests(unittest.TestCase):
             self.assertFalse(backup.restore_backup(archive, root=restored))
             self.assertEqual(secret_target.read_text(encoding="utf-8"), "PRESERVE")
 
+    def test_get_project_root_and_compose_args_support_manager_and_standalone(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / "compose.manager.yml").write_text("services: {}\n", encoding="utf-8")
+            with patch.object(Path, "cwd", return_value=root):
+                self.assertEqual(backup.get_project_root(), root.resolve())
+            self.assertEqual(backup._compose_file_args(root), ["-f", str(root / "compose.manager.yml")])
+
+    def test_restore_postgres_logs_stderr_on_failure(self):
+        import io
+        from contextlib import redirect_stderr
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            dump = Path(temp_dir) / "cluster.sql"
+            dump.write_text("SELECT 1;\n", encoding="utf-8")
+            err_buf = io.StringIO()
+            with patch.object(backup, "postgres_container", return_value="pg-cid"), \
+                 patch("subprocess.run") as mock_run, \
+                 redirect_stderr(err_buf):
+                mock_run.return_value = unittest.mock.MagicMock(returncode=1, stderr=b"ERROR: syntax error\n")
+                self.assertFalse(backup.restore_postgres(dump))
+            self.assertIn("ERROR: syntax error", err_buf.getvalue())
+
+    def test_dump_and_restore_postgres_cli_flags(self):
+        import sys
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            sql_file = root / "custom.sql"
+            with patch.object(backup, "get_project_root", return_value=root), \
+                 patch.object(backup, "dump_postgres", side_effect=lambda p: (p.write_text("CREATE DATABASE zilean;\n", encoding="utf-8"), True)[1]) as mock_dump, \
+                 patch.object(backup, "restore_postgres", return_value=True) as mock_restore:
+                with patch.object(sys, "argv", ["backup.py", "--dump-postgres", str(sql_file)]):
+                    backup.main()
+                mock_dump.assert_called_once_with(sql_file)
+                with patch.object(sys, "argv", ["backup.py", "--restore-postgres", str(sql_file)]):
+                    backup.main()
+                mock_restore.assert_called_once_with(sql_file)
+
 
 if __name__ == "__main__":
     unittest.main()

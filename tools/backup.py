@@ -2,7 +2,7 @@
 """AIO Local Stack Fast Backup & Restore Utility
 
 Creates clean, lightweight, compressed archives (.tar.gz) of:
-  • PostgreSQL database cluster (atomic pg_dumpall of zilean, aiometadata)
+  • PostgreSQL databases (atomic pg_dump of zilean, aiometadata)
   • Primary SQLite databases (AIOStreams db.sqlite, Debrid Search)
   • Essential service configurations (Prowlarr, Stremio Web)
   • Environment settings (.env)
@@ -56,15 +56,29 @@ EXCLUDE_PATTERNS = {
 }
 
 
+_COMPOSE_CANDIDATES = ("docker-compose.yml", "compose.yml", "compose.yaml", "compose.manager.yml")
+
+
 def get_project_root() -> Path:
     """Resolve the root folder of the AIO stack."""
     cwd = Path.cwd().resolve()
-    if (cwd / "docker-compose.yml").is_file():
+    if any((cwd / name).is_file() for name in _COMPOSE_CANDIDATES):
         return cwd
     script_parent = Path(__file__).resolve().parent.parent
-    if (script_parent / "docker-compose.yml").is_file():
+    if any((script_parent / name).is_file() for name in _COMPOSE_CANDIDATES):
         return script_parent
     return cwd
+
+
+def _compose_file_args(root: Path) -> list:
+    """Return explicit -f <file> args when only compose.manager.yml or compose.yaml exists."""
+    for name in _COMPOSE_CANDIDATES:
+        candidate = root / name
+        if candidate.is_file():
+            if name in ("docker-compose.yml", "compose.yml"):
+                return []
+            return ["-f", str(candidate)]
+    return []
 
 
 try:
@@ -101,7 +115,8 @@ def postgres_container():
         command = ["docker", "ps", "-q", "--filter", f"label=com.docker.compose.project={project}",
                    "--filter", "label=com.docker.compose.service=shared-postgres"]
     else:
-        command = ["docker", "compose", "--project-directory", str(get_project_root()), "ps", "-q", "shared-postgres"]
+        root = get_project_root()
+        command = ["docker", "compose", "--project-directory", str(root), *_compose_file_args(root), "ps", "-q", "shared-postgres"]
     result = subprocess.run(command, capture_output=True, text=True, check=True, timeout=15)
     containers = result.stdout.split()
     if len(containers) != 1:
@@ -151,8 +166,9 @@ def dump_postgres(dump_file: Path) -> bool:
             result = subprocess.run(
                 ["docker", "exec", container, "pg_dump", "-U", "postgres", "--clean", "--if-exists",
                  "--create", "--no-owner", "--no-privileges", "--dbname", database],
-                capture_output=True, check=True, timeout=120)
+                capture_output=True, check=True, timeout=600)
             chunks.append(result.stdout)
+        dump_file.parent.mkdir(parents=True, exist_ok=True)
         dump_file.write_bytes(b"\n".join(chunks))
         return True
     except (OSError, RuntimeError, subprocess.SubprocessError):
@@ -181,10 +197,17 @@ def restore_postgres(dump_file: Path) -> bool:
             input=sql_data,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            timeout=120
+            timeout=600
         )
-        return res.returncode == 0
-    except Exception:
+        if res.returncode != 0:
+            err_text = (res.stderr or b"").decode("utf-8", errors="replace").strip()
+            if err_text:
+                tail = "\n".join(err_text.splitlines()[-5:])
+                print(f"[!] PostgreSQL restore failed: {tail}", file=sys.stderr)
+            return False
+        return True
+    except Exception as exc:
+        print(f"[!] PostgreSQL restore unavailable: {exc}", file=sys.stderr)
         return False
 
 
@@ -209,11 +232,11 @@ def create_backup(output_dir: Path = None, root: Path = None, include_cache: boo
         if env_file.is_file():
             shutil.copy2(env_file, staging_dir / ".env")
 
-        # 2. Dump PostgreSQL cluster
+        # 2. Dump PostgreSQL databases
         pg_dump_file = staging_dir / "postgres_cluster.sql"
         pg_ok = dump_postgres(pg_dump_file)
         if not pg_ok:
-            print("  [!] Note: shared-postgres container not reachable for pg_dumpall.", flush=True)
+            print("  [!] Note: shared-postgres container not reachable for pg_dump.", flush=True)
 
         (staging_dir / "backup-manifest.json").write_text(json.dumps({
             "format": "aio-backup-v1", "postgresIncluded": pg_ok,
@@ -466,10 +489,12 @@ def restore_backup(archive_path: Path, root: Path = None) -> bool:
             if restore_postgres(sql_dump):
                 print("  [✓] PostgreSQL databases restored successfully!")
             else:
+                restore_sql = root / "backups" / "postgres_restore.sql"
                 print("  [!] Note: Could not pipe SQL directly into shared-postgres (container may be stopped).")
-                print(f"      Saved SQL dump to {root / 'backups' / 'postgres_restore.sql'} for manual import.")
+                print(f"      Saved SQL dump to {restore_sql} — after starting PostgreSQL, run:")
+                print(f"      python3 tools/backup.py --restore-postgres {restore_sql}")
                 (root / "backups").mkdir(exist_ok=True)
-                shutil.copy2(sql_dump, root / "backups" / "postgres_restore.sql")
+                shutil.copy2(sql_dump, restore_sql)
                 return False
 
     return True
@@ -503,6 +528,8 @@ def main():
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--backup", action="store_true", help="Create a clean, lightweight stack backup")
     group.add_argument("--restore", type=str, metavar="ARCHIVE_FILE", help="Restore stack from a backup archive")
+    group.add_argument("--dump-postgres", nargs="?", const="", metavar="SQL_FILE", help="Dump PostgreSQL databases cleanly to a standalone SQL file")
+    group.add_argument("--restore-postgres", type=str, metavar="SQL_FILE", help="Restore a PostgreSQL SQL dump directly into running shared-postgres")
     group.add_argument("--list", action="store_true", help="List existing backups in backups/ folder")
     group.add_argument("--prune", type=int, nargs="?", const=5, metavar="KEEP_N", help="Prune older backups keeping last N (default: 5)")
     group.add_argument("--status", action="store_true", help="Show backup telemetry and retention status")
@@ -519,6 +546,24 @@ def main():
         archive = create_backup(out_dir, root, include_cache=args.include_cache, keep_last=args.keep_last)
         size_mb = archive.stat().st_size / (1024 * 1024)
         print(f"[✓] Backup created successfully:\n    {archive} ({size_mb:.2f} MB)", flush=True)
+
+    elif args.dump_postgres is not None:
+        dump_target = Path(args.dump_postgres) if args.dump_postgres else (out_dir / "postgres_cluster.sql")
+        print(f"[i] Dumping PostgreSQL databases to {dump_target}...", flush=True)
+        if dump_postgres(dump_target):
+            print(f"[✓] PostgreSQL dump written to {dump_target} ({dump_target.stat().st_size} bytes)", flush=True)
+        else:
+            print("[✗] PostgreSQL dump failed (ensure shared-postgres is running).", file=sys.stderr)
+            sys.exit(1)
+
+    elif args.restore_postgres:
+        sql_path = Path(args.restore_postgres)
+        print(f"[i] Restoring PostgreSQL databases from {sql_path}...", flush=True)
+        if restore_postgres(sql_path):
+            print("[✓] PostgreSQL databases restored successfully!", flush=True)
+        else:
+            print("[✗] PostgreSQL restore failed.", file=sys.stderr)
+            sys.exit(1)
 
     elif args.restore:
         archive_file = Path(args.restore)
