@@ -1,4 +1,4 @@
-FROM docker:27-dind
+FROM docker:28-dind
 
 LABEL maintainer="oOflyeyesOo"
 LABEL description="AIOStreams 100% Self-Hosted All-In-One Streaming Appliance Container"
