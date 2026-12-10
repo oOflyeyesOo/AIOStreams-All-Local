@@ -108,12 +108,28 @@ def main():
         return 1
 
     # 8. Update script checks (Bash + PowerShell)
-    if not run_gate("Update Scripts Check (Python)", [sys.executable, "tests/check_update_scripts.py"]):
-        return 1
-    bash_exe = shutil.which("bash")
+    bash_candidates = [shutil.which("bash")]
+    if sys.platform == "win32":
+        bash_candidates.append(r"C:\Program Files\Git\bin\bash.exe")
+    bash_exe = None
+    for candidate in bash_candidates:
+        if not candidate or not Path(candidate).is_file():
+            continue
+        probe = subprocess.run([candidate, "-c", "exit 0"], capture_output=True)
+        if probe.returncode == 0:
+            bash_exe = candidate
+            break
     if bash_exe:
+        bash_env = os.environ.copy()
+        bash_env["PATH"] = str(Path(bash_exe).parent) + os.pathsep + bash_env.get("PATH", "")
+        print(f"\n==> [Gate] Running Update Scripts Check (Python)...", flush=True)
+        if subprocess.run([sys.executable, "tests/check_update_scripts.py"], cwd=ROOT, env=bash_env).returncode != 0:
+            print(f"\n==> [ERROR] Update Scripts Check (Python) failed!", file=sys.stderr, flush=True)
+            return 1
         if not run_gate("Setup Script Syntax Check (bash -n setup.sh)", [bash_exe, "-n", "setup.sh"]):
             return 1
+    else:
+        print("\n==> [Gate] Skipping Bash Update Scripts Check (no working bash found)", flush=True)
     if shutil.which("pwsh"):
         if not run_gate("PowerShell Update Scripts Check", ["pwsh", "./tests/check_update_scripts.ps1"]):
             return 1
