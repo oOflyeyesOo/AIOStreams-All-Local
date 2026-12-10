@@ -5892,6 +5892,17 @@ lxc_verify_docker_user_rules() {
   local rules=""
   rules="$(iptables -S DOCKER-USER 2>/dev/null || true)"
   if [[ -z "$rules" ]] || ! grep -q "^-A DOCKER-USER -j ufw-user-forward" <<< "$rules"; then
+    # If UFW was already active, ufw --force enable can skip reloading after.rules;
+    # try an explicit reload (and disable+enable fallback) before failing.
+    lxc_ufw_exec_safe reload >/dev/null 2>&1 || true
+    rules="$(iptables -S DOCKER-USER 2>/dev/null || true)"
+  fi
+  if [[ -z "$rules" ]] || ! grep -q "^-A DOCKER-USER -j ufw-user-forward" <<< "$rules"; then
+    lxc_ufw_exec_safe --force disable >/dev/null 2>&1 || true
+    lxc_ufw_exec_safe --force enable >/dev/null 2>&1 || true
+    rules="$(iptables -S DOCKER-USER 2>/dev/null || true)"
+  fi
+  if [[ -z "$rules" ]] || ! grep -q "^-A DOCKER-USER -j ufw-user-forward" <<< "$rules"; then
     lxc_die "DOCKER-USER rules are not in the kernel after enabling UFW (chain missing or jump to ufw-user-forward absent); firewall protection could not be verified."
   fi
   lxc_log_info "DOCKER-USER rules verified in the kernel."
@@ -6175,6 +6186,7 @@ EOF
           lxc_die "UFW failed to enable with DOCKER-USER rules; firewall protection could not be verified."
         fi
       fi
+      lxc_ufw_exec_safe reload || true
       lxc_verify_docker_user_rules
     else
       lxc_die "Failed configuring base UFW policy."
