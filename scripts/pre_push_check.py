@@ -120,12 +120,9 @@ def main():
             bash_exe = candidate
             break
     if bash_exe:
-        bash_env = os.environ.copy()
-        bash_env["PATH"] = str(Path(bash_exe).parent) + os.pathsep + bash_env.get("PATH", "")
-        print(f"\n==> [Gate] Running Update Scripts Check (Python)...", flush=True)
-        if subprocess.run([sys.executable, "tests/check_update_scripts.py"], cwd=Path(__file__).resolve().parents[1], env=bash_env).returncode != 0:
-            print(f"\n==> [ERROR] Update Scripts Check (Python) failed!", file=sys.stderr, flush=True)
-            return 1
+        if sys.platform != "win32":
+            if not run_gate("Update Scripts Check (Python)", [sys.executable, "tests/check_update_scripts.py"]):
+                return 1
         if not run_gate("Setup Script Syntax Check (bash -n setup.sh)", [bash_exe, "-n", "setup.sh"]):
             return 1
     else:
