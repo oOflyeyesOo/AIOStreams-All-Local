@@ -127,3 +127,40 @@ test('health probe calls /ping and accepts only HTTP 200', async (context) => {
   assert.equal(await checkProwlarr(target), true);
   assert.equal(requests, 2);
 });
+
+test('handles https URLs and invalid BUILTIN_PROWLARR_URL gracefully', async () => {
+  assert.equal(await checkProwlarr('not-a-valid-url'), false);
+  assert.equal(await checkProwlarr('ftp://prowlarr:9696/ping'), false);
+  assert.equal(await checkProwlarr('https://127.0.0.1:1/ping', 50), false);
+
+  const logs = [];
+  const skipped = await waitForProwlarr({
+    profileValue: 'auto',
+    baseUrl: 'not-a-valid-url',
+    log: (msg) => logs.push(msg),
+  });
+  assert.equal(skipped, 'skipped');
+  assert.ok(logs.some((line) => line.includes('Invalid BUILTIN_PROWLARR_URL')));
+
+  await assert.rejects(
+    waitForProwlarr({
+      profileValue: 'true',
+      baseUrl: 'ftp://prowlarr:9696',
+      log: () => {},
+    }),
+    /Invalid BUILTIN_PROWLARR_URL/,
+  );
+
+  let seenProtocol;
+  const httpsReady = await waitForProwlarr({
+    profileValue: 'true',
+    baseUrl: 'https://prowlarr.internal:9696',
+    probe: async (url) => {
+      seenProtocol = url.protocol;
+      return true;
+    },
+    log: () => {},
+  });
+  assert.equal(httpsReady, 'ready');
+  assert.equal(seenProtocol, 'https:');
+});

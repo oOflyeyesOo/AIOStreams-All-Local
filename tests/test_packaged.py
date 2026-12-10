@@ -87,8 +87,13 @@ class PackagedPortalTests(unittest.TestCase):
 
         manager = generate(yaml.safe_load((ROOT / 'docker-compose.yml').read_text(encoding='utf-8')))
         manager_aio = manager['services']['aiostreams']
-        self.assertIn('AIOSTREAMS_PROWLARR_WAIT=true', manager_aio['environment'])
+        self.assertIn(
+            'AIOSTREAMS_PROWLARR_WAIT=${AIOSTREAMS_PROWLARR_WAIT:-auto}',
+            manager_aio['environment'],
+        )
         self.assertNotIn('prowlarr', manager_aio.get('depends_on', {}))
+        portal_env_keys = [entry.split('=', 1)[0] for entry in manager['services']['portal']['environment'] if '=' in entry]
+        self.assertEqual(len(portal_env_keys), len(set(portal_env_keys)), 'Duplicate keys in manager portal environment')
 
         packaged_dockerfile = (ROOT / 'docker/packaged/Dockerfile').read_text(encoding='utf-8')
         self.assertIn(
@@ -122,8 +127,23 @@ class PackagedPortalTests(unittest.TestCase):
             (target / '.env').write_text('AIO_ANIME_REPLICAS=1\nAIO_TUNNEL_REPLICAS=0\n')
             entrypoint.seed(source, target, {'AIO_ANIME_REPLICAS': ''})
             self.assertIn('AIO_ANIME_REPLICAS=1\n', (target / '.env').read_text())
-            entrypoint.seed(source, target, {'AIO_ANIME_REPLICAS': '0'})
-            self.assertIn('AIO_ANIME_REPLICAS=0\n', (target / '.env').read_text())
+            # Compose's :-0 default in os.environ must never clobber an existing .env=1.
+            entrypoint.seed(source, target, {'AIO_ANIME_REPLICAS': '0', 'AIO_TUNNEL_REPLICAS': '0'})
+            updated = (target / '.env').read_text()
+            self.assertIn('AIO_ANIME_REPLICAS=1\n', updated)
+            self.assertIn('AIO_TUNNEL_REPLICAS=0\n', updated)
+            # Explicit manager override =1 still enables when .env had 0.
+            entrypoint.seed(source, target, {'AIO_ANIME_REPLICAS': '0', 'AIO_TUNNEL_REPLICAS': '1'})
+            updated = (target / '.env').read_text()
+            self.assertIn('AIO_ANIME_REPLICAS=1\n', updated)
+            self.assertIn('AIO_TUNNEL_REPLICAS=1\n', updated)
+            # Legacy COMPOSE_PROFILES / CLOUDFLARE_TUNNEL_TOKEN still migrate when Compose passes :-0.
+            (target / '.env').write_text('COMPOSE_PROFILES=core,anime\nCLOUDFLARE_TUNNEL_TOKEN=cf-tok\n')
+            entrypoint.seed(source, target, {'AIO_ANIME_REPLICAS': '0', 'AIO_TUNNEL_REPLICAS': '0'})
+            migrated = (target / '.env').read_text()
+            self.assertIn('AIO_ANIME_REPLICAS=1\n', migrated)
+            self.assertIn('AIO_TUNNEL_REPLICAS=1\n', migrated)
+            self.assertNotIn('COMPOSE_PROFILES=', migrated)
 
     def test_first_install_and_upgrade_keep_provider_keys_and_data(self):
         with tempfile.TemporaryDirectory() as folder:

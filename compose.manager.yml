@@ -134,8 +134,6 @@ services:
     - DISCORD_WEBHOOK_URL=${DISCORD_WEBHOOK_URL:-}
     - ENABLE_ANIME_SOURCES=${ENABLE_ANIME_SOURCES:-}
     - JELLYFIN_ENABLED=${JELLYFIN_ENABLED:-true}
-    - AIO_ANIME_REPLICAS=${AIO_ANIME_REPLICAS:-0}
-    - AIO_TUNNEL_REPLICAS=${AIO_TUNNEL_REPLICAS:-0}
     - AIO_IMAGE_TAG=${AIO_IMAGE_TAG:-latest}
     - AIO_IMAGE_PREFIX=${AIO_IMAGE_PREFIX:-ghcr.io/ooflyeyesoo/aio-local}
     - PORT_PORTAL=${PORT_PORTAL:-8088}
@@ -229,6 +227,7 @@ services:
     - MEDIA_INFO_BACKFILL=stremthru,remuxdb
     - BUILTIN_PROWLARR_URL=http://prowlarr:9696
     - BUILTIN_PROWLARR_API_KEY=${PROWLARR_API_KEY:-prowlarr_internal_secret_key_99}
+    - AIOSTREAMS_PROWLARR_WAIT=${AIOSTREAMS_PROWLARR_WAIT:-auto}
     - BUILTIN_STREMTHRU_URL=http://stremthru:8080
     - STREMTHRU_STORE_URL=http://stremthru:8080/stremio/store/
     - STREMTHRU_TORZ_URL=http://stremthru:8080/stremio/torz/
@@ -256,7 +255,6 @@ services:
     - SEL_SYNC_ACCESS=${SEL_SYNC_ACCESS:-all}
     - WHITELISTED_REGEX_PATTERNS_URLS=${WHITELISTED_REGEX_PATTERNS_URLS:-["https://raw.githubusercontent.com/Vidhin05/Releases-Regex/main/English/regexes.json","https://raw.githubusercontent.com/Vidhin05/Releases-Regex/main/German/regexes.json","https://raw.githubusercontent.com/Tam-Taro/SEL-Filtering-and-Sorting/refs/heads/main/AIOStreams-SyncedURLs/Tamtaro-synced-excluded-regex.json","https://raw.githubusercontent.com/Tam-Taro/SEL-Filtering-and-Sorting/refs/heads/main/AIOStreams-SyncedURLs/Tamtaro-synced-french-regex.json","https://raw.githubusercontent.com/Tam-Taro/SEL-Filtering-and-Sorting/refs/heads/main/AIOStreams-SyncedURLs/Tamtaro-synced-for-nour-Regex.json","https://git.tamtaro.de/Excluded-Regex.json"]}
     - WHITELISTED_SEL_URLS=${WHITELISTED_SEL_URLS:-["https://raw.githubusercontent.com/Tam-Taro/SEL-Filtering-and-Sorting/refs/heads/main/AIOStreams-SyncedURLs/Tamtaro-synced-ESEs-extended.json","https://raw.githubusercontent.com/Tam-Taro/SEL-Filtering-and-Sorting/refs/heads/main/AIOStreams-SyncedURLs/Tamtaro-synced-ESEs-standard.json","https://raw.githubusercontent.com/Tam-Taro/SEL-Filtering-and-Sorting/refs/heads/main/AIOStreams-SyncedURLs/Tamtaro-synced-ISEs.json","https://raw.githubusercontent.com/Tam-Taro/SEL-Filtering-and-Sorting/refs/heads/main/AIOStreams-SyncedURLs/Tamtaro-synced-PSEs.json","https://raw.githubusercontent.com/Tam-Taro/SEL-Filtering-and-Sorting/refs/heads/main/AIOStreams-SyncedURLs/Tamtaro-synced-french-RSE.json","https://raw.githubusercontent.com/Tam-Taro/SEL-Filtering-and-Sorting/refs/heads/main/AIOStreams-SyncedURLs/Tamtaro-synced-for-nour-RSE.json","https://raw.githubusercontent.com/Vidhin05/Releases-Regex/main/English/expressions.json","https://raw.githubusercontent.com/Vidhin05/Releases-Regex/main/German/expressions.json","https://raw.githubusercontent.com/Vidhin05/Releases-Regex/main/English/legacy-expressions.json","https://git.tamtaro.de/PSE.json","https://git.tamtaro.de/ESE.json","https://git.tamtaro.de/ISE.json"]}
-    - AIOSTREAMS_PROWLARR_WAIT=true
     entrypoint:
     - /bin/sh
     - /entrypoint.sh
@@ -268,6 +266,8 @@ services:
         - aiostreams
     depends_on:
       init-postgres:
+        condition: service_completed_successfully
+      init-configs:
         condition: service_completed_successfully
       shared-redis:
         condition: service_healthy
@@ -424,8 +424,10 @@ services:
     security_opt:
     - no-new-privileges:true
     depends_on:
-    - aiostreams
-    - controller
+      aiostreams:
+        condition: service_healthy
+      controller:
+        condition: service_started
     volumes:
     - aiostreams-data:/data/aiostreams
     - aio-config:/app

@@ -306,3 +306,58 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(logged.call_args.args[1], 'Refreshing AIOStreams player links')
         self.assertEqual(controller.JOB['status'], 'partial')
         self.assertEqual(controller.JOB['exit_code'], 2)
+
+    def test_controller_overrides_stale_environ_and_normalizes_invalid_replica_flags(self):
+        own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
+               'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
+        config = {'services': {'aiostreams': {}}}
+        seen_env = {}
+
+        def fake_cmd_json(args):
+            if 'inspect' in args:
+                return [own]
+            seen_env['AIO_ANIME_REPLICAS'] = controller.os.environ.get('AIO_ANIME_REPLICAS')
+            seen_env['AIO_TUNNEL_REPLICAS'] = controller.os.environ.get('AIO_TUNNEL_REPLICAS')
+            return config
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / '.env').write_text('AIO_ANIME_REPLICAS=true\nCLOUDFLARE_TUNNEL_TOKEN=cf-secret\n')
+            with patch.object(controller, 'ROOT', root), \
+                 patch.dict(controller.os.environ, {
+                     'HOSTNAME': 'test',
+                     'AIO_ANIME_REPLICAS': '0',
+                     'AIO_TUNNEL_REPLICAS': '0',
+                 }), \
+                 patch.object(controller, 'command_json', side_effect=fake_cmd_json), \
+                 patch.object(controller, 'log_command'):
+                controller.apply()
+                self.assertEqual(controller.os.environ.get('AIO_ANIME_REPLICAS'), '0')
+                self.assertEqual(controller.os.environ.get('AIO_TUNNEL_REPLICAS'), '0')
+
+        self.assertEqual(seen_env, {'AIO_ANIME_REPLICAS': '1', 'AIO_TUNNEL_REPLICAS': '1'})
+
+    def test_controller_starts_jikan_mongo_before_jikan_api(self):
+        own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
+               'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
+        config = {'services': {
+            'shared-postgres': {},
+            'jikan-mongo': {'deploy': {'replicas': 1}},
+            'jikan-api': {'deploy': {'replicas': 1}},
+            'stack-bootstrap': {'restart': 'no'},
+        }}
+        up_calls = []
+
+        def command(args, step, **kwargs):
+            if 'up' in args:
+                up_calls.append((step, args[args.index('--wait-timeout') + 2:]))
+
+        with patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
+             patch.object(controller, 'command_json', side_effect=[[own], config]), \
+             patch.object(controller, 'log_command', side_effect=command):
+            controller.apply()
+
+        self.assertEqual(up_calls[0][0], 'Applying database settings')
+        self.assertEqual(up_calls[0][1], ['shared-postgres', 'jikan-mongo'])
+        self.assertEqual(up_calls[1][0], 'Applying keys and starting services')
+        self.assertEqual(up_calls[1][1], ['jikan-api'])

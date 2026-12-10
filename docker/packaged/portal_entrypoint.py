@@ -65,6 +65,8 @@ def seed(source, destination, environment):
         if value:
             if any(char in value for char in ('\n', '\r', '$', '"', "'", '#')):
                 raise ValueError(f'{key} contains unsupported configuration characters')
+            if key in ('AIO_ANIME_REPLICAS', 'AIO_TUNNEL_REPLICAS') and normalized_value(value) == '0':
+                continue
             updates[key] = value
             values[key] = value
     legacy_env_val = environment.get(LEGACY_COMPOSE_PROFILES_KEY)

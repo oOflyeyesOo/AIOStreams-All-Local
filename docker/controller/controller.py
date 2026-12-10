@@ -168,8 +168,7 @@ def apply():
         replica_flags = derive_replica_flags(env_values) if derive_replica_flags is not None else {}
         previous_flags = {k: os.environ.get(k) for k in replica_flags}
         for key, value in replica_flags.items():
-            if key not in env_values or os.environ.get(key) in (None, ''):
-                os.environ[key] = value
+            os.environ[key] = value
         try:
             rendered = rewrite_mount_paths(command_json(compose + ['config', '--format', 'json']), host_root)
         finally:
@@ -195,7 +194,7 @@ def apply():
         services = [name for name, service in rendered['services'].items()
                     if name not in excluded and not service.get('profiles')
                     and service.get('restart') != 'no']
-        databases = [name for name in ('shared-postgres', 'shared-redis') if name in services]
+        databases = [name for name in ('shared-postgres', 'shared-redis', 'jikan-mongo') if name in services]
         up = ['up', '-d', '--no-deps', '--no-build', '--wait', '--wait-timeout', '600']
         if databases:
             log_command(run + up + databases, 'Applying database settings')

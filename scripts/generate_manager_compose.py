@@ -26,12 +26,6 @@ def generate(source):
     for name, service in source['services'].items():
         service.pop('container_name', None)
         service.pop('build', None)
-        if name == 'aiostreams':
-            service['environment'] = [
-                entry for entry in service.get('environment', [])
-                if not entry.startswith('AIOSTREAMS_PROWLARR_WAIT=')
-            ]
-            service['environment'].append('AIOSTREAMS_PROWLARR_WAIT=true')
         if name in PACKAGED:
             service['image'] = '${AIO_IMAGE_PREFIX:-ghcr.io/ooflyeyesoo/aio-local}-' + PACKAGED[name] + ':${AIO_IMAGE_TAG:-latest}'
         # Every host port is configurable in a management app's environment editor.
@@ -69,7 +63,8 @@ def generate(source):
         if volume.endswith('-data'):
             directory = volume.removesuffix('-data')
             portal['volumes'].append(f'{volume}:/app/data/{directory}')
-    portal['environment'] += [
+    existing_keys = {entry.split('=', 1)[0] for entry in portal['environment'] if '=' in entry}
+    extra_env = [
         'AIO_ANIME_REPLICAS=${AIO_ANIME_REPLICAS:-0}',
         'AIO_TUNNEL_REPLICAS=${AIO_TUNNEL_REPLICAS:-0}',
         'AIO_IMAGE_TAG=${AIO_IMAGE_TAG:-latest}',
@@ -83,7 +78,12 @@ def generate(source):
         if service.get('ports') and name != 'portal':
             variable = 'PORT_' + name.upper().replace('-', '_')
             default = re.findall(r':-([0-9]+)', service['ports'][0])[-1]
-            portal['environment'].append(variable + '=${' + variable + ':-' + default + '}')
+            extra_env.append(variable + '=${' + variable + ':-' + default + '}')
+    for entry in extra_env:
+        key = entry.split('=', 1)[0]
+        if key not in existing_keys:
+            portal['environment'].append(entry)
+            existing_keys.add(key)
     controller = source['services']['controller']
     controller['environment'].append('AIO_COMPOSE_FILE=compose.manager.yml')
     controller['depends_on'] = {'portal': {'condition': 'service_healthy'}}

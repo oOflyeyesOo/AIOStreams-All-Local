@@ -220,6 +220,8 @@ class ApplianceTests(unittest.TestCase):
         self.assertNotIn('python3 -u /app/init/bootstrap/setup_stack.py', script)
         self.assertIn("'/^stack-bootstrap$/d'", script)
         self.assertIn("'/^subsense$/d'", script)
+        self.assertIn("v.get('deploy', {}).get('replicas') != 0", script)
+        self.assertIn('docker compose build "${build_services[@]}"', script)
         self.assertIn('docker compose exec -T portal', script)
         self.assertNotIn('docker rm -f $(docker ps -aq)', script)
         # Controller and portal start before bulk image pulls/boot contention.
@@ -267,8 +269,8 @@ class ApplianceTests(unittest.TestCase):
         self.assertLess(auto_idx, fuse_idx)
         self.assertLess(fuse_idx, vfs_idx)
         self.assertIn('command -v fuse-overlayfs', script)
-        # Graceful 60s timeout on compose down and no mojibake
-        self.assertIn('docker compose down -t 60', script)
+        # Graceful 60s timeout on compose down (including test profile) and no mojibake
+        self.assertIn('docker compose --profile test down -t 60', script)
         self.assertNotIn('âœ“', script)
         # cleanup() and cleanup_idle() must wait on stopped PIDs rather than exiting immediately
         self.assertIn('wait "$pid"', script)

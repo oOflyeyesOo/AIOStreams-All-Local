@@ -243,6 +243,8 @@ services:
     depends_on:
       init-postgres:
         condition: service_completed_successfully
+      init-configs:
+        condition: service_completed_successfully
       shared-redis:
         condition: service_healthy
 
@@ -451,7 +453,8 @@ services:
     security_opt:
       - no-new-privileges:true
     depends_on:
-      - aiostreams
+      aiostreams:
+        condition: service_healthy
     volumes:
       - ./init/bootstrap:/init:ro
       - ./data/aiostreams:/data/aiostreams

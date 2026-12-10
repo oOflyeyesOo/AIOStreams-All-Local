@@ -1,6 +1,7 @@
 'use strict';
 
 const http = require('node:http');
+const https = require('node:https');
 const dns = require('node:dns').promises;
 const { setTimeout: sleep } = require('node:timers/promises');
 
@@ -20,12 +21,22 @@ function profileRequiresProwlarr(value) {
 
 function checkProwlarr(url, timeoutMs = 3_000) {
   return new Promise((resolve) => {
-    const request = http.get(url, { timeout: timeoutMs }, (response) => {
-      response.resume();
-      resolve(response.statusCode === 200);
-    });
-    request.on('timeout', () => request.destroy());
-    request.on('error', () => resolve(false));
+    try {
+      const parsed = typeof url === 'string' ? new URL(url) : url;
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        resolve(false);
+        return;
+      }
+      const client = parsed.protocol === 'https:' ? https : http;
+      const request = client.get(parsed, { timeout: timeoutMs }, (response) => {
+        response.resume();
+        resolve(response.statusCode === 200);
+      });
+      request.on('timeout', () => request.destroy());
+      request.on('error', () => resolve(false));
+    } catch {
+      resolve(false);
+    }
   });
 }
 
@@ -47,7 +58,19 @@ async function waitForProwlarr(options = {}) {
     log('[AIOStreams] Prowlarr readiness wait disabled; skipping.');
     return 'skipped';
   }
-  const url = new URL(baseUrl);
+  let url;
+  try {
+    url = new URL(baseUrl);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      throw new Error(`Unsupported protocol: ${url.protocol}`);
+    }
+  } catch (error) {
+    if (profileRequiresProwlarr(normalized)) {
+      throw new Error(`Invalid BUILTIN_PROWLARR_URL "${baseUrl}": ${error.message}`);
+    }
+    log(`[AIOStreams] Invalid BUILTIN_PROWLARR_URL (${baseUrl}); skipping readiness wait.`);
+    return 'skipped';
+  }
   url.pathname = HEALTH_PATH;
   url.search = '';
   url.hash = '';

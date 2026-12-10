@@ -6,7 +6,7 @@ Start with the guide that matches what you want to do:
 
 - [Deployment options](../DEPLOYMENT.md) — source install or management-app stack
 - [Deployment choices](DEPLOYMENT-MATRIX.md) — compare source, packaged, and pinned bundles
-- [Compose services and profiles](../COMPOSE.md) — service roles, profiles, and ports
+- [Compose services and ports](../COMPOSE.md) — service roles, optional replicas, and ports
 - [Anime options](ANIME-AND-PROFILES.md) — optional anime metadata and services
 
 ## Run and maintain

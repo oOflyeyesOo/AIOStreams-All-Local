@@ -134,8 +134,8 @@ Run without `--non-interactive` for the [guided installer](docs/LXC-GUIDED-SETUP
 
 - [Documentation Index](docs/README.md)
 - [Deployment Options & Manager Stack](DEPLOYMENT.md) · [Deployment Matrix](docs/DEPLOYMENT-MATRIX.md)
-- [Compose Services, Profiles & Ports](COMPOSE.md)
+- [Compose Services, Replicas & Ports](COMPOSE.md)
 - [Cloudflare Tunnel & Remote Access](docs/CLOUDFLARE-AND-WEB-PLAYER.md)
-- [Streaming Flow](docs/STREAMING-PATH.md) · [Anime & Optional Profiles](docs/ANIME-AND-PROFILES.md)
+- [Streaming Flow](docs/STREAMING-PATH.md) · [Anime & Optional Services](docs/ANIME-AND-PROFILES.md)
 - [Zilean Tuning & Performance](docs/ZILEAN-TUNING.md) · [Safe Benchmarking](docs/BENCHMARKING.md)
 - [Operations, Backups & Troubleshooting](docs/OPERATIONS.md)

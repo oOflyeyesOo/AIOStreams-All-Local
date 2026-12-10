@@ -202,18 +202,24 @@ if [ "$daemon_ready" = "true" ]; then
 
     # The controller starts SubSense separately so an optional subtitle service
     # cannot prevent the network-connected portal from becoming available.
-    enabled_services=$(docker compose config --services)
+    # Filter out optional services scaled to 0 replicas so DinD boot does not
+    # build, pull, or start disabled services (e.g., anime-kitsu, jikan-*, cloudflared).
+    compose_json=$(docker compose config --format json)
+    enabled_services=$(printf '%s' "$compose_json" | python3 -c "import json, sys; cfg=json.load(sys.stdin); print('\n'.join(k for k, v in cfg.get('services', {}).items() if v.get('deploy', {}).get('replicas') != 0))")
+    mapfile -t build_services < <(printf '%s' "$compose_json" | python3 -c "import json, sys; cfg=json.load(sys.stdin); print('\n'.join(k for k, v in cfg.get('services', {}).items() if 'build' in v and v.get('deploy', {}).get('replicas') != 0))" | sed -e '/^$/d')
     mapfile -t startup_services < <(printf '%s\n' "$enabled_services" | sed -e '/^subsense$/d' -e '/^stack-bootstrap$/d' -e '/^$/d')
 
     # Build the patched services before starting them; do not silently use an
     # upstream image in place of a service with a local build definition.
     build_ok=true
-    if ! docker compose build; then
-        echo "[!] Compose image build failed; retrying once..."
-        sleep 5
-        if ! docker compose build; then
-            echo "[ERROR] Compose image build failed."
-            build_ok=false
+    if [ ${#build_services[@]} -gt 0 ]; then
+        if ! docker compose build "${build_services[@]}"; then
+            echo "[!] Compose image build failed; retrying once..."
+            sleep 5
+            if ! docker compose build "${build_services[@]}"; then
+                echo "[ERROR] Compose image build failed."
+                build_ok=false
+            fi
         fi
     fi
 
@@ -283,7 +289,7 @@ if [ "$daemon_ready" = "true" ]; then
     cleanup() {
         echo ""
         echo "[!] Stopping all stack services cleanly..."
-        docker compose down -t 60
+        docker compose --profile test down -t 60
         stop_pid "$PORTAL_PID" 10
         PORTAL_PID=""
         stop_pid "$DOCKERD_PID" 20
