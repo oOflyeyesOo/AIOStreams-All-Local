@@ -1341,7 +1341,7 @@ class PortalTests(unittest.TestCase):
 
         # 2. When credentials are valid and streams resolve
         with patch.object(portal, "test_nntp_login", return_value=(True, "Authentication accepted")):
-            with patch.object(portal.urllib.request, "urlopen") as mock_url:
+            with patch.object(portal._PROXY_OPENER, "open") as mock_url:
                 mock_resp = unittest.mock.MagicMock()
                 mock_resp.status = 206
                 mock_resp.read.return_value = bytes.fromhex("1a45dfa3") + b"0" * 1020
