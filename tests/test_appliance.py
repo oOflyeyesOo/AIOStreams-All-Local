@@ -296,6 +296,9 @@ class ApplianceTests(unittest.TestCase):
                 self.assertIn("POSTGRES_PASSWORD='db$pass\"word'", saved)
                 if '$' in password and "'" not in password:
                     self.assertIn(f"ADDON_PASSWORD='{password}'", saved)
+                elif '$' in password:
+                    escaped = password.replace('\\', '\\\\').replace('"', '\\"').replace('$', '$$')
+                    self.assertIn(f'ADDON_PASSWORD="{escaped}"', saved)
                 else:
                     self.assertIn(f"ADDON_PASSWORD={password}", saved)
                 # Restart with empty env preserves saved password without crashing

@@ -32,10 +32,8 @@ def _format_env_value(key, value):
         if '$' in value:
             if "'" not in value and not (len(value) >= 2 and value.startswith("'") and value.endswith("'")):
                 return f"'{value}'"
-            if '"' not in value and '\\' not in value:
-                escaped = value.replace('$', '$$')
-                return f'"{escaped}"'
-            raise ValueError(f'{key} contains unsupported configuration characters')
+            escaped = value.replace('\\', '\\\\').replace('"', '\\"').replace('$', '$$')
+            return f'"{escaped}"'
         return value
     if any(c in value for c in '$\'"'):
         raise ValueError(f'{key} contains unsupported configuration characters')
