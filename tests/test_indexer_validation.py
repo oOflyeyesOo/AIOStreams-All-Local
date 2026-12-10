@@ -126,9 +126,6 @@ class IndexerValidationTests(unittest.TestCase):
         for bad_url in (
             "http://127.0.0.1:8088",
             "http://169.254.169.254",
-            "http://10.0.0.5:9696",
-            "http://172.16.0.1",
-            "http://192.168.1.1",
             "http://[::1]:8088",
             "http://[::ffff:127.0.0.1]",
             "http://localhost:3000",
@@ -138,11 +135,15 @@ class IndexerValidationTests(unittest.TestCase):
             with self.subTest(bad_url=bad_url), self.assertRaises(ValueError):
                 indexer_address(bad_url)
 
-        for resolved_ip in ("127.0.0.1", "169.254.169.254", "10.0.0.1", "fc00::1"):
+        for resolved_ip in ("127.0.0.1", "169.254.169.254", "::ffff:169.254.169.254"):
             addr_info = [(socket.AF_INET6 if ":" in resolved_ip else socket.AF_INET, socket.SOCK_STREAM, 0, "", (resolved_ip, None))]
             with self.subTest(resolved_ip=resolved_ip), patch("tools.usenet_config.socket.getaddrinfo", return_value=addr_info):
                 with self.assertRaises(ValueError):
                     indexer_address("https://rebind.example")
+
+        lan_info = [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("172.18.0.5", 18884))]
+        with patch("tools.usenet_config.socket.getaddrinfo", return_value=lan_info):
+            self.assertEqual(indexer_address("http://portal:18884/"), "http://portal:18884")
 
         public_info = [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", None))]
         with patch("tools.usenet_config.socket.getaddrinfo", return_value=public_info):

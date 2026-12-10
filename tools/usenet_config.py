@@ -16,23 +16,25 @@ EXTRA_SOURCES = {
 _LOCAL_INDEXER_SUFFIXES = ('.localhost', '.local', '.internal', '.lan', '.home.arpa')
 
 
-def _is_forbidden_ip(ip_obj):
+def _is_forbidden_ip(ip_obj, allow_private=False):
     mapped = getattr(ip_obj, 'ipv4_mapped', None)
-    if mapped is not None and _is_forbidden_ip(mapped):
+    if mapped is not None and _is_forbidden_ip(mapped, allow_private=allow_private):
         return True
-    return (
+    if (
         ip_obj.is_loopback
         or ip_obj.is_link_local
-        or ip_obj.is_private
         or ip_obj.is_reserved
         or ip_obj.is_multicast
         or ip_obj.is_unspecified
-        or not ip_obj.is_global
-    )
+    ):
+        return True
+    if not allow_private and (ip_obj.is_private or not ip_obj.is_global):
+        return True
+    return False
 
 
-def validate_external_host(host, port=None, require_fqdn=False):
-    """Reject loopback, link-local, private RFC1918/ULA, and reserved IPs (literal or DNS-resolved)."""
+def validate_external_host(host, port=None, require_fqdn=False, allow_private=False):
+    """Reject loopback, link-local, metadata, and (unless allow_private) RFC1918/ULA IPs."""
     normalized = (host or '').strip().strip('[]').lower().rstrip('.')
     if not normalized or normalized == 'localhost' or normalized.endswith(_LOCAL_INDEXER_SUFFIXES):
         raise ValueError('Indexer address cannot target localhost or internal hostnames')
@@ -41,7 +43,7 @@ def validate_external_host(host, port=None, require_fqdn=False):
     except ValueError:
         ip_obj = None
     if ip_obj is not None:
-        if _is_forbidden_ip(ip_obj):
+        if _is_forbidden_ip(ip_obj, allow_private=allow_private):
             raise ValueError('Indexer address cannot target loopback, link-local, private, or reserved IP addresses')
         return
     if require_fqdn and '.' not in normalized:
@@ -59,7 +61,7 @@ def validate_external_host(host, port=None, require_fqdn=False):
             resolved_ip = ipaddress.ip_address(addr)
         except ValueError:
             continue
-        if _is_forbidden_ip(resolved_ip):
+        if _is_forbidden_ip(resolved_ip, allow_private=allow_private):
             raise ValueError('Indexer address resolves to a loopback, link-local, private, or reserved IP address')
 
 
@@ -109,7 +111,7 @@ def indexer_address(value):
         port = url.port
     except ValueError:
         raise ValueError('Use an HTTP(S) NZB indexer base address without credentials or a query')
-    validate_external_host(url.hostname, port)
+    validate_external_host(url.hostname, port, allow_private=True)
     return value
 
 
