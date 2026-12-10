@@ -2388,6 +2388,34 @@ load_existing_ct_reprovision_defaults() {
     cfg_hostname="$(awk -F': ' '/^hostname:/ {print $2; exit}' <<< "$cfg" || true)"
     [[ -n "$cfg_hostname" ]] && HOSTNAME="$cfg_hostname"
   fi
+  local cfg_rootfs="" cfg_storage="" cfg_disk="" cfg_net0="" cfg_bridge="" cfg_mem="" cfg_cores="" cfg_swap=""
+  cfg_rootfs="$(awk -F': ' '/^rootfs:/ {print $2; exit}' <<< "$cfg" || true)"
+  if [[ -n "$cfg_rootfs" ]]; then
+    cfg_storage="${cfg_rootfs%%:*}"
+    if [[ -n "$cfg_storage" ]] && ! wizard_was_given storage; then
+      STORAGE="$cfg_storage"
+    fi
+    if [[ "$cfg_rootfs" =~ size=([0-9]+)G ]] && ! wizard_was_given disk; then
+      DISK="${BASH_REMATCH[1]}"
+    fi
+  fi
+  cfg_net0="$(awk -F': ' '/^net0:/ {print $2; exit}' <<< "$cfg" || true)"
+  if [[ "$cfg_net0" =~ bridge=([^,[:space:]]+) ]] && ! wizard_was_given bridge; then
+    cfg_bridge="${BASH_REMATCH[1]}"
+    [[ -n "$cfg_bridge" ]] && BRIDGE="$cfg_bridge"
+  fi
+  cfg_mem="$(awk -F': ' '/^memory:/ {print $2; exit}' <<< "$cfg" || true)"
+  if [[ "$cfg_mem" =~ ^[0-9]+$ ]] && ! wizard_was_given memory; then
+    MEMORY="$cfg_mem"
+  fi
+  cfg_cores="$(awk -F': ' '/^cores:/ {print $2; exit}' <<< "$cfg" || true)"
+  if [[ "$cfg_cores" =~ ^[0-9]+$ ]] && ! wizard_was_given cores; then
+    CORES="$cfg_cores"
+  fi
+  cfg_swap="$(awk -F': ' '/^swap:/ {print $2; exit}' <<< "$cfg" || true)"
+  if [[ "$cfg_swap" =~ ^[0-9]+$ ]] && ! wizard_was_given swap; then
+    SWAP="$cfg_swap"
+  fi
   [[ "$status_out" == *"running"* ]] || return 0
   if ! wizard_was_given docktun-port; then
     local detected_port=""
@@ -3524,6 +3552,10 @@ preflight_creation_resources() {
   fi
   # --- Storage (pvesm status, Available column is KiB — same parse as
   # check_host_storage_and_bridge) ---
+  if (( PROVISION_ONLY )); then
+    log_info "Host preflight: updating existing LXC ${CTID}; skipping new-disk free-space check on '${STORAGE}'."
+    return 0
+  fi
   if ! command -v pvesm >/dev/null 2>&1; then
     log_info "Host preflight: pvesm not present; rootfs storage free-space check skipped (run on a Proxmox host to check it)."
     return 0
@@ -5693,6 +5725,34 @@ lxc_has_authorized_ssh_key() {
   return 1
 }
 
+lxc_strip_docker_user_block() {
+  local rules_file="$1"
+  local out_file="${2:-}"
+  [[ -f "$rules_file" ]] || return 0
+  local target_tmp="$out_file"
+  if [[ -z "$target_tmp" ]]; then
+    lxc_mktemp target_tmp "${rules_file}.XXXXXX"
+  fi
+  awk '
+    BEGIN { in_blk=0; buf="" }
+    /^# BEGIN DOCKTUN DOCKER-USER$/ {
+      if (in_blk) { printf "%s", buf; buf="" }
+      in_blk=1; buf=$0 "\n"; next
+    }
+    in_blk && /^# END DOCKTUN DOCKER-USER$/ {
+      in_blk=0; buf=""; next
+    }
+    in_blk { buf = buf $0 "\n"; next }
+    { print }
+    END { if (in_blk) printf "%s", buf }
+  ' "$rules_file" > "$target_tmp"
+  if [[ -z "$out_file" ]]; then
+    chmod 0640 "$target_tmp"
+    chmod --reference="$rules_file" "$target_tmp" 2>/dev/null || true
+    mv -f "$target_tmp" "$rules_file"
+  fi
+}
+
 lxc_inject_docker_user_block() {
   local rules_file="$1"
   local ufw_forward_chain="$2"
@@ -5709,20 +5769,7 @@ lxc_inject_docker_user_block() {
   fi
   local tmp_rules="" tmp_out=""
   lxc_mktemp tmp_rules
-
-  awk '
-    BEGIN { in_blk=0; buf="" }
-    /^# BEGIN DOCKTUN DOCKER-USER$/ {
-      if (in_blk) { printf "%s", buf; buf="" }
-      in_blk=1; buf=$0 "\n"; next
-    }
-    in_blk && /^# END DOCKTUN DOCKER-USER$/ {
-      in_blk=0; buf=""; next
-    }
-    in_blk { buf = buf $0 "\n"; next }
-    { print }
-    END { if (in_blk) printf "%s", buf }
-  ' "$rules_file" > "$tmp_rules"
+  lxc_strip_docker_user_block "$rules_file" "$tmp_rules"
 
   local def_if="" route_flag="-4"
   if [[ "$ufw_forward_chain" == "ufw6-user-forward" || "$rules_file" == *after6.rules* ]]; then
@@ -6083,6 +6130,10 @@ EOF
   # UFW + DOCKER-USER chain restriction
   if [[ "$ENABLE_UFW" == "1" ]] && { [[ "${DRY_RUN}" == "1" ]] || command -v ufw >/dev/null 2>&1; }; then
     lxc_log_info "Configuring UFW + DOCKER-USER LAN rules..."
+    if [[ "${DRY_RUN}" != "1" ]]; then
+      lxc_strip_docker_user_block /etc/ufw/after.rules
+      lxc_strip_docker_user_block /etc/ufw/after6.rules
+    fi
     if lxc_ufw_exec_safe default deny incoming && \
        lxc_ufw_exec_safe default allow outgoing && \
        lxc_ufw_exec_safe allow 22/tcp comment "SSH"; then
