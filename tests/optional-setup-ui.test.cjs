@@ -2439,12 +2439,10 @@ test('readExtraUsenetSources preserves saved API key when promoted extra NZB ind
       },
     },
   });
-  const fnBlock = source.slice(
-    source.indexOf('function readExtraUsenetSources('),
-    source.indexOf('function readExtraUsenetSources(') + 3200
-  );
-  const endIdx = fnBlock.indexOf('\nfunction ');
-  vm.runInContext(endIdx > 0 ? fnBlock.slice(0, endIdx) : fnBlock, ctx);
+  const startIdx = source.indexOf('function readExtraUsenetSources(');
+  const endIdx = source.indexOf('\nfunction ', startIdx + 1);
+  const fnBlock = endIdx > startIdx ? source.slice(startIdx, endIdx) : source.slice(startIdx);
+  vm.runInContext(fnBlock, ctx);
   const payload = {};
   ctx.readExtraUsenetSources(payload);
   assert.equal(payload.NZB_INDEXER_URL, '');
