@@ -43,7 +43,9 @@ def apply():
     while time.monotonic()<deadline:
         job=portal('/api/setup-status')
         if job['status']=='complete':return
-        if job['status']=='failed':raise AssertionError(f"Fixture apply failed at step {job.get('step')!r}; inspect locally, do not publish raw logs")
+        if job['status']=='failed':
+            logs='\n'.join(str(x) for x in (job.get('logs') or [])[-15:])
+            raise AssertionError(f"Fixture apply failed at step {job.get('step')!r}: {logs}")
         time.sleep(2)
     raise AssertionError('Fixture apply timed out')
 
