@@ -187,7 +187,7 @@
       <div class="hub-toolbar-actions">
         <button type="button" id="copy-aniskip-api" class="light-button hub-tool-btn" title="Copy AniSkip auto-skip API URL"><span>Copy AniSkip URL</span> <span>⧉</span></button>
         <a id="download-aiometa-json" class="light-button hub-tool-btn" href="/templates/aiometadata-configs/tamtaro-aiometadata-with-anime.json" download="tamtaro-aiometadata-with-anime.json"><span>Download AIOMetadata anime config JSON</span> <span>↓</span></a>
-        <a class="light-button hub-tool-btn" href="/api/backup" download><span>Download backup archive</span> <span>⤓</span></a>
+        <button type="button" class="light-button hub-tool-btn" data-download-backup="true"><span>Download backup archive</span> <span>⤓</span></button>
         <button type="button" id="quick-export-config" class="light-button hub-tool-btn" title="Export stack configuration JSON"><span>Export Config JSON</span> <span>⤓</span></button>
         <label class="light-button hub-tool-btn" for="quick-import-config" title="Import stack configuration JSON"><span>Import Config JSON</span> <span>⤒</span><input id="quick-import-config" type="file" accept="application/json" hidden></label>
       </div>
@@ -429,7 +429,7 @@
 
         <div class="field-grid u-mt-12">
           <label>
-            <span class="field-label"><span class="field-title">Cloudflare Tunnel Token <span>DIRECT INPUT</span></span><small id="cf-tunnel-token-saved" class="saved-indicator" hidden></small></span>
+            <span class="field-label"><span class="field-title">Cloudflare Tunnel Token <span>DIRECT INPUT</span></span><small id="cf-tunnel-token-saved" class="saved-indicator" hidden></small><button type="button" id="cf-tunnel-token-remove" class="clear-key" hidden aria-label="Clear saved Cloudflare tunnel token">×</button></span>
             <input id="cf-tunnel-token" type="password" autocomplete="new-password" placeholder="eyJhIjoi... (paste token from Cloudflare Zero Trust)">
             <span class="field-help-inline">Choose Save token to apply this token. Leaving it blank keeps your saved token.</span>
           </label>
@@ -879,7 +879,7 @@
   <span>Per-container fleet metrics (CPU, RAM, Net I/O) ▾</span>
   <span class="fleet-summary-hint">Click to expand</span>
 </summary>
-<div class="fleet-controls"><h4 class="fleet-controls-title">Container Fleet Telemetry</h4><div class="fleet-actions"><a class="subtle-link" href="/api/backup" download>Download Backup (Keep 5) ↓</a><label for="backup-schedule-select" class="fleet-schedule-label">Schedule:<select id="backup-schedule-select" class="subtle-select"><option value="daily" selected>Daily (Keep 5)</option><option value="weekly">Weekly (Keep 5)</option><option value="off">Manual Only</option></select></label><button type="button" id="btn-prune-backups" class="subtle-link fleet-prune-btn">Prune Old Backups ⤓</button></div></div><div class="telemetry-table-wrapper"><table class="telemetry-table"><thead><tr><th>Container</th><th>CPU %</th><th>RAM Used / Limit</th><th>RAM %</th><th>Net I/O</th><th>Status</th></tr></thead><tbody id="telemetry-table-body"><tr><td colspan="6" class="telemetry-empty-cell">Loading live container metrics…</td></tr></tbody></table></div>
+<div class="fleet-controls"><h4 class="fleet-controls-title">Container Fleet Telemetry</h4><div class="fleet-actions"><button type="button" class="subtle-link" data-download-backup="true">Download Backup (Keep 5) ↓</button><label for="backup-schedule-select" class="fleet-schedule-label">Schedule:<select id="backup-schedule-select" class="subtle-select"><option value="daily" selected>Daily (Keep 5)</option><option value="weekly">Weekly (Keep 5)</option><option value="off">Manual Only</option></select></label><button type="button" id="btn-prune-backups" class="subtle-link fleet-prune-btn">Prune Old Backups ⤓</button></div></div><div class="telemetry-table-wrapper"><table class="telemetry-table"><thead><tr><th>Container</th><th>CPU %</th><th>RAM Used / Limit</th><th>RAM %</th><th>Net I/O</th><th>Status</th></tr></thead><tbody id="telemetry-table-body"><tr><td colspan="6" class="telemetry-empty-cell">Loading live container metrics…</td></tr></tbody></table></div>
 </details></section>
 </details>
 <details class="tool-group"><summary>Backups and maintenance</summary>
@@ -949,7 +949,7 @@
           <span id="backup-action-status" class="tools-status-pill" data-state="idle" aria-live="polite">Ready</span>
         </div>
         <div class="maint-subcard-actions">
-          <a class="light-button" href="/api/backup" download>Download fresh backup ⤓</a>
+          <button type="button" class="light-button" data-download-backup="true">Download fresh backup ⤓</button>
           <button type="button" id="btn-refresh-backups" class="light-button">Refresh archives ↻</button>
         </div>
         <div class="backup-retention-bar">
@@ -1433,7 +1433,7 @@
         </div>
         <span class="config-file-tag">aio-local-config-redacted.json</span>
       </div>
-      <p class="op-card-desc">Exports <code>BASE_URL</code>, Compose profiles, and a redacted inventory of configured secret keys (never raw API keys or passwords). Use Encrypted Bundle (v2) for full secrets.</p>
+      <p class="op-card-desc">Exports <code>BASE_URL</code>, replica/service flags, and a redacted inventory of configured secret keys (never raw API keys or passwords). Use Encrypted Bundle (v2) for full secrets.</p>
       <div class="config-tool-actions">
         <button type="button" id="export-config" class="light-button">Export Config JSON</button>
       </div>

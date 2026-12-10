@@ -233,6 +233,7 @@ class EnvironmentSetupTests(unittest.TestCase):
                 'PROWLARR_API_KEY=fixture-existing-prowlarr-key\n'
                 'POSTERSPLUS_ACCESS_KEY=fixture-existing-posters-key\n'
                 'STREMTHRU_AUTH=fixture-existing-stremthru-auth\n'
+                'CLOUDFLARE_TUNNEL_TOKEN=eyJhIjoiMSJ9\n'
                 'COMPOSE_PROFILES="scrapers,anime-db,tunnel" # legacy comment\n'
             )
             self.assertTrue(initialize(root))
@@ -250,6 +251,27 @@ class EnvironmentSetupTests(unittest.TestCase):
         self.assertEqual(updates['AIO_TUNNEL_REPLICAS'], '1')
         cleared, _ = migrate_compose_profiles({'AIO_TUNNEL_REPLICAS': '1', 'CLOUDFLARE_TUNNEL_TOKEN': 'eyJhIjoiMSJ9'}, {'CLOUDFLARE_TUNNEL_TOKEN': ''})
         self.assertEqual(cleared['AIO_TUNNEL_REPLICAS'], '0')
+
+    def test_replica_flags_normalized_and_tunnel_reset_without_token(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / '.env.example').write_text('AIO_ANIME_REPLICAS=0\nAIO_TUNNEL_REPLICAS=0\nCLOUDFLARE_TUNNEL_TOKEN=\nADDON_PASSWORD=\n')
+            (root / '.env').write_text(
+                'ADDON_PASSWORD=fixture-addon-password\n'
+                'SECRET_KEY=fixture-existing-secret\n'
+                'POSTGRES_PASSWORD=fixture-existing-db-password\n'
+                'PROWLARR_API_KEY=fixture-existing-prowlarr-key\n'
+                'POSTERSPLUS_ACCESS_KEY=fixture-existing-posters-key\n'
+                'STREMTHRU_AUTH=fixture-existing-stremthru-auth\n'
+                'AIO_ANIME_REPLICAS=yes\n'
+                'AIO_TUNNEL_REPLICAS=true\n'
+                'CLOUDFLARE_TUNNEL_TOKEN=\n'
+            )
+            self.assertTrue(initialize(root))
+            values = self._values(root / '.env')
+            self.assertEqual(values['AIO_ANIME_REPLICAS'], '1')
+            self.assertEqual(values['AIO_TUNNEL_REPLICAS'], '0')
+            self.assertFalse(initialize(root))
 
 
 class ParseEnvLineTests(unittest.TestCase):

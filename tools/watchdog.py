@@ -156,9 +156,9 @@ def get_service_endpoints() -> list:
 
     env_map = {}
     for key in ("AIO_ANIME_REPLICAS", "AIO_TUNNEL_REPLICAS", "CLOUDFLARE_TUNNEL_TOKEN"):
-        val = os.environ.get(key)
+        val = _env_file_value(env_file, key)
         if val is None or val == "":
-            val = _env_file_value(env_file, key)
+            val = os.environ.get(key, "")
         if val:
             env_map[key] = val
     if "AIO_ANIME_REPLICAS" not in env_map:
@@ -405,6 +405,21 @@ def _expected_compose_project() -> str:
         val = _env_file_value(env_file, key).strip()
         if val:
             return val
+    try:
+        res = subprocess.run(
+            [
+                "docker", "ps", "--filter", "label=com.docker.compose.service=aiostreams",
+                "--format", '{{ .Label "com.docker.compose.project" }}',
+            ],
+            capture_output=True, text=True, timeout=5,
+        )
+        if res.returncode == 0:
+            for line in res.stdout.splitlines():
+                candidate = line.strip()
+                if candidate:
+                    return candidate
+    except Exception:
+        pass
     return Path.cwd().name
 
 
@@ -554,14 +569,18 @@ def check_prowlarr_indexers() -> dict:
         req_idx = urllib.request.Request(f"{prowlarr_base}/api/v1/indexer", headers=headers)
         with urllib.request.urlopen(req_idx, timeout=3.5) as r:
             indexers = json.loads(r.read().decode("utf-8"))
-            id_to_name = {idx["id"]: idx.get("name", f"Indexer #{idx['id']}") for idx in indexers if isinstance(idx, dict) and "id" in idx}
+            id_to_name = {
+                idx["id"]: idx.get("name", f"Indexer #{idx['id']}")
+                for idx in indexers
+                if isinstance(idx, dict) and "id" in idx and idx.get("enable", True) is not False
+            }
 
         req_st = urllib.request.Request(f"{prowlarr_base}/api/v1/indexerstatus", headers=headers)
         with urllib.request.urlopen(req_st, timeout=3.5) as r:
             statuses = json.loads(r.read().decode("utf-8"))
             degraded = []
             for s in statuses:
-                if isinstance(s, dict) and s.get("disabledTill"):
+                if isinstance(s, dict) and s.get("disabledTill") and s.get("indexerId") in id_to_name:
                     degraded.append({
                         "id": s.get("indexerId"),
                         "name": id_to_name.get(s.get("indexerId"), f"Indexer #{s.get('indexerId')}"),

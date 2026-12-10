@@ -821,6 +821,42 @@ class WatchdogSecurityAndTelemetryTests(unittest.TestCase):
         self.assertEqual(telemetry["indexer_health"], summary["indexer_health"])
         self.assertEqual(telemetry["zilean_stats"], summary["zilean_stats"])
 
+    def test_prowlarr_check_skips_disabled_indexers(self):
+        import json
+        indexers_payload = json.dumps([
+            {"id": 1, "name": "ActiveIdx", "enable": True},
+            {"id": 2, "name": "DisabledIdx", "enable": False},
+        ]).encode("utf-8")
+        statuses_payload = json.dumps([
+            {"indexerId": 2, "disabledTill": "2026-12-31T00:00:00Z"},
+        ]).encode("utf-8")
+        responses = [indexers_payload, statuses_payload]
+
+        def fake_urlopen(_req, timeout=3.5):
+            ctx = mock.MagicMock()
+            ctx.__enter__.return_value.read.return_value = responses.pop(0)
+            return ctx
+
+        with (
+            mock.patch.object(watchdog, "is_running_in_docker", return_value=True),
+            mock.patch.object(watchdog, "get_prowlarr_api_key", return_value="test-key"),
+            mock.patch.object(watchdog.urllib.request, "urlopen", side_effect=fake_urlopen),
+        ):
+            res = watchdog.check_prowlarr_indexers()
+        self.assertEqual(res["total_indexers"], 1)
+        self.assertEqual(res["healthy_indexers"], 1)
+        self.assertEqual(res["degraded_indexers"], [])
+
+    def test_expected_compose_project_inspects_container_label_fallback(self):
+        res_mock = mock.Mock(returncode=0, stdout="custom-aio-stack\n")
+        with (
+            mock.patch.dict(os.environ, {"AIO_PROJECT_NAME": "", "COMPOSE_PROJECT_NAME": ""}),
+            mock.patch.object(watchdog, "is_running_in_docker", return_value=False),
+            mock.patch.object(watchdog, "_env_file_value", return_value=""),
+            mock.patch.object(watchdog.subprocess, "run", return_value=res_mock),
+        ):
+            self.assertEqual(watchdog._expected_compose_project(), "custom-aio-stack")
+
 
 if __name__ == "__main__":
     unittest.main()

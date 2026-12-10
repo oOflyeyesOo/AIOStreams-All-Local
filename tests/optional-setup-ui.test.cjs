@@ -2317,7 +2317,7 @@ test('updateTemplateDisplay uses builtin fallback for usenet-only.json', () => {
   );
   vm.runInContext(fnBlock, context);
   vm.runInContext('updateTemplateDisplay()', context);
-  assert.equal(nodes.get('download-template-json').href, '/templates/builtin/usenet-only.json');
+  assert.equal(nodes.get('download-template-json').href, '/templates/aiometadata-configs/tamtaro-aiometadata-with-anime.json');
   assert.equal(nodes.get('download-aiometa-json').href, '/templates/aiometadata-configs/tamtaro-aiometadata-with-anime.json');
 });
 
@@ -2409,4 +2409,47 @@ test('migrateLegacyComposeProfilesValue mirrors Python profile migration rules',
     assert.equal(res.AIO_ANIME_REPLICAS, anime, raw);
     assert.equal(res.AIO_TUNNEL_REPLICAS, tunnel, raw);
   }
+});
+
+test('readExtraUsenetSources preserves saved API key when promoted extra NZB indexer has no new key', () => {
+  const hiddenUrl = { value: '' };
+  const hiddenKey = { value: '' };
+  const row0 = {
+    dataset: { sourceId: 'idx-extra-2', secretSaved: 'true' },
+    querySelector(sel) {
+      if (sel === '[data-source-field="url"]') return { value: 'https://nzb.example/api' };
+      if (sel === '[data-source-field="apiKey"]') return { value: '' };
+      return null;
+    },
+    querySelectorAll() {
+      return [{ dataset: { sourceField: 'url' }, value: 'https://nzb.example/api' }];
+    },
+  };
+  const list = { children: [row0] };
+  const savedKeys = new Set(['NZB_INDEXER_API_KEY']);
+  const ctx = vm.createContext({
+    savedKeys,
+    extraUsenetSources: [{ key: 'USENET_EXTRA_INDEXERS', list: 'extra-nzb-indexers', template: 'nzb-indexer-row', add: 'add-nzb-indexer', secret: 'apiKey' }],
+    document: {
+      getElementById(id) {
+        if (id === 'extra-nzb-indexers') return list;
+        if (id === 'nzb-indexer-url') return hiddenUrl;
+        if (id === 'NZB_INDEXER_API_KEY') return hiddenKey;
+        return null;
+      },
+    },
+  });
+  const fnBlock = source.slice(
+    source.indexOf('function readExtraUsenetSources('),
+    source.indexOf('function readExtraUsenetSources(') + 3200
+  );
+  const endIdx = fnBlock.indexOf('\nfunction ');
+  vm.runInContext(endIdx > 0 ? fnBlock.slice(0, endIdx) : fnBlock, ctx);
+  const payload = {};
+  ctx.readExtraUsenetSources(payload);
+  assert.equal(payload.NZB_INDEXER_URL, '');
+  assert.equal(payload.NZB_INDEXER_API_KEY, '');
+  assert.equal(payload.USENET_EXTRA_INDEXERS.length, 1);
+  assert.equal(payload.USENET_EXTRA_INDEXERS[0].id, 'idx-extra-2');
+  assert.equal(payload.USENET_EXTRA_INDEXERS[0].url, 'https://nzb.example/api');
 });

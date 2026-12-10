@@ -125,6 +125,13 @@ def parse_tunnel_token(token: str) -> dict:
     return {"valid": False}
 
 
+_CF_ID_RE = re.compile(r"^[0-9a-fA-F-]{16,64}$")
+
+
+def _is_valid_cf_id(value: str) -> bool:
+    return bool(value and _CF_ID_RE.fullmatch(value.strip()))
+
+
 def fetch_cloudflare_tunnel_token(api_token: str, account_id: str, tunnel_id: str) -> dict:
     """
     Fetches the full cloudflared run token for a specific tunnel from the Cloudflare API.
@@ -136,6 +143,8 @@ def fetch_cloudflare_tunnel_token(api_token: str, account_id: str, tunnel_id: st
     tunnel_id = (tunnel_id or "").strip()
     if not api_token or not account_id or not tunnel_id:
         return {"success": False, "error": "api_token, account_id, and tunnel_id are all required."}
+    if not _is_valid_cf_id(account_id) or not _is_valid_cf_id(tunnel_id):
+        return {"success": False, "error": "Invalid Cloudflare account_id or tunnel_id format."}
 
     url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/cfd_tunnel/{tunnel_id}/token"
     headers = {
@@ -662,6 +671,14 @@ def push_cloudflare_dns(
 
     # 1. Resolve matching zone in Cloudflare
     zone_id = (zone_id or "").strip()
+    account_id = (account_id or "").strip()
+    tunnel_id = (tunnel_id or "").strip()
+    if zone_id and not _is_valid_cf_id(zone_id):
+        return {"success": False, "error": "Invalid Cloudflare zone_id format."}
+    if account_id and not _is_valid_cf_id(account_id):
+        return {"success": False, "error": "Invalid Cloudflare account_id format."}
+    if tunnel_id and not _is_valid_cf_id(tunnel_id):
+        return {"success": False, "error": "Invalid Cloudflare tunnel_id format."}
     zone_name = clean_host
     if not zone_id:
         zones_url = "https://api.cloudflare.com/client/v4/zones?per_page=50&status=active"
@@ -706,10 +723,14 @@ def push_cloudflare_dns(
                 "error": f"No Cloudflare zone found for '{clean_host}'. Available domains in your Cloudflare account: {', '.join(available_names)}"
             }
 
-        zone_id = matching_zone["id"]
+        zone_id = (matching_zone["id"] or "").strip()
+        if not _is_valid_cf_id(zone_id):
+            return {"success": False, "error": "Cloudflare returned an invalid zone_id format."}
         zone_name = matching_zone["name"]
         if not account_id and isinstance(matching_zone.get("account"), dict):
-            account_id = matching_zone["account"].get("id") or account_id
+            candidate_acc = (matching_zone["account"].get("id") or "").strip()
+            if _is_valid_cf_id(candidate_acc):
+                account_id = candidate_acc
 
     # 2. Check if a DNS record already exists for clean_host
     query_url = f"https://api.cloudflare.com/client/v4/zones/{zone_id}/dns_records?name={urllib.parse.quote(clean_host)}&per_page=10"
@@ -737,7 +758,9 @@ def push_cloudflare_dns(
     }
 
     if existing_record:
-        rec_id = existing_record["id"]
+        rec_id = str(existing_record.get("id") or "").strip()
+        if not _is_valid_cf_id(rec_id):
+            return {"success": False, "error": "Cloudflare returned an invalid DNS record ID format."}
         save_url = f"https://api.cloudflare.com/client/v4/zones/{zone_id}/dns_records/{rec_id}"
         save_method = "PUT"
         action = "updated"
