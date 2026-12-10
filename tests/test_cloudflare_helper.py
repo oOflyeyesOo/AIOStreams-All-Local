@@ -185,7 +185,7 @@ class TestCloudflareHelper(unittest.TestCase):
         # 1. zones response
         zones_resp = json.dumps({
             "success": True,
-            "result": [{"id": "zone-123", "name": "example.com"}]
+            "result": [{"id": "a1b2c3d4e5f60718293a4b5c6d7e8f90", "name": "example.com"}]
         }).encode("utf-8")
 
         # 2. dns search (empty)
@@ -216,19 +216,19 @@ class TestCloudflareHelper(unittest.TestCase):
         # 1. zones response
         zones_resp = json.dumps({
             "success": True,
-            "result": [{"id": "zone-123", "name": "example.com"}]
+            "result": [{"id": "a1b2c3d4e5f60718293a4b5c6d7e8f90", "name": "example.com"}]
         }).encode("utf-8")
 
         # 2. dns search (found existing)
         dns_existing = json.dumps({
             "success": True,
-            "result": [{"id": "rec-existing", "name": "watch.example.com", "type": "CNAME"}]
+            "result": [{"id": "d4e5f60718293a4b5c6d7e8f90123456", "name": "watch.example.com", "type": "CNAME"}]
         }).encode("utf-8")
 
         # 3. dns update response
         dns_updated = json.dumps({
             "success": True,
-            "result": {"id": "rec-existing", "name": "watch.example.com", "type": "CNAME"}
+            "result": {"id": "d4e5f60718293a4b5c6d7e8f90123456", "name": "watch.example.com", "type": "CNAME"}
         }).encode("utf-8")
 
         responses = [zones_resp, dns_existing, dns_updated]
@@ -267,7 +267,7 @@ class TestCloudflareHelper(unittest.TestCase):
             "valid_token",
             "watch.mycustomzone.org",
             "tun123.cfargotunnel.com",
-            zone_id="my-zone-id-abc"
+            zone_id="a1b2c3d4e5f60718293a4b5c6d7e8f90"
         )
         self.assertTrue(res["success"])
         self.assertEqual(res["action"], "created")
@@ -323,7 +323,7 @@ class TestCloudflareHelper(unittest.TestCase):
         }).encode("utf-8")
         mock_urlopen.return_value = mock_ctx
 
-        res = fetch_cloudflare_tunnel_token("api_token_xyz", "acc_123", "tun_456")
+        res = fetch_cloudflare_tunnel_token("api_token_xyz", "b2c3d4e5f60718293a4b5c6d7e8f9012", "c3d4e5f60718293a4b5c6d7e8f901234")
         self.assertTrue(res["success"])
         self.assertEqual(res["token"], "eyJhIjoiYWNjb3VudCIsInQiOiJ0dW5uZWwtMTIzIiwicyI6InNlY3JldCJ9")
 
@@ -488,9 +488,9 @@ class TestCloudflareHelper(unittest.TestCase):
 
     @patch("urllib.request.urlopen")
     def test_push_cloudflare_dns_repairs_stale_3000_rule_and_honors_service_url(self, mock_urlopen):
-        zones_resp = json.dumps({"success": True, "result": [{"id": "zone-1", "name": "example.com"}]}).encode()
-        dns_existing = json.dumps({"success": True, "result": [{"id": "rec-1", "name": "watch.example.com", "type": "CNAME"}]}).encode()
-        dns_updated = json.dumps({"success": True, "result": {"id": "rec-1", "name": "watch.example.com"}}).encode()
+        zones_resp = json.dumps({"success": True, "result": [{"id": "a1b2c3d4e5f60718293a4b5c6d7e8f90", "name": "example.com"}]}).encode()
+        dns_existing = json.dumps({"success": True, "result": [{"id": "d4e5f60718293a4b5c6d7e8f90123456", "name": "watch.example.com", "type": "CNAME"}]}).encode()
+        dns_updated = json.dumps({"success": True, "result": {"id": "d4e5f60718293a4b5c6d7e8f90123456", "name": "watch.example.com"}}).encode()
         tunnel_cfg_get = json.dumps({
             "success": True,
             "result": {
@@ -519,8 +519,8 @@ class TestCloudflareHelper(unittest.TestCase):
             "valid_token",
             "watch.example.com",
             "tun123.cfargotunnel.com",
-            account_id="acc-1",
-            tunnel_id="tun-1",
+            account_id="b2c3d4e5f60718293a4b5c6d7e8f9012",
+            tunnel_id="c3d4e5f60718293a4b5c6d7e8f901234",
             service_url="http://host.docker.internal:3001",
             aiometadata_hostname="aiometa.example.com",
         )
@@ -534,7 +534,7 @@ class TestCloudflareHelper(unittest.TestCase):
 
         put_method, put_url, put_body = captured_requests[-1]
         self.assertEqual(put_method, "PUT")
-        self.assertIn("/cfd_tunnel/tun-1/configurations", put_url)
+        self.assertIn("/cfd_tunnel/c3d4e5f60718293a4b5c6d7e8f901234/configurations", put_url)
         ingress = json.loads(put_body.decode())["config"]["ingress"]
         self.assertEqual(ingress[0], {"hostname": "watch.example.com", "service": "http://host.docker.internal:3001"})
         self.assertEqual(ingress[1], {"hostname": "aiometa.example.com", "service": "http://host.docker.internal:4005"})
@@ -542,8 +542,8 @@ class TestCloudflareHelper(unittest.TestCase):
 
     @patch("urllib.request.urlopen")
     def test_push_cloudflare_dns_skips_put_when_ingress_already_matches(self, mock_urlopen):
-        dns_existing = json.dumps({"success": True, "result": [{"id": "rec-1", "name": "watch.example.com", "type": "CNAME"}]}).encode()
-        dns_updated = json.dumps({"success": True, "result": {"id": "rec-1", "name": "watch.example.com"}}).encode()
+        dns_existing = json.dumps({"success": True, "result": [{"id": "d4e5f60718293a4b5c6d7e8f90123456", "name": "watch.example.com", "type": "CNAME"}]}).encode()
+        dns_updated = json.dumps({"success": True, "result": {"id": "d4e5f60718293a4b5c6d7e8f90123456", "name": "watch.example.com"}}).encode()
         tunnel_cfg_get = json.dumps({
             "success": True,
             "result": {
@@ -564,9 +564,9 @@ class TestCloudflareHelper(unittest.TestCase):
             "valid_token",
             "watch.example.com",
             "tun123.cfargotunnel.com",
-            account_id="acc-1",
-            tunnel_id="tun-1",
-            zone_id="zone-1",
+            account_id="b2c3d4e5f60718293a4b5c6d7e8f9012",
+            tunnel_id="c3d4e5f60718293a4b5c6d7e8f901234",
+            zone_id="a1b2c3d4e5f60718293a4b5c6d7e8f90",
             service_url="http://127.0.0.1:3001",
         )
         self.assertTrue(res["success"])
@@ -602,8 +602,8 @@ class TestCloudflareHelper(unittest.TestCase):
 
     @patch("urllib.request.urlopen")
     def test_push_cloudflare_dns_sets_origin_request_and_repairs_unsafe_keepalive(self, mock_urlopen):
-        dns_existing = json.dumps({"success": True, "result": [{"id": "rec-1", "name": "media.example.dev", "type": "CNAME"}]}).encode()
-        dns_updated = json.dumps({"success": True, "result": {"id": "rec-1", "name": "media.example.dev"}}).encode()
+        dns_existing = json.dumps({"success": True, "result": [{"id": "d4e5f60718293a4b5c6d7e8f90123456", "name": "media.example.dev", "type": "CNAME"}]}).encode()
+        dns_updated = json.dumps({"success": True, "result": {"id": "d4e5f60718293a4b5c6d7e8f90123456", "name": "media.example.dev"}}).encode()
         tunnel_cfg_get = json.dumps({
             "success": True,
             "result": {
@@ -632,9 +632,9 @@ class TestCloudflareHelper(unittest.TestCase):
             "valid_token",
             "media.example.dev",
             "tun123.cfargotunnel.com",
-            account_id="acc-1",
-            tunnel_id="tun-1",
-            zone_id="zone-1",
+            account_id="b2c3d4e5f60718293a4b5c6d7e8f9012",
+            tunnel_id="c3d4e5f60718293a4b5c6d7e8f901234",
+            zone_id="a1b2c3d4e5f60718293a4b5c6d7e8f90",
             service_url="http://host.docker.internal:3001",
         )
         self.assertTrue(res["success"])
@@ -645,6 +645,14 @@ class TestCloudflareHelper(unittest.TestCase):
         self.assertEqual(cfg["originRequest"]["keepAliveTimeout"], 60)
         self.assertEqual(cfg["originRequest"]["connectTimeout"], 30)
         self.assertTrue(cfg["originRequest"]["noHappyEyeballs"])
+
+    def test_rejects_malformed_cloudflare_ids(self):
+        self.assertFalse(fetch_cloudflare_tunnel_token("tok", "../bad", "c3d4e5f60718293a4b5c6d7e8f901234")["success"])
+        self.assertFalse(fetch_cloudflare_tunnel_token("tok", "b2c3d4e5f60718293a4b5c6d7e8f9012", "short")["success"])
+        res_zone = push_cloudflare_dns("tok", "watch.example.com", "tun.cfargotunnel.com", zone_id="bad/zone")
+        self.assertFalse(res_zone["success"])
+        res_acc = push_cloudflare_dns("tok", "watch.example.com", "tun.cfargotunnel.com", account_id="bad/acc", zone_id="a1b2c3d4e5f60718293a4b5c6d7e8f90")
+        self.assertFalse(res_acc["success"])
 
 
 if __name__ == "__main__":

@@ -29,8 +29,13 @@ def _format_env_value(key, value):
         raise ValueError(f'{key} contains unsupported configuration characters')
     if _is_password_or_secret_key(key):
         # Single-quote literal '$' when possible so Compose does not expand passwords.
-        if '$' in value and "'" not in value and not (len(value) >= 2 and value.startswith("'") and value.endswith("'")):
-            return f"'{value}'"
+        if '$' in value:
+            if "'" not in value and not (len(value) >= 2 and value.startswith("'") and value.endswith("'")):
+                return f"'{value}'"
+            if '"' not in value and '\\' not in value:
+                escaped = value.replace('$', '$$')
+                return f'"{escaped}"'
+            raise ValueError(f'{key} contains unsupported configuration characters')
         return value
     if any(c in value for c in '$\'"'):
         raise ValueError(f'{key} contains unsupported configuration characters')
@@ -109,6 +114,8 @@ def prepare(root, data, environment):
 
 
 if __name__ == '__main__':
-    # The outer container's published ports define the appliance boundary.
-    # Inner loopback-only bindings cannot receive those forwarded connections.
-    prepare('/app', '/data', {'INTERNAL_BIND_IP': '0.0.0.0', 'PORTAL_BIND_IP': '0.0.0.0', **os.environ})
+    # Keep bind overrides in process environment only; never persist them to /data/.env.
+    os.environ.setdefault('INTERNAL_BIND_IP', '0.0.0.0')
+    os.environ.setdefault('PORTAL_BIND_IP', '0.0.0.0')
+    prepare_env = {k: v for k, v in os.environ.items() if k not in ('INTERNAL_BIND_IP', 'PORTAL_BIND_IP')}
+    prepare('/app', '/data', prepare_env)

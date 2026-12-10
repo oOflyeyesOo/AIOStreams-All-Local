@@ -35,6 +35,13 @@ def inline_comment(value):
     return ''
 
 
+def _normalize_replica_flag(raw):
+    val = normalized_value(raw).lower()
+    if val in ('1', 'true', 'yes', 'on'):
+        return '1'
+    return '0'
+
+
 def initialize(root, updates=None):
     updates = dict(updates or {})
     for key, value in updates.items():
@@ -80,9 +87,16 @@ def initialize(root, updates=None):
             key: val for key, val in migrated_updates.items()
             if key not in values or normalized_value(values.get(key, '')) != val
         }
-    elif normalized_value(values.get('CLOUDFLARE_TUNNEL_TOKEN', '')):
-        if normalized_value(values.get('AIO_TUNNEL_REPLICAS', '')) != '1':
-            migration_needed['AIO_TUNNEL_REPLICAS'] = '1'
+    else:
+        if 'AIO_ANIME_REPLICAS' in values:
+            norm_anime = _normalize_replica_flag(values.get('AIO_ANIME_REPLICAS', ''))
+            if normalized_value(values.get('AIO_ANIME_REPLICAS', '')) != norm_anime:
+                migration_needed['AIO_ANIME_REPLICAS'] = norm_anime
+        if normalized_value(values.get('CLOUDFLARE_TUNNEL_TOKEN', '')):
+            if _normalize_replica_flag(values.get('AIO_TUNNEL_REPLICAS', '')) != '1':
+                migration_needed['AIO_TUNNEL_REPLICAS'] = '1'
+        elif 'AIO_TUNNEL_REPLICAS' in values and normalized_value(values.get('AIO_TUNNEL_REPLICAS', '')) != '0':
+            migration_needed['AIO_TUNNEL_REPLICAS'] = '0'
     replacements = {**generated, **migration_needed, **updates}
     has_removed_lines = any(
         not line.lstrip().startswith('#')

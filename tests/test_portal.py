@@ -621,13 +621,14 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(list(self.root.glob(".env-*")), [])
 
     def test_backup_endpoint_requires_auth_and_serves_archive(self):
-        self.assertEqual(self.request("/api/backup", auth=False)[0], 401)
+        self.assertEqual(self.request("/api/backup", "POST", auth=False)[0], 401)
+        self.assertEqual(self.request("/api/backup", "GET", auth=True)[0], 405)
         backup_dir = self.root / "backups"
         backup_dir.mkdir(parents=True, exist_ok=True)
         fake_archive = backup_dir / "aio-backup-20261101-000000.tar.gz"
         fake_archive.write_bytes(b"\x1f\x8b\x08mock_gzip_data")
         with patch("tools.backup.create_backup", return_value=fake_archive) as create:
-            status, body, headers = self.request("/api/backup", auth=True)
+            status, body, headers = self.request("/api/backup", "POST", auth=True)
         create.assert_called_once()
         self.assertEqual(status, 200)
         self.assertEqual(headers["Content-Type"], "application/gzip")
@@ -1150,7 +1151,7 @@ class PortalTests(unittest.TestCase):
              patch.object(portal, "validate_provider", return_value={"status": "valid", "detail": ""}), \
              patch.object(portal.os.path, "isfile", return_value=True), \
              patch.object(portal.Path, "read_text", return_value='{"uuid":"fixture","encrypted_password":"fixture"}'), \
-             patch.object(portal.urllib.request, "urlopen", side_effect=[streams, origin]):
+             patch.object(portal._PROXY_OPENER, "open", side_effect=[streams, origin]):
             result = portal.run_playback_test()
         self.assertFalse(result["success"])
         self.assertEqual(result["steps_dict"]["media_read"]["status"], "fail")
@@ -1747,7 +1748,7 @@ class PortalTests(unittest.TestCase):
 
         # 7. /api/backup error
         with patch("tools.backup.create_backup", side_effect=Exception(f"Backup crash: {leak_indicator}")):
-            status, body, _ = self.request("/api/backup", "GET", auth=True)
+            status, body, _ = self.request("/api/backup", "POST", auth=True)
             self.assertEqual(status, 500)
             self.assertNotIn(leak_indicator.encode(), body)
 
@@ -3673,6 +3674,73 @@ class PortalTests(unittest.TestCase):
             urlopen.return_value = resp
             readiness = portal.playback_readiness()
         self.assertTrue(readiness["ready"])
+
+    def test_trusted_proxy_requires_loopback_or_allowlist(self):
+        class FakeHandler:
+            _is_trusted_proxy = portal.AppliancePortalHandler._is_trusted_proxy
+
+        h = FakeHandler()
+        h.client_address = ("127.0.0.1", 12345)
+        self.assertTrue(h._is_trusted_proxy())
+        h.client_address = ("10.0.0.5", 12345)
+        with patch.dict(os.environ, {"PORTAL_TRUSTED_PROXIES": ""}):
+            self.assertFalse(h._is_trusted_proxy())
+        with patch.dict(os.environ, {"PORTAL_TRUSTED_PROXIES": "10.0.0.0/24, 172.18.0.5"}):
+            self.assertTrue(h._is_trusted_proxy())
+            h.client_address = ("172.18.0.5", 12345)
+            self.assertTrue(h._is_trusted_proxy())
+            h.client_address = ("192.168.1.50", 12345)
+            self.assertFalse(h._is_trusted_proxy())
+
+    def test_validate_resolved_origin_ip_unwraps_ipv4_mapped(self):
+        with self.assertRaises(ValueError):
+            portal._validate_resolved_origin_ip("::ffff:169.254.169.254")
+        with patch.object(portal.socket, "getaddrinfo", return_value=[(portal.socket.AF_INET6, portal.socket.SOCK_STREAM, 6, "", ("::ffff:169.254.169.254", 0, 0, 0))]):
+            with self.assertRaises(ValueError):
+                portal._validate_resolved_origin_ip("mapped-meta.example")
+
+    def test_redact_log_text_masks_usenet_user_manifest_url_and_query_params(self):
+        with patch.object(portal, "read_saved_env", return_value={
+            "USENET_USER": "usenet-secret-user",
+            "STREMIO_MANIFEST_URL": "https://aio.example/stremio/uuid123/pw456/manifest.json",
+        }):
+            redacted = portal.redact_log_text(
+                "user=usenet-secret-user url=https://aio.example/stremio/uuid123/pw456/manifest.json "
+                "https://indexer.example/api?apikey=abc123&secret=topsec&auth=tok99&key=k888"
+            )
+        self.assertNotIn("usenet-secret-user", redacted)
+        self.assertNotIn("uuid123", redacted)
+        self.assertNotIn("abc123", redacted)
+        self.assertNotIn("topsec", redacted)
+        self.assertNotIn("tok99", redacted)
+        self.assertNotIn("k888", redacted)
+
+    def test_save_env_updates_rejects_shell_chars_and_allows_password_when_idle(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env_path = Path(directory) / ".env"
+            env_path.write_text("ADDON_PASSWORD=old-pass\nAIO_PASSWORD_PREVIOUS=initial-pass\n", encoding="utf-8")
+            with patch.object(portal, "ENV_PATH", str(env_path)), \
+                 patch.dict(os.environ, {}), \
+                 patch.dict(portal.SETUP_JOB, {"status": "idle"}):
+                with self.assertRaises(ValueError):
+                    portal.save_env_updates({"BASE_URL": "http://localhost:3001/$HOME"})
+                portal.save_env_updates({"ADDON_PASSWORD": "new-pass-123"})
+                self.assertEqual(portal.read_saved_env()["ADDON_PASSWORD"], "new-pass-123")
+                with patch.dict(portal.SETUP_JOB, {"status": "running"}):
+                    with self.assertRaises(ValueError):
+                        portal.save_env_updates({"ADDON_PASSWORD": "another-pass-456"})
+
+    def test_profile_recommendation_and_diagnostics_include_replicas(self):
+        status, body, _ = self.request("/api/profile-recommendation", auth=True)
+        self.assertEqual(status, 200)
+        data = json.loads(body)
+        self.assertIn("recommendedAnimeReplicas", data)
+        self.assertIn(data["recommendedAnimeReplicas"], ("0", "1"))
+        with patch.object(portal, "diagnostics_snapshot", return_value={"checks": [], "configuredKeys": [], "integrations": [], "warnings": []}), \
+             patch.object(portal, "read_saved_env", return_value={"AIO_ANIME_REPLICAS": "1", "AIO_TUNNEL_REPLICAS": "0"}):
+            report = portal.generate_diagnostics_report()
+        self.assertIn("AIO_ANIME_REPLICAS: 1", report)
+        self.assertIn("AIO_TUNNEL_REPLICAS: 0", report)
 
 
 if __name__ == "__main__":

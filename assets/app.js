@@ -640,28 +640,7 @@ function readExtraUsenetSources(payload) {
         if (hiddenUrlInput) hiddenUrlInput.value = '';
         payload.USENET_EXTRA_INDEXERS = [];
       } else {
-        const row0 = rows[0];
-        const url0 = row0.querySelector('[data-source-field="url"]')?.value?.trim() || '';
-        const key0 = row0.querySelector('[data-source-field="apiKey"]')?.value?.trim() || '';
-        payload.NZB_INDEXER_URL = url0;
-        const hiddenUrlInput = document.getElementById('nzb-indexer-url');
-        if (hiddenUrlInput) hiddenUrlInput.value = url0;
-
-        const isRow0Saved = row0.dataset.secretSaved === 'true';
-        const hiddenKeyInput = document.getElementById('NZB_INDEXER_API_KEY');
-        if (key0) {
-          payload.NZB_INDEXER_API_KEY = key0;
-          if (hiddenKeyInput) hiddenKeyInput.value = key0;
-        } else if (isRow0Saved) {
-          if (typeof savedKeys !== 'undefined') savedKeys.add('NZB_INDEXER_API_KEY');
-          if (hiddenKeyInput) hiddenKeyInput.value = '';
-        } else {
-          payload.NZB_INDEXER_API_KEY = '';
-          if (typeof savedKeys !== 'undefined') savedKeys.delete('NZB_INDEXER_API_KEY');
-          if (hiddenKeyInput) hiddenKeyInput.value = '';
-        }
-
-        payload.USENET_EXTRA_INDEXERS = rows.slice(1).map(row => {
+        const serializeExtraRow = row => {
           const values = row.dataset.sourceId ? { id: row.dataset.sourceId } : {};
           for (const input of row.querySelectorAll('[data-source-field]')) {
             const field = input.dataset.sourceField;
@@ -670,7 +649,40 @@ function readExtraUsenetSources(payload) {
             values[field] = val;
           }
           return values;
-        });
+        };
+        const row0 = rows[0];
+        const url0 = row0.querySelector('[data-source-field="url"]')?.value?.trim() || '';
+        const key0 = row0.querySelector('[data-source-field="apiKey"]')?.value?.trim() || '';
+        const isRow0Saved = row0.dataset.secretSaved === 'true';
+        const promotedExtraWithSavedKey = Boolean(row0.dataset.sourceId && isRow0Saved && !key0);
+        const hiddenUrlInput = document.getElementById('nzb-indexer-url');
+        const hiddenKeyInput = document.getElementById('NZB_INDEXER_API_KEY');
+
+        if (promotedExtraWithSavedKey) {
+          payload.NZB_INDEXER_URL = '';
+          payload.NZB_INDEXER_API_KEY = '';
+          if (typeof savedKeys !== 'undefined') savedKeys.delete('NZB_INDEXER_API_KEY');
+          if (hiddenUrlInput) hiddenUrlInput.value = '';
+          if (hiddenKeyInput) hiddenKeyInput.value = '';
+          payload.USENET_EXTRA_INDEXERS = rows.map(serializeExtraRow);
+        } else {
+          payload.NZB_INDEXER_URL = url0;
+          if (hiddenUrlInput) hiddenUrlInput.value = url0;
+
+          if (key0) {
+            payload.NZB_INDEXER_API_KEY = key0;
+            if (hiddenKeyInput) hiddenKeyInput.value = key0;
+          } else if (isRow0Saved) {
+            if (typeof savedKeys !== 'undefined') savedKeys.add('NZB_INDEXER_API_KEY');
+            if (hiddenKeyInput) hiddenKeyInput.value = '';
+          } else {
+            payload.NZB_INDEXER_API_KEY = '';
+            if (typeof savedKeys !== 'undefined') savedKeys.delete('NZB_INDEXER_API_KEY');
+            if (hiddenKeyInput) hiddenKeyInput.value = '';
+          }
+
+          payload.USENET_EXTRA_INDEXERS = rows.slice(1).map(serializeExtraRow);
+        }
       }
     } else {
       payload[source.key] = Array.from(list.children, row => {
@@ -701,6 +713,7 @@ let settingsLoadSequence = 0;
 let setupSaveInFlight = false;
 let easynewsPasswordSaved = false;
 let easynewsPasswordCleared = false;
+let cfTunnelTokenCleared = false;
 let liveTvXtreamPasswordSaved = false;
 
 function migrateLegacyComposeProfilesValue(raw) {
@@ -921,6 +934,7 @@ async function loadSettings(options) {
   if (easynewsUserEl) easynewsUserEl.value = env.EASYNEWS_USER || '';
   easynewsPasswordSaved = Boolean(env.EASYNEWS_PASSWORD_SAVED || savedKeys.has('EASYNEWS_PASSWORD'));
   easynewsPasswordCleared = false;
+  cfTunnelTokenCleared = false;
   const easynewsPassEl = document.getElementById('easynews-pass');
   if (easynewsPassEl) {
     easynewsPassEl.value = '';
@@ -975,6 +989,18 @@ async function loadSettings(options) {
   if (cfTokenSavedEl) {
     cfTokenSavedEl.textContent = env.CLOUDFLARE_TUNNEL_TOKEN_SAVED ? 'SAVED' : '';
     cfTokenSavedEl.hidden = !env.CLOUDFLARE_TUNNEL_TOKEN_SAVED;
+  }
+  const cfTokenRemoveEl = document.getElementById('cf-tunnel-token-remove');
+  if (cfTokenRemoveEl) cfTokenRemoveEl.hidden = !env.CLOUDFLARE_TUNNEL_TOKEN_SAVED;
+
+  const cfOriginInput = document.getElementById('cf-origin-target');
+  if (cfOriginInput) {
+    cfOriginInput.value = env.CLOUDFLARE_ORIGIN_URL || '';
+  }
+  const cfOriginPreset = document.getElementById('cf-origin-preset');
+  if (cfOriginPreset && env.CLOUDFLARE_ORIGIN_URL) {
+    const hasOption = Array.from(cfOriginPreset.options || []).some(opt => opt.value === env.CLOUDFLARE_ORIGIN_URL);
+    cfOriginPreset.value = hasOption ? env.CLOUDFLARE_ORIGIN_URL : 'custom';
   }
 
   const cfZoneInput = document.getElementById('cf-zone-id');
@@ -1716,13 +1742,13 @@ async function refreshServices() {
 
     const embedUrl = service.proxyUrl || service.uiUrl;
     if (embedUrl && service.enabled !== false) {
-      card.classList?.add?.('service-card-interactive');
-      card.addEventListener?.('click', (e) => {
-        if (!e.target?.closest?.('a') && !e.target?.closest?.('button')) {
-          openServiceViewer(service.name, embedUrl, service.uiUrl);
-        }
-      });
       if (canEmbedService(embedUrl)) {
+        card.classList?.add?.('service-card-interactive');
+        card.addEventListener?.('click', (e) => {
+          if (!e.target?.closest?.('a') && !e.target?.closest?.('button')) {
+            openServiceViewer(service.name, embedUrl, service.uiUrl);
+          }
+        });
         actions.append(makeAction('button', 'service-embed-btn service-open-btn', 'Open UI ⧉', {
           title: `Open ${service.name} dashboard`,
           ariaLabel: `Open ${service.name} UI`,
@@ -1963,7 +1989,8 @@ const SERVICE_KEY_MAP = {
 const RESTARTABLE_SERVICES = new Set([
   'aiostreams', 'zilean', 'prowlarr', 'aiometadata',
   'subsense', 'cloudflared', 'shared-postgres', 'shared-redis',
-  'stremthru', 'bento', 'anime-kitsu', 'lumiere-db',
+  'stremthru', 'anime-kitsu', 'lumiere-db',
+  'postersplus', 'flaresolverr', 'jikan-api',
 ]);
 
 const SERVICE_CATALOG = {
@@ -2007,7 +2034,7 @@ function resolveServiceStatus(service, serviceKey) {
       state: 'profile-disabled',
       label: 'Profile Off',
       filterBucket: 'disabled',
-      title: 'Excluded by the selected Compose profile',
+      title: 'Service is disabled in stack configuration',
     };
   }
   const rawStatus = String(service?.status || service?.state || '').toLowerCase();
@@ -2224,12 +2251,14 @@ function bindServiceFilterControls() {
 }
 
 let isPollSetupInFlight = false;
-async function pollSetup() {
+let pendingSetupAuthHeaders = null;
+async function pollSetup(authHeaders) {
   clearTimeout(pollTimer);
+  if (authHeaders) pendingSetupAuthHeaders = authHeaders;
   if (isPollSetupInFlight) return;
   isPollSetupInFlight = true;
   try {
-    const job = await api('/api/setup-status');
+    const job = await api('/api/setup-status', pendingSetupAuthHeaders ? { headers: pendingSetupAuthHeaders } : undefined);
     reconnectAttempts = 0;
     const setupDetails = document.getElementById('setup-details');
     const setupLogs = document.getElementById('setup-logs');
@@ -2265,6 +2294,7 @@ async function pollSetup() {
     const progressPanel = document.getElementById('progress-panel');
     if (progressPanel) progressPanel.classList.toggle('setup-complete', finished);
     if (finished && lastJobStatus !== job.status) {
+      pendingSetupAuthHeaders = null;
       if (progressPanel) progressPanel.hidden = false;
       if (setupDetails) setupDetails.open = job.status === 'partial';
       await Promise.allSettled([loadManifest().finally(refreshServices)]);
@@ -2403,6 +2433,17 @@ document.getElementById('setup-form').addEventListener('submit',async event=>{
       }
     }
     payload.CLOUDFLARE_TUNNEL_TOKEN = sanitizedToken;
+    cfTunnelTokenCleared = false;
+  } else if (cfTunnelTokenCleared) {
+    payload.CLOUDFLARE_TUNNEL_TOKEN = '';
+    payload.AIO_TUNNEL_REPLICAS = '0';
+  }
+  const cfOriginInput = document.getElementById('cf-origin-target');
+  if (cfOriginInput && cfOriginInput.value !== undefined) {
+    const originVal = cfOriginInput.value.trim();
+    if (originVal || (typeof cachedEnv !== 'undefined' && cachedEnv && cachedEnv.CLOUDFLARE_ORIGIN_URL)) {
+      payload.CLOUDFLARE_ORIGIN_URL = originVal;
+    }
   }
   const cfZoneInput = document.getElementById('cf-zone-id');
   const rawCfZone = cfZoneInput ? cfZoneInput.value.trim() : '';
@@ -2421,6 +2462,12 @@ document.getElementById('setup-form').addEventListener('submit',async event=>{
       notify('Enter your Usenet server hostname, username, and password.', true);
       return;
     }
+  } else if (mode === 'hybrid') {
+    payload.USENET_ENABLED = 'true';
+    if (!providers.some(([key]) => payload[key] || savedKeys.has(key))) {
+      notify('Add at least one debrid provider key for Hybrid mode.', true);
+      return;
+    }
   } else if (!providers.some(([key])=>payload[key] || savedKeys.has(key))&&payload.USENET_ENABLED!=='true'&&!usenetPasswordSaved) {
     notify('Add a provider key or enable Usenet.', true);
     return;
@@ -2437,7 +2484,7 @@ document.getElementById('setup-form').addEventListener('submit',async event=>{
     await loadSettings({headers, expectedEditRevision: submittedRevision});
     lastJobStatus = 'running';
     renderPlaybackReadiness();
-    await pollSetup();
+    await pollSetup(headers);
   } catch(error) { setProgress('Setup needs attention',error.message); button.disabled=false; notify(error.message, true); }
   finally { setupSaveInFlight = false; }
 });
@@ -2639,6 +2686,24 @@ if (quickSettings) {
   });
 }
 
+document.getElementById('cf-tunnel-token-remove')?.addEventListener('click', event => {
+  event.preventDefault();
+  cfTunnelTokenCleared = true;
+  const tokenInput = document.getElementById('cf-tunnel-token');
+  if (tokenInput) {
+    tokenInput.value = '';
+    tokenInput.placeholder = 'eyJhIjoi... (paste token from Cloudflare Zero Trust)';
+    if (tokenInput.dataset) delete tokenInput.dataset.saved;
+  }
+  const savedEl = document.getElementById('cf-tunnel-token-saved');
+  if (savedEl) {
+    savedEl.textContent = '';
+    savedEl.hidden = true;
+  }
+  event.currentTarget.hidden = true;
+  if (typeof setFormDirty === 'function') setFormDirty(true);
+});
+
 document.getElementById('easynews-pass-remove')?.addEventListener('click', event => {
   event.preventDefault();
   easynewsPasswordSaved = false;
@@ -2665,7 +2730,7 @@ function updateTemplateDisplay() {
   const isAnime = val.includes('with-anime');
   const isUsenetOnly = val === 'usenet-only.json';
   const href = isUsenetOnly
-    ? '/templates/builtin/usenet-only.json'
+    ? '/templates/aiometadata-configs/tamtaro-aiometadata-with-anime.json'
     : `/templates/aiometadata-configs/${val}`;
   const downloadLink = document.getElementById('download-template-json');
   if (downloadLink) {
@@ -2727,12 +2792,9 @@ if (copyTemplateBtn) {
     const val = select ? (select.value || 'tamtaro-aiometadata-with-anime.json') : 'tamtaro-aiometadata-with-anime.json';
     try {
       const primaryHref = val === 'usenet-only.json'
-        ? '/templates/builtin/usenet-only.json'
+        ? '/templates/aiometadata-configs/tamtaro-aiometadata-with-anime.json'
         : `/templates/aiometadata-configs/${val}`;
       let res = await fetch(primaryHref);
-      if (!res.ok && val === 'usenet-only.json') {
-        res = await fetch('/templates/aiometadata-configs/tamtaro-aiometadata-with-anime.json');
-      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const text = await res.text();
       copyToClipboard(text, `${val} JSON copied to clipboard.`, e.currentTarget);
@@ -4861,7 +4923,8 @@ async function runOperations() {
       // exports can contain them. NZB_INDEXER_URL is not a setup field
       // (it is a hidden input), so it stays as an explicit extra.
       const importKeys = [
-        'BASE_URL', 'AIOMETADATA_HOST', 'AIOMETADATA_TEMPLATE', 'AIO_ANIME_REPLICAS',
+        'BASE_URL', 'AIOMETADATA_HOST', 'AIOMETADATA_TEMPLATE',
+        'AIO_ANIME_REPLICAS', 'AIO_TUNNEL_REPLICAS', 'ENABLE_ANIME_SOURCES',
         ...fields.map(([key]) => key),
         'NZB_INDEXER_URL',
       ];
@@ -4874,9 +4937,17 @@ async function runOperations() {
         : (typeof data[legacyProfileKey] === 'string'
           ? data[legacyProfileKey]
           : (typeof data.profile === 'string' ? data.profile : ''));
-      if (legacyProfileVal && values.AIO_ANIME_REPLICAS === undefined) {
+      if (legacyProfileVal) {
         const migrated = migrateLegacyComposeProfilesValue(legacyProfileVal);
-        values.AIO_ANIME_REPLICAS = migrated.AIO_ANIME_REPLICAS;
+        if (values.AIO_ANIME_REPLICAS === undefined && migrated.AIO_ANIME_REPLICAS !== undefined) {
+          values.AIO_ANIME_REPLICAS = migrated.AIO_ANIME_REPLICAS;
+        }
+        if (values.AIO_TUNNEL_REPLICAS === undefined && migrated.AIO_TUNNEL_REPLICAS !== undefined) {
+          values.AIO_TUNNEL_REPLICAS = migrated.AIO_TUNNEL_REPLICAS;
+        }
+        if (values.ENABLE_ANIME_SOURCES === undefined && migrated.AIO_ANIME_REPLICAS === '1') {
+          values.ENABLE_ANIME_SOURCES = 'true';
+        }
       }
       delete values[legacyProfileKey];
       const result = await api('/api/config-import', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({format:'aio-local-config-v1', values})});
@@ -6713,6 +6784,10 @@ document.getElementById('btn-save-and-restart-service')?.addEventListener('click
       if (statusEl.dataset) statusEl.dataset.state = 'ok';
     }
     notify(`Saved tuning and queued configuration for ${targetLabel}.`, false);
+    if (typeof pollSetup === 'function') {
+      lastJobStatus = 'running';
+      pollSetup();
+    }
   } catch (err) {
     if (statusEl) {
       statusEl.textContent = err.message || 'Save & restart failed.';
@@ -6778,5 +6853,40 @@ document.getElementById('quick-enable-anime')?.addEventListener('change', event 
 for (const animeDepId of ['aio-anime-replicas', 'enable-anime-sources', 'aiometadata-template']) {
   document.getElementById(animeDepId)?.addEventListener('change', () => {
     syncAnimeControlsState();
+  });
+}
+
+for (const backupBtn of (document.querySelectorAll ? document.querySelectorAll('[data-download-backup="true"]') : [])) {
+  backupBtn.addEventListener('click', async event => {
+    const btn = event.currentTarget;
+    if (btn) btn.disabled = true;
+    try {
+      const response = await fetch('/api/backup', { method: 'POST', credentials: 'same-origin' });
+      if (!response.ok) {
+        let errMsg = `Backup failed (HTTP ${response.status})`;
+        try {
+          const payload = await response.json();
+          if (payload?.error) errMsg = payload.error;
+        } catch (_) {}
+        throw new Error(errMsg);
+      }
+      const blob = await response.blob();
+      const disposition = response.headers?.get?.('Content-Disposition') || '';
+      const nameMatch = disposition.match(/filename="?([^";]+)"?/i);
+      const filename = nameMatch ? nameMatch[1] : `aio-backup-${Date.now()}.tar.gz`;
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = filename;
+      document.body?.appendChild?.(link);
+      link.click?.();
+      link.remove?.();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      notify('Backup archive created and download started.', false);
+    } catch (err) {
+      notify(err.message || 'Backup creation failed.', true);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
   });
 }

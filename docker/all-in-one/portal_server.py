@@ -131,8 +131,9 @@ def redact_log_text(output):
     if not isinstance(output, str):
         output = str(output)
     values = {**os.environ, **read_saved_env()}
-    private = {value for key, value in values.items() if value and re.search(r'KEY|PASS|TOKEN|SECRET|ENCRYPTED', key)}
+    private = {value for key, value in values.items() if value and re.search(r'KEY|PASS|TOKEN|SECRET|ENCRYPTED|MANIFEST_URL', key)}
     try:
+        private.add(credential(values, 'USENET_USER'))
         private.add(credential(values, 'USENET_PASS'))
         for field, secret in EXTRA_SOURCES.items():
             private.update(row.get(secret, '') for row in extra_sources(values, field))
@@ -142,7 +143,7 @@ def redact_log_text(output):
         if len(value) >= 4:
             output = output.replace(value, '[REDACTED]').replace(urllib.parse.quote(value, safe=''), '[REDACTED]')
     output = re.sub(r'(/stremio/)[^/\s]+/[^/\s]+', r'\1[REDACTED]', output)
-    return re.sub(r'([?&](?:api[_-]?key|access[_-]?key|token|password)=)[^&\s]+', r'\1[REDACTED]', output, flags=re.I)
+    return re.sub(r'([?&](?:api[_-]?key|apikey|access[_-]?key|secret|auth|token|password|key)=)[^&\s]+', r'\1[REDACTED]', output, flags=re.I)
 
 
 def redact_setup_snapshot(snapshot):
@@ -421,12 +422,13 @@ def read_saved_env():
         mtime = os.path.getmtime(source)
     except OSError:
         mtime = 0.0
-    if _ENV_CACHE["source"] == source and _ENV_CACHE["mtime"] == mtime and _ENV_CACHE["data"]:
-        return dict(_ENV_CACHE["data"])
-    with open(source, "r", encoding="utf-8", errors="ignore") as handle:
-        values = parse_env_text(handle)
-    _ENV_CACHE.update(data=dict(values), mtime=mtime, source=source)
-    return values
+    with ENV_LOCK:
+        if _ENV_CACHE["source"] == source and _ENV_CACHE["mtime"] == mtime and _ENV_CACHE["data"]:
+            return dict(_ENV_CACHE["data"])
+        with open(source, "r", encoding="utf-8", errors="ignore") as handle:
+            values = parse_env_text(handle)
+        _ENV_CACHE.update(data=dict(values), mtime=mtime, source=source)
+        return dict(values)
 
 
 def maintenance_snapshot():
@@ -524,6 +526,8 @@ def generate_diagnostics_report():
     lines.append(f"• DMM Hashlists: {env.get('ENABLE_DMM', 'true')}")
     lines.append(f"• RemuxDB Probes: {env.get('ENABLE_REMUXDB', 'true')}")
     lines.append(f"• Anime Sources: {env.get('ENABLE_ANIME_SOURCES', 'false')}")
+    lines.append(f"• AIO_ANIME_REPLICAS: {env.get('AIO_ANIME_REPLICAS', '0')}")
+    lines.append(f"• AIO_TUNNEL_REPLICAS: {env.get('AIO_TUNNEL_REPLICAS', '0')}")
     lines.append(f"• Configured Key Names: {', '.join(diag.get('configuredKeys', []))}")
     lines.append("")
     lines.append("3. INTEGRATIONS & REACHABILITY")
@@ -983,7 +987,7 @@ def run_playback_test(mode=None, content_id=None, kind=None):
                 target = f"{cur_aio}/stremio/{install_info['uuid']}/{pw}/stream/{sample_kind}/{sample_id}.json"
                 try:
                     req = urllib.request.Request(target, headers={"User-Agent": "AIO-Playback-Test/1.0"})
-                    with urllib.request.urlopen(req, timeout=25) as resp:
+                    with _PROXY_OPENER.open(req, timeout=25) as resp:
                         data = json.load(resp)
                         streams = data.get("streams", [])
                 except Exception:
@@ -992,7 +996,7 @@ def run_playback_test(mode=None, content_id=None, kind=None):
             if not streams:
                 try:
                     req = urllib.request.Request(f"{cur_aio}/stremio/u/local/stream/{sample_kind}/{sample_id}.json", headers={"User-Agent": "AIO-Playback-Test/1.0"})
-                    with urllib.request.urlopen(req, timeout=25) as resp:
+                    with _PROXY_OPENER.open(req, timeout=25) as resp:
                         data = json.load(resp)
                         streams = data.get("streams", [])
                 except Exception:
@@ -1036,8 +1040,12 @@ def run_playback_test(mode=None, content_id=None, kind=None):
 
         t0 = time.monotonic()
         try:
+            probe_parts = urllib.parse.urlsplit(target_url)
+            if probe_parts.scheme not in ("http", "https") or not probe_parts.hostname:
+                raise ValueError("Stream URL must use http or https with a valid hostname.")
+            _validate_resolved_origin_ip(probe_parts.hostname)
             req = urllib.request.Request(target_url, headers={"Range": "bytes=0-1023", "User-Agent": "AIO-Playback-Test/1.0"})
-            with urllib.request.urlopen(req, timeout=10) as resp:
+            with _PROXY_OPENER.open(req, timeout=10) as resp:
                 block = resp.read(1024)
                 elapsed = round(time.monotonic() - t0, 3)
                 is_matroska = block.startswith(bytes.fromhex("1a45dfa3"))
@@ -1375,14 +1383,16 @@ def save_env_updates(updates):
         for k, v in updates.items():
             if not re.fullmatch(r"[A-Za-z0-9_]+", str(k)):
                 raise ValueError("Invalid environment variable name")
-            if v is not None and (not isinstance(v, (str, int, float, bool)) or any(c in str(v) for c in "\r\n\x00")):
-                raise ValueError("Environment values must be single-line scalars without newlines or null bytes")
+            bad_chars = "\r\n\x00$'" if str(k) in EXTRA_SOURCES else "\r\n\x00$'\""
+            if v is not None and (not isinstance(v, (str, int, float, bool))
+                    or any(c in str(v) for c in bad_chars)):
+                raise ValueError("Environment values must be single-line scalars without quotes or dollar interpolation")
         saved = read_saved_env()
         updates = _normalize_replica_updates(updates, saved=saved)
         if "ADDON_PASSWORD" in updates:
             prior = saved.get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD") or "admin"
             if prior != updates["ADDON_PASSWORD"] or saved.get("AIO_PORTAL_MANAGED_PASSWORD") != "true":
-                if saved.get("AIO_PASSWORD_PREVIOUS") and prior != updates["ADDON_PASSWORD"]:
+                if saved.get("AIO_PASSWORD_PREVIOUS") and prior != updates["ADDON_PASSWORD"] and SETUP_JOB.get("status") == "running":
                     raise ValueError("Finish applying the previous password change before entering another password")
                 updates = {**updates,
                            "AIO_PORTAL_MANAGED_PASSWORD": "true",
@@ -1727,6 +1737,7 @@ def _validate_resolved_origin_ip(host):
         raise ValueError("Origin service URL cannot target link-local or metadata endpoints.")
     try:
         ip_obj = ipaddress.ip_address(lower)
+        ip_obj = getattr(ip_obj, "ipv4_mapped", None) or ip_obj
         if ip_obj.is_link_local or ip_obj.is_unspecified or ip_obj.is_multicast:
             raise ValueError("Origin service URL cannot target link-local, unspecified, or multicast IP addresses.")
         return
@@ -1746,6 +1757,7 @@ def _validate_resolved_origin_ip(host):
         raw_ip = sockaddr[0].split("%", 1)[0]
         try:
             ip_obj = ipaddress.ip_address(raw_ip)
+            ip_obj = getattr(ip_obj, "ipv4_mapped", None) or ip_obj
             if ip_obj.is_link_local or ip_obj.is_unspecified or ip_obj.is_multicast:
                 raise ValueError("Origin service URL cannot resolve to link-local, unspecified, or multicast IP addresses.")
         except ValueError as exc:
@@ -1881,7 +1893,7 @@ PORTAL_API_POST_PATHS = {
     "/api/validate-provider", "/api/test-provider", "/api/smoke-test", "/api/test-playback",
     "/api/config-import", "/api/save-env", "/api/quick-setup",
     "/api/settings", "/api/env", "/api/save", "/api/restart",
-    "/api/clean-cache", "/api/watchdog", "/api/backups/prune", "/api/backups/restore",
+    "/api/clean-cache", "/api/watchdog", "/api/backup", "/api/backups/prune", "/api/backups/restore",
     "/api/lumiere/rebuild", "/api/aniskip", "/api/player-preferences",
     "/api/cloudflare/push-dns", "/api/cloudflare/tunnel", "/api/reachability", "/api/player-users",
 }
@@ -2085,9 +2097,21 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
         peer = (self.client_address[0] or "").split("%", 1)[0]
         try:
             ip = ipaddress.ip_address(peer)
-            return ip.is_loopback or ip.is_private
         except ValueError:
             return False
+        if ip.is_loopback:
+            return True
+        raw_trusted = os.environ.get("PORTAL_TRUSTED_PROXIES") or read_saved_env().get("PORTAL_TRUSTED_PROXIES", "")
+        for entry in str(raw_trusted).split(","):
+            candidate = entry.strip()
+            if not candidate:
+                continue
+            try:
+                if ip in ipaddress.ip_network(candidate, strict=False):
+                    return True
+            except ValueError:
+                continue
+        return False
 
     def _auth_client_key(self):
         peer = self.client_address[0]
@@ -3039,8 +3063,15 @@ button:hover {{ background: #0369a1; }}
             except (OSError, StopIteration, ValueError):
                 memory_kb = 0
             memory_gb = memory_kb / 1024 / 1024
-            profile = "core" if memory_gb and memory_gb < 8 else "all"
-            self.json_response({"recommendedProfile": profile, "memoryGb": round(memory_gb, 1), "cpuCount": os.cpu_count() or 1})
+            anime_replicas = "0" if memory_gb and memory_gb < 8 else "1"
+            profile = "core" if anime_replicas == "0" else "core + anime"
+            self.json_response({
+                "recommendedProfile": profile,
+                "recommendedAnimeReplicas": anime_replicas,
+                "AIO_ANIME_REPLICAS": anime_replicas,
+                "memoryGb": round(memory_gb, 1),
+                "cpuCount": os.cpu_count() or 1,
+            })
             return
         if path == "/api/update-plan":
             self.json_response({"status": "manual-review", "commands": ["docker compose pull", "docker compose build --pull", "docker compose up -d"], "backupFirst": True, "rollback": "Restore the latest backup and redeploy the previous image tags."})
@@ -3111,7 +3142,7 @@ button:hover {{ background: #0369a1; }}
             self.handle_api_templates()
             return
         elif path == "/api/backup":
-            self.handle_api_backup()
+            self.json_response({"error": "Method not allowed. Use POST /api/backup."}, 405)
             return
         elif path == "/api/resources":
             self.handle_api_resources()
@@ -3458,6 +3489,9 @@ button:hover {{ background: #0369a1; }}
             return
         elif path == "/api/player-preferences":
             self.handle_api_player_preferences_post()
+            return
+        elif path == "/api/backup":
+            self.handle_api_backup()
             return
         elif path == "/api/backups/prune":
             self.handle_api_backups_prune()
@@ -3962,7 +3996,7 @@ button:hover {{ background: #0369a1; }}
             "prowlarr", "zilean", "shared-postgres", "shared-redis",
             "postersplus", "anime-kitsu", "subsense",
             "stremthru", "aiometadata", "lumiere-db", "setup",
-            "jikan-api"
+            "jikan-api", "jikan-mongo", "cloudflared"
         }
 
         if container:
@@ -4227,15 +4261,8 @@ button:hover {{ background: #0369a1; }}
             if "BASE_URL" in keys_to_update:
                 keys_to_update["BASE_URL"] = normalize_base_url(
                     keys_to_update["BASE_URL"],
-                    keys_to_update.get("PORT_AIOSTREAMS") or read_saved_env().get("PORT_AIOSTREAMS") or os.environ.get("PORT_AIOSTREAMS", 3001))
-                existing = {}
-                source = ENV_PATH if os.path.isfile(ENV_PATH) else ENV_EXAMPLE_PATH
-                if os.path.isfile(source):
-                    with open(source, encoding="utf-8") as settings:
-                        for line in settings:
-                            key, separator, value = line.strip().partition("=")
-                            if separator and not key.startswith("#"):
-                                existing[key] = value
+                    keys_to_update.get("PORT_AIOSTREAMS") or saved_env.get("PORT_AIOSTREAMS") or os.environ.get("PORT_AIOSTREAMS", 3001))
+                existing = dict(saved_env)
                 old_urls = {}
                 try:
                     old_urls = public_service_urls(normalize_base_url(existing.get("BASE_URL")))
@@ -4286,7 +4313,7 @@ button:hover {{ background: #0369a1; }}
                         allowed_services = {
                             "aiostreams", "zilean", "prowlarr", "aiometadata",
                             "subsense", "cloudflared", "shared-postgres", "shared-redis",
-                            "stremthru", "bento", "anime-kitsu", "lumiere-db",
+                            "stremthru", "anime-kitsu", "lumiere-db",
                             "postersplus", "flaresolverr", "jikan-api",
                         }
                         if candidate not in allowed_services:
