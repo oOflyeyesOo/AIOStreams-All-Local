@@ -79,10 +79,13 @@ class ControllerTests(unittest.TestCase):
             controller.apply()
         self.assertEqual(controller.JOB['status'], 'complete')
         self.assertNotIn('--profile', cmd_json.call_args_list[1].args[0])
+        rm_calls = [call.args[0] for call in logged.call_args_list if 'rm' in call.args[0] and '-s' in call.args[0]]
+        self.assertEqual(len(rm_calls), 1)
+        self.assertEqual(rm_calls[0][rm_calls[0].index('rm') + 3:], ['jikan-api', 'anime-kitsu', 'cloudflared'])
         starts = [call.args[0] for call in logged.call_args_list if 'up' in call.args[0]]
         self.assertEqual(len(starts), 1)
         started = starts[0][starts[0].index('--wait-timeout') + 2:]
-        self.assertEqual(started, ['aiostreams', 'zilean', 'jikan-api', 'anime-kitsu', 'cloudflared'])
+        self.assertEqual(started, ['aiostreams', 'zilean'])
         self.assertNotIn('stack-check', started)
 
     def test_read_env_values_first_wins_and_missing_file_is_empty(self):

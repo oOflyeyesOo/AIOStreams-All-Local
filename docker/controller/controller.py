@@ -191,9 +191,14 @@ def apply():
         # seeds the shared definition; replacing it here would race that write.
         if COMPOSE_FILE == 'compose.manager.yml':
             excluded.add('portal')
-        services = [name for name, service in rendered['services'].items()
-                    if name not in excluded and not service.get('profiles')
-                    and service.get('restart') != 'no']
+        candidate_services = [name for name, service in rendered['services'].items()
+                              if name not in excluded and not service.get('profiles')
+                              and service.get('restart') != 'no']
+        disabled = [name for name in candidate_services
+                    if rendered['services'][name].get('deploy', {}).get('replicas') == 0]
+        services = [name for name in candidate_services if name not in disabled]
+        if disabled:
+            log_command(run + ['rm', '-s', '-f'] + disabled, 'Stopping disabled optional services')
         databases = [name for name in ('shared-postgres', 'shared-redis', 'jikan-mongo') if name in services]
         up = ['up', '-d', '--no-deps', '--no-build', '--wait', '--wait-timeout', '600']
         if databases:
