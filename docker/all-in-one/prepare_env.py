@@ -112,8 +112,6 @@ def prepare(root, data, environment):
 
 
 if __name__ == '__main__':
-    # Keep bind overrides in process environment only; never persist them to /data/.env.
     os.environ.setdefault('INTERNAL_BIND_IP', '0.0.0.0')
     os.environ.setdefault('PORTAL_BIND_IP', '0.0.0.0')
-    prepare_env = {k: v for k, v in os.environ.items() if k not in ('INTERNAL_BIND_IP', 'PORTAL_BIND_IP')}
-    prepare('/app', '/data', prepare_env)
+    prepare('/app', '/data', os.environ)

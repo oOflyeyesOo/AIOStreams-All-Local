@@ -11,6 +11,7 @@ import socketserver
 import subprocess
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -25,8 +26,13 @@ auth=base64.b64encode(b'admin:package-test-only-password').decode()
 
 def request(url,data=None,headers=None,method=None):
     if isinstance(data,dict):data=json.dumps(data).encode()
-    with urllib.request.urlopen(urllib.request.Request(url,data=data,headers=headers or {},method=method),timeout=45) as r:
-        raw=r.read();return json.loads(raw) if raw else None
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url,data=data,headers=headers or {},method=method),timeout=45) as r:
+            raw=r.read();return json.loads(raw) if raw else None
+    except urllib.error.HTTPError as err:
+        body=err.read().decode('utf-8','replace')
+        print(f'HTTPError {err.code} on {url}: {body}',flush=True)
+        raise
 
 def portal(path,data=None):
     return request('http://127.0.0.1:8088'+path,data,{'Authorization':'Basic '+auth,'Content-Type':'application/json'})
