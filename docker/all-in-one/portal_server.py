@@ -3672,7 +3672,12 @@ button:hover {{ background: #0369a1; }}
             aiom_val = env_vars.get("AIOMETADATA_HOST") or os.environ.get("AIOMETADATA_HOST") or derive_aiometadata_host(base_val)
             mode_val = env_vars.get("STREAMING_MODE")
             if not mode_val:
-                has_usenet = bool(env_vars.get("USENET_HOST") and (env_vars.get("USENET_USER") or env_vars.get("USENET_USER_B64")))
+                usenet_explicit_off = str(env_vars.get("USENET_ENABLED") or "").strip().lower() in ("false", "0", "no")
+                has_usenet = (not usenet_explicit_off and (
+                    str(env_vars.get("USENET_ENABLED") or "").strip().lower() in ("true", "1", "yes")
+                    or bool(env_vars.get("USENET_HOST") and (env_vars.get("USENET_USER") or env_vars.get("USENET_USER_B64")))
+                    or bool(extra_sources(env_vars, "USENET_EXTRA_SERVERS"))
+                )) or bool(env_vars.get("EASYNEWS_USER") and env_vars.get("EASYNEWS_PASSWORD"))
                 debrid_keys = ("REALDEBRID_API_KEY", "PREMIUMIZE_API_KEY", "TORBOX_API_KEY", "ALLDEBRID_API_KEY", "DEBRIDLINK_API_KEY", "EASYDEBRID_API_KEY")
                 has_debrid = any(env_vars.get(k) for k in debrid_keys)
                 if has_usenet and not has_debrid:

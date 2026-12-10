@@ -1015,6 +1015,21 @@ class PortalTests(unittest.TestCase):
         )
         self.assertEqual(status, 400)
 
+    def test_streaming_mode_inferred_hybrid_or_usenet_when_unset(self):
+        with open(portal.ENV_PATH, "w", encoding="utf-8") as handle:
+            handle.write("PORTAL_AUTH_REQUIRED=false\nSTREAMING_MODE=\nPREMIUMIZE_API_KEY=pm-key-123\nUSENET_ENABLED=true\nUSENET_HOST=news.example.com\nUSENET_USER_B64=dXNlcjE=\n")
+        portal._ENV_CACHE.update({"source": None, "mtime": None, "data": {}})
+        status, body, _ = self.request("/api/env", auth=True)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body).get("STREAMING_MODE"), "hybrid")
+
+        with open(portal.ENV_PATH, "w", encoding="utf-8") as handle:
+            handle.write("PORTAL_AUTH_REQUIRED=false\nSTREAMING_MODE=\nUSENET_ENABLED=true\nUSENET_HOST=news.example.com\nUSENET_USER_B64=dXNlcjE=\n")
+        portal._ENV_CACHE.update({"source": None, "mtime": None, "data": {}})
+        status, body, _ = self.request("/api/env", auth=True)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body).get("STREAMING_MODE"), "usenet")
+
 
     def test_custom_ports_in_status_and_env(self):
         self.enterContext(patch.dict(os.environ))
