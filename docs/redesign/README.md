@@ -1,11 +1,12 @@
 # Portal redesign: design reference
 
-This folder holds the static design boards for the rebuilt portal. They are **layout and information-architecture references with mock data**, not pixel specs. Open `index.html` or `home.html` in a browser.
+This folder holds the static design boards for the rebuilt portal. They are **layout and information-architecture references with mock data**, not pixel specs. Open `index.html` in a browser; the navigation links between the pages.
 
-## What is in here now
+## What is in here
 
-- `home.html` (the shell: navigation, page frame, hub cards), `index.html`, `portal.css` (shared styles).
-- The other eight boards are added by the PR that implements each page, so each PR carries its own reference.
+- All nine boards: `home.html`, `streaming.html`, `catalog-playback.html`, `extras.html`, `remote-access.html`, `services.html`, `people.html`, `health.html`, `tools.html`.
+- `portal.css`: shared styles. The `.u1`, `.u2`, ... classes are repeated inline styles hoisted into shared rules (each carries `!important`, so they render exactly like the inline styles they replaced).
+- Boards are fixed-width (about 1280 px) mockups. The real portal must stay responsive and keep its mobile bottom navigation.
 
 ## Information architecture
 
@@ -30,7 +31,11 @@ New navigation: **Home, Streaming, Catalog & playback, Extras, Remote access, Se
 4. Keep the backend API stable; keep existing element ids where scripts or tests depend on them.
 5. Keep the sticky Unsaved changes / Save & apply bar, the apply progress panel, the mobile bottom navigation, accessibility (real buttons, labels, keyboard) and the keyboard shortcuts.
 
+## Known gaps in the boards (still to be designed or ported)
+
+The old portal has these, and they are not drawn yet; they must not be lost: the Services dialogs (logs, admin viewer with Stats HUD, LumiereDB stats, shortcuts), per-card status pills and output consoles on Health and Tools, the top bar, and the Quick settings panel (its controls fold into Streaming, Catalog & playback and Extras).
+
 ## Suggested PR sequence
 
 1. Portal shell: navigation, top bar, hash routing, shortcuts, save bar, mobile nav. Existing sections move into the new pages unchanged.
-2. Home, then Streaming, Catalog & playback, Extras and Remote access, Services, People, Health, Tools: one PR each, each updating its tests and adding its board to this folder.
+2. Home, then Streaming, Catalog & playback, Extras and Remote access, Services, People, Health, Tools: one PR each, each updating its tests.
