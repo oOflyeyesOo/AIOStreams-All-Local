@@ -370,6 +370,7 @@ function Stop-Stack {
 function Show-StackStatus {
     Write-Header "Stack Service Status"
     docker compose ps
+    if ($LASTEXITCODE -ne 0) { throw "docker compose ps failed (exit $LASTEXITCODE)." }
 }
 
 # Show Stremio links & endpoints
@@ -475,7 +476,7 @@ function Invoke-CleanCache {
         & $py @cmdArgs
     } else {
         # Keep the flags in the Docker fallback too (they were dropped before).
-        docker run --rm -v "${PWD}:/workspace" -w /workspace python:3.11-slim python @cmdArgs
+        docker run --rm -v "${PWD}:/workspace" -w /workspace python:3.15-alpine python @cmdArgs
     }
 }
 
@@ -487,6 +488,7 @@ function Invoke-Watchdog {
     } else {
         docker exec aio-portal python3 /app/tools/watchdog.py --check-once
     }
+    if ($LASTEXITCODE -ne 0) { throw "Watchdog probe failed (exit $LASTEXITCODE)." }
 }
 
 function Invoke-PruneBackups {
@@ -498,6 +500,7 @@ function Invoke-PruneBackups {
     } else {
         docker exec aio-portal python3 /app/tools/backup.py --prune $Keep
     }
+    if ($LASTEXITCODE -ne 0) { throw "Prune backups failed (exit $LASTEXITCODE)." }
 }
 
 function Show-StackResources {
@@ -508,6 +511,7 @@ function Show-StackResources {
     } else {
         docker stats --no-stream
     }
+    if ($LASTEXITCODE -ne 0) { throw "Resource monitor failed (exit $LASTEXITCODE)." }
 }
 
 # Main Menu
@@ -594,6 +598,7 @@ if ($Portal -or $Serve) {
     if ($Repair) { $doctorArgs += "--repair" }
     $py = Get-PythonCommand
     & $py @doctorArgs
+    if ($LASTEXITCODE -ne 0) { throw "Doctor check failed (exit $LASTEXITCODE)." }
 } elseif ($Resources -or $Stats) {
     Show-StackResources
 } else {

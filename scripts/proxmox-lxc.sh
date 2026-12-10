@@ -74,10 +74,10 @@ CORES="4"
 # Sizing defaults: Stage 5 (lxc_prepare_aiostreams) runs unconditionally in
 # lxc_payload_main, so every LXC this script creates is an AIOStreams host
 # and the AIO sizing is the script default (no --aio-* gating needed).
-# The AIOStreams core profile's per-service mem_limit caps sum to ~9.6 GiB
-# (zilean alone 3072 MiB; the anime profile adds ~1.2 GiB), so 8192 MiB is
+# The AIOStreams core stack's per-service mem_limit caps sum to ~9.6 GiB
+# (zilean alone 3072 MiB; --aio-anime yes adds ~1.2 GiB), so 8192 MiB is
 # a working default that is still tight under full core load: pass
-# --memory 12288 (16384 with the anime profile) when the host has room.
+# --memory 12288 (16384 with --aio-anime yes) when the host has room.
 # 64 GiB disk leaves headroom over the 48 GiB in the repo quickstart for
 # Docker images + volumes, which grow over time. Swap stays 2048 MiB: it
 # only absorbs overflow, and the sizing problem is RAM/disk, not swap.
@@ -616,7 +616,7 @@ with no prompts and no behavior change):
   [/root/aio-keys.env], indexers/servers file path
   [/root/aio-indexers.json]. Anything already passed as a flag (or in
   --config) is not re-asked. Enter accepts each default. A memory value
-  below 8192 MiB warns (the core profile's per-service caps sum to
+  below 8192 MiB warns (the core stack's per-service caps sum to
   ~9.6 GiB) and the summary's "Proceed?" is the confirmation.
   Keys file: enter credentials with hidden prompts (optional service groups),
   import an existing file, or skip until the portal. New files are private
@@ -701,7 +701,7 @@ parse_args() {
       --config) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--config requires a file"; val="$2"; shift; }; [[ -n "$val" ]] || die "--config cannot be empty"; CONFIG_FILE="$val"; shift ;;
       --docker-data-dir) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--docker-data-dir requires a value"; val="$2"; shift; }; DOCKER_DATA_DIR="$val"; shift ;;
       --aio-anime) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--aio-anime requires yes|no"; val="$2"; shift; }; AIO_ANIME="$val"; wizard_mark_given aio-anime; shift ;;
-      --aio-profiles) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--aio-profiles requires a value"; val="$2"; shift; }; AIO_PROFILES="$val"; wizard_mark_given aio-profiles; shift ;;
+      --aio-profiles) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--aio-profiles requires a value"; val="$2"; shift; }; [[ -n "$val" ]] || die "--aio-profiles cannot be empty"; AIO_PROFILES="$val"; wizard_mark_given aio-profiles; shift ;;
       --aio-backup) (( has_eq )) && die "${opt} does not accept a value"; AIO_BACKUP=1; wizard_mark_given aio-backup; shift ;;
       --aio-up) (( has_eq )) && die "${opt} does not accept a value"; AIO_UP=1; shift ;;
       --no-aio-up) (( has_eq )) && die "${opt} does not accept a value"; AIO_UP=0; shift ;;
@@ -2406,7 +2406,7 @@ load_existing_ct_reprovision_defaults() {
       echo "AIO_BACKUP_ENABLED=1"
     fi
   ' _ "$DOCKTUN_DIR" 2>/dev/null || true)"
-  local line="" val=""
+  local line="" val="" saw_anime_replicas=0
   while IFS= read -r line; do
     line="${line%$'\r'}"
     case "$line" in
@@ -2422,13 +2422,16 @@ load_existing_ct_reprovision_defaults() {
         if ! wizard_was_given aio-anime && ! wizard_was_given aio-profiles; then
           val="${line#*AIO_ANIME_REPLICAS=}"
           val="${val%%#*}" ; val="${val//\"/}" ; val="${val//\'/}" ; val="${val//[[:space:]]/}"
-          [[ "$val" == "1" ]] && AIO_ANIME="1"
+          case "${val,,}" in
+            1|true|yes|on) AIO_ANIME="1"; saw_anime_replicas=1 ;;
+            0|false|no|off) AIO_ANIME="0"; saw_anime_replicas=1 ;;
+          esac
         fi
         ;;
       *COMPOSE_PROFILES=*)
-        if ! wizard_was_given aio-anime && ! wizard_was_given aio-profiles; then
+        if ! wizard_was_given aio-anime && ! wizard_was_given aio-profiles && (( ! saw_anime_replicas )); then
           val="${line#*COMPOSE_PROFILES=}"
-          val="${val%%#*}" ; val="${val#\"}" ; val="${val%\"}" ; val="${val#\'}" ; val="${val%\'}"
+          val="${val%%#*}" ; val="${val//\"/}" ; val="${val//\'/}" ; val="${val//[[:space:]]/}" ; val="${val,,}"
           case ",${val}," in
             *,anime,*|*,anime-db,*|*,all,*) AIO_ANIME="1" ;;
           esac
@@ -2611,7 +2614,7 @@ run_interactive_wizard() {
         # confirmation. The value is accepted, never silently and never
         # fatal — the default (8192) never warns.
         if (( 10#$MEMORY < 8192 )); then
-          log_warn "Memory ${MEMORY} MiB is below the 8192 MiB default: the AIOStreams core profile's per-service mem_limit caps sum to ~9.6 GiB, so a small LXC can starve the stack (OOM kills / capped services). Use the default or pass --memory 12288 (16384 with the anime profile) when the host has room."
+          log_warn "Memory ${MEMORY} MiB is below the 8192 MiB default: the AIOStreams core stack's per-service mem_limit caps sum to ~9.6 GiB, so a small LXC can starve the stack (OOM kills / capped services). Use the default or pass --memory 12288 (16384 with --aio-anime yes) when the host has room."
         fi
         break
       fi
@@ -4066,10 +4069,10 @@ validate_inputs() {
     fi
     # Only warn on an explicitly requested small value: the 8192 MiB default
     # is a working size, so a default run stays quiet. Below it, the
-    # AIOStreams core profile's per-service mem_limit caps (~9.6 GiB summed)
+    # AIOStreams core stack's per-service mem_limit caps (~9.6 GiB summed)
     # exceed the LXC and the stack can starve (OOM kills / capped services).
     if [[ " ${CREATION_FLAGS_USED[*]} " == *" --memory "* ]] && (( 10#$MEMORY < 8192 )); then
-      log_warn "Memory ${MEMORY} MiB is below the 8192 MiB default: the AIOStreams core profile's per-service mem_limit caps sum to ~9.6 GiB, so a small LXC can starve the stack (OOM kills / capped services). Use the default or pass --memory 12288 (16384 with the anime profile) when the host has room."
+      log_warn "Memory ${MEMORY} MiB is below the 8192 MiB default: the AIOStreams core stack's per-service mem_limit caps sum to ~9.6 GiB, so a small LXC can starve the stack (OOM kills / capped services). Use the default or pass --memory 12288 (16384 with --aio-anime yes) when the host has room."
     fi
     [[ "$SWAP" =~ ^(0|[1-9][0-9]*)$ ]] || die "Invalid --swap '${SWAP}'"
     [[ "$DISK" =~ ^[1-9][0-9]*$ ]] && (( 10#$DISK >= 4 )) || die "Invalid --disk '${DISK}' (min 4 GiB)"
@@ -7272,13 +7275,20 @@ lxc_render_aio_env() {
     posters_key="$mode_or_val"
     strem_auth="$mode_or_val"
   fi
-  local anime_replicas="0" enable_anime="false"
+  local anime_replicas="0" enable_anime="false" tunnel_replicas="0"
   case "${AIO_ANIME,,}" in
     1|yes|true|on) anime_replicas="1"; enable_anime="true" ;;
   esac
-  if [[ "$anime_replicas" == "0" && -n "${AIO_PROFILES:-}" ]]; then
-    case ",${AIO_PROFILES// /}," in
-      *,anime,*|*,anime-db,*|*,all,*) anime_replicas="1"; enable_anime="true" ;;
+  if [[ -n "${AIO_PROFILES:-}" ]]; then
+    local _prof="${AIO_PROFILES,,}"
+    _prof="${_prof//[[:space:]]/}"
+    if [[ "$anime_replicas" == "0" ]]; then
+      case ",${_prof}," in
+        *,anime,*|*,anime-db,*|*,all,*) anime_replicas="1"; enable_anime="true" ;;
+      esac
+    fi
+    case ",${_prof}," in
+      *,tunnel,*) tunnel_replicas="1" ;;
     esac
   fi
   local aiometa_host="" base_url=""
@@ -7292,7 +7302,7 @@ lxc_render_aio_env() {
 
 AIO_ANIME_REPLICAS=${anime_replicas}
 ENABLE_ANIME_SOURCES=${enable_anime}
-AIO_TUNNEL_REPLICAS=0
+AIO_TUNNEL_REPLICAS=${tunnel_replicas}
 
 # Required Secrets (generated uniquely per key; do NOT use default 'admin')
 ADDON_PASSWORD=${addon_pw}
@@ -7420,46 +7430,65 @@ lxc_merge_aio_env_file() {
 
 # Migrate any legacy COMPOSE_PROFILES= line inside an existing .env / .env.generated
 # into AIO_ANIME_REPLICAS, AIO_TUNNEL_REPLICAS, and ENABLE_ANIME_SOURCES, and remove COMPOSE_PROFILES.
+# Also backfill AIO_TUNNEL_REPLICAS=1 when CLOUDFLARE_TUNNEL_TOKEN is non-empty and AIO_TUNNEL_REPLICAS is unset/empty.
 lxc_migrate_legacy_aio_env() {
   local target="$1"
   [[ -f "$target" ]] || return 0
-  if ! grep -qE '^[[:space:]]*(export[[:space:]]+)?COMPOSE_PROFILES=' "$target" 2>/dev/null; then
+  local has_compose_profiles=0
+  grep -qE '^[[:space:]]*(export[[:space:]]+)?COMPOSE_PROFILES=' "$target" 2>/dev/null && has_compose_profiles=1
+  local cur_anime="" cur_tunnel="" cf_val=""
+  cur_anime="$(lxc_read_env_value "$target" "AIO_ANIME_REPLICAS" 2>/dev/null || true)"
+  cur_tunnel="$(lxc_read_env_value "$target" "AIO_TUNNEL_REPLICAS" 2>/dev/null || true)"
+  cf_val="$(lxc_read_env_value "$target" "CLOUDFLARE_TUNNEL_TOKEN" 2>/dev/null || true)"
+  local has_anime=0 has_tunnel=0 has_sources=0 has_cf_token=0
+  [[ -n "${cur_anime//[[:space:]]/}" ]] && has_anime=1
+  [[ -n "${cur_tunnel//[[:space:]]/}" ]] && has_tunnel=1
+  [[ -n "${cf_val//[[:space:]]/}" ]] && has_cf_token=1
+  if (( ! has_compose_profiles )) && (( ! has_cf_token || has_tunnel )); then
     return 0
   fi
   local raw_prof="" legacy_anime="0" legacy_tunnel="0"
-  raw_prof="$(grep -E '^[[:space:]]*(export[[:space:]]+)?COMPOSE_PROFILES=' "$target" 2>/dev/null | tail -n1 || true)"
-  raw_prof="${raw_prof#*=}"
-  raw_prof="${raw_prof%%#*}"
-  raw_prof="${raw_prof//\"/}" ; raw_prof="${raw_prof//\'/}" ; raw_prof="${raw_prof//[[:space:]]/}"
-  raw_prof="${raw_prof,,}"
-  case ",${raw_prof}," in
-    *,anime,*|*,anime-db,*|*,all,*) legacy_anime="1" ;;
-  esac
-  case ",${raw_prof}," in
-    *,tunnel,*) legacy_tunnel="1" ;;
-  esac
-  local has_anime=0 has_tunnel=0 has_sources=0 has_cf_token=0
-  grep -qE '^[[:space:]]*AIO_ANIME_REPLICAS=' "$target" 2>/dev/null && has_anime=1
-  grep -qE '^[[:space:]]*AIO_TUNNEL_REPLICAS=' "$target" 2>/dev/null && has_tunnel=1
-  grep -qE '^[[:space:]]*ENABLE_ANIME_SOURCES=(true|false)[[:space:]]*($|#)' "$target" 2>/dev/null && has_sources=1
-  local cf_val=""
-  cf_val="$(lxc_read_env_value "$target" "CLOUDFLARE_TUNNEL_TOKEN" 2>/dev/null || true)"
-  [[ -n "${cf_val//[[:space:]]/}" ]] && has_cf_token=1
+  if (( has_compose_profiles )); then
+    raw_prof="$(grep -E '^[[:space:]]*(export[[:space:]]+)?COMPOSE_PROFILES=' "$target" 2>/dev/null | tail -n1 || true)"
+    raw_prof="${raw_prof#*=}"
+    raw_prof="${raw_prof%%#*}"
+    raw_prof="${raw_prof//\"/}" ; raw_prof="${raw_prof//\'/}" ; raw_prof="${raw_prof//[[:space:]]/}"
+    raw_prof="${raw_prof,,}"
+    case ",${raw_prof}," in
+      *,anime,*|*,anime-db,*|*,all,*) legacy_anime="1" ;;
+    esac
+    case ",${raw_prof}," in
+      *,tunnel,*) legacy_tunnel="1" ;;
+    esac
+  fi
+  grep -qE '^[[:space:]]*(export[[:space:]]+)?ENABLE_ANIME_SOURCES=(true|false)[[:space:]]*($|#)' "$target" 2>/dev/null && has_sources=1
   local tmp_mig=""
   lxc_mktemp tmp_mig "${target}.migrate.XXXXXX" || lxc_die "Cannot create temp file for legacy env migration."
-  grep -vE '^[[:space:]]*(export[[:space:]]+)?COMPOSE_PROFILES=' "$target" > "$tmp_mig" || true
-  if (( ! has_anime )); then
-    printf 'AIO_ANIME_REPLICAS=%s\n' "$legacy_anime" >> "$tmp_mig"
+  cp "$target" "$tmp_mig"
+  if (( has_compose_profiles )); then
+    grep -vE '^[[:space:]]*(export[[:space:]]+)?COMPOSE_PROFILES=' "$tmp_mig" > "${tmp_mig}.step" || true
+    mv -f "${tmp_mig}.step" "$tmp_mig"
+    if (( ! has_anime )); then
+      grep -vE '^[[:space:]]*(export[[:space:]]+)?AIO_ANIME_REPLICAS=[[:space:]]*(#.*)?$' "$tmp_mig" > "${tmp_mig}.step" || true
+      mv -f "${tmp_mig}.step" "$tmp_mig"
+      printf 'AIO_ANIME_REPLICAS=%s\n' "$legacy_anime" >> "$tmp_mig"
+    fi
+    if (( legacy_anime && ! has_sources )); then
+      printf 'ENABLE_ANIME_SOURCES=true\n' >> "$tmp_mig"
+    fi
   fi
-  if (( legacy_anime && ! has_sources )); then
-    printf 'ENABLE_ANIME_SOURCES=true\n' >> "$tmp_mig"
-  fi
-  if (( ! has_tunnel )); then
+  if (( ! has_tunnel )) && (( has_compose_profiles || has_cf_token )); then
+    grep -vE '^[[:space:]]*(export[[:space:]]+)?AIO_TUNNEL_REPLICAS=[[:space:]]*(#.*)?$' "$tmp_mig" > "${tmp_mig}.step" || true
+    mv -f "${tmp_mig}.step" "$tmp_mig"
     printf 'AIO_TUNNEL_REPLICAS=%s\n' "$(( (legacy_tunnel || has_cf_token) ? 1 : 0 ))" >> "$tmp_mig"
   fi
   cp "$tmp_mig" "$target"
-  rm -f "$tmp_mig"
-  lxc_log_info "Migrated legacy COMPOSE_PROFILES to replica flags in ${target}."
+  rm -f "$tmp_mig" "${tmp_mig}.step"
+  if (( has_compose_profiles )); then
+    lxc_log_info "Migrated legacy COMPOSE_PROFILES to replica flags in ${target}."
+  else
+    lxc_log_info "Backfilled AIO_TUNNEL_REPLICAS=1 for CLOUDFLARE_TUNNEL_TOKEN in ${target}."
+  fi
 }
 
 lxc_prepare_aiostreams() {
@@ -7621,6 +7650,9 @@ lxc_prepare_aiostreams() {
       [[ -f "${AIO_DIR}/.env" ]] && lxc_merge_aio_env_file "${AIO_DIR}/.env" "$idx_file"
       rm -f "$idx_file"
     fi
+  fi
+  if [[ -f "${AIO_DIR}/.env" ]]; then
+    lxc_migrate_legacy_aio_env "${AIO_DIR}/.env"
   fi
   if [[ -f "${AIO_DIR}/compose.setup.yml" ]]; then
     lxc_log_info "Detected compose.setup.yml in ${AIO_DIR}: run 'SETUP_UID=\"\$(id -u)\" SETUP_GID=\"\$(id -g)\" docker compose -f compose.setup.yml --profile setup run --rm env-init' to create/complete .env from .env.example."
@@ -7977,7 +8009,7 @@ This directory is mounted inside the DockTun container as \`/opt/projects/aiostr
 ## Sizing
 
 - **Defaults**: 4 cores, 8192 MiB RAM, 2048 MiB swap, 64 GiB root disk (override with \`--cores\` / \`--memory\` / \`--swap\` / \`--disk\`).
-- The AIOStreams core profile's per-service \`mem_limit\` caps sum to ~9.6 GiB, so 8 GiB is a working default but tight under full load; pass \`--memory 12288\` (16 GiB with the anime profile) when the host has room. The script warns if you explicitly request less than 8192 MiB.
+- The AIOStreams core stack's per-service \`mem_limit\` caps sum to ~9.6 GiB, so 8 GiB is a working default but tight under full load; pass \`--memory 12288\` (16 GiB with \`--aio-anime yes\`) when the host has room. The script warns if you explicitly request less than 8192 MiB.
 - Docker images + volumes grow over time: \`check-readiness.sh\` warns when the root disk has less than 10 GiB free.
 - **Growing the disk later**: \`bash proxmox-lxc.sh --resize-disk <ctid> +<N>G\` (e.g. \`+32G\`) grows the root disk on the Proxmox host; the filesystem usually grows on next container start (confirm with \`df -h /\`). Growing needs free space on the storage — check with \`pvesm status\`.
 
@@ -8663,13 +8695,20 @@ lxc_aio_up() {
     printf 'AIO_UP_RESULT=skipped-no-compose\n'
     return 0
   fi
-  local anime_replicas="0" enable_anime="false"
+  local anime_replicas="0" enable_anime="false" tunnel_replicas="0"
   case "${AIO_ANIME,,}" in
     1|yes|true|on) anime_replicas="1"; enable_anime="true" ;;
   esac
-  if [[ "$anime_replicas" == "0" && -n "${AIO_PROFILES:-}" ]]; then
-    case ",${AIO_PROFILES// /}," in
-      *,anime,*|*,anime-db,*|*,all,*) anime_replicas="1"; enable_anime="true" ;;
+  if [[ -n "${AIO_PROFILES:-}" ]]; then
+    local _prof="${AIO_PROFILES,,}"
+    _prof="${_prof//[[:space:]]/}"
+    if [[ "$anime_replicas" == "0" ]]; then
+      case ",${_prof}," in
+        *,anime,*|*,anime-db,*|*,all,*) anime_replicas="1"; enable_anime="true" ;;
+      esac
+    fi
+    case ",${_prof}," in
+      *,tunnel,*) tunnel_replicas="1" ;;
     esac
   fi
   if [[ ! -f "${AIO_DIR}/.env" ]]; then
@@ -8691,6 +8730,9 @@ lxc_aio_up() {
         {
           printf 'AIO_ANIME_REPLICAS=%s\n' "$anime_replicas"
           printf 'ENABLE_ANIME_SOURCES=%s\n' "$enable_anime"
+          if [[ "$tunnel_replicas" == "1" ]]; then
+            printf 'AIO_TUNNEL_REPLICAS=1\n'
+          fi
           printf 'BASE_URL=%s\n' "$base_url"
           printf 'AIOMETADATA_HOST=%s\n' "$aiometa_host"
         } > "$defaults_file"
@@ -8756,7 +8798,7 @@ lxc_aio_up() {
   fi
   lxc_log_info "auto-start: starting the AIOStreams stack (docker compose up -d)..."
   local up_ok=0
-  if (cd "${AIO_DIR}" && docker compose -f "$compose_file" up -d); then
+  if (cd "${AIO_DIR}" && docker compose -f "$compose_file" up -d --remove-orphans); then
     lxc_log_success "AIOStreams stack started (auto-start)."
     up_ok=1
     printf 'AIO_UP_RESULT=ran\n'
@@ -9351,7 +9393,7 @@ print_post_install_cheat_sheet() {
     printf '  Security Note     : "%s" is in the docker group (root-equivalent on this LXC).\n' "$ADMIN_USER"
     printf '  GPU               : %s\n' "$gpu_line"
     printf '  AIOStreams Setup  :\n'
-    printf '    1. pct exec %s -- bash -lc '\''cd %s && if [ -f compose.setup.yml ]; then SETUP_UID="\$(id -u)" SETUP_GID="\$(id -g)" docker compose -f compose.setup.yml --profile setup run --rm env-init; else cp -n .env.generated .env && chmod 0600 .env; fi'\''\n' "$CTID" "$aio_dir"
+    printf '    1. pct exec %s -- bash -lc '\''cd %s && if [ -f compose.setup.yml ]; then SETUP_UID="$(id -u)" SETUP_GID="$(id -g)" docker compose -f compose.setup.yml --profile setup run --rm env-init; else cp -n .env.generated .env && chmod 0600 .env; fi'\''\n' "$CTID" "$aio_dir"
     printf '    2. Deploy via DockTun UI (/opt/projects/aiostreams) or docker compose up -d\n'
     printf '    3. Re-verify anytime: pct exec %s -- %s/check-readiness.sh\n' "$CTID" "$aio_dir"
     printf '    4. Reverse proxy & directory guide: %s/nginx-proxy-streaming.conf.example (https://%s) | %s/README.md\n' "$aio_dir" "$AIO_DOMAIN" "$aio_dir"

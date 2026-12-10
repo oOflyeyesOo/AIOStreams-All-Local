@@ -766,6 +766,143 @@ class ProxmoxLxcScriptTests(unittest.TestCase):
                     self.assertNotIn("${{ github.event.release.tag_name }}", run_cmd_text, f"{label}:{job_name}")
                     self.assertNotIn("${{ github.repository_owner }}", run_cmd_text, f"{label}:{job_name}")
 
+    def test_proxmox_lxc_cheat_sheet_and_stale_profile_strings(self):
+        text = self.script_path.read_text(encoding="utf-8")
+        self.assertIn(
+            'SETUP_UID="$(id -u)" SETUP_GID="$(id -g)" docker compose -f compose.setup.yml --profile setup run --rm env-init',
+            text,
+        )
+        cheat_line = next(line for line in text.splitlines() if "1. pct exec %s -- bash -lc" in line)
+        self.assertNotIn("\\$(id -u)", cheat_line)
+        self.assertNotIn("\\$(id -g)", cheat_line)
+        self.assertNotIn("AIOStreams core profile", text)
+        self.assertNotIn("with the anime profile", text)
+        self.assertIn("docker compose -f \"$compose_file\" up -d --remove-orphans", text)
+
+    def test_proxmox_lxc_migrate_legacy_aio_env_handles_export_empty_and_cf_token(self):
+        if not self.bash:
+            self.skipTest("No working bash executable available")
+        with tempfile.TemporaryDirectory() as directory:
+            tmp_dir = Path(directory)
+            loader = tmp_dir / "loader.sh"
+            loader.write_text(self._source_outer_and_payload_script(), encoding="utf-8", newline="\n")
+            env1 = tmp_dir / "case1.env"
+            env1.write_text(
+                "export COMPOSE_PROFILES=core,anime\n"
+                "export AIO_ANIME_REPLICAS=\n"
+                "AIO_TUNNEL_REPLICAS=\n",
+                encoding="utf-8", newline="\n",
+            )
+            env2 = tmp_dir / "case2.env"
+            env2.write_text(
+                "CLOUDFLARE_TUNNEL_TOKEN=test-token-123\n",
+                encoding="utf-8", newline="\n",
+            )
+            res = self._run_bash(
+                'source ./loader.sh\n'
+                'eval "$(emit_lxc_payload | sed \'s/^lxc_payload_main "\\$@"/:/\')"\n'
+                'lxc_migrate_legacy_aio_env "$PWD/case1.env"\n'
+                'lxc_migrate_legacy_aio_env "$PWD/case2.env"\n',
+                cwd=tmp_dir,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+            c1 = env1.read_text(encoding="utf-8")
+            self.assertNotIn("COMPOSE_PROFILES=", c1)
+            self.assertIn("AIO_ANIME_REPLICAS=1", c1)
+            self.assertIn("ENABLE_ANIME_SOURCES=true", c1)
+            self.assertIn("AIO_TUNNEL_REPLICAS=0", c1)
+            c2 = env2.read_text(encoding="utf-8")
+            self.assertIn("AIO_TUNNEL_REPLICAS=1", c2)
+
+    def test_proxmox_lxc_aio_profiles_validation_and_tunnel_preservation(self):
+        if not self.bash:
+            self.skipTest("No working bash executable available")
+        with tempfile.TemporaryDirectory() as directory:
+            tmp_dir = Path(directory)
+            loader = tmp_dir / "loader.sh"
+            loader.write_text(self._source_outer_and_payload_script(), encoding="utf-8", newline="\n")
+            bad = self._run_bash(
+                f'bash "{self.script_path.as_posix()}" --aio-profiles "" --dry-run',
+                cwd=tmp_dir,
+            )
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn("--aio-profiles cannot be empty", bad.stderr + bad.stdout)
+
+            res = self._run_bash(
+                'source ./loader.sh\n'
+                'eval "$(emit_lxc_payload | sed \'s/^lxc_payload_main "\\$@"/:/\')"\n'
+                'AIO_PROFILES="core,tunnel"\n'
+                'AIO_ANIME="0"\n'
+                'AIO_DOMAIN="aio.example.com"\n'
+                'lxc_render_aio_env "REPLACE_WITH_64_HEX_CHARS"\n',
+                cwd=tmp_dir,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+            self.assertIn("AIO_TUNNEL_REPLICAS=1", res.stdout)
+
+    def test_proxmox_lxc_load_existing_ct_reprovision_defaults_anime_precedence(self):
+        if not self.bash:
+            self.skipTest("No working bash executable available")
+        with tempfile.TemporaryDirectory() as directory:
+            tmp_dir = Path(directory)
+            loader = tmp_dir / "loader.sh"
+            loader.write_text(self._source_outer_and_payload_script(), encoding="utf-8", newline="\n")
+            res = self._run_bash(
+                'source ./loader.sh\n'
+                'pct() {\n'
+                '  case "$1" in\n'
+                '    status) echo "status: running" ;;\n'
+                '    config) echo "hostname: aio-ct" ;;\n'
+                '    exec)\n'
+                '      printf "COMPOSE_PROFILES=\\"core, ANIME\\"\\n"\n'
+                '      printf "AIO_ANIME_REPLICAS=0\\n"\n'
+                '      ;;\n'
+                '  esac\n'
+                '}\n'
+                'AIO_ANIME="1"\n'
+                'load_existing_ct_reprovision_defaults 100\n'
+                'echo "RESET=$AIO_ANIME"\n'
+                'pct() {\n'
+                '  case "$1" in\n'
+                '    status) echo "status: running" ;;\n'
+                '    config) echo "hostname: aio-ct" ;;\n'
+                '    exec) printf "AIO_ANIME_REPLICAS=yes\\n" ;;\n'
+                '  esac\n'
+                '}\n'
+                'AIO_ANIME="0"\n'
+                'load_existing_ct_reprovision_defaults 100\n'
+                'echo "YES=$AIO_ANIME"\n',
+                cwd=tmp_dir,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+            self.assertIn("RESET=0", res.stdout)
+            self.assertIn("YES=1", res.stdout)
+
+    def test_setup_scripts_python_315_ps1_exit_checks_and_sh_legacy_start(self):
+        sh_text = (ROOT / "setup.sh").read_text(encoding="utf-8")
+        ps1_text = (ROOT / "setup.ps1").read_text(encoding="utf-8")
+        self.assertIn("python:3.15-alpine", sh_text)
+        self.assertIn("python:3.15-alpine", ps1_text)
+        self.assertNotIn("python:3.11-slim", sh_text)
+        self.assertNotIn("python:3.11-slim", ps1_text)
+        self.assertIn('local legacy_arg="$*"', sh_text)
+        self.assertIn('start)       shift; start_stack "$@" ;;', sh_text)
+        for fn in ("Show-StackStatus", "Invoke-Watchdog", "Invoke-PruneBackups", "Show-StackResources"):
+            m = re.search(rf"function {fn} \{{.*?\n\}}", ps1_text, re.DOTALL)
+            self.assertIsNotNone(m, fn)
+            self.assertIn("$LASTEXITCODE -ne 0", m.group(0), fn)
+        self.assertRegex(ps1_text, r"(?s)elseif \(\$Doctor -or \$Repair\).*?\$LASTEXITCODE -ne 0")
+
+    def test_ci_and_pre_push_gate_parity(self):
+        wf_text = (ROOT / ".github" / "workflows" / "test.yml").read_text(encoding="utf-8")
+        gate_text = (ROOT / "scripts" / "pre_push_check.py").read_text(encoding="utf-8")
+        self.assertIn("tests.check_service_lists", wf_text)
+        self.assertIn("scripts/audit_portal.py", wf_text)
+        self.assertIn("AIO_ANIME_REPLICAS=1 AIO_TUNNEL_REPLICAS=1 docker compose --env-file .env.example -f compose.manager.yml config --quiet", wf_text)
+        self.assertIn("scripts/audit_portal.py", gate_text)
+        self.assertIn("tests/check_update_scripts.py", gate_text)
+        self.assertIn("bash -n setup.sh", gate_text)
+
 
 if __name__ == "__main__":
     unittest.main()

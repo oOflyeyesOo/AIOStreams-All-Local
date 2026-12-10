@@ -66,7 +66,7 @@ class ZileanConfigurationTests(unittest.TestCase):
                     with self.subTest(compose=compose, overrides=overrides):
                         env = {k: v for k, v in os.environ.items() if k not in CONTROLS and not k.startswith('COMPOSE_')}
                         env.update(overrides)
-                        result = subprocess.run(['docker', 'compose', '--env-file', str(empty), '-f', str(ROOT / compose), '--profile', 'core', 'config', '--format', 'json'], env=env, capture_output=True, text=True)
+                        result = subprocess.run(['docker', 'compose', '--env-file', str(empty), '-f', str(ROOT / compose), 'config', '--format', 'json'], env=env, capture_output=True, text=True)
                         self.assertEqual(result.returncode, 0, 'Compose validation failed')
                         service = json.loads(result.stdout)['services']['zilean']
                         self.assertEqual(service['environment']['Zilean__Dmm__EnableScraping'], expected)
