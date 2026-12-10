@@ -170,7 +170,7 @@ def apply():
         for key, value in replica_flags.items():
             os.environ[key] = value
         try:
-            rendered = rewrite_mount_paths(command_json(compose + ['config', '--format', 'json']), host_root)
+            rendered = rewrite_mount_paths(command_json(compose + ['--profile', '*', 'config', '--format', 'json']), host_root)
         finally:
             for key, old in previous_flags.items():
                 if old is None:

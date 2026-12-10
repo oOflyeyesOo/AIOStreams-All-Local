@@ -78,7 +78,7 @@ class ControllerTests(unittest.TestCase):
              patch.object(controller, 'log_command') as logged:
             controller.apply()
         self.assertEqual(controller.JOB['status'], 'complete')
-        self.assertNotIn('--profile', cmd_json.call_args_list[1].args[0])
+        self.assertIn('--profile', cmd_json.call_args_list[1].args[0])
         rm_calls = [call.args[0] for call in logged.call_args_list if 'rm' in call.args[0] and '-s' in call.args[0]]
         self.assertEqual(len(rm_calls), 1)
         self.assertEqual(rm_calls[0][rm_calls[0].index('rm') + 3:], ['jikan-api', 'anime-kitsu', 'cloudflared'])
