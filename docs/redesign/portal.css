@@ -1,0 +1,18 @@
+/* AIO Local portal redesign: shared styles for the static design boards. Mock data only. */
+body{margin:0;background:#0f141a;color:#e8edf3;font-family:Inter,system-ui,sans-serif}
+.nav a{display:block;padding:10px 14px;border-radius:8px;color:#9fb0c3;text-decoration:none;font-size:15px}
+.nav a.on{background:#1b2633;color:#e8edf3}
+.card{background:#161d26;border:1px solid #243040;border-radius:12px;padding:20px;display:flex;flex-direction:column;gap:12px}
+.btn{display:inline-block;padding:9px 14px;border-radius:8px;background:#4cc3ff;color:#04202e;font-weight:600;font-size:14px;border:0}
+.ghost{background:transparent;color:#e8edf3;border:1px solid #3a4a5e}
+.mut{color:#9fb0c3;font-size:14px;margin:0}
+.row{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.mrow{border-top:1px solid #243040;padding-top:12px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:5px;background:#4ade80;margin-right:8px}
+h1{margin:0;font-size:28px}h2{margin:0;font-size:17px}
+.sw{width:48px;height:28px;border-radius:14px;border:0;background:#3a4a5e;position:relative;flex:none}
+.sw.on{background:#4cc3ff}
+.sw i{position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:11px;background:#fff}
+.sw.on i{left:23px}
