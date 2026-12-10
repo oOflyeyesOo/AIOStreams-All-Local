@@ -48,6 +48,10 @@ def main():
     if not run_gate("Integrations Check", [sys.executable, "-m", "tests.check_integrations"]):
         return 1
 
+    # 3b. Portal audit check
+    if not run_gate("Portal Audit Check", [sys.executable, "scripts/audit_portal.py"]):
+        return 1
+
     # 4. Full Python unit test discovery
     if not run_gate("Full Python Unit Tests", [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"]):
         return 1
@@ -103,7 +107,13 @@ def main():
         print(f"\n==> [ERROR] Release Manager Compose Parsing failed: {e}!", file=sys.stderr, flush=True)
         return 1
 
-    # 8. PowerShell update script check (if pwsh is available on Windows/Linux)
+    # 8. Update script checks (Bash + PowerShell)
+    if not run_gate("Update Scripts Check (Python)", [sys.executable, "tests/check_update_scripts.py"]):
+        return 1
+    bash_exe = shutil.which("bash")
+    if bash_exe:
+        if not run_gate("Setup Script Syntax Check (bash -n setup.sh)", [bash_exe, "-n", "setup.sh"]):
+            return 1
     if shutil.which("pwsh"):
         if not run_gate("PowerShell Update Scripts Check", ["pwsh", "./tests/check_update_scripts.ps1"]):
             return 1

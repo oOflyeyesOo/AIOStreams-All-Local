@@ -102,7 +102,7 @@ check_prerequisites() {
 }
 
 start_stack() {
-    local legacy_arg="${1:-}"
+    local legacy_arg="$*"
     write_header "Starting Docker Compose Stack"
     ensure_directories
     initialize_environment
@@ -254,7 +254,7 @@ clean_cache() {
     if command -v python3 &>/dev/null; then
         python3 tools/clean_cache.py "$@"
     else
-        docker run --rm -v "${PWD}:/workspace" -w /workspace python:3.11-slim python tools/clean_cache.py "$@"
+        docker run --rm -v "${PWD}:/workspace" -w /workspace python:3.15-alpine python tools/clean_cache.py "$@"
     fi
 }
 
@@ -302,7 +302,7 @@ prune_backups_cli() {
 case "$1" in
     wizard)      cli_wizard ;;
     check)       check_prerequisites ;;
-    start)       start_stack "$2" ;;
+    start)       shift; start_stack "$@" ;;
     stop)        stop_stack ;;
     status)      show_status ;;
     test)        run_tests ;;

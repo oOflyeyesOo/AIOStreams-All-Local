@@ -21,6 +21,7 @@ jobs:
           python3 -m pip install PyYAML==6.0.3
           python3 scripts/generate_manager_compose.py --check
           docker compose --env-file .env.example -f compose.manager.yml config --quiet
+          AIO_ANIME_REPLICAS=1 AIO_TUNNEL_REPLICAS=1 docker compose --env-file .env.example -f compose.manager.yml config --quiet
       - name: Validate Compose definitions
         run: |
           docker compose --env-file .env.example config --quiet
@@ -30,7 +31,10 @@ jobs:
           docker compose --env-file .env.example -f compose.test.yml config --quiet
           docker compose --env-file .env.example -f compose.tools.yml config --quiet
       - name: Verify application service inventory
-        run: python3 -m tests.check_inventory
+        run: |
+          python3 -m tests.check_inventory
+          python3 -m tests.check_service_lists
+          python3 scripts/audit_portal.py
       - name: Check optional integration configuration
         run: python3 -m tests.check_integrations
       - name: Portal and failure regression tests

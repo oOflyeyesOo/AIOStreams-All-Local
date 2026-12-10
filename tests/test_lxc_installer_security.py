@@ -99,6 +99,17 @@ class LxcInstallerSecurityTests(unittest.TestCase):
         self.assertEqual(result.returncode, 7, result.stderr)
         self.assertTrue(self.report.exists())
 
+    def test_repo_proxmox_lxc_checksum_and_lf_endings(self):
+        sha_path = ROOT / "scripts/proxmox-lxc.sh.sha256"
+        raw_sha = sha_path.read_bytes()
+        self.assertNotIn(b"\r\n", raw_sha, "proxmox-lxc.sh.sha256 must use LF line endings")
+        res = subprocess.run(
+            [BASH, (ROOT / "scripts/proxmox-lxc.sh").as_posix(), "--verify-checksum",
+             (ROOT / "scripts/proxmox-lxc.sh").as_posix(), sha_path.as_posix()],
+            cwd=ROOT, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
