@@ -327,11 +327,12 @@ test('refreshServices renders status pills, role badges, normalized service keys
   assert.equal(env.viewerCalls[0].name, 'AIOStreams');
   assert.equal(env.viewerCalls[0].url, '/service-proxy/aiostreams/');
 
-  // Restart button present only on active restartable services (omitted on Byparr and Profile Off StremThru)
+  // Restart button present only on active restartable services (omitted on Lumiere DB and Profile Off StremThru)
   assert.ok(aioCard.querySelector('.service-restart-btn'));
+  assert.ok(byparrCard.querySelector('.service-restart-btn'));
   assert.ok(kitsuCard.querySelector('.service-restart-btn'));
   assert.ok(subsenseCard.querySelector('.service-restart-btn'));
-  assert.equal(byparrCard.querySelector('.service-restart-btn'), null);
+  assert.equal(lumiereCard.querySelector('.service-restart-btn'), null);
   assert.equal(stremthruCard.querySelector('.service-restart-btn'), null);
 
   // Summary & counter pill & filter counts
