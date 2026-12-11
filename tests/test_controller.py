@@ -398,3 +398,104 @@ class ControllerTests(unittest.TestCase):
         # Enabled services without a build section are never built.
         self.assertNotIn('jikan-api', build_calls[0][1])
         self.assertEqual(controller.JOB['status'], 'complete')
+
+    def test_logs_reject_unknown_container_without_docker_calls(self):
+        with patch.object(controller.subprocess, 'run') as run:
+            status, payload = controller.service_logs('not-a-service', 60)
+        self.assertEqual(status, 400)
+        self.assertIn('Unknown or unsupported', payload['error'])
+        run.assert_not_called()
+
+    def test_logs_return_project_scoped_container_output(self):
+        own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
+               'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
+        with patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
+             patch.object(controller, 'command_json', return_value=[own]), \
+             patch.object(controller.subprocess, 'run', side_effect=[
+                 Mock(returncode=0, stdout='abc123def456\n'),
+                 Mock(returncode=0, stdout='line1\nline2')]) as run:
+            status, payload = controller.service_logs('zilean', 60)
+        self.assertEqual(status, 200)
+        self.assertEqual(payload['container'], 'zilean')
+        self.assertIn('line1', payload['logs'])
+        filters = run.call_args_list[0].args[0]
+        self.assertIn('label=com.docker.compose.project=aio-test', filters)
+        self.assertIn('label=com.docker.compose.service=zilean', filters)
+        self.assertEqual(run.call_args_list[1].args[0][-3:], ['--tail', '60', 'abc123def456'])
+
+    def test_logs_report_missing_container(self):
+        own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
+               'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
+        with patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
+             patch.object(controller, 'command_json', return_value=[own]), \
+             patch.object(controller.subprocess, 'run', side_effect=Mock(returncode=0, stdout='\n')) as run:
+            status, payload = controller.service_logs('subsense', 60)
+        self.assertEqual(status, 404)
+        self.assertEqual(run.call_count, 1)
+
+    def test_rebuild_lumiere_requires_exactly_one_target(self):
+        own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
+               'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
+        for stdout in ('', 'one\ntwo\n'):
+            with patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
+                 patch.object(controller, 'command_json', return_value=[own]), \
+                 patch.object(controller.subprocess, 'run', side_effect=Mock(returncode=0, stdout=stdout)):
+                status, payload = controller.rebuild_lumiere()
+            self.assertEqual(status, 503)
+            self.assertFalse(payload['success'])
+
+    def test_rebuild_lumiere_execs_only_the_fixed_command(self):
+        own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
+               'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
+        with patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
+             patch.object(controller, 'command_json', return_value=[own]), \
+             patch.object(controller.subprocess, 'run', side_effect=[
+                 Mock(returncode=0, stdout='feedface1234\n'),
+                 Mock(returncode=0, stdout='accepted')]) as run:
+            status, payload = controller.rebuild_lumiere()
+        self.assertEqual(status, 200)
+        self.assertTrue(payload['success'])
+        self.assertEqual(run.call_args_list[1].args[0],
+                         ['docker', 'exec', 'feedface1234', '/app/api', 'rebuild'])
+
+    def test_rebuild_lumiere_maps_rejection_to_502(self):
+        own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
+               'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
+        with patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
+             patch.object(controller, 'command_json', return_value=[own]), \
+             patch.object(controller.subprocess, 'run', side_effect=[
+                 Mock(returncode=0, stdout='feedface1234\n'),
+                 Mock(returncode=1, stdout='private-detail')]):
+            status, payload = controller.rebuild_lumiere()
+        self.assertEqual(status, 502)
+        self.assertNotIn('private-detail', payload['error'])
+
+    def test_docker_ready_result_is_cached(self):
+        controller._DOCKER_READY.update(value=False, at=0.0)
+        with patch.object(controller.subprocess, 'run', return_value=Mock(returncode=0)) as run:
+            self.assertTrue(controller.docker_ready())
+            self.assertTrue(controller.docker_ready())
+        run.assert_called_once()
+
+    def test_handler_routes_logs_and_docker_ready(self):
+        handler = Mock(path='/logs?container=zilean&tail=30')
+        with patch.object(controller, 'service_logs', return_value=(200, {'container': 'zilean', 'logs': 'x'})) as logs:
+            controller.Handler.do_GET(handler)
+        logs.assert_called_once_with('zilean', 30)
+        handler.respond.assert_called_once_with(200, {'container': 'zilean', 'logs': 'x'})
+
+        handler = Mock(path='/docker-ready')
+        with patch.object(controller, 'docker_ready', return_value=True):
+            controller.Handler.do_GET(handler)
+        handler.respond.assert_called_once_with(200, {'ready': True})
+
+        handler = Mock(path='/nope')
+        controller.Handler.do_GET(handler)
+        handler.respond.assert_called_once_with(404, {'error': 'Unknown action'})
+
+    def test_handler_runs_rebuild_lumiere_synchronously(self):
+        handler = Mock(path='/rebuild-lumiere')
+        with patch.object(controller, 'rebuild_lumiere', return_value=(200, {'success': True})) as rebuild:
+            controller.Handler.do_POST(handler)
+        rebuild.assert_called_once_with()
+        handler.respond.assert_called_once_with(200, {'success': True})

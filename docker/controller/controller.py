@@ -9,6 +9,8 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
+import urllib.parse
 from collections import deque
 from tools.release_manager import apply_images, decode_lock
 from tools.env_secrets import parse_env_line
@@ -38,6 +40,9 @@ JOB = {'status': 'idle', 'step': 'Ready to configure', 'logs': deque(maxlen=80),
 RESTART_SERVICES = {'aiostreams', 'zilean', 'prowlarr', 'aiometadata', 'subsense',
                     'cloudflared', 'shared-postgres', 'shared-redis', 'stremthru',
                     'bento', 'anime-kitsu', 'lumiere-db', 'postersplus', 'flaresolverr', 'jikan-api'}
+# Containers whose logs the portal may request. The portal serves its own
+# "setup" pseudo-container from the job snapshot, so it is not listed here.
+LOG_CONTAINERS = RESTART_SERVICES | {'portal', 'controller', 'jikan-mongo'}
 
 
 def restart_service(service):
@@ -58,6 +63,71 @@ def restart_service(service):
         with LOCK:
             JOB['logs'].append(redact(str(error)))
             JOB.update(status='failed', step='Restart needs attention', exit_code=1)
+
+
+def service_logs(container, tail):
+    """Return recent logs for one allowlisted service in this Compose project."""
+    if container not in LOG_CONTAINERS:
+        return 400, {'container': container, 'error': 'Unknown or unsupported container name.'}
+    try:
+        own = command_json(['docker', 'inspect', os.environ['HOSTNAME']])[0]
+        project, _ = project_identity(own)
+        found = subprocess.run(['docker', 'ps', '-aq',
+                                '--filter', f'label=com.docker.compose.project={project}',
+                                '--filter', f'label=com.docker.compose.service={container}'],
+                               capture_output=True, text=True, timeout=8)
+        ids = found.stdout.split()
+        if found.returncode != 0 or not ids or not re.fullmatch(r'[a-f0-9]{12,64}', ids[0]):
+            return 404, {'container': container, 'error': f'No container found for {container} in this project.'}
+        res = subprocess.run(['docker', 'logs', '--tail', str(min(max(tail, 1), 200)), ids[0]],
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                             errors='replace', timeout=8)
+        if res.returncode != 0:
+            return 502, {'container': container, 'error': 'Could not read container logs.'}
+        return 200, {'container': container, 'logs': res.stdout[-65536:].strip()}
+    except Exception as error:
+        return 502, {'container': container, 'error': f'Log lookup failed: {redact(str(error))}'}
+
+
+def rebuild_lumiere():
+    """Run the one fixed LumiereDB rebuild command in this Compose project."""
+    try:
+        own = command_json(['docker', 'inspect', os.environ['HOSTNAME']])[0]
+        project, _ = project_identity(own)
+        selected = subprocess.run(['docker', 'ps', '--filter',
+                                    f'label=com.docker.compose.project={project}',
+                                    '--filter', 'label=com.docker.compose.service=lumiere-db',
+                                    '--format', '{{.ID}}'],
+                                   capture_output=True, text=True, timeout=8)
+        targets = selected.stdout.strip().splitlines()
+        if selected.returncode != 0 or len(targets) != 1:
+            return 503, {'success': False,
+                          'error': 'Could not find one running Lumiere service in this stack. Check service status before rebuilding.'}
+        res = subprocess.run(['docker', 'exec', targets[0], '/app/api', 'rebuild'],
+                             capture_output=True, text=True, timeout=15)
+        if res.returncode != 0:
+            return 502, {'success': False, 'error': 'Lumiere rejected the rebuild request. Check its service logs.'}
+        return 200, {'success': True}
+    except Exception as error:
+        return 502, {'success': False, 'error': f'Lumiere rebuild failed: {redact(str(error))}'}
+
+
+_DOCKER_READY = {'value': False, 'at': 0.0}
+
+
+def docker_ready():
+    """Cheap daemon-availability probe for the portal status card, cached 5 s."""
+    now = time.monotonic()
+    if now - _DOCKER_READY['at'] < 5.0:
+        return _DOCKER_READY['value']
+    try:
+        res = subprocess.run(['docker', 'info'], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, timeout=2)
+        value = res.returncode == 0
+    except Exception:
+        value = False
+    _DOCKER_READY.update(value=value, at=now)
+    return value
 
 
 def host_path(path, host_root):
@@ -272,14 +342,33 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(value).encode())
 
     def do_GET(self):
-        if self.path != '/status':
-            self.respond(404, {'error': 'Unknown action'})
+        url = urllib.parse.urlsplit(self.path)
+        if url.path == '/status':
+            with LOCK:
+                snapshot = {**JOB, 'logs': list(JOB['logs'])}
+            self.respond(200, snapshot)
             return
-        with LOCK:
-            snapshot = {**JOB, 'logs': list(JOB['logs'])}
-        self.respond(200, snapshot)
+        if url.path == '/docker-ready':
+            self.respond(200, {'ready': docker_ready()})
+            return
+        if url.path == '/logs':
+            query = urllib.parse.parse_qs(url.query)
+            container = (query.get('container') or [''])[0].strip()
+            try:
+                tail = int((query.get('tail') or ['60'])[0] or 60)
+            except ValueError:
+                tail = 60
+            status, payload = service_logs(container, max(1, min(tail, 500)))
+            self.respond(status, payload)
+            return
+        self.respond(404, {'error': 'Unknown action'})
 
     def do_POST(self):
+        if self.path == '/rebuild-lumiere':
+            # Synchronous one-shot: there is no job state to queue behind.
+            status, payload = rebuild_lumiere()
+            self.respond(status, payload)
+            return
         service = self.path.removeprefix('/restart/') if self.path.startswith('/restart/') else None
         if self.path != '/apply' and service not in RESTART_SERVICES:
             self.respond(404, {'error': 'Unknown action'})

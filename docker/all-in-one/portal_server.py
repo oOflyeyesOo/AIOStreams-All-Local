@@ -3539,34 +3539,21 @@ button:hover {{ background: #0369a1; }}
             if not self.authorize():
                 return
             try:
-                project = os.environ.get("AIO_PROJECT_NAME") or os.environ.get("COMPOSE_PROJECT_NAME")
-                if not project and os.environ.get("HOSTNAME"):
-                    own = subprocess.run(
-                        ["docker", "inspect", "--format", '{{index .Config.Labels "com.docker.compose.project"}}', os.environ["HOSTNAME"]],
-                        capture_output=True, text=True, timeout=8)
-                    if own.returncode == 0:
-                        project = own.stdout.strip()
-                if not project or project == "<no value>":
-                    self.json_response({"success": False, "error": "Cannot identify this Compose project. Recreate the portal through your stack manager and retry."}, 503)
+                # The Compose controller owns all Docker access, including
+                # finding this project's LumiereDB container and running the
+                # one fixed rebuild command inside it.
+                if not os.environ.get("COMPOSE_CONTROL_SOCKET"):
+                    self.json_response({"success": False, "error": "Rebuilding LumiereDB requires the Compose controller. Restart LumiereDB with Docker Compose and use its rebuild API."}, 503)
                     return
-                selected = subprocess.run(
-                    ["docker", "ps", "--filter", f"label=com.docker.compose.project={project}",
-                     "--filter", "label=com.docker.compose.service=lumiere-db", "--format", "{{.ID}}"],
-                    capture_output=True, text=True, timeout=8)
-                targets = selected.stdout.strip().splitlines()
-                if selected.returncode != 0 or len(targets) != 1:
-                    self.json_response({"success": False, "error": "Could not find one running Lumiere service in this stack. Check service status before rebuilding."}, 503)
+                status, payload = control_request("POST", "/rebuild-lumiere")
+                if status == 200 and isinstance(payload, dict) and payload.get("success"):
+                    self.json_response({"success": True, "output": "Rebuild request accepted. Completion has not been verified."})
                     return
-                res = subprocess.run(
-                    ["docker", "exec", targets[0], "/app/api", "rebuild"],
-                    capture_output=True, text=True, timeout=15
-                )
-                if res.returncode != 0:
-                    self.json_response({"success": False, "error": "Lumiere rejected the rebuild request. Check its service logs."}, 502)
-                    return
-                self.json_response({"success": True, "output": "Rebuild request accepted. Completion has not been verified."})
+                error = payload.get("error") if isinstance(payload, dict) else None
+                self.json_response({"success": False, "error": error or "Lumiere rebuild failed."},
+                                   status if status in (400, 409, 502, 503) else 503)
             except Exception:
-                self.json_response({"success": False, "error": "Internal server error occurred while rebuilding Lumiere database."}, 500)
+                self.json_response({"success": False, "error": "The Compose controller is unreachable. Retry when setup is not running."}, 503)
             return
 
         if self.check_proxy_referer_fallback(path, url_parts.query):
@@ -3664,8 +3651,15 @@ button:hover {{ background: #0369a1; }}
                 docker_ready = False
                 try:
                     if not env_only:
-                        res = subprocess.run(["docker", "info"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
-                        docker_ready = (res.returncode == 0)
+                        # Docker availability comes from the Compose
+                        # controller; the portal container has no Docker
+                        # socket of its own.
+                        if os.environ.get("COMPOSE_CONTROL_SOCKET"):
+                            try:
+                                probe_status, probe_payload = control_request("GET", "/docker-ready")
+                                docker_ready = bool(probe_status == 200 and probe_payload.get("ready"))
+                            except Exception:
+                                docker_ready = False
                 except Exception:
                     docker_ready = False
 
@@ -4047,27 +4041,19 @@ button:hover {{ background: #0369a1; }}
                 tail = 60
             tail = max(1, min(tail, 500))
 
-            # Resolve this project's Compose service label, including services
-            # whose Docker names differ between appliance and packaged installs.
-            try:
-                own = subprocess.run(["docker", "inspect", "--format",
-                                      '{{index .Config.Labels "com.docker.compose.project"}}', os.environ.get("HOSTNAME", "")],
-                                     capture_output=True, text=True, timeout=4)
-                project = own.stdout.strip()
-                if own.returncode == 0 and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", project) and ".." not in project:
-                    found = subprocess.run(["docker", "ps", "-aq", "--filter", f"label=com.docker.compose.project={project}",
-                                            "--filter", f"label=com.docker.compose.service={container}"],
-                                           capture_output=True, text=True, timeout=4)
-                    ids = found.stdout.split()
-                    if found.returncode == 0 and ids and re.fullmatch(r"[a-f0-9]{12,64}", ids[0]):
-                        res = subprocess.run(["docker", "logs", "--tail", str(min(tail, 200)), ids[0]],
-                                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                             errors="replace", timeout=4)
-                        if res.returncode == 0:
-                            self.json_response({"container": container, "logs": self.redact_service_logs(res.stdout[-65536:].strip())})
-                            return
-            except (OSError, subprocess.TimeoutExpired):
-                pass
+            # The Compose controller owns all Docker access; the portal
+            # container has no Docker socket of its own. Fall through to the
+            # /var/log files when the controller is unavailable.
+            if os.environ.get("COMPOSE_CONTROL_SOCKET"):
+                try:
+                    status, payload = control_request(
+                        "GET", f"/logs?container={urllib.parse.quote(container)}&tail={tail}")
+                    if status == 200 and isinstance(payload, dict) and payload.get("logs") is not None:
+                        self.json_response({"container": container,
+                                            "logs": self.redact_service_logs(payload["logs"])})
+                        return
+                except Exception:
+                    pass
 
             # 2. Try log files in /var/log/
             log_path = f"/var/log/{container}.log"
@@ -4358,13 +4344,7 @@ button:hover {{ background: #0369a1; }}
             if apply_settings:
                 self.json_response({'success': False, 'error': 'Applying saved settings requires the Compose controller. Recreate the affected services with Docker Compose.'}, 503)
                 return
-            cmd = ["docker", "compose", "restart", "--no-deps", service] if service else ["docker", "compose", "restart"]
-            subprocess.Popen(cmd, cwd=WEB_ROOT)
-            msg = f"Restart initiated for {service}." if service else "Stack restart initiated."
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps({"success": True, "message": msg}).encode("utf-8"))
+            self.json_response({'success': False, 'error': 'Restarting services requires the Compose controller. Run docker compose restart <service> on the host instead.'}, 503)
         except Exception:
             self.send_response(500)
             self.send_header("Content-Type", "application/json")

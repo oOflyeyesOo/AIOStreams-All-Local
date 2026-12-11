@@ -41,15 +41,27 @@ nav, and apply progress panel are requirements, not mockup details.
       `/templates/` behind login; `/api/config-bundle-raw` POST-only; request
       logging strips queries; log redaction covers `/jellyfin/` and the
       Xtream username; aio appliance portal binds loopback by default.
-- [ ] **Phase 1b — Structural hardening.**
-      - C1: remove the Docker socket from the portal container; route
-        logs/exec/restart/status through the controller socket; run non-root
-        with `cap_drop: [ALL]`, `read_only`, writable `/data` only.
-      - M5: postersplus admin key via header, not a URL query.
-      - M4: mask URL-embedded secrets in `/api/env` (ships with the page
-        forms rebuild and `*_SAVED` indicators).
-      - M6: real CSP (needs live validation).
-      - L2: password denylist and minimum length.
+- [~] **Phase 1b — Structural hardening (stage 1 done).**
+      - [x] C1 stage 1: the portal no longer calls Docker directly. Logs,
+        LumiereDB rebuild, the docker-ready probe, and restarts route
+        through scoped controller endpoints (`/logs`, `/rebuild-lumiere`,
+        `/docker-ready`, existing `/restart/<service>`), allowlisted and
+        bound to the controller's own Compose project. The uncontrolled
+        `docker compose restart` fallback is gone (503 with guidance).
+        Every production variant runs the controller; only the acceptance
+        fixture does not, and it has no Docker socket either.
+      - [ ] C1 stage 2: move telemetry Docker access (`tools/watchdog.py`
+        stats/inspect/restart, `tools/resources.py`) behind the controller
+        with dual mode (controller socket when present, host Docker
+        otherwise), then remove the socket mount and the `docker-cli`
+        install from the portal service and move the packaged portal image
+        off the `docker:29-cli` base. Then: non-root, `cap_drop: [ALL]`,
+        read-only rootfs with writable `/data` only.
+      - [ ] M5: postersplus admin key via header, not a URL query.
+      - [ ] M4: mask URL-embedded secrets in `/api/env` (ships with the
+        page forms rebuild and `*_SAVED` indicators).
+      - [ ] M6: real CSP (needs live validation).
+      - [ ] L2: password denylist and minimum length.
 - [ ] **Phase 2 — Portal shell.** Eight pages, hash routing, top bar,
       shortcuts 1–8, save bar, mobile nav; existing sections move unchanged.
       `audit_portal.py`, `test_portal_dom.py`, and the navigation

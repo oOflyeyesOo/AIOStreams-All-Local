@@ -910,51 +910,49 @@ class PortalTests(unittest.TestCase):
             connect.assert_not_called()
 
     def test_lumiere_rebuild_targets_own_project_container(self):
-        with patch.dict(os.environ, {"AIO_PROJECT_NAME": "fixture-stack"}), \
-             patch.object(portal.subprocess, "run", side_effect=[
-                 MagicMock(returncode=0, stdout="generated-container-id\n"),
-                 MagicMock(returncode=0, stdout="accepted", stderr="")]) as run:
+        # The controller resolves the project and runs the fixed rebuild
+        # command; the portal only relays the result.
+        with patch.dict(os.environ, {"COMPOSE_CONTROL_SOCKET": "/tmp/fixture-control.sock"}), \
+             patch.object(portal, "control_request", return_value=(200, {"success": True})) as request:
             status, body, _ = self.request("/api/lumiere/rebuild", "POST", auth=True)
             self.assertEqual(status, 200)
             self.assertTrue(json.loads(body)["success"])
-            self.assertIn("label=com.docker.compose.project=fixture-stack", run.call_args_list[0].args[0])
-            self.assertEqual(run.call_args_list[1].args[0], ["docker", "exec", "generated-container-id", "/app/api", "rebuild"])
+            request.assert_called_once_with("POST", "/rebuild-lumiere")
             self.assertIn("not been verified", json.loads(body)["output"])
 
     def test_lumiere_rebuild_rejects_missing_or_ambiguous_service(self):
-        for output in ("", "one\ntwo\n"):
-            with patch.dict(os.environ, {"AIO_PROJECT_NAME": "fixture-stack"}), \
-                 patch.object(portal.subprocess, "run", return_value=MagicMock(returncode=0, stdout=output)) as run:
-                status, body, _ = self.request("/api/lumiere/rebuild", "POST", auth=True)
-                self.assertEqual(status, 503)
-                self.assertFalse(json.loads(body)["success"])
-                self.assertEqual(run.call_count, 1)
+        with patch.dict(os.environ, {"COMPOSE_CONTROL_SOCKET": "/tmp/fixture-control.sock"}), \
+             patch.object(portal, "control_request", return_value=(503, {
+                 "success": False,
+                 "error": "Could not find one running Lumiere service in this stack. Check service status before rebuilding."})):
+            status, body, _ = self.request("/api/lumiere/rebuild", "POST", auth=True)
+            self.assertEqual(status, 503)
+            self.assertFalse(json.loads(body)["success"])
 
     def test_lumiere_rebuild_failure_does_not_expose_command_output(self):
-        with patch.dict(os.environ, {"AIO_PROJECT_NAME": "fixture-stack"}), \
-             patch.object(portal.subprocess, "run", side_effect=[
-                 MagicMock(returncode=0, stdout="generated-container-id"),
-                 MagicMock(returncode=1, stdout="private-fixture", stderr="private-fixture")]):
+        with patch.dict(os.environ, {"COMPOSE_CONTROL_SOCKET": "/tmp/fixture-control.sock"}), \
+             patch.object(portal, "control_request", return_value=(502, {
+                 "success": False,
+                 "error": "Lumiere rejected the rebuild request. Check its service logs."})):
             status, body, _ = self.request("/api/lumiere/rebuild", "POST", auth=True)
             self.assertEqual(status, 502)
-            self.assertNotIn(b"private-fixture", body)
+            self.assertNotIn(b"stdout", body)
+            self.assertIn(b"Lumiere rejected", body)
 
-    def test_lumiere_rebuild_requires_project_identity(self):
-        with patch.dict(os.environ, {"AIO_PROJECT_NAME": "", "COMPOSE_PROJECT_NAME": "", "HOSTNAME": ""}), \
+    def test_lumiere_rebuild_requires_the_controller(self):
+        with patch.dict(os.environ, {"COMPOSE_CONTROL_SOCKET": ""}), \
              patch.object(portal.subprocess, "run") as run:
-            status, _, _ = self.request("/api/lumiere/rebuild", "POST", auth=True)
+            status, body, _ = self.request("/api/lumiere/rebuild", "POST", auth=True)
             self.assertEqual(status, 503)
+            self.assertFalse(json.loads(body)["success"])
             run.assert_not_called()
 
-    def test_lumiere_rebuild_recovers_project_from_own_container(self):
-        with patch.dict(os.environ, {"AIO_PROJECT_NAME": "", "COMPOSE_PROJECT_NAME": "", "HOSTNAME": "portal-fixture"}), \
-             patch.object(portal.subprocess, "run", side_effect=[
-                 MagicMock(returncode=0, stdout="recovered-stack\n"),
-                 MagicMock(returncode=0, stdout="service-fixture\n"),
-                 MagicMock(returncode=0, stdout="")]) as run:
-            status, _, _ = self.request("/api/lumiere/rebuild", "POST", auth=True)
-            self.assertEqual(status, 200)
-            self.assertIn("label=com.docker.compose.project=recovered-stack", run.call_args_list[1].args[0])
+    def test_lumiere_rebuild_reports_unreachable_controller(self):
+        with patch.dict(os.environ, {"COMPOSE_CONTROL_SOCKET": "/tmp/fixture-control.sock"}), \
+             patch.object(portal, "control_request", side_effect=OSError("socket unreachable")):
+            status, body, _ = self.request("/api/lumiere/rebuild", "POST", auth=True)
+            self.assertEqual(status, 503)
+            self.assertIn(b"unreachable", body)
 
     def test_lumiere_search_endpoint(self):
         self.assertEqual(self.request("/api/lumiere/search?q=Inception", auth=False)[0], 401)
@@ -1562,20 +1560,19 @@ class PortalTests(unittest.TestCase):
             self.assertIn("internal_latencies", data)
 
     def test_container_logs_endpoint(self):
-        with patch.object(portal.subprocess, "run") as mock_sub:
-            mock_sub.side_effect = [
-                MagicMock(returncode=0, stdout="fixture-project\n"),
-                MagicMock(returncode=0, stdout="abcdef012345\n"),
-                MagicMock(returncode=0, stdout="SubSense log output https://example.invalid/?api_key=fixture-secret"),
-            ]
+        # The controller returns raw project-scoped logs; the portal still
+        # redacts credential-bearing URLs before responding.
+        with patch.dict(os.environ, {"COMPOSE_CONTROL_SOCKET": "/tmp/fixture-control.sock"}), \
+             patch.object(portal, "control_request", return_value=(200, {
+                 "container": "subsense",
+                 "logs": "SubSense log output https://example.invalid/?api_key=fixture-secret"})) as request:
             status, body, _ = self.request("/api/logs?container=subsense", auth=True)
             self.assertEqual(status, 200)
             data = json.loads(body)
             self.assertEqual(data["container"], "subsense")
             self.assertIn("SubSense log output", data["logs"])
             self.assertNotIn("fixture-secret", data["logs"])
-            self.assertIn("label=com.docker.compose.project=fixture-project", mock_sub.call_args_list[1].args[0])
-            self.assertIn("label=com.docker.compose.service=subsense", mock_sub.call_args_list[1].args[0])
+            request.assert_called_once_with("GET", "/logs?container=subsense&tail=60")
 
     def test_container_logs_setup_endpoint(self):
         status, body, _ = self.request("/api/logs?container=setup", auth=True)
@@ -1585,25 +1582,13 @@ class PortalTests(unittest.TestCase):
         self.assertIn("logs", data)
 
     def test_container_logs_tail_clamping(self):
-        with patch.object(portal.subprocess, "run") as mock_sub:
-            def docker(args, **kwargs):
-                output = {"inspect": "fixture-project", "ps": "abcdef012345", "logs": "log output"}
-                return MagicMock(returncode=0, stdout=output[args[1]])
-            mock_sub.side_effect = docker
-            # Test negative tail clamped
-            status, _, _ = self.request("/api/logs?container=aiostreams&tail=-10", auth=True)
-            self.assertEqual(status, 200)
-            self.assertIn("1", mock_sub.call_args[0][0])  # min(1, 200) -> 1
-
-            # Test excessive tail clamped to max limit
-            status, _, _ = self.request("/api/logs?container=aiostreams&tail=9999", auth=True)
-            self.assertEqual(status, 200)
-            self.assertIn("200", mock_sub.call_args[0][0])  # min(500, 200) -> 200
-
-            # Test invalid non-integer tail
-            status, _, _ = self.request("/api/logs?container=aiostreams&tail=invalid", auth=True)
-            self.assertEqual(status, 200)
-            self.assertIn("60", mock_sub.call_args[0][0])
+        # The portal clamps the requested tail before asking the controller.
+        with patch.dict(os.environ, {"COMPOSE_CONTROL_SOCKET": "/tmp/fixture-control.sock"}):
+            for requested, clamped in (("-10", "1"), ("9999", "500"), ("invalid", "60")):
+                with patch.object(portal, "control_request", return_value=(200, {"container": "aiostreams", "logs": "log output"})) as request:
+                    status, _, _ = self.request(f"/api/logs?container=aiostreams&tail={requested}", auth=True)
+                    self.assertEqual(status, 200)
+                    self.assertEqual(request.call_args.args[1], f"/logs?container=aiostreams&tail={clamped}")
 
     def test_save_env_port_validation(self):
         # Valid ports
@@ -1732,8 +1717,9 @@ class PortalTests(unittest.TestCase):
             self.assertFalse(data.get("success"))
             self.assertEqual(data.get("error"), "Internal server error occurred while saving configuration.")
 
-        # 2. /api/restart
-        with patch.object(portal.subprocess, "Popen", side_effect=RuntimeError(f"Subprocess crash: {leak_indicator}")):
+        # 2. /api/restart (controller transport failure)
+        with patch.dict(os.environ, {"COMPOSE_CONTROL_SOCKET": "/tmp/fixture-control.sock"}), \
+             patch.object(portal, "control_request", side_effect=RuntimeError(f"Subprocess crash: {leak_indicator}")):
             status, body, _ = self.request("/api/restart", "POST", auth=True)
             self.assertEqual(status, 500)
             self.assertNotIn(leak_indicator.encode(), body)
@@ -2465,11 +2451,11 @@ class PortalTests(unittest.TestCase):
             data = json.loads(body)
             self.assertFalse(data.get("success"))
 
-        # 9. /api/lumiere/rebuild error masking
-        with patch.dict(os.environ, {"AIO_PROJECT_NAME": "fixture-stack"}), \
-             patch.object(portal.subprocess, "run", side_effect=Exception(f"Lumiere exec crash: {leak_indicator}")):
+        # 9. /api/lumiere/rebuild error masking (controller transport failure)
+        with patch.dict(os.environ, {"COMPOSE_CONTROL_SOCKET": "/tmp/fixture-control.sock"}), \
+             patch.object(portal, "control_request", side_effect=Exception(f"Lumiere exec crash: {leak_indicator}")):
             status, body, _ = self.request("/api/lumiere/rebuild", "POST", auth=True)
-            self.assertEqual(status, 500)
+            self.assertEqual(status, 503)
             self.assertNotIn(leak_indicator.encode(), body)
             data = json.loads(body)
             self.assertFalse(data.get("success"))
@@ -2661,12 +2647,8 @@ class PortalTests(unittest.TestCase):
             self.assertEqual(pb["content_id"], "kitsu:12:1")
 
         for svc in ("shared-postgres", "shared-redis", "jikan-api"):
-            with patch.dict(os.environ, {"HOSTNAME": "portal-cid"}), \
-                 patch.object(portal.subprocess, "run", side_effect=[
-                     MagicMock(returncode=0, stdout="testproj\n"),
-                     MagicMock(returncode=0, stdout="a1b2c3d4e5f6\n"),
-                     MagicMock(returncode=0, stdout=f"{svc} log line\n"),
-                 ]):
+            with patch.dict(os.environ, {"COMPOSE_CONTROL_SOCKET": "/tmp/fixture-control.sock"}), \
+                 patch.object(portal, "control_request", return_value=(200, {"container": svc, "logs": f"{svc} log line\n"})):
                 status, body, _ = self.request(f"/api/logs?container={svc}", auth=True)
                 self.assertEqual(status, 200)
                 self.assertEqual(json.loads(body)["container"], svc)
@@ -3637,13 +3619,12 @@ class PortalTests(unittest.TestCase):
         portal.ANISKIP_CACHE.clear()
 
     def test_logs_endpoint_allows_uppercase_and_dot_compose_projects(self):
-        with patch.object(portal.subprocess, "run") as mock_sub:
-            mock_sub.side_effect = [
-                MagicMock(returncode=0, stdout="My.Project_1\n"),
-                MagicMock(returncode=0, stdout="abcdef012345\n"),
-                MagicMock(returncode=0, stdout="healthy log output\n"),
-            ]
+        # Project-name validation lives in the controller; the portal
+        # forwards the request and trusts its scoped response.
+        with patch.dict(os.environ, {"COMPOSE_CONTROL_SOCKET": "/tmp/fixture-control.sock"}), \
+             patch.object(portal, "control_request", return_value=(200, {"container": "subsense", "logs": "healthy log output"})) as request:
             status, body, _ = self.request("/api/logs?container=subsense", auth=True)
+            request.assert_called_once_with("GET", "/logs?container=subsense&tail=60")
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["logs"], "healthy log output")
 
