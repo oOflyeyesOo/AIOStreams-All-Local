@@ -364,3 +364,37 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(up_calls[0][1], ['shared-postgres', 'jikan-mongo'])
         self.assertEqual(up_calls[1][0], 'Applying keys and starting services')
         self.assertEqual(up_calls[1][1], ['jikan-api'])
+
+    def test_apply_builds_locally_built_images_before_starting_them(self):
+        own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
+               'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
+        config = {'services': {
+            'aiostreams': {},
+            'anime-kitsu': {'build': {'context': '/srv/aio'}, 'deploy': {'replicas': 1}},
+            'jikan-api': {'deploy': {'replicas': 1}},
+            'stack-bootstrap': {'restart': 'no'},
+        }}
+        steps = []
+
+        def command(args, step, **kwargs):
+            steps.append((step, args))
+
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(controller, 'ROOT', Path(directory)), \
+             patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
+             patch.object(controller, 'command_json', side_effect=[[own], config]), \
+             patch.object(controller, 'log_command', side_effect=command):
+            controller.apply()
+
+        build_calls = [entry for entry in steps if 'build' in entry[1]]
+        self.assertEqual(len(build_calls), 1)
+        self.assertEqual(build_calls[0][0], 'Building locally-built images')
+        self.assertEqual(build_calls[0][1][build_calls[0][1].index('build') + 1:], ['anime-kitsu'])
+        # The build step must precede every 'up' that would start the image.
+        first_up = next(i for i, entry in enumerate(steps) if 'up' in entry[1])
+        self.assertLess(steps.index(build_calls[0]), first_up)
+        started = steps[first_up][1][steps[first_up][1].index('--wait-timeout') + 2:]
+        self.assertIn('anime-kitsu', started)
+        # Enabled services without a build section are never built.
+        self.assertNotIn('jikan-api', build_calls[0][1])
+        self.assertEqual(controller.JOB['status'], 'complete')

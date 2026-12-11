@@ -199,6 +199,14 @@ def apply():
         services = [name for name in candidate_services if name not in disabled]
         if disabled:
             log_command(run + ['rm', '-s', '-f'] + disabled, 'Stopping disabled optional services')
+        # Some services ship only as a locally built image (anime-kitsu today);
+        # no registry copy exists to pull. Build them before the --no-build up
+        # steps so enabling them cannot abort the apply with "No such image"
+        # on hosts that never ran a build (DockTun / cheat-sheet deployments).
+        build_services = [name for name in services
+                          if rendered['services'][name].get('build')]
+        if build_services:
+            log_command(run + ['build'] + build_services, 'Building locally-built images')
         databases = [name for name in ('shared-postgres', 'shared-redis', 'jikan-mongo') if name in services]
         up = ['up', '-d', '--no-deps', '--no-build', '--wait', '--wait-timeout', '600']
         if databases:
