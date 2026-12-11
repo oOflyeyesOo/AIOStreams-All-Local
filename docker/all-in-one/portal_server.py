@@ -3124,7 +3124,10 @@ button:hover {{ background: #0369a1; }}
             })
             return
         if path == "/api/update-plan":
-            self.json_response({"status": "manual-review", "commands": ["docker compose pull", "docker compose build --pull", "docker compose up -d"], "backupFirst": True, "rollback": "Restore the latest backup and redeploy the previous image tags."})
+            # Dirty checkouts are the common failure (a modified README or
+            # docs file blocks git pull mid-update), so the plan resolves
+            # them explicitly instead of leaving the stack half-updated.
+            self.json_response({"status": "manual-review", "commands": ["git stash push -m aio-update-rescue", "git pull origin main", "git stash pop", "docker compose pull", "docker compose build --pull", "docker compose up -d"], "backupFirst": True, "rollback": "Restore the latest backup and redeploy the previous image tags."})
             return
         if path == "/api/proxy-config":
             query = urllib.parse.parse_qs(url_parts.query)

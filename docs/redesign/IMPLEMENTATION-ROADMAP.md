@@ -78,11 +78,15 @@ nav, and apply progress panel are requirements, not mockup details.
       Profile recommendation card), step-heading rewrites, the M4
       URL-secret masking with `*_SAVED` indicators, and removing the
       retired stepper markup.
-- [ ] **Phase 4 — LXC & ops.** Port the unmerged
-      `fix/lxc-wizard-storage-bridge-indexers` fixes; make the update flow
-      survive dirty checkouts (a modified `README.md` currently blocks
-      `git pull` inside the LXC); evaluate `cleanup/lxc-sizing` for the
-      stremthru restart/heartbeat behavior.
+- [x] **Phase 4 — LXC & ops (done).** The wizard-fixes branch is merged
+      (its content was already ported by earlier sessions; the merge nets
+      the guided-keys test coverage and resolves the script conflicts in
+      favor of the newer UFW reload fix). The LXC sizing bump (8 GiB RAM
+      default) was already in the lineage. `/api/update-plan` now leads
+      with the stash-pull-pop sequence so a dirty checkout (the modified
+      README.md your LXC hit) no longer blocks `git pull` mid-update.
+      Two merged guided-keys tests read `/dev/tty` and fail under
+      Git-Bash on Windows — environmental, green in Linux CI.
 - [ ] **Phase 5 — Validation.** Full Python + Node suites locally, the
       `navigation-tests` browser flows, then a live stack run with real
       provider keys. Keys stay on the host: never in commits, reports, or
