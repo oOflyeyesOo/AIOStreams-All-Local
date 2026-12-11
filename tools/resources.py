@@ -21,6 +21,19 @@ if hasattr(sys.stdout, "reconfigure"):
         pass
 
 
+def _docker_run(args, timeout=12, check=False):
+    """Run one docker command.
+
+    Host mode runs the CLI directly; inside the portal container the command
+    travels through the Compose controller (the portal has no Docker socket).
+    """
+    try:
+        from tools import docker_transport
+    except ImportError:
+        import docker_transport
+    return docker_transport.run(args, timeout=timeout, check=check)
+
+
 AIO_CONTAINERS = {
     "aiostreams", "zilean", "prowlarr",
     "flaresolverr", "stremthru", "cloudflared",
@@ -39,9 +52,9 @@ def resolve_compose_project() -> str:
     hostname = os.environ.get("HOSTNAME")
     if hostname:
         try:
-            inspect_res = subprocess.run(
+            inspect_res = _docker_run(
                 ["docker", "inspect", hostname, "--format", '{{index .Config.Labels "com.docker.compose.project"}}'],
-                capture_output=True, text=True, timeout=5
+                timeout=5
             )
             if inspect_res.returncode == 0:
                 found = inspect_res.stdout.strip()
@@ -83,16 +96,16 @@ def get_stack_resources(filter_aio: bool = True) -> dict:
     project = resolve_compose_project() if filter_aio else None
     try:
         if project:
-            listing = subprocess.run(["docker", "ps", "-q", "--filter",
-                                      f"label=com.docker.compose.project={project}"],
-                                     capture_output=True, text=True, check=True, timeout=12)
+            listing = _docker_run(["docker", "ps", "-q", "--filter",
+                                   f"label=com.docker.compose.project={project}"],
+                                  timeout=12, check=True)
             ids = listing.stdout.split()
             if not ids:
                 return {"success": True, "containers": [], "container_count": 0,
                         "total_mem_mb": 0, "total_mem_gb": 0, "total_cpu_percent": 0,
                         "host_limit_gb": 0, "host_mem_percent": 0}
             cmd.extend(ids)
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=12)
+        res = _docker_run(cmd, timeout=12)
         if res.returncode != 0:
             return {
                 "success": False,
@@ -111,8 +124,8 @@ def get_stack_resources(filter_aio: bool = True) -> dict:
     total_cpu_perc = 0.0
     host_limit_mb = 0.0
     try:
-        memory = subprocess.run(["docker", "info", "--format", "{{.MemTotal}}"],
-                                capture_output=True, text=True, check=True, timeout=12)
+        memory = _docker_run(["docker", "info", "--format", "{{.MemTotal}}"],
+                              timeout=12, check=True)
         host_limit_mb = int(memory.stdout.strip()) / (1024 * 1024)
     except (OSError, ValueError, subprocess.SubprocessError):
         pass

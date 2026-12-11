@@ -39,6 +39,19 @@ if sys.stderr and hasattr(sys.stderr, "reconfigure"):
     except Exception:
         pass
 
+
+def _docker_run(args, timeout=30, check=False, text=True, input=None):
+    """Run one docker command.
+
+    Host mode runs the CLI directly; inside the portal container the command
+    travels through the Compose controller (the portal has no Docker socket).
+    """
+    try:
+        from tools import docker_transport
+    except ImportError:
+        import docker_transport
+    return docker_transport.run(args, timeout=timeout, check=check, text=text, input=input)
+
 # Directories and patterns to exclude from backups (ephemeral/recreatable caches)
 EXCLUDE_PATTERNS = {
     "hashlists",
@@ -95,9 +108,9 @@ except ImportError:
             hostname = os.environ.get("HOSTNAME")
             if hostname:
                 try:
-                    inspect_res = subprocess.run(
+                    inspect_res = _docker_run(
                         ["docker", "inspect", hostname, "--format", '{{index .Config.Labels "com.docker.compose.project"}}'],
-                        capture_output=True, text=True, timeout=5
+                        timeout=5
                     )
                     if inspect_res.returncode == 0:
                         found = inspect_res.stdout.strip()
@@ -117,7 +130,7 @@ def postgres_container():
     else:
         root = get_project_root()
         command = ["docker", "compose", "--project-directory", str(root), *_compose_file_args(root), "ps", "-q", "shared-postgres"]
-    result = subprocess.run(command, capture_output=True, text=True, check=True, timeout=15)
+    result = _docker_run(command, timeout=15, check=True)
     containers = result.stdout.split()
     if len(containers) != 1:
         raise RuntimeError("Expected one database in this Compose project")
@@ -154,19 +167,19 @@ def dump_postgres(dump_file: Path) -> bool:
     """Dump application databases without dropping/recreating the connected admin role."""
     try:
         container = postgres_container()
-        listing = subprocess.run(
+        listing = _docker_run(
             ["docker", "exec", container, "psql", "-U", "postgres", "-At", "-c",
              "SELECT datname FROM pg_database WHERE NOT datistemplate AND datname <> 'postgres' ORDER BY datname"],
-            capture_output=True, check=True, timeout=30)
+            timeout=30, check=True, text=False)
         databases = listing.stdout.decode().splitlines()
         if not databases:
             return False
         chunks = []
         for database in databases:
-            result = subprocess.run(
+            result = _docker_run(
                 ["docker", "exec", container, "pg_dump", "-U", "postgres", "--clean", "--if-exists",
                  "--create", "--no-owner", "--no-privileges", "--dbname", database],
-                capture_output=True, check=True, timeout=600)
+                timeout=600, check=True, text=False)
             chunks.append(result.stdout)
         dump_file.parent.mkdir(parents=True, exist_ok=True)
         dump_file.write_bytes(b"\n".join(chunks))
@@ -192,12 +205,9 @@ def restore_postgres(dump_file: Path) -> bool:
         if not dump_file.is_file():
             return False
         sql_data = _with_force_drop_database(dump_file.read_bytes())
-        res = subprocess.run(
+        res = _docker_run(
             ["docker", "exec", "-i", postgres_container(), "psql", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1"],
-            input=sql_data,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            timeout=600
+            timeout=600, text=False, input=sql_data
         )
         if res.returncode != 0:
             err_text = (res.stderr or b"").decode("utf-8", errors="replace").strip()

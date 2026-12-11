@@ -90,7 +90,6 @@ services:
     volumes:
     - aio-config:/app
     - control-socket:/runtime
-    - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock:ro
     - aiostreams-data:/app/data/aiostreams
     - prowlarr-data:/app/data/prowlarr
     - aiometadata-data:/app/data/aiometadata

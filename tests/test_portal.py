@@ -445,6 +445,21 @@ class PortalTests(unittest.TestCase):
         status, _, _ = self.request("/templates/auth-gate.json", auth=True)
         self.assertEqual(status, 200)
 
+    def test_password_policy_rejects_short_and_common_passwords(self):
+        # Minimum length twelve plus a common-password denylist; the refusal
+        # never echoes the rejected value back.
+        with patch.object(portal, "read_saved_env", return_value={}), \
+             patch.object(portal, "save_env_updates") as save:
+            for bad in ("short12", "password1234", "adminpassword", "123456789012", "supersecretkey"):
+                status, body, _ = self.request("/api/save-env", "POST", {"ADDON_PASSWORD": bad}, auth=True)
+                self.assertEqual(status, 400, f"{bad} must be rejected")
+                self.assertNotIn(bad.encode(), body)
+            save.assert_not_called()
+            status, _, _ = self.request("/api/save-env", "POST",
+                                         {"ADDON_PASSWORD": "vault-harbor-ember-91"}, auth=True)
+            self.assertEqual(status, 200)
+            save.assert_called_once()
+
     def test_setup_launch_status(self):
         with patch.object(portal, "launch_setup", return_value=True):
             self.assertEqual(self.request("/api/setup", "POST", auth=True)[0], 202)
@@ -2017,15 +2032,41 @@ class PortalTests(unittest.TestCase):
     def test_service_proxy_postersplus_access_key_redirect(self):
         with patch.dict(os.environ, {"POSTERSPLUS_ACCESS_KEY": "supersecretkey"}), \
              patch.object(portal, "read_saved_env", return_value={"POSTERSPLUS_ACCESS_KEY": "supersecretkey"}):
-            # Accessing /admin without access_key redirects to append access_key
+            # The redirect never carries the key in the URL; it arrives via a
+            # scoped HttpOnly cookie that the proxy exchanges upstream.
             status, body, headers = self.request("/service-proxy/postersplus/admin", auth=True)
             self.assertEqual(status, 302)
-            self.assertIn("/service-proxy/postersplus/admin?access_key=supersecretkey", headers.get("Location", ""))
+            self.assertIn("/service-proxy/postersplus/admin", headers.get("Location", ""))
+            self.assertNotIn("supersecretkey", headers.get("Location", ""))
+            set_cookie = headers.get("Set-Cookie", "")
+            self.assertIn("pp_access_key=", set_cookie)
+            self.assertIn("HttpOnly", set_cookie)
+            self.assertIn("Path=/service-proxy/postersplus", set_cookie)
 
-            # Accessing /admin with existing query string preserves it and appends access_key
+            # An existing query string is preserved, still without the key.
             status, body, headers = self.request("/service-proxy/postersplus/admin?tab=settings", auth=True)
             self.assertEqual(status, 302)
-            self.assertIn("tab=settings&access_key=supersecretkey", headers.get("Location", ""))
+            self.assertIn("tab=settings", headers.get("Location", ""))
+            self.assertNotIn("supersecretkey", headers.get("Location", ""))
+
+            # With the cookie present, the proxy injects the key upstream and
+            # never echoes it back to the browser.
+            with patch.object(portal._PROXY_OPENER, "open") as mock_open:
+                mock_resp = MagicMock()
+                mock_resp.status = 200
+                mock_resp.headers = {"Content-Type": "text/html"}
+                mock_resp.read.return_value = b"<html>admin</html>"
+                mock_resp.__enter__.return_value = mock_resp
+                mock_open.return_value = mock_resp
+                status, body, headers = self.request(
+                    "/service-proxy/postersplus/admin",
+                    headers={"Cookie": "pp_access_key=supersecretkey"},
+                    auth=True)
+                self.assertEqual(status, 200)
+                target = mock_open.call_args.args[0].full_url
+                self.assertIn("access_key=supersecretkey", target)
+                self.assertNotIn(b"supersecretkey", body)
+                self.assertNotIn("pp_access_key", headers.get("Set-Cookie", ""))
 
     def test_service_proxy_infinidysk_is_not_routed(self):
         status, body, headers = self.request("/service-proxy/infinidysk/overview", auth=True)

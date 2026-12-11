@@ -107,6 +107,16 @@ ALLOWED_SAVE_ENV_KEYS = {
     "NZB_INDEXER_URL", "NZB_INDEXER_API_KEY",
 }
 
+# Passwords refused at save time even when they match the character policy.
+COMMON_PASSWORDS = {
+    "password", "password123", "password1234", "password12345",
+    "admin", "administrator", "adminpassword", "changeme", "changeme123",
+    "letmein", "letmein123", "qwerty123", "qwerty12345",
+    "12345678", "123456789", "1234567890", "12345678910",
+    "testpassword", "test-password", "secretpassword", "supersecretkey",
+    "aiostreams", "aiostreams123", "aiolocal", "localstack",
+}
+
 
 def _is_protected_process_env(key):
     return key in _PROTECTED_PROCESS_ENV_EXACT or str(key).startswith(_PROTECTED_PROCESS_ENV_PREFIXES)
@@ -2322,14 +2332,28 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
         query_str = f"?{query}" if query else ""
         rel_url = f"{normalized_subpath}{query_str}"
 
-        if service == "postersplus" and "access_key" not in query and normalized_subpath in ("/", "/admin", "/admin/"):
-            p_key = env_vars.get("POSTERSPLUS_ACCESS_KEY") or env_vars.get("ADDON_PASSWORD", "admin")
+        pp_cookie = ""
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            name, _, value = part.strip().partition("=")
+            if name == "pp_access_key":
+                pp_cookie = urllib.parse.unquote(value)
+                break
+
+        if service == "postersplus" and "access_key" not in query and not pp_cookie and normalized_subpath in ("/", "/admin", "/admin/"):
+            p_key = env_vars.get("POSTERSPLUS_ACCESS_KEY") or env_vars.get("ADDON_PASSWORD")
             if p_key:
-                qs = f"access_key={urllib.parse.quote(p_key)}"
+                # Hand the key to the admin viewer through a scoped HttpOnly
+                # cookie; the proxy injects it upstream. A URL query would
+                # leak the key into browser history and access logs.
+                location = "/service-proxy/postersplus/admin"
                 if query:
-                    qs = f"{query}&{qs}"
+                    location = f"{location}?{query}"
                 self.send_response(302)
-                self.send_header("Location", f"/service-proxy/postersplus/admin?{qs}")
+                self.send_header("Location", location)
+                self.send_header(
+                    "Set-Cookie",
+                    "pp_access_key=" + urllib.parse.quote(p_key) +
+                    "; Path=/service-proxy/postersplus; HttpOnly; SameSite=Strict")
                 self.end_headers()
                 return
 
@@ -2361,6 +2385,15 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
             if "x-api-key" not in [k.lower() for k in forward_headers]:
                 prowlarr_key = env_vars.get("PROWLARR_API_KEY") or os.environ.get("PROWLARR_API_KEY") or "prowlarr_internal_secret_key_99"
                 forward_headers["X-Api-Key"] = prowlarr_key
+
+        if service == "postersplus":
+            # The admin viewer receives its key through the scoped HttpOnly
+            # cookie set by the redirect above; inject it upstream here so it
+            # never appears in a URL.
+            if pp_cookie and "access_key" not in urllib.parse.parse_qs(query or ""):
+                joined = (f"{query}&access_key={urllib.parse.quote(pp_cookie)}"
+                          if query else f"access_key={urllib.parse.quote(pp_cookie)}")
+                rel_url = f"{normalized_subpath}?{joined}"
 
         status_code = None
         resp_headers = None
@@ -4183,8 +4216,12 @@ button:hover {{ background: #0369a1; }}
                 raise ValueError(f"Unsupported environment variable(s): {', '.join(unknown)}")
             if "ADDON_PASSWORD" in data:
                 password = data["ADDON_PASSWORD"]
-                if not isinstance(password, str) or not re.fullmatch(r"[A-Za-z0-9_.!@%+~=-]{8,64}", password):
-                    raise ValueError("Use 8–64 characters: letters, numbers, or _ . ! @ % + ~ = -")
+                if not isinstance(password, str) or not re.fullmatch(r"[A-Za-z0-9_.!@%+~=-]{12,64}", password):
+                    raise ValueError("Use 12–64 characters: letters, numbers, or _ . ! @ % + ~ = -")
+                if password.isdigit():
+                    raise ValueError("Use letters or symbols in addition to numbers.")
+                if password.lower() in COMMON_PASSWORDS:
+                    raise ValueError("That password is too common. Add words or numbers and try again.")
 
             for cf_key in ("CLOUDFLARE_TUNNEL_TOKEN", "CLOUDFLARE_ZONE_ID", "CLOUDFLARE_API_TOKEN"):
                 if cf_key in data and isinstance(data[cf_key], str):

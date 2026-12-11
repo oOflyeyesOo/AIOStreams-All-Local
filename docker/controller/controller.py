@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+import base64
 from collections import deque
 from tools.release_manager import apply_images, decode_lock
 from tools.env_secrets import parse_env_line
@@ -128,6 +129,197 @@ def docker_ready():
         value = False
     _DOCKER_READY.update(value=value, at=now)
     return value
+
+
+# Exact docker command shapes the tools may transport through the
+# controller. Anything not matching one of these is refused.
+INSPECT_FORMATS = (
+    '{{ index .Config.Labels "com.docker.compose.project" }}|'
+    '{{ index .Config.Labels "com.docker.compose.service" }}',
+    '{{index .Config.Labels "com.docker.compose.project"}}',
+    '{{.HostConfig.NetworkMode}}',
+    '{{.State.Status}} {{.State.Running}}',
+)
+PS_PROJECT_SCAN = ['docker', 'ps', '--filter', 'label=com.docker.compose.service=aiostreams',
+                   '--format', '{{ .Label "com.docker.compose.project" }}']
+PS_ALL_TABLE = ['docker', 'ps', '-a', '--format',
+                 '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.State}}\t{{.Command}}\t{{.Labels}}\t{{.Networks}}']
+STATS_FORMATS = ('{{.Name}}\t{{.MemPerc}}',
+                  '{{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.NetIO}}\t{{.PIDs}}')
+EXEC_PROGRAMS = ('psql', 'pg_dump', 'pg_isready')
+
+
+def _own_project():
+    own = command_json(['docker', 'inspect', os.environ['HOSTNAME']])[0]
+    return project_identity(own)[0]
+
+
+def _label_line(name):
+    """Return (project, service) labels for one container, or None."""
+    res = subprocess.run(['docker', 'inspect', '--format',
+                          '{{ index .Config.Labels "com.docker.compose.project" }}|'
+                          '{{ index .Config.Labels "com.docker.compose.service" }}', name],
+                         capture_output=True, text=True, timeout=10)
+    if res.returncode != 0 or '|' not in res.stdout:
+        return None
+    project, service = (part.strip() for part in res.stdout.strip().split('|', 1))
+    if not project or not service:
+        return None
+    return project, service
+
+
+def _project_container_ids():
+    project = _own_project()
+    listing = subprocess.run(['docker', 'ps', '-q', '--filter',
+                             f'label=com.docker.compose.project={project}'],
+                            capture_output=True, text=True, timeout=12)
+    return set(listing.stdout.split()) if listing.returncode == 0 else set()
+
+
+def _validate_docker_args(args):
+    """Allowlist one exact docker command shape. Returns (ok, error)."""
+    if not isinstance(args, list) or len(args) < 3 or args[0] != 'docker':
+        return False, 'Only docker commands are transported.'
+    if args[1] == 'inspect' and len(args) == 5:
+        flag_at = next((i for i, flag in enumerate(args[2:4], start=2)
+                        if flag in ('--format', '-f')), None)
+        if flag_at is not None and args[flag_at + 1] in INSPECT_FORMATS:
+            return True, None
+        return False, 'Unsupported docker inspect invocation.'
+    if args[1] == 'ps':
+        if args == PS_PROJECT_SCAN or args == PS_ALL_TABLE:
+            return True, None
+        if '-q' in args and '--filter' in args:
+            filters = [args[i + 1] for i, a in enumerate(args) if a == '--filter']
+            shaped = (all(re.fullmatch(r'label=com\.docker\.compose\.(project|service)=[\w][\w.-]*', f)
+                          for f in filters)
+                      and all(a in ('docker', 'ps', '-q', '--filter') or a in filters for a in args)
+                      and len(args) == 2 * len(filters) + 2 + 1)
+            if shaped:
+                return True, None
+        return False, 'Unsupported docker ps invocation.'
+    if args[1] == 'stats':
+        if args[:4] == ['docker', 'stats', '--no-stream', '--format'] and args[4] in STATS_FORMATS:
+            if all(re.fullmatch(r'[a-f0-9]{12,64}', arg) for arg in args[5:]):
+                return True, None
+        return False, 'Unsupported docker stats invocation.'
+    if args == ['docker', 'info', '--format', '{{.MemTotal}}']:
+        return True, None
+    if args[1] == 'restart' and len(args) == 3:
+        return True, None
+    if args[1] == 'logs' and len(args) == 5 and args[2] == '--tail':
+        return True, None
+    if args[1] == 'exec':
+        offset = 1 if args[2] == '-i' else 0
+        if len(args) >= 4 + offset and args[3 + offset] in EXEC_PROGRAMS:
+            if all(a in ('docker', 'exec', '-i') or a == args[2 + offset] or a == args[3 + offset]
+                   for a in args[:4 + offset]):
+                return True, None
+        return False, 'Unsupported docker exec invocation.'
+    if args[1] == 'compose':
+        if 'ps' not in args:
+            return False, 'Only docker compose ps is transported.'
+        if '--project-directory' not in args:
+            return False, 'Unsupported docker compose invocation.'
+        root_at = args.index('--project-directory') + 1
+        directory = args[root_at] if root_at < len(args) else ''
+        if directory not in (str(ROOT), '/workspace'):
+            return False, 'Unsupported compose project directory.'
+        files = [args[i + 1] for i, a in enumerate(args) if a == '-f']
+        if not all(f.startswith(str(ROOT)) or f.startswith('/workspace') for f in files):
+            return False, 'Unsupported compose file.'
+        if args.count('ps') == 1 and '-q' in args and args[-2] == 'ps' and args[-1] in LOG_CONTAINERS:
+            return True, None
+        return False, 'Unsupported docker compose ps invocation.'
+    return False, 'Unsupported docker command.'
+
+
+def docker_run(args, input_bytes=None, timeout=30):
+    """Run one allowlisted docker command, scoped to this Compose project."""
+    ok, error = _validate_docker_args(args)
+    if not ok:
+        return 404, {'error': error}
+    try:
+        if args[1] == 'restart':
+            labels = _label_line(args[2])
+            if labels is None or labels[0] != _own_project():
+                return 404, {'error': 'Refusing to restart a container outside this stack.'}
+            if labels[1] not in RESTART_SERVICES:
+                return 400, {'error': f'Unsupported service: {labels[1]}.'}
+        elif args[1] == 'logs':
+            if not args[3].isdigit() or int(args[3]) > 200:
+                return 400, {'error': 'Unsupported log tail.'}
+            if args[4] not in _project_container_ids():
+                return 404, {'error': 'Container is outside this Compose project.'}
+        elif args[1] == 'exec':
+            offset = 1 if args[2] == '-i' else 0
+            labels = _label_line(args[2 + offset])
+            if labels is None or labels[0] != _own_project() or labels[1] != 'shared-postgres':
+                return 404, {'error': "Exec is limited to this project's shared-postgres."}
+        res = subprocess.run(args, capture_output=True, input=input_bytes, timeout=timeout)
+        return 200, {
+            'returncode': res.returncode,
+            'stdout': base64.b64encode(res.stdout or b'').decode('ascii'),
+            'stderr': base64.b64encode(res.stderr or b'').decode('ascii'),
+        }
+    except subprocess.TimeoutExpired:
+        return 504, {'error': 'Docker command timed out.'}
+    except Exception as run_error:
+        return 502, {'error': f'Docker command failed: {redact(str(run_error))}'}
+
+
+def manage_tunnel(action, token=None):
+    """Run the local cloudflared lifecycle inside this Compose project."""
+    if action not in ('start', 'stop', 'restart', 'status'):
+        return 400, {'success': False, 'action': action, 'error': 'Unknown tunnel action.'}
+    if action in ('start', 'restart') and not token:
+        return 400, {'success': False, 'action': action,
+                      'error': 'Cloudflare Tunnel Token is not configured. Enter your tunnel token first.'}
+    try:
+        project = _own_project()
+        run_env = dict(os.environ)
+        if action in ('start', 'restart'):
+            run_env['AIO_TUNNEL_REPLICAS'] = '1'
+            run_env['CLOUDFLARE_TUNNEL_TOKEN'] = token
+        compose = ['docker', 'compose', '-p', project, '--project-directory', str(ROOT),
+                   '-f', str(ROOT / COMPOSE_FILE)]
+        if action == 'start':
+            cmd = compose + ['up', '-d', 'cloudflared']
+        elif action == 'stop':
+            cmd = compose + ['stop', 'cloudflared']
+        elif action == 'restart':
+            cmd = compose + ['up', '-d', '--force-recreate', 'cloudflared']
+        else:
+            cmd = compose + ['ps', 'cloudflared', '--format', 'json']
+        res = subprocess.run(cmd, env=run_env, capture_output=True, text=True, timeout=60)
+        output = (res.stdout or res.stderr or '').strip()
+        if res.returncode != 0:
+            return 502, {'success': False, 'action': action,
+                         'output': redact(output), 'error': redact(output) or 'docker compose failed.'}
+        if action in ('start', 'restart'):
+            time.sleep(1.0)
+            selected = subprocess.run(compose + ['ps', '--all', '-q', 'cloudflared'],
+                                      capture_output=True, text=True, timeout=15)
+            ids = (selected.stdout or '').strip().splitlines()
+            if selected.returncode != 0 or len(ids) != 1:
+                return 502, {'success': False, 'action': action, 'status': 'unknown',
+                             'error': "Could not locate this stack's tunnel container. Check service status and retry."}
+            insp = subprocess.run(['docker', 'inspect', '-f', '{{.State.Status}} {{.State.Running}}', ids[0]],
+                                  capture_output=True, text=True, timeout=10)
+            if (insp.stdout or '').strip().lower() != 'running true':
+                logs_res = subprocess.run(['docker', 'logs', '--tail', '6', ids[0]],
+                                          capture_output=True, text=True, timeout=10)
+                err_log = (logs_res.stdout or logs_res.stderr or '').strip()
+                subprocess.run(compose + ['stop', 'cloudflared'], capture_output=True, timeout=15)
+                return 502, {'success': False, 'action': action, 'status': 'failed',
+                             'error': redact(f'aio-tunnel container failed to run '
+                                             f'({err_log or "container exited immediately"}). '
+                                             'Verify your Cloudflare Tunnel Token is valid.')}
+            return 200, {'success': True, 'action': action, 'status': 'running',
+                         'output': 'aio-tunnel container is running. Cloudflare connectivity has not been verified.'}
+        return 200, {'success': True, 'action': action, 'status': 'ok', 'output': redact(output)}
+    except Exception as tunnel_error:
+        return 502, {'success': False, 'action': action, 'error': redact(str(tunnel_error))}
 
 
 def host_path(path, host_root):
@@ -367,6 +559,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path == '/rebuild-lumiere':
             # Synchronous one-shot: there is no job state to queue behind.
             status, payload = rebuild_lumiere()
+            self.respond(status, payload)
+            return
+        if self.path == '/tunnel':
+            try:
+                length = int(self.headers.get('Content-Length') or 0)
+                body = json.loads(self.rfile.read(length)) if 0 < length <= 8192 else {}
+                action = str(body.get('action') or '')
+                token = str(body.get('token') or '')
+            except Exception:
+                self.respond(400, {'success': False, 'error': 'Invalid tunnel payload.'})
+                return
+            status, payload = manage_tunnel(action, token or None)
+            self.respond(status, payload)
+            return
+        if self.path == '/docker-run':
+            try:
+                length = int(self.headers.get('Content-Length') or 0)
+                if length <= 0 or length > 32 * 1024 * 1024:
+                    self.respond(413, {'error': 'Invalid docker-run payload size.'})
+                    return
+                body = json.loads(self.rfile.read(length))
+                args = body.get('args')
+                input_bytes = base64.b64decode(body.get('input') or '') or None
+                timeout = min(max(int(body.get('timeout') or 30), 1), 600)
+            except Exception:
+                self.respond(400, {'error': 'Invalid docker-run payload.'})
+                return
+            status, payload = docker_run(args, input_bytes=input_bytes, timeout=timeout)
             self.respond(status, payload)
             return
         service = self.path.removeprefix('/restart/') if self.path.startswith('/restart/') else None

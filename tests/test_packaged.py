@@ -113,6 +113,11 @@ class PackagedPortalTests(unittest.TestCase):
         self.assertIn('COPY tools/env_secrets.py /init/tools/env_secrets.py', packaged_dockerfile)
         controller_dockerfile = (ROOT / 'docker/controller/Dockerfile').read_text(encoding='utf-8')
         self.assertIn('COPY tools/env_secrets.py /tools/env_secrets.py', controller_dockerfile)
+        # tools/docker_transport.py is the in-container path for every docker
+        # call the controller-side endpoints serve; controller images must
+        # carry it even though only tools import it, so the copy stays pinned.
+        self.assertIn('COPY tools/docker_transport.py /tools/docker_transport.py', packaged_dockerfile)
+        self.assertIn('COPY tools/docker_transport.py /tools/docker_transport.py', controller_dockerfile)
 
     def test_replica_selection_survives_reseed_and_accepts_manager_override(self):
         with tempfile.TemporaryDirectory() as folder:

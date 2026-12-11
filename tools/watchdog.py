@@ -38,6 +38,20 @@ if hasattr(sys.stderr, "reconfigure"):
         pass
 
 
+def _docker_run(args, timeout=10):
+    """Run one docker command.
+
+    Host mode (systemd service, single-pass probe) runs the CLI directly.
+    Inside the portal container the command travels through the Compose
+    controller instead, because the portal has no Docker socket of its own.
+    """
+    try:
+        from tools import docker_transport
+    except ImportError:
+        import docker_transport
+    return docker_transport.run(args, timeout=timeout)
+
+
 try:
     from init.service_inventory import (
         HEALTH_PROBES,
@@ -406,12 +420,12 @@ def _expected_compose_project() -> str:
         if val:
             return val
     try:
-        res = subprocess.run(
+        res = _docker_run(
             [
                 "docker", "ps", "--filter", "label=com.docker.compose.service=aiostreams",
                 "--format", '{{ .Label "com.docker.compose.project" }}',
             ],
-            capture_output=True, text=True, timeout=5,
+            timeout=5,
         )
         if res.returncode == 0:
             for line in res.stdout.splitlines():
@@ -440,14 +454,14 @@ def _container_is_managed(container_name: str) -> bool:
     restarts a container it cannot positively identify as its own.
     """
     try:
-        res = subprocess.run(
+        res = _docker_run(
             [
                 "docker", "inspect", "--format",
                 '{{ index .Config.Labels "com.docker.compose.project" }}|'
                 '{{ index .Config.Labels "com.docker.compose.service" }}',
                 container_name,
             ],
-            capture_output=True, text=True, timeout=10,
+            timeout=10,
         )
     except Exception:
         return False
@@ -471,9 +485,9 @@ def check_memory_pressure(threshold_percent: float = 95.0, auto_restart: bool = 
     alerts = []
     now = time.monotonic()
     try:
-        res = subprocess.run(
+        res = _docker_run(
             ["docker", "stats", "--no-stream", "--format", "{{.Name}}\t{{.MemPerc}}"],
-            capture_output=True, text=True, timeout=10
+            timeout=10
         )
         if res.returncode != 0:
             return []
@@ -632,8 +646,7 @@ def get_zilean_stats() -> dict:
 def restart_container(container_name: str) -> bool:
     """Trigger a docker container restart."""
     try:
-        res = subprocess.run(["docker", "restart", container_name],
-                             capture_output=True, text=True, timeout=30)
+        res = _docker_run(["docker", "restart", container_name], timeout=30)
         return res.returncode == 0
     except Exception as e:
         print(f"  [!] Error restarting container {container_name}: {e}", file=sys.stderr)

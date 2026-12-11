@@ -499,3 +499,120 @@ class ControllerTests(unittest.TestCase):
             controller.Handler.do_POST(handler)
         rebuild.assert_called_once_with()
         handler.respond.assert_called_once_with(200, {'success': True})
+
+    def test_docker_run_allowlist_rejects_unknown_shapes(self):
+        for args in (
+            ['docker', 'run', '-v', '/:/host', 'alpine'],
+            ['docker', 'exec', 'aio-portal', 'sh'],
+            ['docker', 'inspect', '--format', '{{.Config.Env}}', 'x'],
+            ['docker', 'stats', '--no-stream', '--format', '{{.Name}}'],
+            ['docker', 'info'],
+            ['curl', 'http://example.invalid'],
+            [],
+        ):
+            status, payload = controller.docker_run(args)
+            self.assertEqual(status, 404, args)
+            self.assertIn('error', payload)
+
+    def test_docker_run_restarts_only_own_project_services(self):
+        with patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
+             patch.object(controller, '_own_project', return_value='aio-test'), \
+             patch.object(controller, '_label_line', side_effect=[
+                 ('aio-test', 'zilean'), ('other', 'zilean'), ('aio-test', 'portal')]), \
+             patch.object(controller.subprocess, 'run',
+                          return_value=Mock(returncode=0, stdout=b'', stderr=b'')) as run:
+            status, _ = controller.docker_run(['docker', 'restart', 'aio-zilean-1'])
+            self.assertEqual(status, 200)
+            status, _ = controller.docker_run(['docker', 'restart', 'other-zilean-1'])
+            self.assertEqual(status, 404)
+            status, _ = controller.docker_run(['docker', 'restart', 'aio-portal-1'])
+            self.assertEqual(status, 400)
+        self.assertEqual(run.call_count, 1)
+
+    def test_docker_run_exec_is_limited_to_own_shared_postgres(self):
+        with patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
+             patch.object(controller, '_own_project', return_value='aio-test'), \
+             patch.object(controller, '_label_line', side_effect=[
+                 ('aio-test', 'shared-postgres'), ('aio-test', 'shared-postgres'),
+                 ('aio-test', 'aiostreams')]), \
+             patch.object(controller.subprocess, 'run',
+                          return_value=Mock(returncode=0, stdout=b'', stderr=b'')) as run:
+            status, _ = controller.docker_run(
+                ['docker', 'exec', 'pg1', 'psql', '-U', 'postgres', '-At', '-c', 'SELECT 1'])
+            self.assertEqual(status, 200)
+            status, _ = controller.docker_run(
+                ['docker', 'exec', '-i', 'pg1', 'psql', '-U', 'postgres'])
+            self.assertEqual(status, 200)
+            status, _ = controller.docker_run(
+                ['docker', 'exec', 'aio1', 'psql', '-U', 'postgres'])
+            self.assertEqual(status, 404)
+        self.assertEqual(run.call_count, 2)
+
+    def test_docker_run_transports_stats_output_as_base64(self):
+        import base64
+        with patch.object(controller.subprocess, 'run',
+                         return_value=Mock(returncode=0, stdout=b'zilean\t12.3%\n', stderr=b'')):
+            status, payload = controller.docker_run(
+                ['docker', 'stats', '--no-stream', '--format', '{{.Name}}\t{{.MemPerc}}'])
+        self.assertEqual(status, 200)
+        self.assertEqual(payload['returncode'], 0)
+        self.assertEqual(base64.b64decode(payload['stdout']), b'zilean\t12.3%\n')
+
+    def test_docker_run_logs_are_scoped_to_the_project(self):
+        with patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
+             patch.object(controller, '_project_container_ids', return_value={'feedface1234'}), \
+             patch.object(controller.subprocess, 'run',
+                          return_value=Mock(returncode=0, stdout=b'', stderr=b'')) as run:
+            status, _ = controller.docker_run(['docker', 'logs', '--tail', '120', 'feedface1234'])
+            self.assertEqual(status, 200)
+            status, _ = controller.docker_run(['docker', 'logs', '--tail', '120', 'deadbeef9999'])
+            self.assertEqual(status, 404)
+            status, _ = controller.docker_run(['docker', 'logs', '--tail', '9999', 'feedface1234'])
+            self.assertEqual(status, 400)
+        self.assertEqual(run.call_count, 1)
+
+    def test_manage_tunnel_rejects_unknown_actions_and_tokenless_starts(self):
+        status, payload = controller.manage_tunnel('destroy')
+        self.assertEqual(status, 400)
+        status, payload = controller.manage_tunnel('start', None)
+        self.assertEqual(status, 400)
+        self.assertIn('Tunnel Token', payload['error'])
+
+    def test_manage_tunnel_start_verifies_running_container(self):
+        def fake_run(args, **kwargs):
+            if args[1] == 'compose' and 'up' in args:
+                return Mock(returncode=0, stdout='done\n', stderr='')
+            if args[1] == 'compose' and '-q' in args:
+                return Mock(returncode=0, stdout='feedface1234\n', stderr='')
+            if args[1] == 'inspect':
+                return Mock(returncode=0, stdout='running true\n', stderr='')
+            return Mock(returncode=0, stdout='', stderr='')
+        with patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
+             patch.object(controller, '_own_project', return_value='aio-test'), \
+             patch.object(controller.subprocess, 'run', side_effect=fake_run), \
+             patch.object(controller.time, 'sleep'):
+            status, payload = controller.manage_tunnel('start', 'fixture-token')
+        self.assertEqual(status, 200)
+        self.assertTrue(payload['success'])
+        self.assertEqual(payload['status'], 'running')
+
+    def test_manage_tunnel_start_reports_failed_container(self):
+        def fake_run(args, **kwargs):
+            if args[1] == 'compose' and 'up' in args:
+                return Mock(returncode=0, stdout='done\n', stderr='')
+            if args[1] == 'compose' and '-q' in args:
+                return Mock(returncode=0, stdout='feedface1234\n', stderr='')
+            if args[1] == 'inspect':
+                return Mock(returncode=0, stdout='exited false\n', stderr='')
+            if args[1] == 'logs':
+                return Mock(returncode=0, stdout='token rejected\n', stderr='')
+            return Mock(returncode=0, stdout='', stderr='')
+        with patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
+             patch.object(controller, '_own_project', return_value='aio-test'), \
+             patch.object(controller.subprocess, 'run', side_effect=fake_run), \
+             patch.object(controller.time, 'sleep'):
+            status, payload = controller.manage_tunnel('start', 'fixture-token')
+        self.assertEqual(status, 502)
+        self.assertFalse(payload['success'])
+        self.assertEqual(payload['status'], 'failed')
+        self.assertIn('token rejected', payload['error'])
