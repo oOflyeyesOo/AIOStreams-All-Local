@@ -105,6 +105,8 @@ DOCKTUN_DIR="/opt/docktun"
 DOCKTUN_IMAGE="${DOCKTUN_IMAGE:-ghcr.io/ooflyeyesoo/docktun:latest}"
 DOCKTUN_ADMIN_USER=""
 DOCKTUN_ADMIN_PASSWORD=""
+CT_CONSOLE_PASSWORD=""
+CONSOLE_PASSWORD_SET=0
 LAN_SUBNETS="10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
 MEDIA_DIR=""
 declare -a EXTRA_MOUNTS=()
@@ -2536,12 +2538,45 @@ wizard_offer_existing_ct_update() {
   fi
 }
 
+wizard_prompt_console_password() {
+  [[ -z "$CT_CONSOLE_PASSWORD" ]] || return 0
+  if (( PROVISION_ONLY )) && [[ "${DRY_RUN}" != "1" ]] && command -v pct >/dev/null 2>&1; then
+    local root_hash=""
+    root_hash="$(pct exec "$CTID" -- sh -c 'getent shadow root 2>/dev/null | cut -d: -f2' 2>/dev/null || true)"
+    if [[ -n "$root_hash" && "$root_hash" != "!"* && "$root_hash" != "*"* ]]; then
+      return 0
+    fi
+  fi
+  local _pw1="" _pw2=""
+  while true; do
+    prompt_val _pw1 "Optional Proxmox Console password for 'root' & '${ADMIN_USER}' (Enter = skip, use 'pct enter')" "" 1
+    if [[ -z "$_pw1" ]]; then
+      CT_CONSOLE_PASSWORD=""
+      return 0
+    fi
+    if [[ "$_pw1" == *$'\n'* || "$_pw1" == *$'\r'* ]]; then
+      log_warn "Console password cannot contain newlines."
+      continue
+    fi
+    prompt_val _pw2 "Confirm Proxmox Console password" "" 1
+    if [[ "$_pw1" != "$_pw2" ]]; then
+      log_warn "Passwords did not match; try again (or press Enter to skip)."
+      _pw1=""; _pw2=""
+      continue
+    fi
+    CT_CONSOLE_PASSWORD="$_pw1"
+    _pw1=""; _pw2=""
+    return 0
+  done
+}
+
 wizard_run_reprovision_steps() {
   load_existing_ct_reprovision_defaults "$CTID"
   print_summary_banner
   log_info "Updating / re-provisioning existing LXC ${CTID} (${HOSTNAME}) — existing containers and data are preserved; Enter imports your filled-out files."
   wizard_keys_file_step
   wizard_indexers_file_step
+  wizard_prompt_console_password
   WIZARD_RAN=1
 }
 
@@ -2682,6 +2717,7 @@ run_interactive_wizard() {
 
   wizard_keys_file_step
   wizard_indexers_file_step
+  wizard_prompt_console_password
 
   WIZARD_RAN=1
 }
@@ -9077,6 +9113,15 @@ stream_lxc_payload() {
   if grep -q 'AIO_UP_RESULT=' "$payload_out" 2>/dev/null; then
     AIO_UP_RESULT="$(grep 'AIO_UP_RESULT=' "$payload_out" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '[:space:]')"
   fi
+  if [[ -n "$CT_CONSOLE_PASSWORD" && "${DRY_RUN}" != "1" ]]; then
+    if printf 'root:%s\n%s:%s\n' "$CT_CONSOLE_PASSWORD" "$ADMIN_USER" "$CT_CONSOLE_PASSWORD" | pct exec "$CTID" -- chpasswd >/dev/null 2>&1; then
+      CONSOLE_PASSWORD_SET=1
+      log_success "Configured Proxmox Console password for 'root' and '${ADMIN_USER}'."
+    else
+      log_warn "Failed to apply Proxmox Console password; run 'pct exec ${CTID} -- passwd root' manually."
+    fi
+    CT_CONSOLE_PASSWORD=""
+  fi
 }
 
 detect_ct_eth0_ip() {
@@ -9432,6 +9477,9 @@ print_post_install_cheat_sheet() {
   printf '\n%s=== Post-Install Cheat Sheet (CT %s / %s) ===%s\n' "${_CLR_BOLD}${_CLR_GREEN}" "$CTID" "$HOSTNAME" "${_CLR_RESET}"
   printf '  SSH Access        : ssh %s@%s\n' "$ADMIN_USER" "$lxc_ip"
   printf '  Proxmox Console   : pct enter %s\n' "$CTID"
+  if (( CONSOLE_PASSWORD_SET )); then
+    printf '  Console Auth      : password set for '\''root'\'' and '\''%s'\''\n' "$ADMIN_USER"
+  fi
   if (( TEMPLATE_HYGIENE )); then
     printf '  DockTun (Template): Stopped & stripped for cloning (auto-starts on clone first boot via docktun-firstboot.service)\n'
     printf '  Clone Dashboard   : http://<clone-ip>:%s%s\n' "$docktun_port" "$mdns_suffix"
