@@ -182,13 +182,11 @@ services:
       - JELLYFIN_PIN_SIGN_IN=${JELLYFIN_PIN_SIGN_IN:-true}
 
       # --- Internal Local Scraper Endpoints ---
-      - METEOR_URL=["https://meteorfortheweebs.midnightignite.me"]
       - BUILTIN_ZILEAN_URL=${BUILTIN_ZILEAN_URL:-http://zilean:8181}
       - BUILTIN_DEFAULT_ZILEAN_TIMEOUT=${BUILTIN_DEFAULT_ZILEAN_TIMEOUT:-5000}
 
       # --- RemuxDB & Media Info Probing ---
       - REMUXDB_ENABLED=${ENABLE_REMUXDB:-true}
-      - REMUXDB_BASE_URL=${REMUXDB_BASE_URL:-https://remuxdb.1632022.xyz}
       - MEDIA_INFO_PROBE=${MEDIA_INFO_PROBE:-false}
       - MEDIA_INFO_PROBE_ON=stremio,jellyfin,library
       - MEDIA_INFO_BACKFILL=stremthru,remuxdb
