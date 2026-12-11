@@ -135,6 +135,7 @@ def redact_log_text(output):
     try:
         private.add(credential(values, 'USENET_USER'))
         private.add(credential(values, 'USENET_PASS'))
+        private.add(credential(values, 'AIO_LIVE_TV_XTREAM_USERNAME'))
         for field, secret in EXTRA_SOURCES.items():
             private.update(row.get(secret, '') for row in extra_sources(values, field))
     except ValueError:
@@ -142,7 +143,7 @@ def redact_log_text(output):
     for value in sorted(filter(None, private), key=len, reverse=True):
         if len(value) >= 4:
             output = output.replace(value, '[REDACTED]').replace(urllib.parse.quote(value, safe=''), '[REDACTED]')
-    output = re.sub(r'(/stremio/)[^/\s]+/[^/\s]+', r'\1[REDACTED]', output)
+    output = re.sub(r'(/(?:stremio|jellyfin)/)[^/\s]+/[^/\s]+', r'\1[REDACTED]', output)
     return re.sub(r'([?&](?:api[_-]?key|apikey|access[_-]?key|secret|auth|token|password|key)=)[^&\s]+', r'\1[REDACTED]', output, flags=re.I)
 
 
@@ -1885,7 +1886,7 @@ PORTAL_API_GET_PATHS = {
     "/api/lumiere/search", "/api/lumiere-search",
     "/api/flaresolverr", "/api/benchmark", "/api/clean-cache",
     "/api/aniskip", "/api/health-stream", "/api/player-preferences",
-    "/api/config-bundle-raw", "/api/cloudflare/status", "/api/reachability", "/api/player-users",
+    "/api/cloudflare/status", "/api/reachability", "/api/player-users",
 }
 
 PORTAL_API_POST_PATHS = {
@@ -1896,6 +1897,7 @@ PORTAL_API_POST_PATHS = {
     "/api/clean-cache", "/api/watchdog", "/api/backup", "/api/backups/prune", "/api/backups/restore",
     "/api/lumiere/rebuild", "/api/aniskip", "/api/player-preferences",
     "/api/cloudflare/push-dns", "/api/cloudflare/tunnel", "/api/reachability", "/api/player-users",
+    "/api/config-bundle-raw",
 }
 
 _TELEMETRY_CACHE = {"data": None, "timestamp": 0.0, "lock": threading.Lock()}
@@ -2035,6 +2037,17 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
 
     def version_string(self):
         return "AIO-Portal"
+
+    def log_message(self, fmt, *args):
+        # The base handler logs the full request line, and query strings can
+        # carry access keys and other credentials (proxied service admin
+        # redirects). Log the method and path only, with the query stripped.
+        try:
+            peer = self.client_address[0]
+        except Exception:
+            peer = '-'
+        sys.stderr.write('%s - - [%s] "%s %s"\n' % (
+            peer, self.log_date_time_string(), self.command, self.path.split('?', 1)[0]))
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=WEB_ROOT, **kwargs)
@@ -2195,7 +2208,11 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
         return True
 
     def authorize(self):
-        auth_required = (os.environ.get("PORTAL_AUTH_REQUIRED") or read_saved_env().get("PORTAL_AUTH_REQUIRED", "true")).lower() in ("true", "1", "yes")
+        raw_auth = os.environ.get("PORTAL_AUTH_REQUIRED") or read_saved_env().get("PORTAL_AUTH_REQUIRED", "true")
+        # Fail closed: only an explicit opt-out ("false", "0", "no", "off")
+        # disables auth. Typos, whitespace, and unrecognized values must
+        # never leave the admin surface open.
+        auth_required = raw_auth.strip().lower() not in ("false", "0", "no", "off")
         if not auth_required:
             return True
         password = read_saved_env().get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD")
@@ -3163,7 +3180,7 @@ button:hover {{ background: #0369a1; }}
             self.handle_api_player_users()
             return
         elif path == "/api/config-bundle-raw":
-            self.handle_api_config_bundle_raw()
+            self.json_response({"error": "Method not allowed. Use POST /api/config-bundle-raw."}, 405)
             return
         elif path in ("/api/zilean", "/api/zilean-stats"):
             self.handle_api_zilean_stats()
@@ -3194,7 +3211,14 @@ button:hover {{ background: #0369a1; }}
             return
 
         # Static portal assets — never proxy to backend services
-        if path.startswith("/assets/") or path.startswith("/templates/") or path in ("/app.webmanifest", "/favicon.ico"):
+        if path.startswith("/assets/") or path in ("/app.webmanifest", "/favicon.ico"):
+            return super().do_GET()
+        if path.startswith("/templates/") and not path.endswith("/"):
+            # Shipped templates embed configured credentials; never serve
+            # them without the portal login. Bare directory paths fall
+            # through and stay blocked.
+            if not self.authorize():
+                return
             return super().do_GET()
 
         if self.check_proxy_referer_fallback(path, url_parts.query):
@@ -3230,6 +3254,9 @@ button:hover {{ background: #0369a1; }}
             except Exception:
                 pass
             self.send_error(403, "Cross-origin configuration changes are not allowed")
+            return
+        if path == "/api/config-bundle-raw":
+            self.handle_api_config_bundle_raw()
             return
         if path == "/api/player-users":
             self.handle_api_player_users(mutate=True)

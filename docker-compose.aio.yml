@@ -13,7 +13,7 @@ services:
       - 1.1.1.1
       - 8.8.8.8
     ports:
-      - "${PORT_PORTAL:-${PORTAL_PORT:-8088}}:8088"   # Built-in Landing Page & Quick Setup Portal
+      - "${PORTAL_BIND_IP:-127.0.0.1}:${PORT_PORTAL:-${PORTAL_PORT:-8088}}:8088"   # Built-in Landing Page & Quick Setup Portal (loopback by default; set PORTAL_BIND_IP to expose)
       - "${PORT_AIOSTREAMS:-3001}:3001"   # AIOStreams Aggregator Portal (External Subdomain)
       - "${PORT_AIOMETADATA:-4005}:4005"   # AIOMetadata Catalogs & Ratings (External Subdomain)
       - "${INTERNAL_BIND_IP:-127.0.0.1}:9039:9039"   # Posters+ Badges

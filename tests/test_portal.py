@@ -409,7 +409,8 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(self.request("/api/setup", "POST")[0], 401)
 
     def test_open_portal_access_when_auth_disabled(self):
-        # When PORTAL_AUTH_REQUIRED is false (default), portal opens freely without passwords or 503 errors
+        # PORTAL_AUTH_REQUIRED must be an explicit opt-out; the compose and
+        # .env.example defaults are true, and unrecognized values fail closed.
         with patch.dict(os.environ, {"PORTAL_AUTH_REQUIRED": "false", "ADDON_PASSWORD": ""}):
             with patch.object(portal.subprocess, "run", side_effect=OSError()), patch.object(portal.urllib.request, "urlopen", side_effect=OSError()):
                 for path in ("/", "/dashboard", "/admin", "/api/env", "/api/status"):
@@ -417,6 +418,32 @@ class PortalTests(unittest.TestCase):
                     self.assertEqual(status, 200, f"Path {path} failed with status {status}")
                 status, _, _ = self.request("/api/save-env", "POST", {"BASE_URL": "http://127.0.0.1:3001"}, auth=False)
                 self.assertEqual(status, 200)
+
+    def test_auth_fails_closed_on_unrecognized_values(self):
+        # Typos, whitespace, and unrecognized words must never disable auth.
+        with patch.object(portal.subprocess, "run", side_effect=OSError()), patch.object(portal.urllib.request, "urlopen", side_effect=OSError()):
+            for raw in ("tru", "on", "enabled", " "):
+                with patch.dict(os.environ, {"PORTAL_AUTH_REQUIRED": raw, "ADDON_PASSWORD": "test-password"}):
+                    self.assertEqual(self.request("/api/env", auth=False)[0], 401)
+            # Only explicit opt-outs open the portal.
+            for raw in ("false", "0", "no", "off"):
+                with patch.dict(os.environ, {"PORTAL_AUTH_REQUIRED": raw, "ADDON_PASSWORD": "test-password"}):
+                    self.assertEqual(self.request("/api/env", auth=False)[0], 200)
+
+    def test_config_bundle_raw_requires_post(self):
+        # The bundle carries every configured secret; a drive-by GET must be
+        # refused and only the same-origin POST flow may fetch it.
+        self.assertEqual(self.request("/api/config-bundle-raw", auth=True)[0], 405)
+        status, _, _ = self.request("/api/config-bundle-raw", "POST", {}, auth=True)
+        self.assertEqual(status, 200)
+
+    def test_templates_require_authentication(self):
+        template = self.root / "templates" / "auth-gate.json"
+        template.parent.mkdir(parents=True, exist_ok=True)
+        template.write_text("{}")
+        self.assertEqual(self.request("/templates/auth-gate.json", auth=False)[0], 401)
+        status, _, _ = self.request("/templates/auth-gate.json", auth=True)
+        self.assertEqual(status, 200)
 
     def test_setup_launch_status(self):
         with patch.object(portal, "launch_setup", return_value=True):
@@ -2150,9 +2177,11 @@ class PortalTests(unittest.TestCase):
             mock_open.assert_not_called()
             self.assertEqual(status, 200)
 
-            # Templates directory and webmanifest are also isolated from proxying
+            # Templates and webmanifest are also isolated from proxying
+            # (template files sit behind the portal login).
             status, body, _ = self.request(
                 "/templates/test.json",
+                auth=True,
                 headers={"Cookie": "active_service_proxy=prowlarr"},
             )
             mock_open.assert_not_called()

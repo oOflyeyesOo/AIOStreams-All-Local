@@ -6341,7 +6341,7 @@ function initEncryptedBundle() {
     exportBtn.disabled = true;
     exportBtn.textContent = 'Encrypting…';
     try {
-      const rawBundle = await api('/api/config-bundle-raw').catch(() => null);
+      const rawBundle = await api('/api/config-bundle-raw', { method: 'POST' }).catch(() => null);
       const envData = (rawBundle && rawBundle.env) || await api('/api/env').catch(() => ({}));
       const prefsData = (rawBundle && rawBundle.player_preferences) || await api('/api/player-preferences').catch(() => ({}));
       const bundlePayload = {
