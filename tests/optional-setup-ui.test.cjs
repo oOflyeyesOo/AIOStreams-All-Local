@@ -1062,10 +1062,10 @@ test('setup-form loads and saves Live TV, PAR2 rebuild and precache failover con
   const env=form({
     configuredKeys:['PROVIDER_KEY'],
     AIO_LIVE_TV_ENABLED:'true',
-    AIO_LIVE_TV_M3U_URL:'https://iptv-org.github.io/iptv/countries/us.m3u',
-    AIO_LIVE_TV_XMLTV_URL:'https://example.com/guide.xml',
+    AIO_LIVE_TV_M3U_URL_SAVED:true,
+    AIO_LIVE_TV_XMLTV_URL_SAVED:true,
     AIO_LIVE_TV_XTREAM_SERVER:'http://provider.example.test:8080',
-    AIO_LIVE_TV_XTREAM_USERNAME:'xtream-user',
+    AIO_LIVE_TV_XTREAM_USERNAME_SAVED:true,
     AIO_LIVE_TV_XTREAM_PASSWORD_SAVED:true,
     USENET_PAR2_REBUILD:'true',
     AIO_PRECACHE_FAILOVER:'true'
@@ -1078,24 +1078,27 @@ test('setup-form loads and saves Live TV, PAR2 rebuild and precache failover con
 
   assert.equal(env.nodes.get('live-tv-enabled').checked,true);
   assert.equal(env.nodes.get('live-tv-fields').style.display,'block');
-  assert.equal(env.nodes.get('live-tv-preset').value,'https://iptv-org.github.io/iptv/countries/us.m3u');
-  assert.equal(env.nodes.get('live-tv-m3u-url').value,'https://iptv-org.github.io/iptv/countries/us.m3u');
-  assert.equal(env.nodes.get('live-tv-xmltv-url').value,'https://example.com/guide.xml');
+  assert.equal(env.nodes.get('live-tv-preset').value,'');
+  assert.equal(env.nodes.get('live-tv-m3u-url').value,'');
+  assert.equal(env.nodes.get('live-tv-m3u-url').placeholder,'Saved · paste to replace');
+  assert.equal(env.nodes.get('live-tv-xmltv-url').value,'');
+  assert.equal(env.nodes.get('live-tv-xmltv-url').placeholder,'Saved · paste to replace');
   assert.equal(env.nodes.get('live-tv-xtream-server').value,'http://provider.example.test:8080');
-  assert.equal(env.nodes.get('live-tv-xtream-username').value,'xtream-user');
+  assert.equal(env.nodes.get('live-tv-xtream-username').value,'');
+  assert.equal(env.nodes.get('live-tv-xtream-username').placeholder,'Saved · enter to replace');
   assert.equal(env.nodes.get('live-tv-xtream-password').value,'');
   assert.equal(env.nodes.get('live-tv-xtream-password').placeholder,'Saved · enter to replace');
   assert.equal(env.nodes.get('usenet-par2-rebuild').checked,true);
   assert.equal(env.nodes.get('aio-precache-failover').checked,true);
 
-  // Submit with a blank Xtream password: must preserve the saved one.
+  // Submit with blank secret-bearing fields while Live TV is enabled: each saved value is preserved.
   await env.nodes.get('setup-form').handlers.submit({preventDefault(){}});
   const save1=env.calls.find(c=>c.path==='/api/save-env').payload;
   assert.equal(save1.AIO_LIVE_TV_ENABLED,'true');
-  assert.equal(save1.AIO_LIVE_TV_M3U_URL,'https://iptv-org.github.io/iptv/countries/us.m3u');
-  assert.equal(save1.AIO_LIVE_TV_XMLTV_URL,'https://example.com/guide.xml');
+  assert.equal('AIO_LIVE_TV_M3U_URL' in save1,false);
+  assert.equal('AIO_LIVE_TV_XMLTV_URL' in save1,false);
   assert.equal(save1.AIO_LIVE_TV_XTREAM_SERVER,'http://provider.example.test:8080');
-  assert.equal(save1.AIO_LIVE_TV_XTREAM_USERNAME,'xtream-user');
+  assert.equal('AIO_LIVE_TV_XTREAM_USERNAME' in save1,false);
   assert.equal('AIO_LIVE_TV_XTREAM_PASSWORD' in save1,false);
   assert.equal(save1.USENET_PAR2_REBUILD,'true');
   assert.equal(save1.AIO_PRECACHE_FAILOVER,'true');
@@ -1115,6 +1118,13 @@ test('setup-form loads and saves Live TV, PAR2 rebuild and precache failover con
   env.nodes.get('live-tv-enabled').checked=false;
   vm.runInContext('syncLiveTvFields()',env.context);
   assert.equal(env.nodes.get('live-tv-fields').style.display,'none');
+  // Saving with Live TV off clears the saved playlist and guide sources
+  // so the effective config cannot keep serving a hidden address.
+  await env.nodes.get('setup-form').handlers.submit({preventDefault(){}});
+  const save2=env.calls.filter(c=>c.path==='/api/save-env').pop().payload;
+  assert.equal(save2.AIO_LIVE_TV_ENABLED,'false');
+  assert.equal(save2.AIO_LIVE_TV_M3U_URL,'');
+  assert.equal(save2.AIO_LIVE_TV_XMLTV_URL,'');
   // A hand-entered address that matches no preset reads back as Custom.
   env.nodes.get('live-tv-enabled').checked=true;
   env.nodes.get('live-tv-m3u-url').value='https://example.com/custom.m3u';
@@ -1765,7 +1775,7 @@ test('Zilean pause preserves legacy disabled state and accepts numeric booleans'
 test('loadSettings settings table applies toggles, values, and defaults', async () => {
   const env = form({
     ENABLE_TORRENTIO: 'false',
-    TORRENTIO_URL: 'https://torrentio.example/stremio',
+    TORRENTIO_URL_SAVED: true,
     ENABLE_DMM: '0',
     ZILEAN_ENABLE_SCRAPING: 'false',
     ZILEAN_BATCH_SIZE: '250',
@@ -1780,7 +1790,8 @@ test('loadSettings settings table applies toggles, values, and defaults', async 
   });
   await vm.runInContext('loadSettings()', env.context);
   assert.equal(env.nodes.get('enable-torrentio').checked, false);
-  assert.equal(env.nodes.get('torrentio-url').value, 'https://torrentio.example/stremio');
+  assert.equal(env.nodes.get('torrentio-url').value, '');
+  assert.equal(env.nodes.get('torrentio-url').placeholder, 'Saved · paste to replace');
   assert.equal(env.nodes.get('enable-dmm').checked, false);
   assert.equal(env.nodes.get('zilean-pause-scraping').checked, true);
   assert.equal(env.nodes.get('zilean-batch-size').value, '250');

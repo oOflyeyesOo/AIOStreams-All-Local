@@ -839,7 +839,6 @@ async function loadSettings(options) {
   // this function carry it along.
   const settingBindings = [
     ['enable-torrentio', 'checked', env => env.ENABLE_TORRENTIO !== 'false'],
-    ['torrentio-url', 'value', env => env.TORRENTIO_URL || ''],
     ['enable-dmm', 'checked', env => !['false', '0'].includes(String(env.ENABLE_DMM ?? 'true').toLowerCase())],
     ['zilean-pause-scraping', 'checked', env => ['false', '0'].includes(String(env.ZILEAN_ENABLE_SCRAPING || env.ENABLE_DMM || 'true').toLowerCase())],
     ['zilean-batch-size', 'value', env => env.ZILEAN_BATCH_SIZE || '5000'],
@@ -867,6 +866,20 @@ async function loadSettings(options) {
     const el = document.getElementById(id);
     if (el) el[prop] = get(env);
   }
+  // Secret-bearing URLs never travel back to the page: the Torrentio
+  // address embeds the debrid key in its path. A SAVED flag keeps the
+  // field blank until the user pastes a replacement; blank preserves the
+  // saved value on submit.
+  const torrentioUrlEl = document.getElementById('torrentio-url');
+  if (torrentioUrlEl) {
+    torrentioUrlEl.value = '';
+    if (env.TORRENTIO_URL_SAVED) {
+      torrentioUrlEl.placeholder = 'Saved · paste to replace';
+      if (torrentioUrlEl.dataset) torrentioUrlEl.dataset.saved = 'true';
+    } else if (torrentioUrlEl.dataset) {
+      delete torrentioUrlEl.dataset.saved;
+    }
+  }
   const animeReplicasEl = document.getElementById('aio-anime-replicas');
   if (animeReplicasEl) {
     const legacyKey = 'COMPOSE_' + 'PROFILES';
@@ -876,16 +889,41 @@ async function loadSettings(options) {
     animeReplicasEl.value = isAnimeReplicasActive(rawAnime) ? '1' : '0';
   }
   // Live TV (optional): playlist address, guide address and Xtream login.
-  // The password is never filled in from the server; the SAVED marker
-  // decides whether a blank field preserves it on submit.
+  // These carry credentials in the URL or the login itself, so they are
+  // never filled back from the server: SAVED markers decide whether a
+  // blank field preserves each saved value on submit.
   const liveTvM3uEl = document.getElementById('live-tv-m3u-url');
-  if (liveTvM3uEl) liveTvM3uEl.value = env.AIO_LIVE_TV_M3U_URL || '';
+  if (liveTvM3uEl) {
+    liveTvM3uEl.value = '';
+    if (env.AIO_LIVE_TV_M3U_URL_SAVED) {
+      liveTvM3uEl.placeholder = 'Saved · paste to replace';
+      if (liveTvM3uEl.dataset) liveTvM3uEl.dataset.saved = 'true';
+    } else if (liveTvM3uEl.dataset) {
+      delete liveTvM3uEl.dataset.saved;
+    }
+  }
   const liveTvXmltvEl = document.getElementById('live-tv-xmltv-url');
-  if (liveTvXmltvEl) liveTvXmltvEl.value = env.AIO_LIVE_TV_XMLTV_URL || '';
+  if (liveTvXmltvEl) {
+    liveTvXmltvEl.value = '';
+    if (env.AIO_LIVE_TV_XMLTV_URL_SAVED) {
+      liveTvXmltvEl.placeholder = 'Saved · paste to replace';
+      if (liveTvXmltvEl.dataset) liveTvXmltvEl.dataset.saved = 'true';
+    } else if (liveTvXmltvEl.dataset) {
+      delete liveTvXmltvEl.dataset.saved;
+    }
+  }
   const liveTvXtreamServerEl = document.getElementById('live-tv-xtream-server');
   if (liveTvXtreamServerEl) liveTvXtreamServerEl.value = env.AIO_LIVE_TV_XTREAM_SERVER || '';
   const liveTvXtreamUserEl = document.getElementById('live-tv-xtream-username');
-  if (liveTvXtreamUserEl) liveTvXtreamUserEl.value = env.AIO_LIVE_TV_XTREAM_USERNAME || '';
+  if (liveTvXtreamUserEl) {
+    liveTvXtreamUserEl.value = '';
+    if (env.AIO_LIVE_TV_XTREAM_USERNAME_SAVED) {
+      liveTvXtreamUserEl.placeholder = 'Saved · enter to replace';
+      if (liveTvXtreamUserEl.dataset) liveTvXtreamUserEl.dataset.saved = 'true';
+    } else if (liveTvXtreamUserEl.dataset) {
+      delete liveTvXtreamUserEl.dataset.saved;
+    }
+  }
   liveTvXtreamPasswordSaved = !!env.AIO_LIVE_TV_XTREAM_PASSWORD_SAVED;
   const liveTvXtreamPassEl = document.getElementById('live-tv-xtream-password');
   if (liveTvXtreamPassEl) {
@@ -2350,7 +2388,6 @@ document.getElementById('setup-form').addEventListener('submit',async event=>{
   if (setupSaveInFlight) return;
   const payload = {
     ENABLE_TORRENTIO: document.getElementById('enable-torrentio')?.checked ? 'true' : 'false',
-    TORRENTIO_URL: document.getElementById('torrentio-url')?.value.trim() || '',
     ENABLE_DMM: document.getElementById('enable-dmm')?.checked ? 'true' : 'false',
     ZILEAN_ENABLE_SCRAPING: document.getElementById('zilean-pause-scraping')?.checked ? 'false' : 'true',
     ZILEAN_BATCH_SIZE: document.getElementById('zilean-batch-size')?.value?.trim() || '5000',
@@ -2362,10 +2399,7 @@ document.getElementById('setup-form').addEventListener('submit',async event=>{
     AIO_PRECACHE_NEXT_EPISODE: document.getElementById('aio-precache-next-episode')?.checked ? 'true' : 'false',
     AIO_PRECACHE_FAILOVER: document.getElementById('aio-precache-failover')?.checked ? 'true' : 'false',
     AIO_LIVE_TV_ENABLED: document.getElementById('live-tv-enabled')?.checked ? 'true' : 'false',
-    AIO_LIVE_TV_M3U_URL: document.getElementById('live-tv-m3u-url')?.value.trim() || '',
-    AIO_LIVE_TV_XMLTV_URL: document.getElementById('live-tv-xmltv-url')?.value.trim() || '',
     AIO_LIVE_TV_XTREAM_SERVER: document.getElementById('live-tv-xtream-server')?.value.trim() || '',
-    AIO_LIVE_TV_XTREAM_USERNAME: document.getElementById('live-tv-xtream-username')?.value.trim() || '',
     USENET_PAR2_REBUILD: document.getElementById('usenet-par2-rebuild')?.checked ? 'true' : 'false',
     AIO_AUTO_REMOVE_DOWNLOADS: document.getElementById('aio-auto-remove-downloads')?.checked ? 'true' : 'false',
     AIO_PRELOAD_STREAMS: document.getElementById('aio-preload-streams')?.checked ? 'true' : 'false',
@@ -2412,6 +2446,22 @@ document.getElementById('setup-form').addEventListener('submit',async event=>{
   if(usenetPassword||!usenetPasswordSaved)payload.USENET_PASS=usenetPassword;
   const liveTvXtreamPass = document.getElementById('live-tv-xtream-password')?.value || '';
   if (liveTvXtreamPass || !liveTvXtreamPasswordSaved) payload.AIO_LIVE_TV_XTREAM_PASSWORD = liveTvXtreamPass;
+  // Secret-bearing URLs and the Xtream username are only sent when the
+  // user typed a value: a blank field preserves the saved value server
+  // side. The playlist and guide URLs are the exception when Live TV is
+  // being disabled — saving with the feature off clears the saved
+  // sources so the UI and the effective config cannot drift apart.
+  const liveTvEnabledChecked = document.getElementById('live-tv-enabled')?.checked;
+  for (const [key, fieldId] of [
+    ['TORRENTIO_URL', 'torrentio-url'],
+    ['AIO_LIVE_TV_M3U_URL', 'live-tv-m3u-url'],
+    ['AIO_LIVE_TV_XMLTV_URL', 'live-tv-xmltv-url'],
+    ['AIO_LIVE_TV_XTREAM_USERNAME', 'live-tv-xtream-username'],
+  ]) {
+    const value = document.getElementById(fieldId)?.value.trim() || '';
+    if (value) payload[key] = value;
+    else if (!liveTvEnabledChecked && (key === 'AIO_LIVE_TV_M3U_URL' || key === 'AIO_LIVE_TV_XMLTV_URL')) payload[key] = '';
+  }
   if (typeof readExtraUsenetSources === 'function') readExtraUsenetSources(payload);
   for (const [key] of fields) {
     const value = document.getElementById(key).value.trim();

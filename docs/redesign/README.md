@@ -2,6 +2,16 @@
 
 This folder holds the static design boards for the rebuilt portal. They are **layout and information-architecture references with mock data**, not pixel specs. Open `index.html` in a browser; the navigation links between the pages.
 
+> **Status amendment (2026-12-11).** The implemented portal follows the
+> amended **eight-page** information architecture (Services and Health
+> merged; no Setup page; no Quick-settings hub) recorded in
+> `IMPLEMENTATION-ROADMAP.md`. These boards predate that amendment and
+> keep their original nine-page navigation; treat them as the visual
+> language for cards, pills and consoles. The invented MyAnimeList client
+> ID field has been removed (no stack service accepts MAL credentials —
+> Jikan already serves MAL data), and the Profile recommendation card
+> has been added to `health.html`.
+
 ## What is in here
 
 - All nine boards: `home.html`, `streaming.html`, `catalog-playback.html`, `extras.html`, `remote-access.html`, `services.html`, `people.html`, `health.html`, `tools.html`.

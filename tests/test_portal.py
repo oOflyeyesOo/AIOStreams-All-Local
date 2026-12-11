@@ -1004,7 +1004,10 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(status, 200)
         data = json.loads(body)
         self.assertEqual(data.get("ENABLE_TORRENTIO"), "false")
-        self.assertEqual(data.get("TORRENTIO_URL"), "https://torrentio.strem.fun")
+        # The Torrentio URL embeds the debrid key: only a SAVED flag is
+        # returned, never the address itself.
+        self.assertEqual(data.get("TORRENTIO_URL_SAVED"), True)
+        self.assertNotIn("TORRENTIO_URL", data)
         self.assertEqual(data.get("ENABLE_DMM"), "false")
         self.assertEqual(data.get("ENABLE_REMUXDB"), "false")
 
@@ -1924,9 +1927,10 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(status, 400)
         status, body, _ = self.request("/api/proxy-config?format=caddy&base_url=ftp://example.com", auth=True)
         self.assertEqual(status, 400)
-        for fmt in ("caddy", "nginx", "traefik", "cloudflare"):
-            status, body, _ = self.request(f"/api/proxy-config?format={fmt}", auth=True)
-            self.assertEqual(status, 200)
+        with patch("tools.cloudflare_helper.check_cloudflare_containers", return_value={"available": True, "local_tunnel": None, "external_connectors": [], "has_external": False}):
+            for fmt in ("caddy", "nginx", "traefik", "cloudflare"):
+                status, body, _ = self.request(f"/api/proxy-config?format={fmt}", auth=True)
+                self.assertEqual(status, 200)
 
         # 3. Backups prune parameters
         with patch("tools.backup.prune_backups", return_value={"pruned": 0, "kept": 1}):
@@ -2295,6 +2299,7 @@ class PortalTests(unittest.TestCase):
         saved = {"CLOUDFLARE_API_TOKEN": "saved-api-fixture", "CLOUDFLARE_TUNNEL_TOKEN": token}
         with patch.object(portal, "read_saved_env", return_value=saved), \
              patch.object(portal, "save_env_updates"), \
+             patch("tools.cloudflare_helper.check_cloudflare_containers", return_value={"available": True, "local_tunnel": None, "external_connectors": [], "has_external": False}), \
              patch("tools.cloudflare_helper.push_cloudflare_dns", return_value={"success": True, "message": "DNS updated", "account_id": "fixture-account", "tunnel_id": "new-tunnel"}) as push, \
              patch("tools.cloudflare_helper.fetch_cloudflare_tunnel_token", return_value={"success": False}), \
              patch("tools.cloudflare_helper.manage_local_tunnel") as manage:
@@ -2341,7 +2346,8 @@ class PortalTests(unittest.TestCase):
             "record_id": "rec-123",
             "message": "✓ Successfully created Cloudflare CNAME record"
         }
-        with patch("tools.cloudflare_helper.push_cloudflare_dns", return_value=mock_push):
+        with patch("tools.cloudflare_helper.check_cloudflare_containers", return_value={"available": True, "local_tunnel": None, "external_connectors": [], "has_external": False}), \
+             patch("tools.cloudflare_helper.push_cloudflare_dns", return_value=mock_push):
             status, body, _ = self.request("/api/cloudflare/push-dns", "POST", {
                 "api_token": "valid_token",
                 "hostname": "watch.example.com",
@@ -2371,7 +2377,8 @@ class PortalTests(unittest.TestCase):
             "message": "✓ Successfully created Cloudflare CNAME record"
         }
         with patch.object(portal, "read_saved_env", return_value={"CLOUDFLARE_TUNNEL_TOKEN": "c7b74447-4951-4d37-882f-2d4e73b22cf1", "CLOUDFLARE_ZONE_ID": "zone-xyz"}):
-            with patch("tools.cloudflare_helper.push_cloudflare_dns", return_value=mock_push) as mock_fn:
+            with patch("tools.cloudflare_helper.check_cloudflare_containers", return_value={"available": True, "local_tunnel": None, "external_connectors": [], "has_external": False}), \
+                 patch("tools.cloudflare_helper.push_cloudflare_dns", return_value=mock_push) as mock_fn:
                 status, body, _ = self.request("/api/cloudflare/push-dns", "POST", {
                     "api_token": "valid_token",
                     "hostname": "watch.example.com",
@@ -2615,10 +2622,14 @@ class PortalTests(unittest.TestCase):
         self.assertNotIn(b"xtream-secret", body)
         data = json.loads(body)
         self.assertEqual(data["AIO_LIVE_TV_ENABLED"], "true")
-        self.assertEqual(data["AIO_LIVE_TV_M3U_URL"], "https://iptv-org.github.io/iptv/countries/us.m3u")
-        self.assertEqual(data["AIO_LIVE_TV_XMLTV_URL"], "https://example.com/guide.xml")
+        # Secret-bearing sources expose SAVED flags, never their values.
+        self.assertTrue(data["AIO_LIVE_TV_M3U_URL_SAVED"])
+        self.assertTrue(data["AIO_LIVE_TV_XMLTV_URL_SAVED"])
         self.assertEqual(data["AIO_LIVE_TV_XTREAM_SERVER"], "http://provider.example.test:8080")
-        self.assertEqual(data["AIO_LIVE_TV_XTREAM_USERNAME"], "xtream-user")
+        self.assertTrue(data["AIO_LIVE_TV_XTREAM_USERNAME_SAVED"])
+        self.assertNotIn("AIO_LIVE_TV_M3U_URL", data)
+        self.assertNotIn("AIO_LIVE_TV_XTREAM_USERNAME", data)
+        self.assertNotIn(b"countries/us.m3u", body)
         self.assertTrue(data["AIO_LIVE_TV_XTREAM_PASSWORD_SAVED"])
         self.assertIn("AIO_LIVE_TV_XTREAM_PASSWORD", data["configuredKeys"])
         self.assertEqual(data["USENET_PAR2_REBUILD"], "true")
@@ -2916,14 +2927,15 @@ class PortalTests(unittest.TestCase):
             self.assertEqual(status, 400)
 
     def test_proxy_config_cloudflare_respects_origin_url(self):
-        status, body, _ = self.request(
-            "/api/proxy-config?format=cloudflare&base_url=https%3A%2F%2Fwatch.example.test&origin_url=http%3A%2F%2F127.0.0.1%3A3001",
-            auth=True,
-        )
-        self.assertEqual(status, 200)
-        text = body.decode("utf-8")
-        self.assertIn("service: http://127.0.0.1:3001", text)
-        self.assertIn("service: http://127.0.0.1:4005", text)
+        with patch("tools.cloudflare_helper.check_cloudflare_containers", return_value={"available": True, "local_tunnel": None, "external_connectors": [], "has_external": False}):
+            status, body, _ = self.request(
+                "/api/proxy-config?format=cloudflare&base_url=https%3A%2F%2Fwatch.example.test&origin_url=http%3A%2F%2F127.0.0.1%3A3001",
+                auth=True,
+            )
+            self.assertEqual(status, 200)
+            text = body.decode("utf-8")
+            self.assertIn("service: http://127.0.0.1:3001", text)
+            self.assertIn("service: http://127.0.0.1:4005", text)
 
     def test_reachability_endpoint_auth_validation_and_execution(self):
         self.assertEqual(self.request("/api/reachability", "GET", auth=False)[0], 401)
