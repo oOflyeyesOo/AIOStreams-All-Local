@@ -14,11 +14,13 @@
 <header class="topbar" role="banner">
   <a class="brand" href="/" aria-label="AIO Local home"><span class="brand-icon">a<span>i</span>o</span><span>AIO<span class="muted"> / LOCAL</span></span></a>
   <nav class="topbar-nav" aria-label="Main Navigation">
-    <a href="#manifest" class="topbar-nav-link">Overview</a>
-    <a href="#setup" class="topbar-nav-link">Setup</a>
-    <a href="#player-users" class="topbar-nav-link" id="open-player-users">Users</a>
-    <a href="#integrations" class="topbar-nav-link">Services</a>
-    <a href="#operations" class="topbar-nav-link">Diagnostics</a>
+    <a href="#manifest" class="topbar-nav-link">Home</a>
+    <a href="#step-streaming-providers" class="topbar-nav-link">Streaming</a>
+    <a href="#step-addon-catalogs" class="topbar-nav-link">Catalog &amp; playback</a>
+    <a href="#anime-section-card" class="topbar-nav-link">Extras</a>
+    <a href="#step-admin-network" class="topbar-nav-link">Remote access</a>
+    <a href="#integrations" class="topbar-nav-link">Services &amp; Health</a>
+    <a href="#player-users" class="topbar-nav-link" id="open-player-users">People</a>
     <a href="#maintenance" class="topbar-nav-link">Tools</a>
   </nav>
   <div class="topbar-actions">
@@ -193,76 +195,39 @@
       </div>
     </div>
   </section>
-  <details class="tool-group" id="quick-settings-group" open><summary>Quick settings</summary>
+  <details class="tool-group" id="quick-settings-group" open><summary>Stack status &amp; connect</summary>
   <section id="quick-settings" class="quick-settings-panel panel" aria-labelledby="quick-settings-title">
     <header class="quick-settings-header">
       <div>
-        <h2 id="quick-settings-title">Quick settings</h2>
-        <p>Common choices for streaming, catalogs, sources, and playback. Changes apply when you connect your stack.</p>
+        <h2 id="quick-settings-title">Stack status &amp; connect</h2>
+        <p>Apply your saved settings, or jump straight to the page where each setting now lives.</p>
       </div>
       <span id="quick-settings-state" class="quick-settings-state" role="status" aria-live="polite">Loading saved settings…</span>
     </header>
     <div class="quick-settings-grid">
       <section class="quick-settings-group" aria-labelledby="quick-streaming-title">
-        <h3 id="quick-streaming-title">Streaming mode</h3>
-        <div id="quick-setting-streaming"></div>
-        <p>Provider credentials and server details stay in Setup.</p>
-        <a href="#step-streaming-providers">Manage provider accounts ↗</a>
-      </section>
-      <section class="quick-settings-group" aria-labelledby="quick-metadata-title">
-        <h3 id="quick-metadata-title">Catalog preset</h3>
-        <div id="quick-setting-metadata-preset"></div>
+        <h3 id="quick-streaming-title">Streaming</h3>
         <p id="quick-metadata-state" class="quick-settings-note" role="status">Checking the last applied preset…</p>
+        <a href="#step-streaming-providers">Mode, provider accounts &amp; Usenet ↗</a>
       </section>
       <section class="quick-settings-group" aria-labelledby="quick-sources-title">
-        <h3 id="quick-sources-title">Search sources</h3>
-        <div class="quick-setting-row" id="quick-setting-torrentio">
-          <div><strong>Torrentio</strong><p>External source; enabling it sends your provider key to Torrentio.</p></div>
-          <div id="quick-control-torrentio"></div>
-        </div>
-        <div class="quick-setting-row" id="quick-setting-zilean">
-          <div>
-            <div class="quick-setting-title-row">
-              <strong>Zilean DMM</strong>
-              <span id="quick-zilean-scraping-pill" class="quick-status-pill" data-state="active">Scraping active</span>
-            </div>
-            <p>Search local results independently from background imports.</p>
-          </div>
-          <div class="quick-setting-controls"><div id="quick-control-dmm"></div><div id="quick-control-zilean-pause"></div></div>
-        </div>
-        <div class="quick-setting-row" id="quick-setting-remuxdb">
-          <div><strong>RemuxDB</strong><p>Use media probe data to improve stream sorting.</p></div>
-          <div id="quick-control-remuxdb"></div>
-        </div>
-        <div class="quick-setting-row" id="quick-setting-anime">
-          <div>
-            <div class="quick-setting-title-row">
-              <strong>Anime Support</strong>
-              <span id="quick-anime-pill" class="quick-status-pill" data-state="off">Off</span>
-            </div>
-            <p>Anime catalogs, native sources, and local Kitsu/Jikan metadata.</p>
-          </div>
-          <div id="quick-control-anime">
-            <label class="optional-service"><input id="quick-enable-anime" type="checkbox"> Enable Anime</label>
-          </div>
-        </div>
+        <h3 id="quick-sources-title">Sources &amp; imports</h3>
+        <p><span id="quick-zilean-scraping-pill" class="quick-status-pill" data-state="active">Scraping active</span></p>
+        <a href="#step-addon-catalogs">Catalogs, sources &amp; playback ↗</a>
       </section>
-      <section class="quick-settings-group" aria-labelledby="quick-playback-title">
-        <h3 id="quick-playback-title">Playback</h3>
-        <div class="quick-setting-row" id="quick-setting-jellyfin">
-          <div><strong>Web Player bridge</strong><p>Embedded Jellyfin-compatible player and external app endpoint.</p></div>
-          <div id="quick-control-jellyfin"></div>
+      <section class="quick-settings-group" aria-labelledby="quick-anime-title">
+        <h3 id="quick-anime-title">Anime</h3>
+        <p><span id="quick-anime-pill" class="quick-status-pill" data-state="off">Off</span></p>
+        <div id="quick-control-anime">
+          <label class="optional-service"><input id="quick-enable-anime" type="checkbox"> Enable Anime</label>
         </div>
-        <div class="quick-setting-row" id="quick-setting-precache">
-          <div><strong>Next episode pre-cache</strong><p>May increase background provider API requests.</p></div>
-          <div id="quick-control-precache"></div>
-        </div>
+        <a href="#anime-section-card">Anime catalogs &amp; sources ↗</a>
       </section>
     </div>
     <footer class="quick-settings-footer">
-      <p>Need credentials, addresses, or advanced options? Open full Setup.</p>
+      <p>Every setting lives on its own page — there is no separate setup wizard.</p>
       <div>
-        <a class="light-button" href="#setup">Full Setup</a>
+        <a class="light-button" href="#step-admin-network">Access &amp; addresses ↗</a>
         <button type="button" id="quick-settings-apply" class="primary-button">Connect my stack <span>↗</span></button>
       </div>
     </footer>
@@ -571,8 +536,6 @@
       </div>
     </div>
   </div>
-  <p class="quick-setting-location"><a href="#quick-setting-streaming">Choose streaming mode in Overview quick settings ↗</a></p>
-
   <div id="debrid-provider-container">
     <div class="section-divider"><span>Primary Debrid Account <strong>(1 KEY NEEDED TO START)</strong></span><span class="optional u-gold-strong">HIGH-SPEED CLOUD CACHE</span></div>
     <div id="provider-fields" class="field-grid"></div>
@@ -687,7 +650,6 @@
         <button type="button" id="copy-template-json" class="mini-action-btn" title="Copy template JSON to clipboard">Copy JSON ⧉</button>
         <a id="download-template-json" class="mini-action-btn" href="/templates/aiometadata-configs/tamtaro-aiometadata-with-anime.json" download="tamtaro-aiometadata-with-anime.json" title="Download template JSON file">Download JSON ↓</a>
       </div>
-      <p class="quick-setting-location"><a href="#quick-setting-metadata-preset">Choose and apply a catalog preset in Overview quick settings ↗</a></p>
     </div>
     <select id="aiometadata-template" name="AIOMETADATA_TEMPLATE">
       <option value="tamtaro-aiometadata-with-anime.json" selected>Tamtaro Complete (with Anime Catalogs: Airing, Seasons, Studios, Rankings) [Recommended]</option>
@@ -1490,7 +1452,7 @@
         <span class="player-pairing-eyebrow">CLIENT PAIRING &amp; QUICK CONNECT</span>
         <h3 id="player-users-pairing-title">How Player Users connect across apps</h3>
       </div>
-      <a href="#quick-setting-jellyfin" class="player-user-btn player-user-btn--link">Configure Player ↗</a>
+      <a href="#jellyfin-enabled" class="player-user-btn player-user-btn--link">Configure Player ↗</a>
     </div>
     <div class="player-pairing-grid">
       <div class="player-pairing-card">
@@ -1612,12 +1574,14 @@
     <div><kbd>F</kbd></div><div>Toggle fullscreen on active viewer</div>
     <div><kbd>G</kbd></div><div>Toggle "Stats for Geeks" diagnostics HUD</div>
     <div><kbd>R</kbd></div><div>Refresh stack health and watchdog telemetry</div>
-    <div><kbd>1</kbd></div><div>Jump to Overview (#manifest)</div>
-    <div><kbd>2</kbd></div><div>Jump to Setup (#setup)</div>
-    <div><kbd>3</kbd></div><div>Jump to Services (#integrations)</div>
-    <div><kbd>4</kbd></div><div>Jump to Health (#telemetry)</div>
-    <div><kbd>5</kbd></div><div>Jump to Diagnostics (#operations)</div>
-    <div><kbd>6</kbd></div><div>Jump to Tools (#maintenance)</div>
+    <div><kbd>1</kbd></div><div>Jump to Home (#manifest)</div>
+    <div><kbd>2</kbd></div><div>Jump to Streaming (#step-streaming-providers)</div>
+    <div><kbd>3</kbd></div><div>Jump to Catalog &amp; playback (#step-addon-catalogs)</div>
+    <div><kbd>4</kbd></div><div>Jump to Extras (#anime-section-card)</div>
+    <div><kbd>5</kbd></div><div>Jump to Remote access (#step-admin-network)</div>
+    <div><kbd>6</kbd></div><div>Jump to Services &amp; Health (#integrations)</div>
+    <div><kbd>7</kbd></div><div>Jump to People (#player-users)</div>
+    <div><kbd>8</kbd></div><div>Jump to Tools (#maintenance)</div>
   </div>
 </dialog>
 </main>
@@ -1634,12 +1598,13 @@
   </div>
 </div>
 <nav class="mobile-nav" aria-label="Mobile Navigation">
-  <a href="#manifest" class="mobile-nav-link">Overview</a>
-  <a href="#setup" class="mobile-nav-link">Setup</a>
-  <a href="#player-users" class="mobile-nav-link">Users</a>
+  <a href="#manifest" class="mobile-nav-link">Home</a>
+  <a href="#step-streaming-providers" class="mobile-nav-link">Streaming</a>
+  <a href="#step-addon-catalogs" class="mobile-nav-link">Catalog</a>
+  <a href="#anime-section-card" class="mobile-nav-link">Extras</a>
+  <a href="#step-admin-network" class="mobile-nav-link">Remote</a>
   <a href="#integrations" class="mobile-nav-link">Services</a>
-  <a href="#telemetry" class="mobile-nav-link">Health</a>
-  <a href="#operations" class="mobile-nav-link">Diagnostics</a>
+  <a href="#player-users" class="mobile-nav-link">People</a>
   <a href="#maintenance" class="mobile-nav-link">Tools</a>
 </nav>
 <div id="toast-container" class="toast-container" aria-live="polite"></div>

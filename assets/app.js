@@ -2685,6 +2685,23 @@ if (quickSettings) {
     if (typeof renderZileanScrapingStatus === 'function') renderZileanScrapingStatus();
   });
 }
+// Setup controls live on their own pages now, outside the form shell.
+// The pages host is created at runtime, so dirty tracking is delegated at
+// the document level for anything inside a portal page (or the status card);
+// no static id lookup for the runtime-created host is needed.
+document.addEventListener('input', event => {
+  const target = event.target;
+  if (target && target.closest && target.closest('[data-portal-page], #quick-settings')) {
+    if (typeof setFormDirty === 'function') setFormDirty(true);
+  }
+});
+document.addEventListener('change', event => {
+  const target = event.target;
+  if (target && target.closest && target.closest('[data-portal-page], #quick-settings')) {
+    if (typeof setFormDirty === 'function') setFormDirty(true);
+    if (typeof renderZileanScrapingStatus === 'function') renderZileanScrapingStatus();
+  }
+});
 
 document.getElementById('cf-tunnel-token-remove')?.addEventListener('click', event => {
   event.preventDefault();
@@ -6562,11 +6579,13 @@ function initShortcutsAndHUD() {
 
   const navMap = {
     '1': '#manifest',
-    '2': '#setup',
-    '3': '#integrations',
-    '4': '#telemetry',
-    '5': '#operations',
-    '6': '#maintenance'
+    '2': '#step-streaming-providers',
+    '3': '#step-addon-catalogs',
+    '4': '#anime-section-card',
+    '5': '#step-admin-network',
+    '6': '#integrations',
+    '7': '#player-users',
+    '8': '#maintenance'
   };
 
   if (typeof document !== 'undefined' && document.addEventListener) {

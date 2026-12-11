@@ -61,12 +61,23 @@ nav, and apply progress panel are requirements, not mockup details.
       - [ ] M6: real CSP; non-root + `cap_drop: [ALL]` + read-only rootfs;
         move the packaged portal image off the `docker:29-cli` base. All
         need live validation (Phase 5).
-- [ ] **Phase 2 — Portal shell.** Eight pages, hash routing, top bar,
-      shortcuts 1–8, save bar, mobile nav; existing sections move unchanged.
-      `audit_portal.py`, `test_portal_dom.py`, and the navigation
-      `*.test.cjs` suites are updated in the same change, deliberately.
+- [x] **Phase 2 — Portal shell (done).** Eight pages, no Setup page, no
+      Quick-settings hub: Home keeps a stack status & connect card, the
+      three Setup steps live on Streaming / Catalog & playback / Remote
+      access, anime and Live TV moved to Extras, Services and Diagnostics
+      merged into Services & Health, keyboard shortcuts are 1–8, and
+      moved setup controls keep serializing with `#setup-form` through
+      stamped form attributes. Dirty tracking is delegated at the document
+      level for anything inside a portal page. `audit_portal.py`,
+      `test_portal_dom.py`, and the navigation `*.test.cjs` suites were
+      updated in the same change, deliberately. The old `#setup` and
+      `#health` hashes alias to their new pages.
 - [ ] **Phase 3 — Page-by-page rebuild.** One batch per page against the
-      coverage matrix above; each batch updates its tests.
+      coverage matrix above; each batch updates its tests. Includes the
+      board corrections (remove the invented MAL client ID, add the
+      Profile recommendation card), step-heading rewrites, the M4
+      URL-secret masking with `*_SAVED` indicators, and removing the
+      retired stepper markup.
 - [ ] **Phase 4 — LXC & ops.** Port the unmerged
       `fix/lxc-wizard-storage-bridge-indexers` fixes; make the update flow
       survive dirty checkouts (a modified `README.md` currently blocks
