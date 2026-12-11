@@ -210,6 +210,15 @@ def apply():
         # dependency could replace this very controller halfway through its job.
         applications = [name for name in services if name not in databases and name != 'subsense']
         if applications:
+            missing_builds = []
+            for name in applications:
+                svc = rendered['services'].get(name, {})
+                if svc.get('build'):
+                    img = svc.get('image') or f'{project}-{name}'
+                    if subprocess.run(['docker', 'image', 'inspect', img], capture_output=True).returncode != 0:
+                        missing_builds.append(name)
+            if missing_builds:
+                log_command(run + ['build'] + missing_builds, 'Building local service images')
             log_command(run + up + applications, 'Applying keys and starting services')
         if 'subsense' in services:
             try:

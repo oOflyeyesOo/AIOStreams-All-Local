@@ -364,3 +364,24 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(up_calls[0][1], ['shared-postgres', 'jikan-mongo'])
         self.assertEqual(up_calls[1][0], 'Applying keys and starting services')
         self.assertEqual(up_calls[1][1], ['jikan-api'])
+
+    def test_controller_builds_missing_local_build_images_when_enabled(self):
+        own = {'Config': {'Labels': {'com.docker.compose.project': 'aiostreams'}},
+               'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
+        config = {'services': {
+            'aiostreams': {'image': 'ghcr.io/viren070/aiostreams:v2.38.1'},
+            'anime-kitsu': {'build': {'context': '/workspace', 'dockerfile': 'docker/anime-kitsu/Dockerfile'},
+                            'deploy': {'replicas': 1}},
+        }}
+        inspect_miss = Mock(returncode=1)
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(controller, 'ROOT', Path(directory)), \
+             patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
+             patch.object(controller, 'command_json', side_effect=[[own], config]), \
+             patch.object(controller.subprocess, 'run', return_value=inspect_miss), \
+             patch.object(controller, 'log_command') as logged:
+            controller.apply()
+        self.assertEqual(controller.JOB['status'], 'complete')
+        build_calls = [call.args[0] for call in logged.call_args_list if 'build' in call.args[0]]
+        self.assertEqual(len(build_calls), 1)
+        self.assertEqual(build_calls[0][build_calls[0].index('build') + 1:], ['anime-kitsu'])
