@@ -132,7 +132,7 @@ services:
   # 1. CORE AGGREGATOR & SUPER-ADDON
   # ============================================================================
   aiostreams:
-    image: ghcr.io/viren070/aiostreams:v2.39.0
+    image: ghcr.io/viren070/aiostreams:v2.39.1
     container_name: aiostreams
     healthcheck:
       test: ["CMD", "/nodejs/bin/node", "/app/scripts/healthcheck.js"]
