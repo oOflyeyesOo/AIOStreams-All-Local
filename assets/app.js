@@ -1776,7 +1776,12 @@ async function refreshServices() {
       dataset: { roleTone: catalogEntry.tone },
       text: catalogEntry.role,
     });
-    titleRow.append(name, roleBadge);
+    const setupChip = makeEl('span', `service-setup-dot ${statusMeta.setupState || 'not-responding'}`, {
+      dataset: { setupState: statusMeta.setupState || 'not-responding' },
+      title: `Setup state: ${statusMeta.setupLabel || 'Not responding'}`,
+      text: `● ${statusMeta.setupLabel || 'Not responding'}`,
+    });
+    titleRow.append(name, roleBadge, setupChip);
     const desc = makeEl('small', 'service-card-desc', { text: catalogEntry.summary || service.group || 'Service' });
     identity.append(titleRow, desc);
     const status = makeEl('span', `service-state ${statusMeta.state}`, {
@@ -2194,8 +2199,12 @@ function getServiceCatalogEntry(service, serviceKey) {
 }
 
 function resolveServiceStatus(service, serviceKey) {
+  const setupState = service?.setupState || (service?.enabled === false ? 'not-set-up' : (service?.reachable === true ? 'set-up' : 'not-responding'));
+  const setupLabels = { 'set-up': 'Set up', 'not-responding': 'Not responding', 'not-set-up': 'Not set up' };
+  const setup = { setupState, setupLabel: setupLabels[setupState] || 'Not responding' };
   if (service?.enabled === false) {
     return {
+      ...setup,
       state: 'profile-disabled',
       label: 'Profile Off',
       filterBucket: 'disabled',
@@ -2205,6 +2214,7 @@ function resolveServiceStatus(service, serviceKey) {
   const rawStatus = String(service?.status || service?.state || '').toLowerCase();
   if (restartingServices.has(serviceKey) || service?.starting === true || rawStatus === 'starting' || rawStatus === 'restarting') {
     return {
+      ...setup,
       state: 'starting',
       label: 'Starting',
       filterBucket: 'attention',
@@ -2213,6 +2223,7 @@ function resolveServiceStatus(service, serviceKey) {
   }
   if (service?.reachable === true || rawStatus === 'ready' || rawStatus === 'online') {
     return {
+      ...setup,
       state: 'reachable',
       label: 'Online',
       filterBucket: 'online',
@@ -2220,6 +2231,7 @@ function resolveServiceStatus(service, serviceKey) {
     };
   }
   return {
+    ...setup,
     state: 'unreachable',
     label: 'Stopped',
     filterBucket: 'attention',

@@ -162,7 +162,10 @@ nav, and apply progress panel are requirements, not mockup details.
         in amber when the cached GitHub latest-release probe —
         `get_aiostreams_latest_version`, 24h success / 1h failure cache —
         is newer than the running version from `/api/v1/status`);
-        remaining: setup-state dots, persistent
+        setup-state dots DONE (each service card shows ● Set up /
+        Not responding / Not set up from the integrations probe's
+        `setupState`, so optional-off services read at a glance);
+        remaining: persistent
         Activity journal, card fold memory,
         Remote-access DNS-points-here verdict, backup retention
         (newest 7 scheduled) with restore preflight. Roadie's fingerprint

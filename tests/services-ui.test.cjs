@@ -358,6 +358,15 @@ test('refreshServices renders status pills, role badges, normalized service keys
   assert.equal(flowNodes[0].dataset.serviceKey, 'aiostreams');
   assert.equal(flowNodes[0].dataset.state, 'online');
   assert.ok(flowNodes.some((child) => child.dataset.state === 'attention'));
+
+  // Setup-state chips (Easy Scripts dots): reachable = set up,
+  // profile-off = not set up.
+  const aioSetup = aioCard.querySelector('.service-setup-dot');
+  assert.equal(aioSetup.dataset.setupState, 'set-up');
+  assert.match(aioSetup.textContent, /Set up/);
+  const postersSetup = postersCard.querySelector('.service-setup-dot');
+  assert.equal(postersSetup.dataset.setupState, 'not-set-up');
+  assert.match(postersSetup.textContent, /Not set up/);
 });
 
 test('log alerts digest surfaces recent warning and error lines and opens logs on click', async () => {

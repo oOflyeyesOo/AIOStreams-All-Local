@@ -355,7 +355,7 @@ def get_service_fallback_url(url):
             return None
         env_vars = read_saved_env()
         for svc, (container, internal_port, default_host_port) in INTERNAL_SERVICE_TARGETS.items():
-            if host in (svc, container, "stremio-subsense"):
+            if host in (svc, container):
                 custom_port_var = f"PORT_{svc.upper().replace('-', '_')}"
                 host_port = int(env_vars.get(custom_port_var) or os.environ.get(custom_port_var) or default_host_port)
                 netloc = f"127.0.0.1:{host_port}"
@@ -393,7 +393,8 @@ def probe_integration(item):
                         reachable = True
                 except OSError:
                     reachable = False
-    return {"name": name, "group": group, "reachable": reachable, "enabled": enabled}
+    return {"name": name, "group": group, "reachable": reachable, "enabled": enabled,
+            "setupState": "not-set-up" if not enabled else ("set-up" if reachable else "not-responding")}
 
 
 _ENV_CACHE = {"data": {}, "mtime": 0.0, "source": ""}
