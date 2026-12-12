@@ -329,8 +329,11 @@ def host_path(path, host_root):
 
 
 def daemon_host_path(path):
-    # Linux Compose inside the helper needs Docker Desktop's daemon-side path,
-    # rather than interpreting a Windows drive as a relative Linux pathname.
+    # Bind sources only: the daemon normalizes /run/desktop/mnt/host/... for
+    # bind mounts, but its BuildKit rejects that form as a build context
+    # ("path not found") while accepting the native Windows path. So bind
+    # sources are translated here and build contexts are passed through raw
+    # (see rewrite_mount_paths).
     if re.match(r'^[A-Za-z]:[\\/]', path):
         tail = re.sub('/+', '/', path[2:].replace('\\', '/')).lstrip('/')
         return '/run/desktop/mnt/host/' + path[0].lower() + '/' + tail
@@ -338,14 +341,19 @@ def daemon_host_path(path):
 
 
 def rewrite_mount_paths(config, host_root):
-    """Translate host bind sources, never container destinations or environment values."""
+    """Translate host bind sources, never container destinations or environment values.
+
+    Build contexts are deliberately left untouched: the rendered config
+    carries them as absolute /workspace paths, and compose inside this
+    container streams them client-side from the bind mount. Rewriting them
+    to host paths breaks on current Docker Desktop (its BuildKit rejects
+    the /run/desktop form, and the Linux compose client treats a Windows
+    path as relative).
+    """
     for service in config['services'].values():
         for mount in service.get('volumes', []):
             if mount.get('type') == 'bind':
-                mount['source'] = host_path(mount['source'], host_root)
-        build = service.get('build')
-        if isinstance(build, dict) and build.get('context'):
-            build['context'] = host_path(build['context'], host_root)
+                mount['source'] = daemon_host_path(host_path(mount['source'], host_root))
     return config
 
 
@@ -359,7 +367,15 @@ def project_identity(inspect):
     host_root = next((mount['Source'] for mount in inspect['Mounts'] if mount['Destination'] == '/workspace'), None)
     if not project or not host_root:
         raise RuntimeError('Controller must be started by the project Compose file')
-    return project, daemon_host_path(host_root)
+    # Docker Desktop reports Windows bind sources in its Unix form
+    # (/run/desktop/mnt/host/c/... or /mnt/c/...). Convert back to the
+    # native Windows path: rewrite_mount_paths re-translates for binds and
+    # passes the native form to build contexts, which BuildKit requires.
+    match = re.match(r'^/(?:run/desktop/mnt/host|mnt)/([A-Za-z])/(.*)$', host_root)
+    if match:
+        drive, tail = match.groups()
+        host_root = drive.upper() + ':\\' + tail.replace('/', '\\')
+    return project, host_root
 
 
 def read_env_values():

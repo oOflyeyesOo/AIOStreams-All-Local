@@ -137,6 +137,29 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(controller.daemon_host_path(r'C:\Users\example\My Project'),
                          '/run/desktop/mnt/host/c/Users/example/My Project')
 
+    def test_windows_rewrite_splits_binds_and_build_contexts(self):
+        # Binds are daemon-side: they get the /run/desktop translation.
+        # Build contexts stay /workspace: compose inside the controller
+        # streams them client-side from the bind mount, and every host-path
+        # form breaks somewhere (BuildKit rejects /run/desktop; the Linux
+        # compose client treats a Windows path as relative).
+        config = {'services': {'app': {
+            'volumes': [{'type': 'bind', 'source': '/workspace/data/app', 'target': '/data'}],
+            'build': {'context': '/workspace'}}}}
+        result = controller.rewrite_mount_paths(config, r'C:\Users\example\My Project')
+        self.assertEqual(result['services']['app']['volumes'][0]['source'],
+                         '/run/desktop/mnt/host/c/Users/example/My Project/data/app')
+        self.assertEqual(result['services']['app']['build']['context'], '/workspace')
+        data = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
+                'Mounts': [{'Destination': '/workspace', 'Source': r'C:\Users\example\proj'}]}
+        self.assertEqual(controller.project_identity(data), ('aio-test', r'C:\Users\example\proj'))
+        # Docker Desktop reports Windows binds in its Unix form; identity
+        # converts back to the native path BuildKit accepts as a context.
+        data = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
+                'Mounts': [{'Destination': '/workspace',
+                            'Source': '/run/desktop/mnt/host/c/Users/example/proj'}]}
+        self.assertEqual(controller.project_identity(data), ('aio-test', r'C:\Users\example\proj'))
+
     def test_linux_mount_path(self):
         self.assertEqual(controller.daemon_host_path('/srv/my project'), '/srv/my project')
 

@@ -2219,7 +2219,18 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
                     continue
                 opts["manifestUrl"] = effective_aiom_manifest
                 opts["resources"] = ["catalog", "meta"]
-                if reachable(effective_aiom_manifest, timeout=1.0):
+                # A brand-new profile manifest is cold-compiled by AIOMetadata
+                # on first hit and can take well over a second; a single-shot
+                # probe dropped the preset (and all 85 catalogs) on every
+                # fresh apply. Retry with a sustained-outage window instead.
+                aiom_reachable = False
+                for attempt in range(1, 31):
+                    if reachable(effective_aiom_manifest, timeout=2.0):
+                        aiom_reachable = True
+                        break
+                    if attempt < 30:
+                        time.sleep(2)
+                if aiom_reachable:
                     p["enabled"] = True
                     print(f"[AIOStreams Setup] ✓ AIOMetadata (Local) is online and active: {effective_aiom_manifest}", flush=True)
                     validated_presets.append(p)
