@@ -54,7 +54,7 @@ class TestComposePortConsistency(unittest.TestCase):
         mgr_services = self.manager["services"]
 
         for svc, (internal_port, default_host_port, _) in SERVICE_PORT_MAP.items():
-            if svc == "stremio-subsense" or svc == "lumiere-db":
+            if svc == "lumiere-db":
                 continue
             self.assertIn(svc, services)
             self.assertIn(svc, mgr_services)
@@ -76,7 +76,7 @@ class TestComposePortConsistency(unittest.TestCase):
             SERVICE_PORT_MAP["prowlarr"],
             SERVICE_PORT_MAP["zilean"],
             SERVICE_PORT_MAP["postersplus"],
-            SERVICE_PORT_MAP["subsense"],
+            SERVICE_PORT_MAP["bttrsubs"],
             SERVICE_PORT_MAP["anime-kitsu"],
             SERVICE_PORT_MAP["jikan-api"],
         ):
