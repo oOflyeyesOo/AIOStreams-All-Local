@@ -9,6 +9,7 @@ PACKAGED = {
     'portal': 'portal', 'controller': 'controller', 'aiostreams': 'aiostreams',
     'anime-kitsu': 'kitsu',
     'stack-bootstrap': 'bootstrap', 'stack-check': 'bootstrap',
+    'jikan-api': 'jikan-api',
 }
 
 

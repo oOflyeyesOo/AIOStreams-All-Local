@@ -721,7 +721,9 @@ services:
           - jikan-mongo
 
   jikan-api:
-    image: ghcr.io/jikan-me/jikan-rest:v4.2.4
+    build:
+      context: ./docker/jikan
+    image: aio-jikan-api:patched
     container_name: jikan-api
     deploy:
       replicas: ${AIO_ANIME_REPLICAS:-0}
@@ -746,6 +748,15 @@ services:
       - DB_DATABASE=jikan
       - APP_ENV=production
       - APP_URL=http://127.0.0.1:8080
+      - CACHE_DRIVER=redis
+      - REDIS_HOST=jikan-redis
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=${JIKAN_REDIS_PASSWORD:-}
+      - SCOUT_DRIVER=typesense
+      - SCOUT_QUEUE=false
+      - TYPESENSE_HOST=jikan-typesense
+      - TYPESENSE_PORT=8108
+      - TYPESENSE_API_KEY=${JIKAN_TYPESENSE_API_KEY:-}
       - JIKAN_RATE_LIMIT_DURATION=${JIKAN_RATE_LIMIT_DURATION:-1}
       - JIKAN_RATE_LIMIT_REQUESTS=${JIKAN_RATE_LIMIT_REQUESTS:-60}
       - JIKAN_MICRO_CACHING_ENABLED=${JIKAN_MICRO_CACHING_ENABLED:-true}
@@ -757,9 +768,62 @@ services:
     depends_on:
       jikan-mongo:
         condition: service_healthy
+      jikan-redis:
+        condition: service_healthy
+      jikan-typesense:
+        condition: service_started
+    # Upstream worker-leak patch: fresh query builder per request (see file).
+    # Baked into the image via docker/jikan/Dockerfile (and the packaged
+    # jikan-api stage), so packaged installs run the patched code too.
+
+  # Jikan search sidecars: Redis backs the response cache, Typesense backs
+  # Laravel Scout full-text search (/v4/anime?q=...). Without them search
+  # falls back to a dead default driver and returns HTTP 500, while direct
+  # lookups (Mongo-backed) keep working. Internal network only, no ports.
+  jikan-redis:
+    image: redis:7-alpine
+    container_name: jikan-redis
+    deploy:
+      replicas: ${AIO_ANIME_REPLICAS:-0}
+    restart: unless-stopped
+    logging: *default-logging
+    mem_limit: ${JIKAN_REDIS_MEM_LIMIT:-128m}
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
+    command: ["redis-server", "--requirepass", "${JIKAN_REDIS_PASSWORD:-}", "--appendonly", "yes"]
+    environment:
+      - REDISCLI_AUTH=${JIKAN_REDIS_PASSWORD:-}
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     volumes:
-      # Upstream worker-leak patch: fresh query builder per request (see file).
-      - ./docker/jikan/RepositoryQuery.php:/app/app/Support/RepositoryQuery.php:ro
+      - ./data/jikan-redis:/data
+    networks:
+      stremio-net:
+        aliases:
+          - jikan-redis
+
+  jikan-typesense:
+    image: typesense/typesense:0.24.1
+    container_name: jikan-typesense
+    deploy:
+      replicas: ${AIO_ANIME_REPLICAS:-0}
+    restart: unless-stopped
+    logging: *default-logging
+    mem_limit: ${JIKAN_TYPESENSE_MEM_LIMIT:-1024m}
+    security_opt:
+      - no-new-privileges:true
+    command: ["--data-dir=/data", "--api-key=${JIKAN_TYPESENSE_API_KEY:-}"]
+    volumes:
+      - ./data/jikan-typesense:/data
+    networks:
+      stremio-net:
+        aliases:
+          - jikan-typesense
 
   # Posters+ (Dynamic poster rating overlays, Oscars/Emmy badges, 4K/HDR quality badges)
   postersplus:

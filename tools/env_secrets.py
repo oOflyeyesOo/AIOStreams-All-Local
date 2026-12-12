@@ -12,6 +12,10 @@ INTERNAL_SECRET_DEFAULTS = {
     # BttrSubs per-config encryption. Empty unsafe set: generated when
     # absent/empty, preserved once set (rotating it breaks install URLs).
     'BTTRSUBS_CONFIG_SECRET': set(),
+    # Jikan search sidecars (Redis cache + Typesense/Scout search). Empty
+    # unsafe sets: generated when absent/empty, preserved once set.
+    'JIKAN_REDIS_PASSWORD': set(),
+    'JIKAN_TYPESENSE_API_KEY': set(),
 }
 
 ADDON_PASSWORD_DEFAULTS = {'admin'}

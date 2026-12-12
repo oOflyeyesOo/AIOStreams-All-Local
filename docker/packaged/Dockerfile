@@ -36,4 +36,10 @@ COPY init/service_inventory.py /init/service_inventory.py
 COPY templates /templates
 COPY tests/check_stack.py tests/check_streams.py tests/check_playback.py /
 
+# Patched Jikan REST API (upstream worker-leak fix baked in). Keep in sync
+# with docker/jikan/Dockerfile, which builds the same image for the source
+# stack.
+FROM ghcr.io/jikan-me/jikan-rest:v4.2.4 AS jikan-api
+COPY docker/jikan/RepositoryQuery.php /app/app/Support/RepositoryQuery.php
+
 

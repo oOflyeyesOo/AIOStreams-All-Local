@@ -115,6 +115,8 @@ class EnvironmentSetupTests(unittest.TestCase):
                 'PROWLARR_API_KEY=fixture-existing-prowlarr-key\n'
                 'POSTERSPLUS_ACCESS_KEY=fixture-existing-posters-key\n'
                 'BTTRSUBS_CONFIG_SECRET=fixture-existing-bttrsubs-secret\n'
+                'JIKAN_REDIS_PASSWORD=fixture-existing-jikan-redis-password\n'
+                'JIKAN_TYPESENSE_API_KEY=fixture-existing-jikan-typesense-key\n'
                 'CUSTOM_SETTING=preserve-this\n'
             )
 
