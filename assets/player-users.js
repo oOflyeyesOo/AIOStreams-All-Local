@@ -142,7 +142,7 @@
     } else {
       empty.append(
         node('strong', 'No extra player profiles yet', 'player-users-empty-title'),
-        node('p', 'Add a person above to generate an isolated Web Player link, one-time 8-digit PIN, and separate watch history using your shared catalogs.', 'field-help')
+        node('p', 'Add a name above. They get their own watch history and a one-time PIN.', 'field-help')
       );
     }
     list.append(empty);
