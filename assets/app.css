@@ -106,6 +106,62 @@
   --easing-default: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+/* Per-browser themes (Easy grab): the picker stores a preference in
+   localStorage; a tiny inline head script resolves it onto
+   <html data-theme> before first paint. Dark is the :root default above;
+   these blocks only swap the core tokens. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #eef1f5;
+  --bg-gradient: radial-gradient(ellipse 80% 50% at 50% -20%, #dbe7f5 0%, #eef1f5 100%);
+  --panel: #ffffff;
+  --panel-elevated: #f1f5f9;
+  --panel-sunken: #e2e8f0;
+  --panel-border: rgba(15, 23, 42, 0.12);
+  --panel-border-hover: rgba(15, 23, 42, 0.24);
+  --line-subtle: rgba(15, 23, 42, 0.06);
+  --text-main: #0f172a;
+  --text-sub: #334155;
+  --text-muted: #64748b;
+  --text-faint: #94a3b8;
+  --color-text-on-accent: #ffffff;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.08);
+  --shadow-card: 0 4px 20px -2px rgba(15, 23, 42, 0.12), 0 0 0 1px rgba(15, 23, 42, 0.04);
+  --shadow-elevated: 0 12px 36px -4px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(15, 23, 42, 0.06);
+}
+:root[data-theme="ocean"] {
+  --bg: #050e1a;
+  --bg-gradient: radial-gradient(ellipse 80% 50% at 50% -20%, #0b2c4d 0%, #050e1a 100%);
+  --panel: #081826;
+  --panel-elevated: #0c2238;
+  --panel-sunken: #040c15;
+  --text-main: #eaf6ff;
+  --text-sub: #b8d4ea;
+  --text-muted: #7d9cb8;
+  --text-faint: #4c6a86;
+}
+:root[data-theme="ember"] {
+  --bg: #120b06;
+  --bg-gradient: radial-gradient(ellipse 80% 50% at 50% -20%, #3a1e08 0%, #120b06 100%);
+  --panel: #1c1108;
+  --panel-elevated: #281809;
+  --panel-sunken: #150c04;
+  --text-main: #fff7ed;
+  --text-sub: #ecd9c4;
+  --text-muted: #b09478;
+  --text-faint: #77604a;
+  --accent-cyan: #fbbf24;
+  --accent-cyan-hover: #fcd34d;
+}
+.theme-select {
+  background: var(--panel-elevated);
+  color: var(--text-sub);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+  font-size: 0.8rem;
+}
+
 /* Merged from the two :focus-visible rules that used to sit ~75 lines
    apart: the outline comes from the second, the ring shadow from the
    first. Both applied before (different properties), so both stay. */

@@ -150,9 +150,13 @@ nav, and apply progress panel are requirements, not mockup details.
       - Easy portal grabs: request-flow status strip DONE (`#service-status-strip`
         above the service grid: headline — All running / N need attention —
         plus one status dot per enabled service in chain order,
-        rendered inside `refreshServices`); remaining: version/update lines,
+        rendered inside `refreshServices`); per-browser themes DONE (topbar
+        `#theme-select`: System/Dark/Light/Ocean/Ember, stored in
+        localStorage `aio-theme`, resolved onto `<html data-theme>` by a
+        pre-paint inline head script, token overrides in app.css);
+        remaining: version/update lines,
         setup-state dots, cross-service Log alerts digest, persistent
-        Activity journal, per-browser themes + card fold memory,
+        Activity journal, card fold memory,
         Remote-access DNS-points-here verdict, backup retention
         (newest 7 scheduled) with restore preflight. Roadie's fingerprint
         merge for non-destructive apply stays deferred unless

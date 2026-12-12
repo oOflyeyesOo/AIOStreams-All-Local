@@ -6576,6 +6576,44 @@ function initEncryptedBundle() {
   });
 }
 
+// Per-browser theme picker: preference lives in localStorage, resolved
+// onto <html data-theme>. The inline head script does the same thing
+// before first paint; this wires the select and live system changes.
+function initThemePicker() {
+  const valid = ['system', 'dark', 'light', 'ocean', 'ember'];
+  const readPref = () => {
+    try {
+      const stored = localStorage.getItem('aio-theme');
+      return valid.includes(stored) ? stored : 'system';
+    } catch (_) { return 'system'; }
+  };
+  const resolve = pref => pref === 'system'
+    ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
+    : pref;
+  const apply = pref => {
+    document.documentElement.dataset.theme = resolve(pref);
+    document.documentElement.dataset.themePref = pref;
+  };
+  let pref = readPref();
+  apply(pref);
+  const select = document.getElementById('theme-select');
+  if (select) {
+    select.value = pref;
+    select.addEventListener('change', () => {
+      pref = valid.includes(select.value) ? select.value : 'system';
+      try { localStorage.setItem('aio-theme', pref); } catch (_) {}
+      apply(pref);
+    });
+  }
+  if (window.matchMedia) {
+    const mq = window.matchMedia('(prefers-color-scheme: light)');
+    const onChange = () => { if (pref === 'system') apply('system'); };
+    if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onChange);
+    else if (typeof mq.addListener === 'function') mq.addListener(onChange);
+  }
+}
+try { initThemePicker(); } catch (_) {}
+
 function initShortcutsAndHUD() {
   const shortcutsBtn = document.getElementById('btn-shortcuts-help');
   const shortcutsModal = document.getElementById('shortcuts-modal');
