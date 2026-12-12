@@ -1449,30 +1449,10 @@ class PortalTests(unittest.TestCase):
     @patch.object(portal, "playback_readiness", return_value={"ready": True})
     def test_test_playback_endpoint(self, _readiness):
         # 1. When NNTP login fails
-        with patch.object(portal, "test_nntp_login", return_value=(False, "502 Authentication failed")):
-            status, body, _ = self.request(
-                "/api/test-playback", "POST",
-                {"mode": "usenet"},
-                auth=True, headers={"Content-Type": "application/json"}
-            )
-            self.assertEqual(status, 200)
-            data = json.loads(body)
-            self.assertEqual(data.get("mode"), "usenet")
-            self.assertFalse(data.get("overall_success"))
-            self.assertIsNotNone(data.get("troubleshoot"))
-            self.assertEqual(len(data.get("steps", [])), 3)
-            self.assertEqual(data["steps"][0]["name"], "Provider Authentication")
-            self.assertEqual(data["steps"][0]["status"], "fail")
-
-        # 2. When credentials are valid and streams resolve
-        with patch.object(portal, "test_nntp_login", return_value=(True, "Authentication accepted")):
-            with patch.object(portal.urllib.request, "urlopen") as mock_url:
-                mock_resp = unittest.mock.MagicMock()
-                mock_resp.status = 206
-                mock_resp.read.return_value = bytes.fromhex("1a45dfa3") + b"0" * 1020
-                mock_resp.__enter__.return_value = mock_resp
-                mock_url.return_value = mock_resp
-
+        usenet_env = {"USENET_HOST": "news.example.invalid", "USENET_USER": "fixture-user",
+                      "USENET_PASS": "fixture-pass", "USENET_PORT": "563"}
+        with patch.object(portal, "read_saved_env", return_value=usenet_env):
+            with patch.object(portal, "test_nntp_login", return_value=(False, "502 Authentication failed")):
                 status, body, _ = self.request(
                     "/api/test-playback", "POST",
                     {"mode": "usenet"},
@@ -1480,11 +1460,29 @@ class PortalTests(unittest.TestCase):
                 )
                 self.assertEqual(status, 200)
                 data = json.loads(body)
-                self.assertEqual(data["steps"][0]["status"], "pass")
-                self.assertIn("steps_dict", data)
-                self.assertIn("auth", data["steps_dict"])
-                self.assertIn("stream_resolution", data["steps_dict"])
-                self.assertIn("media_read", data["steps_dict"])
+                self.assertEqual(data.get("mode"), "usenet")
+                self.assertFalse(data.get("overall_success"))
+                self.assertIsNotNone(data.get("troubleshoot"))
+                self.assertEqual(len(data.get("steps", [])), 3)
+                self.assertEqual(data["steps"][0]["name"], "Provider Authentication")
+                self.assertEqual(data["steps"][0]["status"], "fail")
+
+        # 2. When credentials are valid and streams resolve
+        with patch.object(portal, "read_saved_env", return_value=usenet_env):
+            with patch.object(portal, "test_nntp_login", return_value=(True, "Authentication accepted")):
+                with patch.object(portal._PROXY_OPENER, "open", side_effect=OSError("offline")):
+                    status, body, _ = self.request(
+                        "/api/test-playback", "POST",
+                        {"mode": "usenet"},
+                        auth=True, headers={"Content-Type": "application/json"}
+                    )
+                    self.assertEqual(status, 200)
+                    data = json.loads(body)
+                    self.assertEqual(data["steps"][0]["status"], "pass")
+                    self.assertIn("steps_dict", data)
+                    self.assertIn("auth", data["steps_dict"])
+                    self.assertIn("stream_resolution", data["steps_dict"])
+                    self.assertIn("media_read", data["steps_dict"])
 
     def test_post_endpoints_reject_non_dict_json_gracefully(self):
         endpoints = [
@@ -2610,7 +2608,8 @@ class PortalTests(unittest.TestCase):
 
         archive = backup_dir / "aio-backup-20261125-000000-abcdef123456.tar.gz"
         archive.write_bytes(b"fixture-tar")
-        with patch("tools.backup.restore_backup", return_value=True) as mock_restore:
+        with patch("tools.backup.preflight_restore", return_value={"ok": True}, create=True), \
+             patch("tools.backup.restore_backup", return_value=True) as mock_restore:
             status, body, _ = self.request("/api/backups/restore", "POST", {"filename": archive.name}, auth=True)
             self.assertEqual(status, 200)
             data = json.loads(body)
@@ -2618,7 +2617,8 @@ class PortalTests(unittest.TestCase):
             self.assertEqual(data["filename"], archive.name)
             mock_restore.assert_called_once()
 
-        with patch("tools.backup.restore_backup", return_value=False):
+        with patch("tools.backup.preflight_restore", return_value={"ok": True}, create=True), \
+             patch("tools.backup.restore_backup", return_value=False):
             status, body, _ = self.request("/api/backups/restore", "POST", {"filename": archive.name}, auth=True)
             self.assertEqual(status, 500)
             self.assertFalse(json.loads(body)["success"])
