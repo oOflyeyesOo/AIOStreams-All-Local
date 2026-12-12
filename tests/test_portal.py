@@ -369,11 +369,13 @@ class PortalTests(unittest.TestCase):
                 self.assertEqual(status, 400)
 
     def test_machine_readable_health_endpoints(self):
-        for path, expected in (("/healthz", "ok"), ("/version", portal.APP_VERSION)):
-            with self.subTest(path=path):
-                status, body, _ = self.request(path)
-                self.assertEqual(status, 200)
-                self.assertEqual(json.loads(body.decode())["status" if path == "/healthz" else "version"], expected)
+        # /healthz stays public for probes; /version sits behind auth.
+        status, body, _ = self.request("/healthz")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body.decode())["status"], "ok")
+        status, body, _ = self.request("/version", auth=True)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body.decode())["version"], portal.APP_VERSION)
 
     def test_manifest_readiness_requires_valid_manifest(self):
         manifest = {"id": "aio-local", "resources": [{"name": "stream"}]}
@@ -383,9 +385,18 @@ class PortalTests(unittest.TestCase):
             "read": lambda self: json.dumps(manifest).encode(),
         })()
         with patch("urllib.request.urlopen", return_value=response):
-            status, body, _ = self.request("/manifest-ready")
+            status, body, _ = self.request("/manifest-ready", auth=True)
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body.decode())["manifest"], "aio-local")
+
+    def test_redact_log_path_masks_profile_credentials(self):
+        self.assertEqual(
+            portal.redact_log_path("/stremio/fixture-uuid/fixture-secret/meta.json"),
+            "/stremio/[REDACTED]/meta.json")
+        self.assertEqual(
+            portal.redact_log_path("/jellyfin/fixture-uuid/fixture-secret/manifest.json"),
+            "/jellyfin/[REDACTED]/manifest.json")
+        self.assertEqual(portal.redact_log_path("/api/env"), "/api/env")
 
     def test_server_address_normalization(self):
         for value, expected in (("nas", "http://nas:3001"), ("172.20.0.2", "http://172.20.0.2:3001"),

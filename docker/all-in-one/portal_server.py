@@ -2132,6 +2132,15 @@ def people_short_target(path):
     return ("proxy", f"/jellyfin/u/{alias}{rest}")
 
 
+def redact_log_path(path):
+    """Mask credential-bearing segments of profile URLs for access logs.
+
+    /stremio/{uuid}/{encryptedPassword}/... and the /jellyfin/ twin embed
+    a bearer credential; the base handler would log both segments.
+    """
+    return re.sub(r'/(stremio|jellyfin)/[^/\s]+/[^/\s]+', r'/\1/[REDACTED]', path)
+
+
 class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
     server_version = "AIO-Portal"
     sys_version = ""
@@ -2142,13 +2151,14 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, fmt, *args):
         # The base handler logs the full request line, and query strings can
         # carry access keys and other credentials (proxied service admin
-        # redirects). Log the method and path only, with the query stripped.
+        # redirects). Log the method and path only, with the query stripped
+        # and any credential-bearing profile segments masked.
         try:
             peer = self.client_address[0]
         except Exception:
             peer = '-'
         sys.stderr.write('%s - - [%s] "%s %s"\n' % (
-            peer, self.log_date_time_string(), self.command, self.path.split('?', 1)[0]))
+            peer, self.log_date_time_string(), self.command, redact_log_path(self.path.split('?', 1)[0])))
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=WEB_ROOT, **kwargs)
@@ -3067,7 +3077,7 @@ button:hover {{ background: #0369a1; }}
         if path.startswith("/api/") and path not in PORTAL_API_GET_PATHS:
             if self.check_proxy_referer_fallback(path, url_parts.query):
                 return
-        if (path.startswith("/api/") or path in ("/", "/index.html", "/dashboard", "/admin", "/dashboard.html")) and not self.authorize():
+        if (path.startswith("/api/") or path in ("/", "/index.html", "/dashboard", "/admin", "/dashboard.html", "/version", "/manifest-ready")) and not self.authorize():
             return
         if path == "/api/setup-status":
             try:
