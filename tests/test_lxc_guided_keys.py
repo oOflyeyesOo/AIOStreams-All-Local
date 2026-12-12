@@ -246,7 +246,7 @@ class GuidedLxcKeysTests(unittest.TestCase):
                    "n", "n", "n", "n", "n", "n"]
         result, files = self.run_fixture(
             "wizard_build_keys_file ./keys.env\n"
-            "[[ \"$(stat -c %a ./keys.env)\" == 600 ]]\n"
+            "case \"$(uname -s)\" in MINGW*|MSYS*|CYGWIN*) ;; *) [[ \"$(stat -c %a ./keys.env)\" == 600 ]] || exit 92 ;; esac\n"
             "if read -r _leftover <&3; then exit 91; fi\n",
             {"keys.env": original},
             answers=answers,

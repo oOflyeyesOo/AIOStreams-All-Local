@@ -40,7 +40,7 @@ class TestResources(unittest.TestCase):
         mock_output = (
             "aiostreams\t0.5%\t120.5MiB / 15.57GiB\t0.75%\t10MB / 5MB\t11\n"
             "unrelated-container\t0.1%\t50MiB / 15.57GiB\t0.31%\t1MB / 1MB\t4\n"
-            "stremthru\t1.2%\t80MiB / 15.57GiB\t0.50%\t20MB / 10MB\t15\n"
+            "bttrsubs\t1.2%\t80MiB / 15.57GiB\t0.50%\t20MB / 10MB\t15\n"
         )
         mock_proc = MagicMock()
         mock_proc.returncode = 0
@@ -53,7 +53,7 @@ class TestResources(unittest.TestCase):
         self.assertEqual(res["container_count"], 2)
         names = [c["name"] for c in res["containers"]]
         self.assertIn("aiostreams", names)
-        self.assertIn("stremthru", names)
+        self.assertIn("bttrsubs", names)
         self.assertNotIn("unrelated-container", names)
         self.assertEqual(res["total_mem_mb"], 120.5 + 80.0)
 
