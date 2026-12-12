@@ -1854,6 +1854,7 @@ def dispatch_webhook_notification(webhook_url, title, message, url=None):
 # the cache would return the empty initial value without probing.
 _STATUS_PROBE_CACHE = {"docker_ready": False, "aggregator_ready": False, "timestamp": float("-inf")}
 _AIOSTREAMS_VERSION_CACHE = {"version": "", "timestamp": float("-inf")}
+_AIOSTREAMS_LATEST_CACHE = {"version": "", "timestamp": float("-inf")}
 
 
 def get_aiostreams_version(max_age=60.0):
@@ -1893,6 +1894,53 @@ def get_aiostreams_version(max_age=60.0):
         # cache for a caller that would otherwise succeed.
         _AIOSTREAMS_VERSION_CACHE.update(version=version, timestamp=now)
     return version
+
+
+def _version_tuple(version):
+    parts = []
+    for piece in str(version or "").lstrip("vV").split("."):
+        digits = ""
+        for ch in piece:
+            if ch.isdigit():
+                digits += ch
+            else:
+                break
+        parts.append(int(digits) if digits else 0)
+    return tuple(parts)
+
+
+def get_aiostreams_latest_version():
+    """Return the latest upstream AIOStreams release version, if known.
+
+    Cached for 24 hours after a successful GitHub lookup and 1 hour after a
+    failed one (the attempt timestamp is always stored, so an offline
+    install does not retry on every /api/env read). Returns "" when the
+    lookup fails. The caller compares with the running version, so a
+    failed lookup simply shows no update hint.
+    """
+    now = time.monotonic()
+    cached = _AIOSTREAMS_LATEST_CACHE["version"]
+    age = now - _AIOSTREAMS_LATEST_CACHE["timestamp"]
+    if cached and age < 86400:
+        return cached
+    if not cached and age < 3600:
+        return ""
+    latest = ""
+    try:
+        request = urllib.request.Request(
+            "https://api.github.com/repos/Viren070/AIOStreams/releases/latest",
+            headers={"Accept": "application/vnd.github+json", "User-Agent": "aio-local-portal"},
+        )
+        with urllib.request.urlopen(request, timeout=5) as resp:
+            if resp.status == 200:
+                data = json.loads(resp.read().decode("utf-8", "ignore"))
+                tag = data.get("tag_name") if isinstance(data, dict) else None
+                if isinstance(tag, str) and tag.strip():
+                    latest = tag.strip().lstrip("vV")
+    except Exception:
+        latest = ""
+    _AIOSTREAMS_LATEST_CACHE.update(version=latest, timestamp=now)
+    return latest
 
 
 PORTAL_API_GET_PATHS = {
@@ -3823,10 +3871,17 @@ button:hover {{ background: #0369a1; }}
                     cf_meta = {}
 
             aiostreams_version = get_aiostreams_version()
+            aiostreams_latest = get_aiostreams_latest_version()
+            aiostreams_update = bool(
+                aiostreams_latest
+                and _version_tuple(aiostreams_latest) > _version_tuple(aiostreams_version)
+            )
 
             resp_env = {
                 **public_settings(env_vars),
                 "AIOSTREAMS_VERSION": aiostreams_version,
+                "AIOSTREAMS_LATEST_VERSION": aiostreams_latest,
+                "AIOSTREAMS_UPDATE_AVAILABLE": aiostreams_update,
                 "STREAMING_MODE": mode_val,
                 "ENABLE_TORRENTIO": env_vars.get("ENABLE_TORRENTIO", "true"),
                 "TORRENTIO_URL_SAVED": bool(env_vars.get("TORRENTIO_URL")),

@@ -1913,6 +1913,12 @@ input[data-saved="true"]::placeholder {
   color: #a7f3d0;
 }
 
+.service-card .service-role-badge.service-update-badge {
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.16);
+  color: #fde68a;
+}
+
 .service-card small,
 .service-card-desc {
   display: block;

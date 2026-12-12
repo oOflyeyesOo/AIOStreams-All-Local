@@ -1855,19 +1855,23 @@ async function refreshServices() {
       // render, so fill it in once known (like the LumiereDB stats);
       // nothing is shown when no version is reported.
       const aioVersion = (typeof cachedEnv !== 'undefined' && cachedEnv && cachedEnv.AIOSTREAMS_VERSION) || '';
-      const appendVersionBadge = (version) => {
+      const appendVersionBadge = (version, latest) => {
         if (!version) return;
-        titleRow.append(makeEl('span', 'service-role-badge', {
+        const updateAvail = Boolean(latest && latest !== version);
+        titleRow.append(makeEl('span', updateAvail ? 'service-role-badge service-update-badge' : 'service-role-badge', {
           dataset: { roleTone: 'core' },
-          text: `v${version}`,
-          title: `AIOStreams ${version}`,
+          text: updateAvail ? `v${version} · ↑ v${latest}` : `v${version}`,
+          title: updateAvail
+            ? `AIOStreams ${version} running — v${latest} is available upstream`
+            : `AIOStreams ${version}`,
         }));
       };
-      appendVersionBadge(aioVersion);
+      const aioLatest = (typeof cachedEnv !== 'undefined' && cachedEnv && cachedEnv.AIOSTREAMS_LATEST_VERSION) || '';
+      appendVersionBadge(aioVersion, aioLatest);
       if (!aioVersion) {
         api('/api/env').then((env) => {
           const v = env && env.AIOSTREAMS_VERSION;
-          if (v) appendVersionBadge(v);
+          if (v) appendVersionBadge(v, env && env.AIOSTREAMS_LATEST_VERSION);
         }).catch(() => {});
       }
 

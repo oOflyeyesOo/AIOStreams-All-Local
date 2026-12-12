@@ -157,9 +157,12 @@ nav, and apply progress panel are requirements, not mockup details.
         cross-service Log alerts digest DONE (`#log-alerts-card` under the
         status strip: latest warning/error lines from enabled services'
         recent logs, tap a row to open that service's logs, session-only
-        Dismiss; refreshed throttled from `refreshServices`);
-        remaining: version/update lines,
-        setup-state dots, persistent
+        Dismiss; refreshed throttled from `refreshServices`); AIOStreams
+        version/update line DONE (card badge shows `v{current} · ↑ v{latest}`
+        in amber when the cached GitHub latest-release probe —
+        `get_aiostreams_latest_version`, 24h success / 1h failure cache —
+        is newer than the running version from `/api/v1/status`);
+        remaining: setup-state dots, persistent
         Activity journal, card fold memory,
         Remote-access DNS-points-here verdict, backup retention
         (newest 7 scheduled) with restore preflight. Roadie's fingerprint

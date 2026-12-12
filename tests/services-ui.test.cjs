@@ -622,7 +622,7 @@ test('AIOStreams card hides the version badge without a version and fills it fro
   const env = createServicesEnv({
     integrations: [AIO_INTEGRATION],
     api: async (path) => {
-      if (path === '/api/env') return { AIOSTREAMS_VERSION: '2.39.0' };
+      if (path === '/api/env') return { AIOSTREAMS_VERSION: '2.39.0', AIOSTREAMS_LATEST_VERSION: '2.40.0' };
       if (path === '/api/integrations') return { integrations: [AIO_INTEGRATION] };
       return { success: true };
     },
@@ -631,7 +631,7 @@ test('AIOStreams card hides the version badge without a version and fills it fro
   await new Promise(setImmediate);
   const aioCard = env.nodes.get('service-grid').children[0];
   const badges = [...aioCard.querySelectorAll('.service-role-badge')].map((el) => el.textContent);
-  assert.ok(badges.includes('v2.39.0'), `Expected async version badge, got ${JSON.stringify(badges)}`);
+  assert.ok(badges.some((text) => text.includes('v2.39.0') && text.includes('↑ v2.40.0')), `Expected async version badge with update hint, got ${JSON.stringify(badges)}`);
 });
 
 test('Re-push config failure notifies an error and re-enables the button', async () => {

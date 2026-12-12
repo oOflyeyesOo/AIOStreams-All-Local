@@ -3203,6 +3203,7 @@ class PortalTests(unittest.TestCase):
         # booted host (CI runners), so the cache would return "" without
         # probing — exactly the CI failure these tests cover.
         portal._AIOSTREAMS_VERSION_CACHE.update(version="", timestamp=float("-inf"))
+        portal._AIOSTREAMS_LATEST_CACHE.update(version="", timestamp=float("-inf"))
         portal._STATUS_PROBE_CACHE.update(timestamp=float("-inf"))
 
     def _status_response(self, body):
@@ -3419,7 +3420,8 @@ class PortalTests(unittest.TestCase):
             b'{"success": true, "data": {"version": "2.39.0", "channel": "stable", "tag": "latest"}}')
         with patch.object(portal.subprocess, "run", side_effect=OSError()), \
                 patch.object(portal.urllib.request, "urlopen", return_value=mock_resp), \
-                patch.object(portal, "get_aiostreams_version", return_value="2.39.0"):
+                patch.object(portal, "get_aiostreams_version", return_value="2.39.0"), \
+                patch.object(portal, "get_aiostreams_latest_version", return_value="2.40.0"):
             status, body, _ = self.request("/api/status", auth=True)
             self.assertEqual(status, 200)
             data = json.loads(body)
@@ -3427,7 +3429,10 @@ class PortalTests(unittest.TestCase):
             self.assertEqual(data.get("env", {}).get("AIOSTREAMS_VERSION"), "2.39.0")
             status, body, _ = self.request("/api/env", auth=True)
         self.assertEqual(status, 200)
-        self.assertEqual(json.loads(body).get("AIOSTREAMS_VERSION"), "2.39.0")
+        env_data = json.loads(body)
+        self.assertEqual(env_data.get("AIOSTREAMS_VERSION"), "2.39.0")
+        self.assertEqual(env_data.get("AIOSTREAMS_LATEST_VERSION"), "2.40.0")
+        self.assertTrue(env_data.get("AIOSTREAMS_UPDATE_AVAILABLE"))
 
     def test_status_version_empty_when_aiostreams_is_unreachable(self):
         self._reset_version_cache()
@@ -3483,6 +3488,17 @@ class PortalTests(unittest.TestCase):
             portal._AIOSTREAMS_VERSION_CACHE.update(timestamp=float("-inf"))
             self.assertEqual(portal.get_aiostreams_version(), "2.39.0")
             self.assertEqual(open_mock.call_count, 2)
+
+    def test_aiostreams_latest_version_parses_tag_and_caches(self):
+        self._reset_version_cache()
+        mock_resp = self._status_response(b'{"tag_name": "v2.40.0"}')
+        with patch.object(portal.urllib.request, "urlopen", return_value=mock_resp) as open_mock:
+            self.assertEqual(portal.get_aiostreams_latest_version(), "2.40.0")
+            self.assertEqual(portal.get_aiostreams_latest_version(), "2.40.0")
+            self.assertEqual(open_mock.call_count, 1)
+        self.assertGreater(portal._version_tuple("2.40.0"), portal._version_tuple("v2.39.0"))
+        self.assertEqual(portal._version_tuple("2.40.0"), portal._version_tuple("v2.40.0"))
+        self.assertFalse(portal._version_tuple("2.40.0") > portal._version_tuple("2.40.0"))
 
     def test_watch_and_manifest_ignore_untrusted_forwarded_host_and_validate_host(self):
         with patch.dict(os.environ, {"JELLYFIN_ENABLED": "true", "PORT_AIOSTREAMS": "3001"}), \
