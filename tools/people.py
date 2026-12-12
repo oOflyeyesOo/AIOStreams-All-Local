@@ -174,9 +174,12 @@ def _view(entry, base):
         'alias': alias,
         'webPlayerUrl': f"{base}/jellyfin/{uuid}/{encrypted}/web/" if uuid and encrypted else None,
         'manifestUrl': f"{base}/stremio/{uuid}/{encrypted}/manifest.json" if uuid and encrypted else None,
-        'aliasWebPlayerUrl': f"{base}/jellyfin/u/{alias}/web/" if alias else None,
-        'aliasManifestUrl': f"{base}/stremio/u/{alias}/manifest.json" if alias else None,
-        'aliasConfigureUrl': f"{base}/stremio/u/{alias}/configure" if alias else None,
+        'aliasWebPlayerUrl': f"{base}/u/{alias}/web/" if alias else None,
+        'aliasManifestUrl': f"{base}/u/{alias}/manifest.json" if alias else None,
+        'aliasConfigureUrl': f"{base}/u/{alias}/configure" if alias else None,
+        'nativeWebPlayerUrl': f"{base}/jellyfin/u/{alias}/web/" if alias else None,
+        'nativeManifestUrl': f"{base}/stremio/u/{alias}/manifest.json" if alias else None,
+        'nativeConfigureUrl': f"{base}/stremio/u/{alias}/configure" if alias else None,
     }
     return view
 
@@ -185,6 +188,21 @@ def list_people(base_url, registry_path=None):
     base = _pu._base(base_url)
     registry = _load_registry(_registry_path(registry_path))
     return [_view(entry, base) for entry in registry['people'] if isinstance(entry, dict) and entry.get('uuid')]
+
+
+def known_aliases(registry_path=None):
+    """Usernames the portal may answer at bare /{username} and /u/{username}."""
+    aliases = {'local'}
+    try:
+        registry = _load_registry(_registry_path(registry_path))
+    except PeopleError:
+        return aliases
+    for entry in registry.get('people', []):
+        if isinstance(entry, dict):
+            alias = entry.get('alias') or entry.get('id')
+            if alias:
+                aliases.add(str(alias))
+    return aliases
 
 
 # --- AIOStreams calls ---------------------------------------------------------

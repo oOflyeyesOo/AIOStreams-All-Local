@@ -123,8 +123,11 @@ nav, and apply progress panel are requirements, not mockup details.
         keeps a small registry (person -> uuid/encryptedPassword)
         beside `aiostreams_install.json`. **Slice 1 DONE:** `tools/people.py`
         (registry + paced admin create/delete, alias profile per person so
-        links are the short credential-free `/stremio/u/{username}/…` and
-        `/jellyfin/u/{username}/web/` forms — proven live on 2.38.1: alias
+        links are the short portal forms `/{username}`, `/u/{username}/web/`
+        and `/u/{username}/manifest.json` (jellyfin/stremio-free; the
+        portal rewrites to AIOStreams' native mounts behind its auth
+        gate, native `/stremio/u/{username}/…` and
+        `/jellyfin/u/{username}/web/` forms kept as fallbacks) — proven live on 2.38.1: alias
         serves instantly without env/restart and dies on profile delete),
         `/api/people` + piggybacked `people` on `/api/player-users`, People
         section UI (tier select, Open Web Player default, copy short

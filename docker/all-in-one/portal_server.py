@@ -2052,6 +2052,37 @@ def save_player_preferences(prefs):
     return dict(normalized)
 
 
+PEOPLE_SHORT_RE = re.compile(r"^/u/([a-z0-9][a-z0-9-]{0,31})(/.*)?$")
+PEOPLE_BARE_RE = re.compile(r"^/([a-z0-9][a-z0-9-]{0,31})$")
+PORTAL_RESERVED_SEGMENTS = frozenset({
+    "api", "assets", "templates", "jellyfin", "stremio", "service-proxy",
+    "watch", "u", "dashboard", "admin", "index.html", "favicon.ico",
+    "app.webmanifest",
+})
+STREMIO_SHORT_LEAVES = frozenset({
+    "manifest.json", "configure", "catalog", "stream", "meta", "subtitles",
+})
+
+
+def people_short_target(path):
+    """Map a short people URL to its native AIOStreams target.
+
+    /u/{username}/web/... and player API calls go to the jellyfin
+    mount; manifest/catalog/stream/meta/subtitles/configure go to the
+    stremio mount. Returns ("redirect"|"proxy", target) or None.
+    """
+    match = PEOPLE_SHORT_RE.match(path or "")
+    if not match:
+        return None
+    alias, rest = match.group(1), match.group(2) or ""
+    if rest in ("", "/"):
+        return ("redirect", f"/u/{alias}/web/")
+    leaf = rest.lstrip("/").split("/", 1)[0]
+    if leaf in STREMIO_SHORT_LEAVES:
+        return ("proxy", f"/stremio/u/{alias}{rest}")
+    return ("proxy", f"/jellyfin/u/{alias}{rest}")
+
+
 class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
     server_version = "AIO-Portal"
     sys_version = ""
@@ -2479,7 +2510,7 @@ button:hover {{ background: #0369a1; }}
             if not parsed_loc.netloc or parsed_loc.netloc in (f"{container}:{internal_port}", f"127.0.0.1:{host_port}", f"localhost:{host_port}"):
                 loc_path = parsed_loc.path or "/"
                 if is_alias:
-                    if loc_path.startswith("/jellyfin"):
+                    if loc_path.startswith("/jellyfin") or loc_path.startswith("/stremio/"):
                         new_loc = loc_path
                     else:
                         new_loc = "/jellyfin" + ("/" + loc_path.lstrip("/") if loc_path else "/")
@@ -2587,7 +2618,33 @@ button:hover {{ background: #0369a1; }}
         finally:
             self._is_proxy_response = False
 
+    def handle_people_short_route(self, path, query=""):
+        target = people_short_target(path)
+        if target is None:
+            return False
+        kind, destination = target
+        if kind == "redirect":
+            self.send_response(302)
+            self.send_header("Location", destination + (f"?{query}" if query else ""))
+            self.end_headers()
+            return True
+        self.proxy_to_service("aiostreams", destination, query, is_alias=True)
+        return True
+
+    def _people_bare_alias(self, path):
+        match = PEOPLE_BARE_RE.match(path or "")
+        if not match or match.group(1) in PORTAL_RESERVED_SEGMENTS:
+            return False
+        try:
+            from tools.people import known_aliases
+            return match.group(1) in known_aliases()
+        except Exception:
+            return False
+
     def handle_proxy_route(self, path, query=""):
+        if path.startswith("/u/"):
+            self.handle_people_short_route(path, query)
+            return
         if path in ("/service-proxy", "/service-proxy/"):
             self.send_error(404, "Specify a service: /service-proxy/<service>/")
             return
@@ -2602,7 +2659,10 @@ button:hover {{ background: #0369a1; }}
                 return
             self.proxy_to_service(service, "/" + subpath, query, is_alias=False)
             return
-        if path == "/jellyfin" or path.startswith("/jellyfin/"):
+        if path.startswith("/stremio/"):
+            self.proxy_to_service("aiostreams", path, query, is_alias=False)
+            return
+        if path == "/jellyfin" or path.startswith("/jellyfin/") or path.startswith("/u/"):
             self.proxy_to_service("aiostreams", path, query, is_alias=True)
             return
 
@@ -2617,7 +2677,7 @@ button:hover {{ background: #0369a1; }}
             match = re.search(r"/service-proxy/([a-zA-Z0-9_-]+)(?:/|$)", referer)
             if match and match.group(1) in INTERNAL_SERVICE_TARGETS:
                 return match.group(1), False
-            if "/jellyfin" in referer and "aiostreams" in INTERNAL_SERVICE_TARGETS:
+            if ("/jellyfin" in referer or "/u/" in referer) and "aiostreams" in INTERNAL_SERVICE_TARGETS:
                 return "aiostreams", True
         cookie_header = self.headers.get("Cookie", "")
         if cookie_header:
@@ -2636,7 +2696,7 @@ button:hover {{ background: #0369a1; }}
     def do_OPTIONS(self):
         url_parts = urllib.parse.urlsplit(self.path)
         path = _normalize_request_path(url_parts.path)
-        if path.startswith("/service-proxy") or path == "/jellyfin" or path.startswith("/jellyfin/"):
+        if path.startswith("/service-proxy") or path == "/jellyfin" or path.startswith("/jellyfin/") or path.startswith("/u/") or path.startswith("/stremio/"):
             self.handle_proxy_route(path, url_parts.query)
             return
         if self.check_proxy_referer_fallback(path, url_parts.query):
@@ -2800,10 +2860,18 @@ button:hover {{ background: #0369a1; }}
             self.handle_watch_route(subpath or "/", url_parts.query)
             return
 
-        if path.startswith("/service-proxy") or path == "/jellyfin" or path.startswith("/jellyfin/"):
+        if path.startswith("/service-proxy") or path == "/jellyfin" or path.startswith("/jellyfin/") or path.startswith("/u/") or path.startswith("/stremio/"):
             if not self.authorize():
                 return
             self.handle_proxy_route(path, url_parts.query)
+            return
+
+        if self._people_bare_alias(path):
+            if not self.authorize():
+                return
+            self.send_response(302)
+            self.send_header("Location", f"/u/{path[1:]}/web/")
+            self.end_headers()
             return
 
         if path == "/api/aniskip":
@@ -3272,7 +3340,7 @@ button:hover {{ background: #0369a1; }}
     def do_POST(self):
         url_parts = urllib.parse.urlsplit(self.path)
         path = _normalize_request_path(url_parts.path)
-        if path.startswith("/service-proxy") or path == "/jellyfin" or path.startswith("/jellyfin/"):
+        if path.startswith("/service-proxy") or path == "/jellyfin" or path.startswith("/jellyfin/") or path.startswith("/u/") or path.startswith("/stremio/"):
             self.handle_proxy_route(path, url_parts.query)
             return
         if path.startswith("/api/") and path not in PORTAL_API_POST_PATHS:
@@ -3609,7 +3677,7 @@ button:hover {{ background: #0369a1; }}
     def do_HEAD(self):
         url_parts = urllib.parse.urlsplit(self.path)
         path = _normalize_request_path(url_parts.path)
-        if path.startswith("/service-proxy") or path == "/jellyfin" or path.startswith("/jellyfin/"):
+        if path.startswith("/service-proxy") or path == "/jellyfin" or path.startswith("/jellyfin/") or path.startswith("/u/") or path.startswith("/stremio/"):
             if not self.authorize():
                 return
             self.handle_proxy_route(path, url_parts.query)
@@ -3621,7 +3689,7 @@ button:hover {{ background: #0369a1; }}
     def do_PUT(self):
         url_parts = urllib.parse.urlsplit(self.path)
         path = _normalize_request_path(url_parts.path)
-        if path.startswith("/service-proxy") or path == "/jellyfin" or path.startswith("/jellyfin/"):
+        if path.startswith("/service-proxy") or path == "/jellyfin" or path.startswith("/jellyfin/") or path.startswith("/u/") or path.startswith("/stremio/"):
             if not self.authorize():
                 return
             if not self.request_origin_is_local():
@@ -3636,7 +3704,7 @@ button:hover {{ background: #0369a1; }}
     def do_DELETE(self):
         url_parts = urllib.parse.urlsplit(self.path)
         path = _normalize_request_path(url_parts.path)
-        if path.startswith("/service-proxy") or path == "/jellyfin" or path.startswith("/jellyfin/"):
+        if path.startswith("/service-proxy") or path == "/jellyfin" or path.startswith("/jellyfin/") or path.startswith("/u/") or path.startswith("/stremio/"):
             if not self.authorize():
                 return
             if not self.request_origin_is_local():
@@ -3651,7 +3719,7 @@ button:hover {{ background: #0369a1; }}
     def do_PATCH(self):
         url_parts = urllib.parse.urlsplit(self.path)
         path = _normalize_request_path(url_parts.path)
-        if path.startswith("/service-proxy") or path == "/jellyfin" or path.startswith("/jellyfin/"):
+        if path.startswith("/service-proxy") or path == "/jellyfin" or path.startswith("/jellyfin/") or path.startswith("/u/") or path.startswith("/stremio/"):
             if not self.authorize():
                 return
             if not self.request_origin_is_local():

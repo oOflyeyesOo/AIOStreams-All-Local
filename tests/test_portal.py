@@ -107,6 +107,40 @@ class PortalTests(unittest.TestCase):
             result = portal.validate_provider("usenet")
         self.assertEqual(result["status"], "rejected")
 
+    def test_people_short_target_maps_to_native_mounts(self):
+        cases = [
+            ("/u/alex", ("redirect", "/u/alex/web/")),
+            ("/u/alex/", ("redirect", "/u/alex/web/")),
+            ("/u/alex/web/", ("proxy", "/jellyfin/u/alex/web/")),
+            ("/u/alex/web/manifest.json", ("proxy", "/jellyfin/u/alex/web/manifest.json")),
+            ("/u/alex/Users/AuthenticateByName", ("proxy", "/jellyfin/u/alex/Users/AuthenticateByName")),
+            ("/u/alex/manifest.json", ("proxy", "/stremio/u/alex/manifest.json")),
+            ("/u/alex/configure", ("proxy", "/stremio/u/alex/configure")),
+            ("/u/alex/catalog/movie/x.json", ("proxy", "/stremio/u/alex/catalog/movie/x.json")),
+            ("/u/alex/stream/movie/tt1.json", ("proxy", "/stremio/u/alex/stream/movie/tt1.json")),
+            ("/u/alex/subtitles/movie/tt1.json", ("proxy", "/stremio/u/alex/subtitles/movie/tt1.json")),
+            ("/other", None),
+            ("/u/", None),
+            ("/u/ALEX/web/", None),
+            ("/u/a_l_e_x/web/", None),
+            ("/u/alex-way-too-long-username-33chars/web/", None),
+            ("/jellyfin/u/alex/web/", None),
+        ]
+        for path, expected in cases:
+            with self.subTest(path=path):
+                self.assertEqual(portal.people_short_target(path), expected)
+
+    def test_people_bare_alias_redirects_only_known_usernames(self):
+        handler = portal.AppliancePortalHandler.__new__(portal.AppliancePortalHandler)
+        with patch("tools.people.known_aliases", return_value={"local", "alex"}):
+            self.assertTrue(handler._people_bare_alias("/alex"))
+            self.assertTrue(handler._people_bare_alias("/local"))
+            self.assertFalse(handler._people_bare_alias("/mallory"))
+            self.assertFalse(handler._people_bare_alias("/dashboard"))
+            self.assertFalse(handler._people_bare_alias("/api"))
+            self.assertFalse(handler._people_bare_alias("/u/alex"))
+            self.assertFalse(handler._people_bare_alias("/alex/web/"))
+
     def test_player_user_endpoints_require_admin_and_same_origin(self):
         from tools import player_users
         listing = {"success": True, "revision": "fixture", "users": [], "enabled": True, "pinSignInEnabled": True}
