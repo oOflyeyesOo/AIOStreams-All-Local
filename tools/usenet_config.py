@@ -8,6 +8,11 @@ import socket
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
+try:
+    from tools.usenet_backbones import NETWORKS, PROVIDERS
+except ImportError:  # direct module import (portal /app layout)
+    from usenet_backbones import NETWORKS, PROVIDERS
+
 EXTRA_SOURCES = {
     'USENET_EXTRA_SERVERS': 'password',
     'USENET_EXTRA_INDEXERS': 'apiKey',
@@ -290,6 +295,60 @@ def form_updates(submitted, existing):
         raise ValueError('An NZB indexer address appears more than once')
     return updates
 
+_PROVIDER_BY_HOST = {host: (name, frozenset(nets)) for _pid, name, nets, host in PROVIDERS if host}
+_PROVIDER_BY_LABEL = {}
+for _pid, _name, _nets, _host in PROVIDERS:
+    _PROVIDER_BY_LABEL.setdefault(_pid, (_name, frozenset(_nets)))
+
+
+def _host_networks(host):
+    """Backbone networks for a server hostname (exact known host, else provider label)."""
+    normalized = (host or '').strip().strip('[]').lower().rstrip('.')
+    if not normalized:
+        return frozenset(), ''
+    if normalized in _PROVIDER_BY_HOST:
+        name, nets = _PROVIDER_BY_HOST[normalized]
+        return nets, name
+    for label in normalized.split('.'):
+        if label in _PROVIDER_BY_LABEL:
+            name, nets = _PROVIDER_BY_LABEL[label]
+            return nets, name
+    return frozenset(), ''
+
+
+def backbone_warnings(values):
+    """Warn when a backup-only server adds no coverage over the main server.
+
+    Mirrors Roadie's same-backbone check: level 'network' when every backup
+    backbone is one the main server already has, level 'owner' when coverage
+    differs but the selling company is the same. Unknown hosts never warn.
+    """
+    if not isinstance(values, Mapping):
+        return []
+    primary_nets, _primary = _host_networks(values.get('USENET_HOST', ''))
+    if not primary_nets:
+        return []
+    primary_owners = {NETWORKS[n][1] for n in primary_nets if n in NETWORKS}
+    try:
+        extras = extra_sources(values, 'USENET_EXTRA_SERVERS')
+    except ValueError:
+        return []
+    warnings = []
+    for row in extras:
+        if not row.get('backupOnly'):
+            continue
+        host = row.get('host', '')
+        backup_nets, _backup = _host_networks(host)
+        if not backup_nets:
+            continue
+        if backup_nets <= primary_nets:
+            warnings.append({'level': 'network', 'backupHost': host,
+                             'message': f"Backup server {host} runs on the same backbone as your main server, so it will almost never find what the main provider is missing. Pick a backup on a different backbone if you can."})
+        elif {NETWORKS[n][1] for n in backup_nets if n in NETWORKS} <= primary_owners:
+            warnings.append({'level': 'owner', 'backupHost': host,
+                             'message': f"Backup server {host} is sold by the same company as your main server, on a different backbone. Coverage may still overlap more than a fully independent backup would."})
+    return warnings
+
 def public_settings(values):
     extra = {}
     for field, secret in EXTRA_SOURCES.items():
@@ -299,5 +358,6 @@ def public_settings(values):
             'USENET_PORT':values.get('USENET_PORT') or '563','USENET_USER':credential(values,'USENET_USER'),
             'USENET_SSL':values.get('USENET_SSL','true'),'USENET_CONNECTIONS':values.get('USENET_CONNECTIONS') or '10',
             'USENET_PRIORITY': str(server_priority(values.get('USENET_PRIORITY'))),
-            'USENET_PASSWORD_SAVED':bool(credential(values,'USENET_PASS')),'NZB_INDEXER_URL':values.get('NZB_INDEXER_URL','')}
+            'USENET_PASSWORD_SAVED':bool(credential(values,'USENET_PASS')),'NZB_INDEXER_URL':values.get('NZB_INDEXER_URL',''),
+            'USENET_BACKBONE_WARNINGS': backbone_warnings(values)}
 

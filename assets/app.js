@@ -448,6 +448,19 @@ function compactUsenetSource(row, source, saved) {
   return { header, body, edit, title, detail, updateSummary, setEditing };
 }
 
+function renderUsenetBackboneWarnings(env) {
+  const el = document.getElementById('usenet-backbone-warning');
+  if (!el) return;
+  const warnings = (env && env.USENET_BACKBONE_WARNINGS) || [];
+  if (!warnings.length) {
+    el.hidden = true;
+    el.textContent = '';
+    return;
+  }
+  el.textContent = warnings.map(w => w.message).filter(Boolean).join(' ');
+  el.hidden = false;
+}
+
 function addUsenetSource(source, saved = {}) {
   const list = document.getElementById(source.list);
   const template = document.getElementById(source.template);
@@ -833,6 +846,7 @@ async function loadSettings(options) {
   if (typeof window !== 'undefined') window.cachedEnv = env;
   const schedSelect = document.getElementById('backup-schedule-select');
   if (schedSelect && env.BACKUP_SCHEDULE) schedSelect.value = env.BACKUP_SCHEDULE;
+  if (typeof renderUsenetBackboneWarnings === 'function') renderUsenetBackboneWarnings(env);
   // Simple settings: [element id, property, value from env]. One loop
   // replaces the repeated getElementById + null-guard + assign blocks.
   // The table lives inside loadSettings so the vm suites that extract

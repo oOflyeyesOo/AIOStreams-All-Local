@@ -134,12 +134,17 @@ nav, and apply progress panel are requirements, not mockup details.
         install/configure links), registry added to backup allowlist.
         Remaining people work: per-person AIOMetadata profiles and
         addon-password-rotation repair for children.
-      - Roadie usenet grabs: backbone-aware backup warnings (trimmed
-        provider/network JSON matched by hostname in the Usenet
-        editor), NNTP "busy is not bad credentials" distinction, and
-        indexer main/fallback tiers (Prowlarr tags + sequential groups
-        queried only below a result threshold) with `apilimits`
-        parsing in indexer validation.
+      - Roadie usenet grabs: backbone-aware backup warnings DONE
+        (`tools/usenet_backbones.py` generated from Roadie's MIT dataset
+        with attribution; `backbone_warnings()` in usenet_config warns at
+        network level when a backupOnly server shares the primary's
+        backbone and at owner level when it only shares the company;
+        surfaced as `USENET_BACKBONE_WARNINGS` in `/api/env` and rendered
+        under the extra-servers editor), NNTP "busy is not bad
+        credentials" distinction DONE, and indexer main/fallback tiers
+        (Prowlarr tags + sequential groups queried only below a result
+        threshold) with `apilimits` parsing in indexer validation
+        (remaining).
       - Easy portal grabs: Services & Health glanceability (headline,
         request-flow strip, version/update lines, setup-state dots),
         cross-service Log alerts digest, persistent Activity journal,

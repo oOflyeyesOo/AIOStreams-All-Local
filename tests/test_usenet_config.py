@@ -1,5 +1,5 @@
 import base64,json,unittest
-from tools.usenet_config import form_updates,provider_config,public_settings
+from tools.usenet_config import backbone_warnings,form_updates,provider_config,public_settings
 
 class UsenetConfigTests(unittest.TestCase):
     def test_priorities_survive_saved_secret_edits_and_public_readback(self):
@@ -155,3 +155,38 @@ class UsenetConfigTests(unittest.TestCase):
             os.environ.pop('USENET_EXTRA_INDEXERS_B64', None)
             os.environ.pop('NZB_INDEXER_URL', None)
             os.environ.pop('NZB_INDEXER_API_KEY', None)
+
+    def _backbone_values(self, primary_host, backup_host, backup_only=True):
+        values = self.settings()
+        values['USENET_HOST'] = primary_host
+        values.update(form_updates({'USENET_EXTRA_SERVERS': [{
+            'host': backup_host, 'username': 'backup-user',
+            'password': 'backup-pass', 'backupOnly': backup_only}]}, values))
+        return values
+
+    def test_backup_on_same_backbone_warns_network_level(self):
+        values = self._backbone_values('news.newshosting.com', 'news.usenetserver.com')
+        warnings = backbone_warnings(values)
+        self.assertEqual(len(warnings), 1)
+        self.assertEqual(warnings[0]['level'], 'network')
+        self.assertEqual(warnings[0]['backupHost'], 'news.usenetserver.com')
+        self.assertIn('same backbone', warnings[0]['message'])
+
+    def test_backup_on_same_owner_warns_owner_level(self):
+        values = self._backbone_values('news.eweka.nl', 'news.easynews.com')
+        self.assertEqual([w['level'] for w in backbone_warnings(values)], ['owner'])
+
+    def test_backup_on_other_backbone_does_not_warn(self):
+        values = self._backbone_values('news.eweka.nl', 'reader.xsnews.nl')
+        self.assertEqual(backbone_warnings(values), [])
+
+    def test_provider_label_in_hostname_matches_backbone(self):
+        values = self._backbone_values('news.astraweb.com', 'news.usenetserver.com')
+        self.assertEqual([w['level'] for w in backbone_warnings(values)], ['network'])
+
+    def test_non_backup_extra_and_unknown_hosts_do_not_warn(self):
+        values = self._backbone_values('news.newshosting.com', 'news.usenetserver.com', backup_only=False)
+        self.assertEqual(backbone_warnings(values), [])
+        unknown = self._backbone_values('news.fixture.invalid', 'news.usenetserver.com')
+        self.assertEqual(backbone_warnings(unknown), [])
+        self.assertEqual(public_settings(unknown)['USENET_BACKBONE_WARNINGS'], [])
