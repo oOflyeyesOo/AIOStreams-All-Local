@@ -50,7 +50,6 @@ APP_VERSION = os.environ.get("APP_VERSION", "1.6.0")
 if WEB_ROOT not in sys.path:
     sys.path.insert(0, WEB_ROOT)
 from init.service_inventory import (
-    APPLICATION_SERVICE_COUNT,
     INTEGRATIONS,
     LEGACY_COMPOSE_PROFILES_KEY,
     derive_replica_flags,
@@ -58,7 +57,7 @@ from init.service_inventory import (
     migrate_compose_profiles,
     validate_legacy_profiles,
 )
-from tools.usenet_config import EXTRA_SOURCES, extra_sources, form_updates, public_settings, credential, newznab_indexers
+from tools.usenet_config import EXTRA_SOURCES, extra_sources, form_updates, public_settings, credential
 from tools.metadata_config import prepare_metadata_template, request_metadata, MetadataRequestError
 ENV_LOCK = threading.RLock()
 SETUP_LOCK = threading.Lock()

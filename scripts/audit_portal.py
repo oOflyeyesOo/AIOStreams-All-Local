@@ -20,9 +20,7 @@ Audits:
    - Allowed static file extensions in send_head().
 """
 import re
-import os
 import sys
-import json
 from pathlib import Path
 
 WEB_ROOT = Path(".").resolve()
