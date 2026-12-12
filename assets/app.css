@@ -1928,6 +1928,18 @@ input[data-saved="true"]::placeholder {
 .service-setup-dot.set-up { color: var(--green, #34d399); }
 .service-setup-dot.not-responding { color: var(--amber, #fbbf24); }
 .service-setup-dot.not-set-up { color: var(--text-muted, #94a3b8); }
+.service-fold-btn {
+  margin-left: auto;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: var(--text-muted, #94a3b8);
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+}
+.service-fold-btn:hover { color: var(--text, #e2e8f0); }
+.service-card.is-folded .service-card-body { display: none; }
 
 .service-card small,
 .service-card-desc {

@@ -367,6 +367,16 @@ test('refreshServices renders status pills, role badges, normalized service keys
   const postersSetup = postersCard.querySelector('.service-setup-dot');
   assert.equal(postersSetup.dataset.setupState, 'not-set-up');
   assert.match(postersSetup.textContent, /Not set up/);
+
+  // Fold toggle hides the card body and flips its affordance.
+  const foldBtn = aioCard.querySelector('.service-fold-btn');
+  assert.ok(foldBtn, 'service card has a fold button');
+  assert.equal(foldBtn.textContent, '▾');
+  foldBtn.click();
+  assert.equal(aioCard.classList.contains('is-folded'), true);
+  assert.equal(foldBtn.textContent, '▸');
+  foldBtn.click();
+  assert.equal(aioCard.classList.contains('is-folded'), false);
 });
 
 test('log alerts digest surfaces recent warning and error lines and opens logs on click', async () => {

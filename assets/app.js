@@ -1750,6 +1750,23 @@ async function refreshServices() {
     return node;
   };
 
+  // Per-browser card fold memory (Easy grab): which service cards this
+  // browser has folded, persisted in localStorage.
+  const FOLD_STORAGE_KEY = 'aio-card-fold';
+  const loadFoldPrefs = () => {
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(FOLD_STORAGE_KEY) : null;
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (_) { return {}; }
+  };
+  const saveFoldPrefs = (prefs) => {
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(FOLD_STORAGE_KEY, JSON.stringify(prefs));
+    } catch (_) {}
+  };
+  const foldPrefs = loadFoldPrefs();
+
   // Build one service card. Every service goes through this builder;
   // only the AIOStreams and LumiereDB extras differ, and those stay as
   // conditional blocks below because their structure (not just their
@@ -1781,7 +1798,23 @@ async function refreshServices() {
       title: `Setup state: ${statusMeta.setupLabel || 'Not responding'}`,
       text: `● ${statusMeta.setupLabel || 'Not responding'}`,
     });
-    titleRow.append(name, roleBadge, setupChip);
+    const foldedInitially = foldPrefs[serviceKey] === true;
+    if (foldedInitially) card.classList?.add?.('is-folded');
+    const foldBtn = makeAction('button', 'service-fold-btn', foldedInitially ? '▸' : '▾', {
+      title: foldedInitially ? 'Expand card' : 'Fold card',
+      ariaLabel: `${foldedInitially ? 'Expand' : 'Fold'} ${service.name || serviceKey} card`,
+      onClick: (e, node) => {
+        card.classList.toggle('is-folded');
+        const folded = card.classList.contains('is-folded');
+        foldPrefs[serviceKey] = folded;
+        saveFoldPrefs(foldPrefs);
+        node.textContent = folded ? '▸' : '▾';
+        node.title = folded ? 'Expand card' : 'Fold card';
+        node.setAttribute?.('aria-expanded', String(!folded));
+      },
+    });
+    foldBtn.setAttribute?.('aria-expanded', String(!foldedInitially));
+    titleRow.append(name, roleBadge, setupChip, foldBtn);
     const desc = makeEl('small', 'service-card-desc', { text: catalogEntry.summary || service.group || 'Service' });
     identity.append(titleRow, desc);
     const status = makeEl('span', `service-state ${statusMeta.state}`, {
