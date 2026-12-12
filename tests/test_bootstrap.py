@@ -756,31 +756,19 @@ class BootstrapTests(unittest.TestCase):
             self.assertEqual(knaben_p['options']['mediaTypes'], ['anime'])
             self.assertEqual(knaben_p['options']['name'], 'Knaben (Anime)')
 
-    def test_bento_anime_preset_with_service_wrap(self):
+    def test_bento_preset_is_stripped_from_base_config(self):
+        # Bento removal: a template-carried or saved bento preset must
+        # never reach the built config, even when its manifest is
+        # reachable and a debrid service is configured.
+        bento = {'type': 'custom', 'instanceId': 'bento-anime', 'enabled': True,
+                 'options': {'name': 'Bento (Unified Anime)',
+                             'manifestUrl': 'https://bento.fixture.invalid/manifest.json'}}
         with patch.object(bootstrap, 'PREMIUMIZE_API_KEY', 'valid-mock-key'), \
              patch.object(bootstrap, 'is_url_reachable', return_value=True):
-            config = bootstrap.build_default_config(probe_services=False)
-            bento = next((p for p in config.get('presets', []) if p.get('instanceId') == 'bento-anime'), None)
-            self.assertIsNotNone(bento)
-            self.assertTrue(bento['enabled'])
-            self.assertEqual(bento['type'], 'custom')
-            self.assertFalse(bento['options']['resultPassthrough'])
-            self.assertIn('stream', bento['options']['resources'])
-            self.assertIn('bento.tweakapps.uk', bento['options']['manifestUrl'])
-
-    def test_bento_preset_requires_debrid_service(self):
-        with patch.object(bootstrap, 'PREMIUMIZE_API_KEY', ''), \
-             patch.object(bootstrap, 'REALDEBRID_API_KEY', ''), \
-             patch.object(bootstrap, 'TORBOX_API_KEY', ''), \
-             patch.object(bootstrap, 'ALLDEBRID_API_KEY', ''), \
-             patch.object(bootstrap, 'DEBRIDLINK_API_KEY', ''), \
-             patch.object(bootstrap, 'EASYDEBRID_API_KEY', ''), \
-             patch.object(bootstrap, 'OFFCLOUD_API_KEY', ''), \
-             patch.object(bootstrap, 'SEEDR_API_KEY', ''), \
-             patch.object(bootstrap, 'is_url_reachable', return_value=True):
-            config = bootstrap.build_default_config(probe_services=False)
-            bento = next((p for p in config.get('presets', []) if p.get('instanceId') == 'bento-anime'), None)
-            self.assertIsNone(bento)
+            config = bootstrap.build_default_config(
+                probe_services=False, base_config={'presets': [bento]})
+        self.assertFalse(any('bento' in (p.get('instanceId') or '')
+                             for p in config.get('presets', [])))
 
     def test_prowlarr_provisions_anime_trackers_when_schemas_available(self):
         schemas = [

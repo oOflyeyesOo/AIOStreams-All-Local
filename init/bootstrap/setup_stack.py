@@ -1668,20 +1668,6 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
                 "timeout": 8000
             }
         },
-        {
-            "type": "custom",
-            "instanceId": "bento-anime",
-            "enabled": True,
-            "options": {
-                "name": "Bento (Unified Anime)",
-                "manifestUrl": os.environ.get("BENTO_MANIFEST_URL", "https://bento.tweakapps.uk/eyJzb3VyY2VzIjp7Im55YWEiOnRydWUsImFuaWJ0Ijp0cnVlLCJhbmltZXRvc2hvIjpmYWxzZSwiYW5pcmVuYSI6ZmFsc2UsInNlYWRleCI6dHJ1ZSwidHN1a2loaW1lIjpmYWxzZSwidG9ycmVudGNsYXciOmZhbHNlLCJ0b2t5b3Rvc2hvIjpmYWxzZSwic3Vic3BsZWFzZSI6dHJ1ZSwibmVrb2J0IjpmYWxzZSwia25hYmVuIjp0cnVlLCJtaWthbiI6ZmFsc2UsImhpdmVpbmRleCI6dHJ1ZX19/manifest.json"),
-                "libraryAddon": False,
-                "resultPassthrough": False,
-                "forceToTop": False,
-                "mediaTypes": ["anime"],
-                "timeout": 4000
-            }
-        }
     ])
 
     removed_preset_ids = set()
@@ -1864,23 +1850,6 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
             }
         })
 
-    # Ensure Bento (Unified Anime) preset is present
-    bento_manifest_default = "https://bento.tweakapps.uk/eyJzb3VyY2VzIjp7Im55YWEiOnRydWUsImFuaWJ0Ijp0cnVlLCJhbmltZXRvc2hvIjpmYWxzZSwiYW5pcmVuYSI6ZmFsc2UsInNlYWRleCI6dHJ1ZSwidHN1a2loaW1lIjpmYWxzZSwidG9ycmVudGNsYXciOmZhbHNlLCJ0b2t5b3Rvc2hvIjpmYWxzZSwic3Vic3BsZWFzZSI6dHJ1ZSwibmVrb2J0IjpmYWxzZSwia25hYmVuIjp0cnVlLCJtaWthbiI6ZmFsc2UsImhpdmVpbmRleCI6dHJ1ZX19/manifest.json"
-    bento_manifest = os.environ.get("BENTO_MANIFEST_URL", bento_manifest_default)
-    if not any(p.get("instanceId") == "bento-anime" for p in presets):
-        presets.append({
-            "type": "custom",
-            "instanceId": "bento-anime",
-            "enabled": True,
-            "options": {
-                "name": "Bento (Unified Anime)",
-                "manifestUrl": bento_manifest,
-                "libraryAddon": False,
-                "resultPassthrough": False,
-                "forceToTop": False,
-                "timeout": 4000
-            }
-        })
 
     # Live TV (optional, portal-managed): public M3U playlists and/or an
     # Xtream login, as upstream builtin presets. Verified against the live
@@ -2280,23 +2249,9 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
                 else:
                     print(f"[AIOStreams Setup] ℹ️ Anime Kitsu not reachable; omitting from active presets.", flush=True)
             elif pid == "bento-anime" or "bento" in pid:
-                murl = opts.get("manifestUrl") or bento_manifest
-                opts["manifestUrl"] = murl
-                opts["resources"] = ["stream"]
-                opts["resultPassthrough"] = False
-                opts["mediaTypes"] = ["anime"]
-                enable_bento = os.environ.get("ENABLE_BENTO", "true").lower() != "false"
-                has_debrid = any(s.get('enabled') and s.get('id') not in ('aiostreams', 'easynews') for s in services)
-                if not enable_bento:
-                    print(f"[AIOStreams Setup] ℹ️ Bento Anime Indexer disabled via configuration.", flush=True)
-                elif not has_debrid:
-                    print(f"[AIOStreams Setup] ℹ️ Bento Anime Indexer requires debrid services; omitting preset.", flush=True)
-                elif reachable(murl, timeout=2.0):
-                    p["enabled"] = True
-                    print(f"[AIOStreams Setup] ✓ Bento Anime Indexer is online and active.", flush=True)
-                    validated_presets.append(p)
-                else:
-                    print(f"[AIOStreams Setup] ℹ️ Bento Anime Indexer manifest unreachable ({murl}); omitting from active presets.", flush=True)
+                # Bento removed; template-carried and saved-config copies are stripped.
+                removed_preset_ids.add(pid)
+                continue
             else:
                 murl = opts.get("manifestUrl")
                 if murl and reachable(murl, timeout=1.0):
