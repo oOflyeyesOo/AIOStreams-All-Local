@@ -190,7 +190,7 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(len(portal.INTEGRATIONS), 9)
         expected = {
             "anime-kitsu": 7000,
-            "postersplus": 8000,
+            "pictorium": 8080,
         }
         actual = {host: port for _, host, port, _ in portal.INTEGRATIONS}
         self.assertEqual({host: actual[host] for host in expected}, expected)
@@ -1434,7 +1434,7 @@ class PortalTests(unittest.TestCase):
     def test_scrapers_profile_enables_all_core_services_in_probe_integration(self):
         core_services = [
             ("aiometadata", 4005, "Metadata"),
-            ("postersplus", 8000, "Metadata"),
+            ("pictorium", 8080, "Metadata"),
             ("bttrsubs", 7000, "Subtitles"),
             ("lumiere-db", 8000, "Metadata"),
             ("prowlarr", 9696, "Indexers"),
@@ -2139,44 +2139,24 @@ class PortalTests(unittest.TestCase):
         status, _, _ = self.request("/api/comet-check", "POST", {"id": "tt0137523"}, auth=True)
         self.assertEqual(status, 404)
 
-    def test_service_proxy_postersplus_access_key_redirect(self):
-        with patch.dict(os.environ, {"POSTERSPLUS_ACCESS_KEY": "supersecretkey"}), \
-             patch.object(portal, "read_saved_env", return_value={"POSTERSPLUS_ACCESS_KEY": "supersecretkey"}):
-            # The redirect never carries the key in the URL; it arrives via a
-            # scoped HttpOnly cookie that the proxy exchanges upstream.
-            status, body, headers = self.request("/service-proxy/postersplus/admin", auth=True)
-            self.assertEqual(status, 302)
-            self.assertIn("/service-proxy/postersplus/admin", headers.get("Location", ""))
-            self.assertNotIn("supersecretkey", headers.get("Location", ""))
-            set_cookie = headers.get("Set-Cookie", "")
-            self.assertIn("pp_access_key=", set_cookie)
-            self.assertIn("HttpOnly", set_cookie)
-            self.assertIn("Path=/service-proxy/postersplus", set_cookie)
-
-            # An existing query string is preserved, still without the key.
-            status, body, headers = self.request("/service-proxy/postersplus/admin?tab=settings", auth=True)
-            self.assertEqual(status, 302)
-            self.assertIn("tab=settings", headers.get("Location", ""))
-            self.assertNotIn("supersecretkey", headers.get("Location", ""))
-
-            # With the cookie present, the proxy injects the key upstream and
-            # never echoes it back to the browser.
-            with patch.object(portal._PROXY_OPENER, "open") as mock_open:
-                mock_resp = MagicMock()
-                mock_resp.status = 200
-                mock_resp.headers = {"Content-Type": "text/html"}
-                mock_resp.read.return_value = b"<html>admin</html>"
-                mock_resp.__enter__.return_value = mock_resp
-                mock_open.return_value = mock_resp
-                status, body, headers = self.request(
-                    "/service-proxy/postersplus/admin",
-                    headers={"Cookie": "pp_access_key=supersecretkey"},
-                    auth=True)
-                self.assertEqual(status, 200)
-                target = mock_open.call_args.args[0].full_url
-                self.assertIn("access_key=supersecretkey", target)
-                self.assertNotIn(b"supersecretkey", body)
-                self.assertNotIn("pp_access_key", headers.get("Set-Cookie", ""))
+    def test_service_proxy_pictorium_forwards_without_access_key(self):
+        # Pictorium runs single-user in this stack: its TMDB key comes from
+        # the instance environment, so the proxy forwards plainly — no
+        # access-key redirect, cookie, or query injection.
+        with patch.object(portal._PROXY_OPENER, "open") as mock_open:
+            mock_resp = MagicMock()
+            mock_resp.status = 200
+            mock_resp.headers = {"Content-Type": "text/html"}
+            mock_resp.read.return_value = b"<html>pictorium</html>"
+            mock_resp.__enter__.return_value = mock_resp
+            mock_open.return_value = mock_resp
+            status, body, headers = self.request(
+                "/service-proxy/pictorium/", auth=True)
+            self.assertEqual(status, 200)
+            target = mock_open.call_args.args[0].full_url
+            self.assertNotIn("access_key", target)
+            self.assertIn(b"pictorium", body)
+            self.assertNotIn("pp_access_key", headers.get("Set-Cookie", ""))
 
     def test_service_proxy_infinidysk_is_not_routed(self):
         status, body, headers = self.request("/service-proxy/infinidysk/overview", auth=True)

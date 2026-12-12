@@ -121,7 +121,7 @@
             </div>
           </div>
         </div>
-        <p class="hub-card-desc">Posters+, LumiereDB, and cross-platform scrobble sync for Trakt, Simkl, AniList, and MAL. These catalogs are already included in your AIOStreams link above — install standalone only if you want direct access.</p>
+        <p class="hub-card-desc">Pictorium, LumiereDB, and cross-platform scrobble sync for Trakt, Simkl, AniList, and MAL. These catalogs are already included in your AIOStreams link above — install standalone only if you want direct access.</p>
         <div class="manifest-preview">
           <div class="code-label"><span>aiometadata · manifest.json</span><span class="code-dot">● ● ●</span></div>
           <code id="aiometa-manifest-url">Your AIOMetadata manifest will appear here after setup.</code>
@@ -659,7 +659,7 @@
       <option value="tamtaro-aiometadata-without-anime.json">Tamtaro Standard (Movies &amp; Series only, without Anime)</option>
       <option value="grabberhawk-aiometadata-config.json">Grabberhawk Metadata Preset</option>
     </select>
-    <p class="field-help" id="template-description">Includes 20+ Anime catalogs (Jikan MAL airing schedule, upcoming, seasons, studios, top rankings) mapped to TVDB/IMDb with Posters+ rating badges.</p>
+    <p class="field-help" id="template-description">Includes 20+ Anime catalogs (Jikan MAL airing schedule, upcoming, seasons, studios, top rankings) mapped to TVDB/IMDb with Pictorium rating badges.</p>
     <div class="template-profile-pill">
       <span><span>Profile identity:</span> <strong class="u-text-cyan u-muted-flex-6" id="aiom-profile-badge">UUID <span id="aiom-active-uuid">loading…</span></strong></span>
       <div class="u-flex-gap-6">
@@ -1135,12 +1135,12 @@
           <span id="cache-status-pill" class="tools-status-pill" data-state="idle" aria-live="polite">Idle</span>
         </div>
         <p class="op-card-desc">Preview temporary files and their size before clearing them. Saved profiles, credentials and databases are kept.</p>
-        <label class="optional-service u-m-0-fs-13"><input type="checkbox" id="clean-cache-posters" aria-label="Include Posters+ Image Cache"> Include Posters+ Image Cache</label>
+        <label class="optional-service u-m-0-fs-13"><input type="checkbox" id="clean-cache-posters" aria-label="Include Pictorium Image Cache"> Include Pictorium Image Cache</label>
         <div class="op-card-actions op-actions-split">
           <button type="button" id="preview-cache" class="light-button" aria-label="Preview recoverable temporary cache">Preview Cache 🔍</button>
           <button type="button" id="clean-cache" class="light-button btn-danger-action" aria-label="Clear temporary cache">Clear temporary cache 🧹</button>
         </div>
-        <p class="op-danger-note">Clearing deletes cached temporary files (and Posters+ images if checked). Use Preview Cache first to inspect recoverable space.</p>
+        <p class="op-danger-note">Clearing deletes cached temporary files (and Pictorium images if checked). Use Preview Cache first to inspect recoverable space.</p>
         <div class="op-console">
           <div class="op-console-header"><span>cache · flush</span><span class="code-dot">● ● ●</span></div>
           <pre id="cache-output" aria-live="polite">No cleanup requested.</pre>
@@ -1501,7 +1501,7 @@
   </div>
   <div class="log-dialog-toolbar">
     <label for="logs-container-select">Service</label>
-    <select id="logs-container-select" aria-label="Select container service to inspect"><option value="aiostreams" selected>AIOStreams (Aggregator)</option><option value="prowlarr">Prowlarr (Indexers)</option><option value="flaresolverr">Byparr (Indexer support)</option><option value="zilean">Zilean (DMM Indexer)</option><option value="aiometadata">AIOMetadata (Metadata)</option><option value="anime-kitsu">Anime Kitsu (Metadata)</option><option value="jikan-api">Jikan API (MAL Metadata)</option><option value="postersplus">Posters+ (Metadata)</option><option value="bttrsubs">BttrSubs (Subtitles)</option><option value="lumiere-db">LumiereDB (IMDb Search)</option><option value="shared-postgres">Shared PostgreSQL (Database)</option><option value="shared-redis">Shared Redis (Cache)</option><option value="portal">Portal Server</option><option value="controller">Controller &amp; Watchdog</option><option value="setup">Stack Setup (Provisioner)</option></select>
+    <select id="logs-container-select" aria-label="Select container service to inspect"><option value="aiostreams" selected>AIOStreams (Aggregator)</option><option value="prowlarr">Prowlarr (Indexers)</option><option value="flaresolverr">Byparr (Indexer support)</option><option value="zilean">Zilean (DMM Indexer)</option><option value="aiometadata">AIOMetadata (Metadata)</option><option value="anime-kitsu">Anime Kitsu (Metadata)</option><option value="jikan-api">Jikan API (MAL Metadata)</option><option value="pictorium">Pictorium (Metadata)</option><option value="bttrsubs">BttrSubs (Subtitles)</option><option value="lumiere-db">LumiereDB (IMDb Search)</option><option value="shared-postgres">Shared PostgreSQL (Database)</option><option value="shared-redis">Shared Redis (Cache)</option><option value="portal">Portal Server</option><option value="controller">Controller &amp; Watchdog</option><option value="setup">Stack Setup (Provisioner)</option></select>
     <button type="button" id="btn-fetch-logs" class="text-button">Refresh</button>
     <button type="button" id="copy-service-logs" class="text-button" disabled>Copy logs</button>
   </div>

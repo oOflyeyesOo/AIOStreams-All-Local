@@ -315,14 +315,14 @@ def launch_setup():
 
 HOST_PORT_MAP = {
     "aiostreams": 3001, "aiometadata": 4005, "zilean": 8181,
-    "prowlarr": 9696, "flaresolverr": 8191, "anime-kitsu": 7005, "postersplus": 9039,
+    "prowlarr": 9696, "flaresolverr": 8191, "anime-kitsu": 7005, "pictorium": 8090,
     "bttrsubs": 7000, "lumiere-db": 8000,
     "jikan-api": 8001
 }
 SERVICE_UI_PATHS = {
     "aiostreams": "/configure", "aiometadata": "/configure",
     "prowlarr": "/",
-    "bttrsubs": "/configure", "postersplus": "/admin",
+    "bttrsubs": "/configure", "pictorium": "/",
     "anime-kitsu": "/", "lumiere-db": "/stats",
     "jikan-api": "/v4",
 }
@@ -333,7 +333,7 @@ INTERNAL_SERVICE_TARGETS = {
     "prowlarr": ("prowlarr", 9696, 9696),
     "zilean": ("zilean", 8181, 8181),
     "flaresolverr": ("flaresolverr", 8191, 8191),
-    "postersplus": ("postersplus", 8000, 9039),
+    "pictorium": ("pictorium", 8080, 8090),
     "bttrsubs": ("bttrsubs", 7000, 7000),
     "anime-kitsu": ("anime-kitsu", 7000, 7005),
     "lumiere-db": ("lumiere-db", 8000, 8000),
@@ -2433,31 +2433,6 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
         query_str = f"?{query}" if query else ""
         rel_url = f"{normalized_subpath}{query_str}"
 
-        pp_cookie = ""
-        for part in (self.headers.get("Cookie") or "").split(";"):
-            name, _, value = part.strip().partition("=")
-            if name == "pp_access_key":
-                pp_cookie = urllib.parse.unquote(value)
-                break
-
-        if service == "postersplus" and "access_key" not in query and not pp_cookie and normalized_subpath in ("/", "/admin", "/admin/"):
-            p_key = env_vars.get("POSTERSPLUS_ACCESS_KEY") or env_vars.get("ADDON_PASSWORD")
-            if p_key:
-                # Hand the key to the admin viewer through a scoped HttpOnly
-                # cookie; the proxy injects it upstream. A URL query would
-                # leak the key into browser history and access logs.
-                location = "/service-proxy/postersplus/admin"
-                if query:
-                    location = f"{location}?{query}"
-                self.send_response(302)
-                self.send_header("Location", location)
-                self.send_header(
-                    "Set-Cookie",
-                    "pp_access_key=" + urllib.parse.quote(p_key) +
-                    "; Path=/service-proxy/postersplus; HttpOnly; SameSite=Strict")
-                self.end_headers()
-                return
-
         try:
             content_length = int(self.headers.get("Content-Length") or 0)
         except (ValueError, TypeError):
@@ -2486,15 +2461,6 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
             if "x-api-key" not in [k.lower() for k in forward_headers]:
                 prowlarr_key = env_vars.get("PROWLARR_API_KEY") or os.environ.get("PROWLARR_API_KEY") or "prowlarr_internal_secret_key_99"
                 forward_headers["X-Api-Key"] = prowlarr_key
-
-        if service == "postersplus":
-            # The admin viewer receives its key through the scoped HttpOnly
-            # cookie set by the redirect above; inject it upstream here so it
-            # never appears in a URL.
-            if pp_cookie and "access_key" not in urllib.parse.parse_qs(query or ""):
-                joined = (f"{query}&access_key={urllib.parse.quote(pp_cookie)}"
-                          if query else f"access_key={urllib.parse.quote(pp_cookie)}")
-                rel_url = f"{normalized_subpath}?{joined}"
 
         status_code = None
         resp_headers = None
@@ -4230,7 +4196,7 @@ button:hover {{ background: #0369a1; }}
         safe_containers = {
             "aiostreams", "portal", "controller", "flaresolverr",
             "prowlarr", "zilean", "shared-postgres", "shared-redis",
-            "postersplus", "anime-kitsu", "bttrsubs",
+            "pictorium", "anime-kitsu", "bttrsubs",
             "aiometadata", "lumiere-db", "setup",
             "jikan-api", "jikan-mongo", "cloudflared"
         }
@@ -4546,7 +4512,7 @@ button:hover {{ background: #0369a1; }}
                             "aiostreams", "zilean", "prowlarr", "aiometadata",
                             "bttrsubs", "cloudflared", "shared-postgres", "shared-redis",
                             "anime-kitsu", "lumiere-db",
-                            "postersplus", "flaresolverr", "jikan-api",
+                            "pictorium", "flaresolverr", "jikan-api",
                         }
                         if candidate not in allowed_services:
                             self.json_response({"success": False, "error": f"Unknown or unsupported service: {candidate}"}, 400)

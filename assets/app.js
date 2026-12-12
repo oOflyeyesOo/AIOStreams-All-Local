@@ -1990,7 +1990,7 @@ async function refreshServices() {
   const strip = document.getElementById('service-status-strip');
   if (strip) {
     strip.replaceChildren?.();
-    const chainOrder = ['aiostreams', 'aiometadata', 'prowlarr', 'zilean', 'lumiere-db', 'bttrsubs', 'postersplus', 'jikan-api', 'anime-kitsu'];
+    const chainOrder = ['aiostreams', 'aiometadata', 'prowlarr', 'zilean', 'lumiere-db', 'bttrsubs', 'pictorium', 'jikan-api', 'anime-kitsu'];
     const ordered = flowEntries
       .filter((entry) => entry.service.enabled !== false)
       .sort((a, b) => {
@@ -2097,7 +2097,7 @@ async function refreshServices() {
 
 const LOG_ALERT_KEYS = new Set([
   'aiostreams', 'aiometadata', 'prowlarr', 'zilean', 'lumiere-db',
-  'bttrsubs', 'postersplus', 'anime-kitsu', 'jikan-api', 'jikan-mongo',
+  'bttrsubs', 'pictorium', 'anime-kitsu', 'jikan-api', 'jikan-mongo',
   'flaresolverr', 'shared-postgres', 'shared-redis', 'portal',
   'controller', 'cloudflared',
 ]);
@@ -2182,8 +2182,8 @@ const SERVICE_KEY_MAP = {
   aiometadata: 'aiometadata',
   animekitsu: 'anime-kitsu',
   'anime-kitsu': 'anime-kitsu',
-  posters: 'postersplus',
-  postersplus: 'postersplus',
+  posters: 'pictorium',
+  postersplus: 'pictorium',
   bttrsubs: 'bttrsubs',
   lumieredb: 'lumiere-db',
   'lumiere-db': 'lumiere-db',
@@ -2194,7 +2194,7 @@ const RESTARTABLE_SERVICES = new Set([
   'aiostreams', 'zilean', 'prowlarr', 'aiometadata',
   'bttrsubs', 'cloudflared', 'shared-postgres', 'shared-redis',
   'anime-kitsu', 'lumiere-db',
-  'postersplus', 'flaresolverr', 'jikan-api',
+  'pictorium', 'flaresolverr', 'jikan-api',
 ]);
 
 const SERVICE_CATALOG = {
@@ -2204,7 +2204,7 @@ const SERVICE_CATALOG = {
   zilean: { role: 'Indexer', tone: 'indexer', summary: 'DebridMediaManager hash indexer' },
   aiometadata: { role: 'Metadata', tone: 'metadata', summary: 'Catalogs, lists & metadata' },
   'anime-kitsu': { role: 'Metadata', tone: 'metadata', summary: 'Anime catalog & Kitsu IDs' },
-  postersplus: { role: 'Metadata', tone: 'metadata', summary: 'Enhanced poster & rating artwork' },
+  pictorium: { role: 'Metadata', tone: 'metadata', summary: 'Dynamic poster & rating artwork' },
   'lumiere-db': { role: 'Metadata', tone: 'metadata', summary: 'Local IMDb search index' },
   bttrsubs: { role: 'Media/Subtitles', tone: 'subtitles', summary: 'Retimed subtitles synced to your file' },
   cloudflared: { role: 'Tunnel/Proxy', tone: 'proxy', summary: 'Cloudflare edge tunnel' },
@@ -2989,10 +2989,10 @@ function updateTemplateDisplay() {
     desc.textContent = isUsenetOnly
       ? 'Usenet-only AIOStreams profile using native NNTP and direct Newznab indexers, paired with the full AIOMetadata catalog preset.'
       : isAnime
-      ? 'Includes 20+ Anime catalogs (Jikan MAL airing schedule, upcoming, seasons, studios, top rankings) mapped to TVDB/IMDb with Posters+ rating badges.'
+      ? 'Includes 20+ Anime catalogs (Jikan MAL airing schedule, upcoming, seasons, studios, top rankings) mapped to TVDB/IMDb with Pictorium rating badges.'
       : val.includes('grabberhawk')
-      ? 'Curated Grabberhawk metadata configuration with extensive movie & TV series discovery, spotlight collections, and Posters+ artwork.'
-      : 'Clean standard Tamtaro configuration with TMDB & TVDB catalogs without anime collections. Fast loading with Posters+ ratings.';
+      ? 'Curated Grabberhawk metadata configuration with extensive movie & TV series discovery, spotlight collections, and Pictorium artwork.'
+      : 'Clean standard Tamtaro configuration with TMDB & TVDB catalogs without anime collections. Fast loading with Pictorium ratings.';
   }
   renderMetadataPresetStatus();
 }
