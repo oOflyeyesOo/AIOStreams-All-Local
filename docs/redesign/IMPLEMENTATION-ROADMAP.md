@@ -108,6 +108,37 @@ nav, and apply progress panel are requirements, not mockup details.
       non-root portal container, packaged portal image off the
       `docker:29-cli` base, and the NZB indexer URL masking (M4 sibling).
 
+- [ ] **Phase 6 — People, Roadie and Easy grabs (user-approved backlog).**
+      External donors mined: AIOHub (people model), easy-aiostreams
+      (portal patterns), usenetroadie/roadie (usenet logic).
+      - People become AIOStreams child configs (`parentConfig`), created
+        within AIOStreams; the child password is the addon password
+        (proven live on pinned 2.38.1: create 201, manifest serves all
+        92 catalogs, delete 200). Permission tiers ride
+        `parentConfig.mergeStrategies`: Locked = inherit everywhere +
+        `fieldOverrides` for personal fields only; Customizer =
+        presets/services extend, filters/branding override. Default
+        person entry is the AIOStreams web player; the Jellyfin persona
+        mechanism stays intact and read-only in the portal. Portal
+        keeps a small registry (person -> uuid/encryptedPassword)
+        beside `aiostreams_install.json`.
+      - Roadie usenet grabs: backbone-aware backup warnings (trimmed
+        provider/network JSON matched by hostname in the Usenet
+        editor), NNTP "busy is not bad credentials" distinction, and
+        indexer main/fallback tiers (Prowlarr tags + sequential groups
+        queried only below a result threshold) with `apilimits`
+        parsing in indexer validation.
+      - Easy portal grabs: Services & Health glanceability (headline,
+        request-flow strip, version/update lines, setup-state dots),
+        cross-service Log alerts digest, persistent Activity journal,
+        per-browser themes + card fold memory, Remote-access
+        DNS-points-here verdict, backup retention (newest 7 scheduled)
+        with restore preflight. Roadie's fingerprint merge for
+        non-destructive apply stays deferred unless apply-clobbering
+        actually bites.
+      - Dead-code inventory closed: Parts 1-6 executed, Search Broker
+        and the stale six-page browser tests retired.
+
 ## Frozen contracts
 
 - Keep every existing element id; scripts and tests resolve by id, and the
