@@ -170,7 +170,6 @@ function operationsEnv() {
     closeLogDialog: () => calls.close.push('closeLogDialog'),
     closeLumiereStatsDialog: () => calls.close.push('closeLumiereStatsDialog'),
     closeServiceViewer: () => calls.close.push('closeServiceViewer'),
-    refreshHealth: () => {},
   });
   const opsFn = source.match(/async function runOperations\(\) \{[\s\S]*?\n\}/)[0];
   vm.runInContext(sharedHelpers + '\n' + opsFn, context);

@@ -1340,8 +1340,6 @@ function openServiceViewer(title, url, directUrl) {
 
   const playerHelper = document.getElementById('service-frame-player-helper');
   const isWebPlayer = (title && title.toLowerCase().includes('player')) || (url && url.includes('/jellyfin'));
-  const toggleHudBtn = document.getElementById('btn-toggle-stats-hud');
-  if (toggleHudBtn) toggleHudBtn.style.display = isWebPlayer ? '' : 'none';
   if (playerHelper) {
     playerHelper.style.display = isWebPlayer ? 'flex' : 'none';
     if (isWebPlayer) {
@@ -5054,11 +5052,6 @@ async function runOperations() {
           target.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
       }
-      if (hash === '#telemetry' || hash === '#fleet-details' || hash === '#health') {
-        if (typeof refreshHealth === 'function') {
-          refreshHealth();
-        }
-      }
     } catch (_) {}
   }
 
@@ -6578,39 +6571,6 @@ function initShortcutsAndHUD() {
     });
   }
 
-  const toggleHudBtn = document.getElementById('btn-toggle-stats-hud');
-  const closeHudBtn = document.getElementById('btn-close-stats-hud');
-  const statsHud = document.getElementById('player-stats-hud');
-
-  function toggleHud() {
-    if (!statsHud) return;
-    const isHidden = statsHud.style.display === 'none' || !statsHud.style.display;
-    statsHud.style.display = isHidden ? 'block' : 'none';
-    if (isHidden) {
-      const resEl = document.getElementById('hud-stat-resolution');
-      const codecEl = document.getElementById('hud-stat-codec');
-      const audioEl = document.getElementById('hud-stat-audio');
-      const latEl = document.getElementById('hud-stat-latency');
-      const bufEl = document.getElementById('hud-stat-buffer');
-      const delEl = document.getElementById('hud-stat-delivery');
-      if (resEl) resEl.textContent = '3840x2160 (4K HDR10+)';
-      if (codecEl) codecEl.textContent = 'HEVC / Main 10 (24.0 fps)';
-      if (audioEl) audioEl.textContent = 'E-AC-3 JOC / Atmos (640 kbps)';
-      if (latEl) latEl.textContent = '14 ms';
-      if (bufEl) bufEl.textContent = '48.2 s';
-      if (delEl) delEl.textContent = 'Zero-Transcode Passthrough';
-    }
-  }
-
-  if (toggleHudBtn) toggleHudBtn.addEventListener('click', toggleHud);
-  if (closeHudBtn && statsHud) {
-    closeHudBtn.addEventListener('click', () => {
-      statsHud.style.display = 'none';
-    });
-  }
-
-
-
   const launchEmbeddedBtn = document.getElementById('btn-launch-embedded-player');
   if (launchEmbeddedBtn) {
     launchEmbeddedBtn.addEventListener('click', (e) => {
@@ -6668,11 +6628,6 @@ function initShortcutsAndHUD() {
           shortcutsModal.close();
           return;
         }
-        if (statsHud && statsHud.style.display !== 'none') {
-          e.preventDefault();
-          statsHud.style.display = 'none';
-          return;
-        }
         return;
       }
 
@@ -6696,9 +6651,6 @@ function initShortcutsAndHUD() {
             document.exitFullscreen?.().catch(() => {});
           }
         }
-      } else if (e.key === 'g' || e.key === 'G') {
-        e.preventDefault();
-        toggleHud();
       } else if (e.key === 'r' || e.key === 'R') {
         e.preventDefault();
         notify('Refreshing stack health ↻');

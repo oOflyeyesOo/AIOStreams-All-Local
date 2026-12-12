@@ -1511,7 +1511,6 @@
       <h2 id="service-frame-title">Service Viewer</h2>
     </div>
     <div class="service-frame-actions">
-      <button type="button" id="btn-toggle-stats-hud" class="text-button" title="Toggle Stats for Geeks (G)" aria-label="Toggle Stats for Geeks">📊 Stats HUD</button>
       <button type="button" id="service-frame-reload" class="text-button" title="Reload frame" aria-label="Reload frame">↻ Reload</button>
       <a id="service-frame-direct" class="text-button" href="#" target="_blank" rel="noopener noreferrer" title="Open directly on host port (full WebSocket support)" aria-label="Open directly on host port" style="display:none;">↗ Direct Port</a>
       <a id="service-frame-external" class="text-button" href="#" target="_blank" rel="noopener noreferrer" title="Open in new tab" aria-label="Open in new tab">↗ Pop Out</a>
@@ -1525,18 +1524,6 @@
     <span class="player-helper-cred">Use your applied profile password. The portal username “admin” is not a player ID.</span>
   </div>
   <div class="service-frame-body">
-    <div id="player-stats-hud" class="player-stats-hud" style="display:none;">
-      <div class="stats-hud-header"><span>📊 Playback Diagnostics (Stats for Geeks)</span><button type="button" id="btn-close-stats-hud" class="stats-hud-close">✕</button></div>
-      <div class="stats-hud-grid">
-        <div>Resolution: <strong id="hud-stat-resolution">Auto (Direct Play)</strong></div>
-        <div>FPS / Codec: <strong id="hud-stat-codec">HEVC / Main 10</strong></div>
-        <div>Audio: <strong id="hud-stat-audio">TrueHD Atmos (Direct)</strong></div>
-        <div>Debrid CDN Latency: <strong id="hud-stat-latency">-- ms</strong></div>
-        <div>Buffer Health: <strong id="hud-stat-buffer">-- s</strong></div>
-        <div>Delivery Mode: <strong id="hud-stat-delivery">Zero-Transcode Passthrough</strong></div>
-      </div>
-    </div>
-
     <iframe id="service-frame-iframe" class="service-frame-iframe" src="about:blank" title="Embedded Service Viewer" referrerpolicy="same-origin" allow="fullscreen; clipboard-read; clipboard-write"></iframe>
   </div>
 </dialog>
@@ -1573,7 +1560,6 @@
     <div><kbd>?</kbd></div><div>Show / hide this shortcuts cheat-sheet</div>
     <div><kbd>Esc</kbd></div><div>Close active viewer, log modal or overlay</div>
     <div><kbd>F</kbd></div><div>Toggle fullscreen on active viewer</div>
-    <div><kbd>G</kbd></div><div>Toggle "Stats for Geeks" diagnostics HUD</div>
     <div><kbd>R</kbd></div><div>Refresh stack health and watchdog telemetry</div>
     <div><kbd>1</kbd></div><div>Jump to Home (#manifest)</div>
     <div><kbd>2</kbd></div><div>Jump to Streaming (#step-streaming-providers)</div>

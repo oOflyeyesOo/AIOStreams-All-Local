@@ -484,12 +484,10 @@ test('openServiceViewer hides Stats HUD for admin dashboards and reveals it for 
   dialog.showModal = () => { dialog.open = true; };
 
   vm.runInContext("openServiceViewer('Prowlarr', '/service-proxy/prowlarr/', 'http://server:9696')", env.context);
-  assert.equal(env.nodes.get('btn-toggle-stats-hud').style.display, 'none');
   assert.equal(env.nodes.get('service-frame-title').textContent, 'Prowlarr');
 
   dialog.open = false;
   vm.runInContext("openServiceViewer('AIOStreams Web Player', 'http://server:3001/jellyfin/web/')", env.context);
-  assert.equal(env.nodes.get('btn-toggle-stats-hud').style.display, '');
 });
 
 test('refreshServices renders AIOStreams player/quick actions and LumiereDB stats extras', async () => {
