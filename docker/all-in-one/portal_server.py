@@ -1862,7 +1862,7 @@ def get_aiostreams_version(max_age=60.0):
 
 PORTAL_API_GET_PATHS = {
     "/api/setup-status", "/api/export-manifest", "/api/playback-readiness",
-    "/api/integrations", "/api/maintenance", "/api/search-status",
+    "/api/integrations", "/api/maintenance",
     "/api/diagnostics/export", "/api/diagnostics",
     "/api/config-export", "/api/export-profile", "/api/export-aiometadata",
     "/api/profile-recommendation", "/api/update-plan", "/api/proxy-config",
@@ -2979,17 +2979,6 @@ button:hover {{ background: #0369a1; }}
                 self.json_response(maintenance_snapshot())
             except Exception:
                 self.json_response({"error": "Internal server error occurred while retrieving maintenance snapshot."}, 500)
-            return
-        if path == "/api/search-status":
-            try:
-                with urllib.request.urlopen('http://search-broker:8091/status', timeout=2) as response:
-                    self.json_response(json.load(response))
-            except Exception:
-                try:
-                    with urllib.request.urlopen('http://127.0.0.1:8091/status', timeout=2) as response:
-                        self.json_response(json.load(response))
-                except Exception:
-                    self.json_response({'status': 'unavailable'}, 503)
             return
         if path == "/api/diagnostics/export":
             report_text = generate_diagnostics_report()

@@ -486,7 +486,7 @@ test('Tools section exposes maintenance sub-cards, danger framing, and structure
   'backup-action-status', 'card-storage-indexes', 'maint-db-pill',
   'maint-lumiere-status', 'btn-maint-lumiere-stats', 'btn-maint-lumiere-rebuild',
   'maint-zilean-status', 'btn-maint-zilean-check', 'btn-maint-zilean-logs',
-  'maint-db-output', 'cache-status-pill', 'resources-status-pill', 'search-status-pill'
+  'maint-db-output', 'cache-status-pill', 'resources-status-pill'
  ]) {
   assert.match(maintHtml, new RegExp(`id="${id}"`), `Missing #${id} in #maintenance`);
  }

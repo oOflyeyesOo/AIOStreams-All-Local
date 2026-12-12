@@ -68,7 +68,7 @@ const EXPECTED_TASK_GROUPS = {
     ['scrapers', 'Scrapers & speed', ['btn-probe-flaresolverr', 'btn-run-benchmark']],
   ],
   maintenance: [
-    ['readiness', 'Readiness', ['readiness-output', 'refresh-search-status']],
+    ['readiness', 'Readiness', ['readiness-output']],
     ['backups', 'Backups', ['btn-refresh-backups', 'btn-export-encrypted-bundle']],
     ['updates', 'Updates', ['show-update-plan']],
     ['storage', 'Storage', ['refresh-resources', 'clean-cache']],
@@ -462,7 +462,6 @@ function navigationEnv() {
     ['readiness-output', 'div'], ['btn-refresh-backups', 'button'], ['show-update-plan', 'button'],
     ['refresh-resources', 'button'], ['btn-save-player-prefs', 'button'],
     ['btn-export-encrypted-bundle', 'button'], ['clean-cache', 'button'],
-    ['refresh-search-status', 'button'],
   ]) {
     const card = el(document, 'div', '', 'op-card');
     const control = el(document, tag, controlId);

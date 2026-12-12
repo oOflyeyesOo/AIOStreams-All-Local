@@ -5194,20 +5194,6 @@ async function runOperations() {
       setBusy(btn, false);
     }
   }],
-  ['refresh-search-status', 'click', async event => {
-    const btn = event?.currentTarget || document.getElementById('refresh-search-status');
-    setBusy(btn, true, 'Checking…');
-    setPill('search-status-pill', 'Checking…', 'busy');
-    try {
-      document.getElementById('search-status-output').textContent = JSON.stringify(await api('/api/search-status'), null, 2);
-      setPill('search-status-pill', 'Online', 'ok');
-    } catch (error) {
-      document.getElementById('search-status-output').textContent = error.message;
-      setPill('search-status-pill', 'Unavailable', 'error');
-    } finally {
-      setBusy(btn, false);
-    }
-  }],
   ['btn-maint-lumiere-stats', 'click', async event => {
     const btn = event?.currentTarget || document.getElementById('btn-maint-lumiere-stats');
     setBusy(btn, true, 'Loading…');

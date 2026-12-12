@@ -98,7 +98,7 @@
         ['scrapers', 'Scrapers & speed', ['btn-probe-flaresolverr', 'btn-run-benchmark']]
       ],
       maintenance: [
-        ['readiness', 'Readiness', ['readiness-output', 'refresh-search-status']],
+        ['readiness', 'Readiness', ['readiness-output']],
         ['backups', 'Backups', ['btn-refresh-backups', 'btn-export-encrypted-bundle']],
         ['updates', 'Updates', ['show-update-plan']],
         ['storage', 'Storage', ['refresh-resources', 'clean-cache']],
