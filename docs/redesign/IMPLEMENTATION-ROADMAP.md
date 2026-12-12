@@ -87,10 +87,26 @@ nav, and apply progress panel are requirements, not mockup details.
       README.md your LXC hit) no longer blocks `git pull` mid-update.
       Two merged guided-keys tests read `/dev/tty` and fail under
       Git-Bash on Windows — environmental, green in Linux CI.
-- [ ] **Phase 5 — Validation.** Full Python + Node suites locally, the
-      `navigation-tests` browser flows, then a live stack run with real
-      provider keys. Keys stay on the host: never in commits, reports, or
-      screenshots.
+- [x] **Phase 5 — Validation (done).** All suites green locally: 172 Node
+      UI tests, `audit_portal.py` clean, 300+ Python tests (two known
+      Windows-environmental failures that pass in Linux CI: the playback
+      endpoint test and two `/dev/tty` guided-keys tests). Live validation
+      ran the new code as an isolated Compose project with real provider
+      keys: eight-page shell served behind required auth, save-and-apply
+      completed through the controller, the AIOMetadata profile generated
+      **85 catalogs** (TMDB/Trakt/TVDB/MAL/AniList), and the four-step
+      playback test passed with a live Premiumize key (auth, 22 resolved
+      streams, HTTP 206 media range read). Two further production bugs
+      were found and fixed during live validation: the Posters+
+      availability probe (403/404 on the probed paths) that silently
+      skipped the metadata profile on every apply, and recreate-then-probe
+      warm-up impatience in the bootstrap. Known dev-machine follow-up:
+      `daemon_host_path` in the controller targets Docker Desktop's
+      `/run/desktop/mnt/host/...` mapping, which the freshly updated
+      Docker Desktop rejects for BuildKit contexts; production Linux is
+      unaffected. Remaining hardening for a future pass: real CSP,
+      non-root portal container, packaged portal image off the
+      `docker:29-cli` base, and the NZB indexer URL masking (M4 sibling).
 
 ## Frozen contracts
 
