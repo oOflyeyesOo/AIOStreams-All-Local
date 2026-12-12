@@ -121,5 +121,6 @@ nav, and apply progress panel are requirements, not mockup details.
   (compose healthchecks, `tools/doctor.py`, `tools/release_manager.py`).
 - `dashboard.html` must survive: Docker builds copy it, and `/dashboard`,
   `/admin` alias to it.
-- The heaviest browser checks (`navigation-tests`) do not run in CI; run them
-  locally before declaring any shell change done.
+- The former Playwright browser navigation checks were retired with the
+  six-page shell they pinned; the Node UI suites cover the current shell
+  contract (`node --test tests/*.test.cjs`).
