@@ -630,7 +630,6 @@ services:
     - PORT=7000
     - NODE_OPTIONS=--max-old-space-size=128
     - FANART_APIKEY=${FANART_API_KEY:-}
-    - JIKAN_API_BASE=${JIKAN_API_BASE:-http://jikan-api:8080/v4}
     - ANILIST_TOKEN=${ANILIST_TOKEN:-}
     - ANILIST_CLIENT_SECRET=${ANILIST_CLIENT_SECRET:-}
     networks:
@@ -653,7 +652,7 @@ services:
     security_opt:
     - no-new-privileges:true
     ports:
-    - ${PORT_AIOMETADATA:-4005}:4005
+    - ${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_AIOMETADATA:-4005}:4005
     environment:
     - PORT=4005
     - HOST_NAME=${AIOMETADATA_HOST:-http://localhost:4005}
@@ -813,6 +812,7 @@ services:
     - DB_PORT=27017
     - DB_DATABASE=jikan
     - APP_ENV=production
+    - APP_URL=http://127.0.0.1:8080
     - JIKAN_RATE_LIMIT_DURATION=${JIKAN_RATE_LIMIT_DURATION:-1}
     - JIKAN_RATE_LIMIT_REQUESTS=${JIKAN_RATE_LIMIT_REQUESTS:-60}
     - JIKAN_MICRO_CACHING_ENABLED=${JIKAN_MICRO_CACHING_ENABLED:-true}

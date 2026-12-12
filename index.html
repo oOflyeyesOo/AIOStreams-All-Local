@@ -107,7 +107,9 @@
         </div>
       </div>
 
-      <!-- Card 2: AIOMetadata -->
+      <!-- Card 2: AIOMetadata (optional standalone; catalogs merge into AIOStreams) -->
+      <details class="hub-card-disclosure">
+        <summary>AIOMetadata <span class="hub-badge badge-metadata">OPTIONAL STANDALONE</span> <span id="hub-status-aiometadata" class="status-pill" data-state="pending">Pending setup</span></summary>
       <div class="addon-hub-card" id="hub-card-aiometadata">
         <div class="hub-card-header">
           <div class="hub-card-title-group">
@@ -117,15 +119,14 @@
               <span class="hub-badge badge-metadata">RICH CATALOGS &amp; POSTERS</span>
             </div>
           </div>
-          <span id="hub-status-aiometadata" class="status-pill" data-state="pending">Pending setup</span>
         </div>
-        <p class="hub-card-desc">Posters+, LumiereDB, and cross-platform scrobble sync for Trakt, Simkl, AniList, and MAL.</p>
+        <p class="hub-card-desc">Posters+, LumiereDB, and cross-platform scrobble sync for Trakt, Simkl, AniList, and MAL. These catalogs are already included in your AIOStreams link above — install standalone only if you want direct access.</p>
         <div class="manifest-preview">
           <div class="code-label"><span>aiometadata · manifest.json</span><span class="code-dot">● ● ●</span></div>
           <code id="aiometa-manifest-url">Your AIOMetadata manifest will appear here after setup.</code>
         </div>
         <div class="manifest-client-hint">
-          <span>Add to <strong>Stremio</strong> or <strong>Nuvio</strong> for Posters+ &amp; rich catalogs.</span>
+          <span>Optional standalone install for <strong>Stremio</strong> or <strong>Nuvio</strong>.</span>
           <span id="aiometa-copy-feedback" class="manifest-copy-feedback" role="status" aria-live="polite"></span>
         </div>
         <div class="hub-card-actions">
@@ -135,6 +136,7 @@
           <a id="connect-tracking" class="subtle-link disabled" href="#" target="_blank" rel="noopener noreferrer">Tracking accounts ↗</a>
         </div>
       </div>
+      </details>
 
       <!-- Card 3: Media Server & Virtual Shares -->
       <div class="addon-hub-card" id="hub-card-mediaserver">

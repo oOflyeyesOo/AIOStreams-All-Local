@@ -500,6 +500,76 @@ class ControllerTests(unittest.TestCase):
             self.assertTrue(controller.docker_ready())
         run.assert_called_once()
 
+    def test_apply_seeds_empty_jikan_and_recreates_aiometadata(self):
+        own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
+               'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
+        config = {'services': {
+            'aiostreams': {},
+            'aiometadata': {},
+            'jikan-api': {'deploy': {'replicas': 1}},
+            'stack-bootstrap': {'restart': 'no'},
+        }}
+        steps = []
+
+        def command(args, step, **kwargs):
+            steps.append((step, args))
+
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(controller, 'ROOT', Path(directory)), \
+             patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
+             patch.object(controller, 'command_json', side_effect=[[own], config]), \
+             patch.object(controller, 'read_env_values', side_effect=[
+                 {},
+                 {'JIKAN_API_BASE': 'http://jikan-api:8080/v4'},
+                 {'JIKAN_API_BASE': 'http://jikan-api:8080/v4'},
+             ]), \
+             patch.object(controller.subprocess, 'run', side_effect=[
+                 Mock(returncode=0, stdout='{"data":[]}'),
+                 Mock(returncode=0, stdout='{"data":[{"mal_id":1}]}'),
+             ]), \
+             patch.object(controller, 'log_command', side_effect=command):
+            controller.apply()
+
+        seeded = [args for _step, args in steps if 'indexer:genres' in args]
+        self.assertEqual(len(seeded), 1)
+        self.assertIn('exec', seeded[0])
+        recreated = [args for step, args in steps if step == 'Refreshing AIOMetadata metadata source']
+        self.assertEqual(len(recreated), 1)
+        self.assertIn('aiometadata', recreated[0])
+        self.assertEqual(controller.JOB['status'], 'complete')
+
+    def test_apply_skips_jikan_seeding_when_populated_and_unchanged(self):
+        own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
+               'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
+        config = {'services': {
+            'aiostreams': {},
+            'aiometadata': {},
+            'jikan-api': {'deploy': {'replicas': 1}},
+            'stack-bootstrap': {'restart': 'no'},
+        }}
+        steps = []
+
+        def command(args, step, **kwargs):
+            steps.append((step, args))
+
+        populated = '{"data":[{"mal_id":1,"name":"Action"}]}'
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(controller, 'ROOT', Path(directory)), \
+             patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
+             patch.object(controller, 'command_json', side_effect=[[own], config]), \
+             patch.object(controller, 'read_env_values', side_effect=[
+                 {'JIKAN_API_BASE': 'http://jikan-api:8080/v4'},
+                 {'JIKAN_API_BASE': 'http://jikan-api:8080/v4/'},
+             ]), \
+             patch.object(controller.subprocess, 'run',
+                          return_value=Mock(returncode=0, stdout=populated)), \
+             patch.object(controller, 'log_command', side_effect=command):
+            controller.apply()
+
+        self.assertFalse(any('indexer:' in arg for _step, args in steps for arg in args))
+        self.assertFalse(any(step == 'Refreshing AIOMetadata metadata source' for step, _args in steps))
+        self.assertEqual(controller.JOB['status'], 'complete')
+
     def test_handler_routes_logs_and_docker_ready(self):
         handler = Mock(path='/logs?container=zilean&tail=30')
         with patch.object(controller, 'service_logs', return_value=(200, {'container': 'zilean', 'logs': 'x'})) as logs:

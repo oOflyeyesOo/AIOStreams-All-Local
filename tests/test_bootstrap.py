@@ -68,15 +68,28 @@ class BootstrapTests(unittest.TestCase):
             ))
             self.assertEqual(env_path.read_text(encoding="utf-8"), "BASE_URL=https://new.example\n")
 
-    def test_optional_metadata_is_skipped_when_dependencies_are_unavailable(self):
+    def test_optional_metadata_is_skipped_when_aiometadata_is_unavailable(self):
+        # Posters+ is an enhancement, never a gate: its absence no longer
+        # skips metadata setup. Only AIOMetadata itself being unreachable
+        # skips the optional section. (Renamed from the old
+        # both-dependencies contract when the gate was decoupled.)
         with patch.object(bootstrap, "wait_for_postersplus", return_value=False), \
-             patch.object(bootstrap, "wait_for_aiometadata") as wait_metadata, \
+             patch.object(bootstrap, "wait_for_aiometadata", return_value=False), \
              patch.object(bootstrap, "setup_aiometadata_tamtaro") as configure_metadata:
             self.assertIsNone(bootstrap.setup_optional_metadata())
-        wait_metadata.assert_not_called()
         configure_metadata.assert_not_called()
 
-    def test_optional_metadata_configures_only_after_both_dependencies_are_ready(self):
+    def test_optional_metadata_configures_without_posters_when_unavailable(self):
+        with patch.object(bootstrap, "wait_for_postersplus", return_value=False), \
+             patch.object(bootstrap, "wait_for_aiometadata", return_value=True), \
+             patch.object(bootstrap, "setup_aiometadata_tamtaro", return_value="http://aiometadata:4005/manifest.json") as configure_metadata:
+            self.assertEqual(
+                bootstrap.setup_optional_metadata(),
+                "http://aiometadata:4005/manifest.json",
+            )
+        configure_metadata.assert_called_once_with(posters_available=False)
+
+    def test_optional_metadata_configures_with_posters_when_ready(self):
         with patch.object(bootstrap, "wait_for_postersplus", return_value=True), \
              patch.object(bootstrap, "wait_for_aiometadata", return_value=True), \
              patch.object(bootstrap, "setup_aiometadata_tamtaro", return_value="http://aiometadata:4005/manifest.json") as configure_metadata:
@@ -84,7 +97,7 @@ class BootstrapTests(unittest.TestCase):
                 bootstrap.setup_optional_metadata(),
                 "http://aiometadata:4005/manifest.json",
             )
-        configure_metadata.assert_called_once_with()
+        configure_metadata.assert_called_once_with(posters_available=True)
 
     def test_prowlarr_indexer_setup_skips_existing_definitions(self):
         schemas = [

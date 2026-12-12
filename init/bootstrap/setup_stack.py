@@ -1095,7 +1095,7 @@ def wait_for_aiometadata(max_attempts=30, interval=2):
     print(f"[AIOMetadata Setup] ℹ️ AIOMetadata timed out while starting up at {AIOMETADATA_URL}; continuing without optional metadata.", flush=True)
     return False
 
-def setup_aiometadata_tamtaro():
+def setup_aiometadata_tamtaro(posters_available=True):
     global TMDB_API_KEY, TVDB_API_KEY, MDBLIST_API_KEY, RPDB_API_KEY, FANART_API_KEY, GEMINI_API_KEY, SIMKL_CLIENT_ID, ANILIST_TOKEN
     template_path = resolve_aiometadata_template_path()
     template_name = os.path.basename(template_path)
@@ -1200,20 +1200,25 @@ def setup_aiometadata_tamtaro():
     # Account token-record IDs are created by AIOMetadata OAuth, never client IDs
     # or raw access tokens. Keep existing linked records loaded above.
 
-    # Configure Posters+ Rating Poster Provider with multi-shape support
-    config["usePosterProxy"] = True
-    config["posterRatingProvider"] = "customArt"
-    poster_key = os.environ.get("POSTERSPLUS_ACCESS_KEY") or os.environ.get("ADDON_PASSWORD") or "admin"
-    internal_poster_base = os.environ.get("POSTERSPLUS_CONTAINER_URL") or "http://postersplus:8000"
-    if "127.0.0.1" not in POSTERSPLUS_URL and "localhost" not in POSTERSPLUS_URL:
-        internal_poster_base = POSTERSPLUS_URL
-    poster_url = f"{internal_poster_base}/poster?stremio_id={{id}}&type={{type}}&shape={{shape}}"
-    if poster_key:
-        poster_url += '&access_key=' + urllib.parse.quote(poster_key, safe='')
-    config["customPosterUrl"] = poster_url
-    config["enableRatingPostersForLibrary"] = True
-    config.setdefault("customArt", {})["posterUrl"] = poster_url
-    config["customArt"]["proxy"] = True
+    # Configure Posters+ Rating Poster Provider with multi-shape support.
+    # Posters+ is an enhancement, never a gate: when it is unreachable the
+    # profile is still created with standard TMDB/Fanart posters.
+    if posters_available:
+        config["usePosterProxy"] = True
+        config["posterRatingProvider"] = "customArt"
+        poster_key = os.environ.get("POSTERSPLUS_ACCESS_KEY") or os.environ.get("ADDON_PASSWORD")
+        internal_poster_base = os.environ.get("POSTERSPLUS_CONTAINER_URL") or "http://postersplus:8000"
+        if "127.0.0.1" not in POSTERSPLUS_URL and "localhost" not in POSTERSPLUS_URL:
+            internal_poster_base = POSTERSPLUS_URL
+        poster_url = f"{internal_poster_base}/poster?stremio_id={{id}}&type={{type}}&shape={{shape}}"
+        if poster_key:
+            poster_url += '&access_key=' + urllib.parse.quote(poster_key, safe='')
+        config["customPosterUrl"] = poster_url
+        config["enableRatingPostersForLibrary"] = True
+        config.setdefault("customArt", {})["posterUrl"] = poster_url
+        config["customArt"]["proxy"] = True
+    else:
+        print("[AIOMetadata Setup] Posters+ unavailable; using standard TMDB/Fanart posters.", flush=True)
 
     # Fanart is optional, but AIOMetadata requires its key if any slot selects it.
     art_source = "fanart" if str(api_keys.get("fanart") or "").strip() else "tmdb"
@@ -1225,7 +1230,7 @@ def setup_aiometadata_tamtaro():
             art_providers[kind] = kind_cfg
         kind_cfg["logo"] = art_source
         kind_cfg["background"] = art_source
-        kind_cfg["poster"] = "custom"
+        kind_cfg["poster"] = "custom" if posters_available else art_source
 
     # TVDB is optional; without TVDB_API_KEY, AIOMetadata logs thousands of missing-key errors
     # per hour on series/anime lookups, so fall back to TMDB/MAL unless TVDB is configured.
@@ -1283,6 +1288,12 @@ def setup_aiometadata_tamtaro():
         print(f"[AIOMetadata Setup] Using cloud Jikan endpoint ({DEFAULT_JIKAN_URL}).", flush=True)
     config["jikanApiBase"] = current_jikan
     config["jikanUrl"] = current_jikan
+    # Persist the resolved base: the AIOMetadata container honours its
+    # JIKAN_API_BASE/JIKAN_API_URL env (Tenrai by compose default) over the
+    # profile value, so the env must follow the same local/cloud choice.
+    # The controller recreates aiometadata after bootstrap when this changes.
+    update_env_file("JIKAN_API_BASE", current_jikan)
+    update_env_file("JIKAN_API_URL", current_jikan)
 
     # Register configuration in AIOMetadata
     save_payload = {
@@ -1362,13 +1373,18 @@ def setup_aiometadata_tamtaro():
 def setup_optional_metadata():
     """Configure the metadata addon only when its profile services are ready."""
     rotating_saved_profile = os.environ.get("AIO_PASSWORD_PREVIOUS") and os.environ.get("AIOMETADATA_PROFILE_UUID")
-    if not rotating_saved_profile and not wait_for_postersplus():
-        print("[AIOMetadata Setup] ℹ️ Posters+ is unavailable; continuing without optional metadata.", flush=True)
-        return None
+    # Posters+ enhances posters; it must never gate the whole metadata
+    # profile. When it is unreachable, create the profile with standard
+    # TMDB/Fanart posters instead of skipping metadata entirely.
+    posters_available = True
+    if not rotating_saved_profile:
+        posters_available = wait_for_postersplus()
+        if not posters_available:
+            print("[AIOMetadata Setup] ℹ️ Posters+ is unavailable; continuing with standard posters.", flush=True)
     if not wait_for_aiometadata():
         print("[AIOMetadata Setup] ℹ️ AIOMetadata is unavailable; continuing without optional metadata.", flush=True)
         return None
-    return setup_aiometadata_tamtaro()
+    return setup_aiometadata_tamtaro(posters_available=posters_available)
 
 # ==============================================================================
 # 4. AIOSTREAMS DEFAULT TEMPLATE & ADDON AUTO-CONFIGURATION

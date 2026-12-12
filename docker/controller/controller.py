@@ -434,6 +434,39 @@ def log_command(arguments, step, timeout=900, allowed_codes=(0,)):
         return code
 
 
+def ensure_jikan_seeded(compose_run):
+    """Seed Jikan's fast metadata sets when its database is empty.
+
+    Direct lookups scrape MAL on demand, but the genre/producer endpoints
+    serve from Jikan's own database, which starts empty — and those are
+    exactly what AIOMetadata warm-up fetches. The current-season and
+    schedule indexers are deliberately excluded here: they self-call the
+    API hundreds of times and MAL throttles them into HTTP 500s, while the
+    container's own scheduler retries them in the background. Each step
+    runs independently; seeding counts as done once genres answer.
+    Returns True when seeding ran. Idempotent: gated on the genres
+    endpoint actually being empty, so steady-state applies skip it.
+    """
+    def _genres_empty():
+        probe = subprocess.run(
+            compose_run + ['exec', '-T', 'jikan-api', 'wget', '-qO-', 'http://127.0.0.1:8080/v4/genres/anime'],
+            capture_output=True, text=True, timeout=30)
+        if probe.returncode != 0:
+            raise RuntimeError('Local Jikan probe failed')
+        return '"data":[]' in (probe.stdout or '').replace(' ', '')
+
+    if not _genres_empty():
+        return False
+    for command in ('indexer:genres', 'indexer:common'):
+        try:
+            log_command(compose_run + ['exec', '-T', 'jikan-api', 'php', 'artisan', command],
+                        f'Seeding local Jikan ({command})', timeout=600)
+        except (RuntimeError, OSError) as error:
+            with LOCK:
+                JOB['logs'].append(redact(f'Warning: {error}. Seeding step {command} skipped; the Jikan scheduler will retry it.'))
+    return not _genres_empty()
+
+
 def apply():
     temporary = None
     try:
@@ -512,6 +545,37 @@ def apply():
             'Connecting indexers, metadata, subtitles and players',
             allowed_codes=(0, 2),
         )
+        # Local Jikan serves AIOMetadata's MAL data. The bootstrap resolves
+        # the base URL (local when reachable, Tenrai cloud otherwise) and
+        # persists it to .env for the aiometadata container env. Seed the
+        # fast metadata sets when the local database is empty, and recreate
+        # AIOMetadata when either the base changed or seeding ran, so its
+        # warm-up caches come from the right source in a single apply.
+        if 'jikan-api' in services:
+            try:
+                seeded = ensure_jikan_seeded(run)
+            except (RuntimeError, OSError) as error:
+                with LOCK:
+                    JOB['logs'].append(redact(f'Warning: {error}. Local Jikan seeding skipped.'))
+                seeded = False
+            jikan_base_changed = (
+                read_env_values().get('JIKAN_API_BASE', '').rstrip('/')
+                != env_values.get('JIKAN_API_BASE', '').rstrip('/'))
+            if (seeded or jikan_base_changed) and 'aiometadata' in services:
+                # The rendered config baked in the pre-bootstrap env; patch
+                # the resolved Jikan base in (mirroring the alias refresh
+                # for aiostreams below) so the recreate lands in this apply.
+                new_base = read_env_values().get('JIKAN_API_BASE', '').rstrip('/')
+                if new_base:
+                    aiom_env = rendered['services']['aiometadata'].setdefault('environment', {})
+                    aiom_env['JIKAN_API_BASE'] = new_base
+                    aiom_env['JIKAN_API_URL'] = new_base
+                    Path(temporary).write_text(json.dumps(rendered))
+                try:
+                    log_command(run + up + ['aiometadata'], 'Refreshing AIOMetadata metadata source')
+                except (RuntimeError, OSError) as error:
+                    with LOCK:
+                        JOB['logs'].append(redact(f'Warning: {error}. AIOMetadata restart skipped; it will pick up the new Jikan base on its next restart.'))
         aio = rendered['services'].get('aiostreams', {}).get('environment', {})
         if 'aiostreams' in applications and (ROOT / '.env').is_file():
             # Import the refreshed profile link before declaring the stack ready.

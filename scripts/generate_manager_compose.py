@@ -36,7 +36,7 @@ def generate(source):
                 numbers = re.findall(r'(?:-?)([0-9]+)', original.rsplit(':', 1)[0])
                 default = numbers[-1]
                 variable = 'PORT_' + name.upper().replace('-', '_')
-                binding = '' if name in ('aiostreams', 'aiometadata', 'portal') else '${INTERNAL_BIND_IP:-127.0.0.1}:'
+                binding = '' if name in ('aiostreams', 'portal') else '${INTERNAL_BIND_IP:-127.0.0.1}:'
                 ports.append(binding + '${' + variable + ':-' + default + '}:' + target)
             service['ports'] = ports
         mounts = []
