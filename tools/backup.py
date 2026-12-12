@@ -261,16 +261,17 @@ def create_backup(output_dir: Path = None, root: Path = None, include_cache: boo
         items_to_backup = [
             ("aiostreams/db.sqlite", False),
             ("aiostreams/aiostreams_install.json", False),
+            ("aiostreams/people_registry.json", False),
             ("aiostreams/instance-id", False),
             ("player_preferences.json", False),
             ("prowlarr/config.xml", False),
             ("prowlarr/prowlarr.db", False),
             ("postersplus", True),
-            ("subsense", True)
+            ("bttrsubs", True)
         ]
 
         if include_cache:
-            items_to_backup.append(("stremthru/stremthru.db", False))
+            items_to_backup.append(("bttrsubs", True))
 
         for item_rel, is_dir in items_to_backup:
             src = data_dir / item_rel

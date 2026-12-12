@@ -14,6 +14,12 @@
   const searchClear = document.getElementById('player-users-search-clear');
   const filterCount = document.getElementById('player-users-filter-count');
   const copyOwnerUuidBtn = document.getElementById('player-users-copy-owner-uuid');
+  const peopleList = document.getElementById('people-list');
+  const peopleStatusEl = document.getElementById('people-status');
+  const peopleForm = document.getElementById('people-form');
+  const peopleNameInput = document.getElementById('people-name');
+  const peopleTierInput = document.getElementById('people-tier');
+  const peopleRefreshBtn = document.getElementById('people-refresh');
 
   let busy = false;
   let loaded = false;
@@ -269,6 +275,8 @@
     currentUsers = res.users;
     loaded = true;
     renderUsers(currentUsers);
+    if (Array.isArray(res.people)) renderPeople(res.people);
+    else if (peopleList) loadPeople();
   }
 
   async function loadUsers() {
@@ -333,6 +341,105 @@
       status.textContent = (error.message || 'Could not update player access.') + ' Select Refresh before another change.';
     } finally { setBusy(false); }
   }
+
+  let peopleBusy = false;
+  let currentPeople = [];
+
+  function renderPeople(people) {
+    if (!peopleList) return;
+    currentPeople = (Array.isArray(people) ? people : []).filter(p => p && typeof p.id === 'string' && typeof p.name === 'string');
+    peopleList.replaceChildren();
+    if (!currentPeople.length) {
+      peopleList.append(node('p', 'No person profiles yet. Add one above to create a short /u/username link.', 'field-help'));
+      return;
+    }
+    for (const person of currentPeople) {
+      const row = node('div', undefined, 'player-user-row people-row');
+      row.append(node('strong', person.name, 'player-user-name'));
+      const meta = node('div', undefined, 'player-user-meta');
+      const tierBadge = node('span', person.tier === 'customizer' ? 'Customizer' : 'Locked', 'player-user-badge player-user-badge--type');
+      setData(tierBadge, 'kind', person.tier === 'customizer' ? 'customizer' : 'locked');
+      meta.append(tierBadge);
+      if (person.alias) meta.append(node('code', '/' + person.alias, 'player-user-id-chip'));
+      const feedback = node('span', '', 'player-user-copy-feedback');
+      feedback.setAttribute('role', 'status');
+      feedback.setAttribute('aria-live', 'polite');
+      const actions = node('div', undefined, 'player-user-actions');
+      const web = safeInvite(person.aliasWebPlayerUrl || person.webPlayerUrl);
+      const install = safeInvite(person.aliasManifestUrl || person.manifestUrl);
+      const configure = safeInvite(person.aliasConfigureUrl);
+      if (web) {
+        const openPlayer = node('a', 'Open Web Player ↗', 'player-user-btn player-user-btn--link');
+        openPlayer.href = web;
+        openPlayer.target = '_blank';
+        openPlayer.rel = 'noopener noreferrer';
+        actions.append(openPlayer);
+      }
+      if (install) {
+        actions.append(button(person.alias ? 'Copy short install link' : 'Copy install link', e => copyValue(install, 'Install link copied.', 'Install link copied ✓', e, feedback), 'player-user-btn--primary'));
+      }
+      if (configure) {
+        actions.append(button('Copy configure link', e => copyValue(configure, 'Configure link copied.', 'Configure link copied ✓', e, feedback), 'player-user-btn--secondary'));
+      } else if (safeInvite(person.webPlayerUrl)) {
+        actions.append(button('Copy web player link', e => copyValue(safeInvite(person.webPlayerUrl), 'Web player link copied.', 'Web player link copied ✓', e, feedback), 'player-user-btn--secondary'));
+      }
+      actions.append(button('Remove person', () => {
+        if (!peopleBusy && window.confirm(`Remove ${person.name}'s profile? Their links stop working.`)) {
+          return peopleMutate({action: 'delete', id: person.id});
+        }
+      }, 'player-user-btn--danger'));
+      row.append(meta, feedback, actions);
+      peopleList.append(row);
+    }
+  }
+
+  function setPeopleStatus(text, state) {
+    if (!peopleStatusEl) return;
+    peopleStatusEl.textContent = text || '';
+    setData(peopleStatusEl, 'state', state || null);
+  }
+
+  async function loadPeople() {
+    if (peopleBusy || !peopleList) return;
+    try {
+      const res = await api('/api/people');
+      if (res?.success !== true) throw new Error('Could not load people profiles. Complete setup, then refresh.');
+      renderPeople(res.people);
+    } catch (error) {
+      setPeopleStatus(error.message || 'Could not load people profiles.', 'error');
+    }
+  }
+
+  async function peopleMutate(payload) {
+    if (peopleBusy) return;
+    peopleBusy = true;
+    setPeopleStatus('Saving person profile…', 'loading');
+    try {
+      const res = await api('/api/people', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
+      });
+      if (res && Array.isArray(res.people)) renderPeople(res.people);
+      if (payload.action === 'create' && peopleNameInput) peopleNameInput.value = '';
+      setPeopleStatus(payload.action === 'delete' ? 'Person removed.' : 'Person profile ready — copy their install link.', 'success');
+    } catch (error) {
+      setPeopleStatus(error.message || 'Could not update person profile.', 'error');
+    } finally { peopleBusy = false; }
+  }
+
+  if (peopleForm) {
+    peopleForm.addEventListener('submit', event => {
+      event.preventDefault();
+      if (peopleBusy) return;
+      const name = (peopleNameInput?.value || '').trim();
+      if (!name || name.length > 32) {
+        setPeopleStatus('Enter a name between 1 and 32 characters.', 'error');
+        if (peopleNameInput) peopleNameInput.focus();
+        return;
+      }
+      return peopleMutate({action: 'create', name, tier: peopleTierInput?.value === 'customizer' ? 'customizer' : 'locked'});
+    });
+  }
+  if (peopleRefreshBtn) peopleRefreshBtn.addEventListener('click', loadPeople);
 
   form.addEventListener('submit', event => {
     event.preventDefault();

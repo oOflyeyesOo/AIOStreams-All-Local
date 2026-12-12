@@ -121,7 +121,16 @@ nav, and apply progress panel are requirements, not mockup details.
         person entry is the AIOStreams web player; the Jellyfin persona
         mechanism stays intact and read-only in the portal. Portal
         keeps a small registry (person -> uuid/encryptedPassword)
-        beside `aiostreams_install.json`.
+        beside `aiostreams_install.json`. **Slice 1 DONE:** `tools/people.py`
+        (registry + paced admin create/delete, alias profile per person so
+        links are the short credential-free `/stremio/u/{username}/…` and
+        `/jellyfin/u/{username}/web/` forms — proven live on 2.38.1: alias
+        serves instantly without env/restart and dies on profile delete),
+        `/api/people` + piggybacked `people` on `/api/player-users`, People
+        section UI (tier select, Open Web Player default, copy short
+        install/configure links), registry added to backup allowlist.
+        Remaining people work: per-person AIOMetadata profiles and
+        addon-password-rotation repair for children.
       - Roadie usenet grabs: backbone-aware backup warnings (trimmed
         provider/network JSON matched by hostname in the Usenet
         editor), NNTP "busy is not bad credentials" distinction, and

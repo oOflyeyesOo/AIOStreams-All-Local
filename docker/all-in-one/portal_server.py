@@ -1873,7 +1873,7 @@ PORTAL_API_GET_PATHS = {
     "/api/lumiere/search",
     "/api/flaresolverr", "/api/benchmark", "/api/clean-cache",
     "/api/aniskip", "/api/health-stream", "/api/player-preferences",
-    "/api/cloudflare/status", "/api/reachability", "/api/player-users",
+    "/api/cloudflare/status", "/api/reachability", "/api/player-users", "/api/people",
 }
 
 PORTAL_API_POST_PATHS = {
@@ -1883,7 +1883,7 @@ PORTAL_API_POST_PATHS = {
     "/api/env", "/api/save", "/api/restart",
     "/api/clean-cache", "/api/watchdog", "/api/backup", "/api/backups/prune", "/api/backups/restore",
     "/api/lumiere/rebuild", "/api/player-preferences",
-    "/api/cloudflare/push-dns", "/api/cloudflare/tunnel", "/api/reachability", "/api/player-users",
+    "/api/cloudflare/push-dns", "/api/cloudflare/tunnel", "/api/reachability", "/api/player-users", "/api/people",
     "/api/config-bundle-raw",
 }
 
@@ -3181,6 +3181,9 @@ button:hover {{ background: #0369a1; }}
         elif path == "/api/player-users":
             self.handle_api_player_users()
             return
+        elif path == "/api/people":
+            self.handle_api_people()
+            return
         elif path == "/api/config-bundle-raw":
             self.json_response({"error": "Method not allowed. Use POST /api/config-bundle-raw."}, 405)
             return
@@ -3262,6 +3265,9 @@ button:hover {{ background: #0369a1; }}
             return
         if path == "/api/player-users":
             self.handle_api_player_users(mutate=True)
+            return
+        if path == "/api/people":
+            self.handle_api_people(mutate=True)
             return
         if path == "/api/webhook-test":
             try:
@@ -3900,6 +3906,11 @@ button:hover {{ background: #0369a1; }}
                                     env.get("PORT_AIOSTREAMS") or os.environ.get("PORT_AIOSTREAMS"), 3001)
             result = (mutate_user(uuid, password, base, self.read_json_body()) if mutate
                       else list_users(uuid, password, base))
+            try:
+                from tools.people import list_people
+                result['people'] = list_people(base)
+            except Exception:
+                result['people'] = []
             self.json_response(result)
         except PlayerUsersError as error:
             self.json_response({"success": False, "error": str(error)}, error.status)
@@ -3907,6 +3918,36 @@ button:hover {{ background: #0369a1; }}
             self.json_response({"success": False, "error": "Invalid user request."}, 400)
         except Exception:
             self.json_response({"success": False, "error": "Could not manage player users. Refresh before retrying."}, 500)
+
+    def handle_api_people(self, mutate=False):
+        from tools.people import create_person, delete_person, list_people, PeopleError
+        from tools.player_users import PlayerUsersError
+        try:
+            env = read_saved_env()
+            uuid, _ = self._get_jellyfin_credentials()
+            password = env.get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD")
+            base = dashboard_origin(env.get("BASE_URL") or os.environ.get("BASE_URL"),
+                                    self.headers.get("Host", "localhost"),
+                                    env.get("PORT_AIOSTREAMS") or os.environ.get("PORT_AIOSTREAMS"), 3001)
+            if not mutate:
+                result = {'success': True, 'people': list_people(base)}
+            else:
+                payload = self.read_json_body()
+                action = payload.get('action')
+                if action == 'create':
+                    result = create_person(uuid, password, base, payload.get('name'),
+                                           payload.get('tier') or 'locked', payload.get('fields'))
+                elif action == 'delete':
+                    result = delete_person(uuid, password, base, payload.get('id'))
+                else:
+                    raise PeopleError('Unknown people action.')
+            self.json_response(result)
+        except (PeopleError, PlayerUsersError) as error:
+            self.json_response({"success": False, "error": str(error)}, error.status)
+        except ValueError:
+            self.json_response({"success": False, "error": "Invalid people request."}, 400)
+        except Exception:
+            self.json_response({"success": False, "error": "Could not manage people. Refresh before retrying."}, 500)
 
     def handle_api_manifest_info(self):
         try:

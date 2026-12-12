@@ -1,0 +1,160 @@
+import copy
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from tools import people
+
+
+MAIN_UUID = "11111111-2222-3333-4444-555555555555"
+MAIN_PW = "stack-password"
+BASE = "https://watch.example"
+
+
+def fake_main_config():
+    return {
+        "addonName": "AIOStreams (Stack)",
+        "accessKey": "owner-secret",
+        "presets": [{"instanceId": "main"}],
+        "preferredLanguages": ["en"],
+    }
+
+
+class PeopleTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.registry = Path(self.tmp.name) / "people_registry.json"
+        patcher = patch.object(people, "_pace", lambda: None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self.tmp.cleanup)
+
+    def _create(self, name="Alex", tier="locked", fields=None):
+        patches = [
+            patch.object(people, "_fetch_main_config", return_value=fake_main_config()),
+            patch.object(people, "_create_child", return_value={
+                "uuid": "child-uuid", "encryptedPassword": "child-enc"}),
+            patch.object(people, "_create_alias", return_value=("profile-1", "alex")),
+            patch.object(people, "_manifest_ok", return_value=True),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        return people.create_person(
+            MAIN_UUID, MAIN_PW, BASE, name, tier=tier, fields=fields,
+            registry_path=self.registry)
+
+    def test_slugify_and_reserved_names(self):
+        self.assertEqual(people.slugify("Alex"), "alex")
+        self.assertEqual(people.slugify("Mary Jane!"), "mary-jane")
+        self.assertEqual(people.slugify("Main"), "main-2")
+        self.assertEqual(people.slugify("Local"), "local-2")
+        self.assertTrue(people.slugify("Mäx"))
+
+    def test_locked_child_config_overrides_only_personal_fields(self):
+        main = fake_main_config()
+        child = people.build_child_config(
+            main, MAIN_UUID, MAIN_PW, "locked",
+            fields={"preferredLanguages": ["en", "de"]})
+        self.assertNotIn("accessKey", child)
+        self.assertEqual(child["preferredLanguages"], ["en", "de"])
+        parent = child["parentConfig"]
+        self.assertEqual(parent["uuid"], MAIN_UUID)
+        self.assertEqual(parent["password"], MAIN_PW)
+        self.assertEqual(
+            parent["mergeStrategies"],
+            {"fieldOverrides": {f: "override" for f in people.PERSON_FIELDS}})
+        # Deepcopy: mutating the child must not touch the main config.
+        child["presets"].append({"instanceId": "extra"})
+        self.assertEqual(len(main["presets"]), 1)
+
+    def test_customizer_child_config_strategies(self):
+        child = people.build_child_config(fake_main_config(), MAIN_UUID, MAIN_PW, "customizer")
+        self.assertEqual(child["parentConfig"]["mergeStrategies"], {
+            "presets": "extend", "services": "extend", "filters": "override",
+            "sorting": "inherit", "formatter": "inherit", "branding": "override",
+            "misc": "inherit"})
+
+    def test_unknown_fields_are_rejected(self):
+        with self.assertRaises(people.PeopleError):
+            people.build_child_config(
+                fake_main_config(), MAIN_UUID, MAIN_PW, "locked",
+                fields={"notAField": ["x"]})
+
+    def test_create_person_registers_alias_before_verify(self):
+        seen = {}
+
+        def fake_create_child(config, password):
+            seen["config"] = copy.deepcopy(config)
+            seen["password"] = password
+            return {"uuid": "child-uuid", "encryptedPassword": "child-enc"}
+
+        with patch.object(people, "_fetch_main_config", return_value=fake_main_config()), \
+                patch.object(people, "_create_child", side_effect=fake_create_child), \
+                patch.object(people, "_create_alias", return_value=("profile-1", "alex")), \
+                patch.object(people, "_manifest_ok", return_value=True):
+            result = people.create_person(
+                MAIN_UUID, MAIN_PW, BASE, "Alex", registry_path=self.registry)
+
+        self.assertEqual(seen["password"], MAIN_PW)
+        self.assertEqual(seen["config"]["parentConfig"]["uuid"], MAIN_UUID)
+        self.assertTrue(result["verified"])
+        person = result["person"]
+        self.assertEqual(person["alias"], "alex")
+        self.assertEqual(person["aliasManifestUrl"], f"{BASE}/stremio/u/alex/manifest.json")
+        self.assertEqual(person["aliasWebPlayerUrl"], f"{BASE}/jellyfin/u/alex/web/")
+        self.assertEqual(person["aliasConfigureUrl"], f"{BASE}/stremio/u/alex/configure")
+        self.assertEqual(person["webPlayerUrl"], f"{BASE}/jellyfin/child-uuid/child-enc/web/")
+        self.assertEqual(person["manifestUrl"], f"{BASE}/stremio/child-uuid/child-enc/manifest.json")
+        self.assertNotIn("encryptedPassword", person)
+        raw = self.registry.read_text(encoding="utf-8")
+        self.assertIn('"profileId": "profile-1"', raw)
+        self.assertIn('"alias": "alex"', raw)
+
+    def test_create_person_rejects_duplicate_name_and_bad_tier(self):
+        self._create("Alex")
+        with patch.object(people, "_fetch_main_config", return_value=fake_main_config()):
+            with self.assertRaises(people.PeopleError):
+                people.create_person(MAIN_UUID, MAIN_PW, BASE, "alex",
+                                     registry_path=self.registry)
+        with self.assertRaises(people.PeopleError):
+            people.create_person(MAIN_UUID, MAIN_PW, BASE, "Sam", tier="admin",
+                                 registry_path=self.registry)
+
+    def test_list_people_never_exposes_encrypted_password_key(self):
+        self._create("Alex")
+        (view,) = people.list_people(BASE, registry_path=self.registry)
+        self.assertNotIn("encryptedPassword", view)
+        self.assertIn("child-enc", view["manifestUrl"])  # only inside URLs
+
+    def test_delete_person_removes_alias_child_and_registry_entry(self):
+        self._create("Alex")
+        with patch.object(people, "_delete_alias") as delete_alias, \
+                patch.object(people, "_delete_child", return_value=200), \
+                patch.object(people, "_manifest_ok", return_value=False):
+            result = people.delete_person(
+                MAIN_UUID, MAIN_PW, BASE, "alex", registry_path=self.registry)
+        delete_alias.assert_called_once_with("profile-1", MAIN_PW)
+        self.assertEqual(result["people"], [])
+        self.assertEqual(people.list_people(BASE, registry_path=self.registry), [])
+
+    def test_delete_person_keeps_entry_while_manifest_alive(self):
+        self._create("Alex")
+        with patch.object(people, "_delete_child", return_value=400), \
+                patch.object(people, "_manifest_ok", return_value=True):
+            with self.assertRaises(people.PeopleError) as ctx:
+                people.delete_person(MAIN_UUID, MAIN_PW, BASE, "alex",
+                                     registry_path=self.registry)
+        self.assertEqual(ctx.exception.status, 409)
+        self.assertEqual(len(people.list_people(BASE, registry_path=self.registry)), 1)
+
+    def test_delete_unknown_person_is_404(self):
+        with self.assertRaises(people.PeopleError) as ctx:
+            people.delete_person(MAIN_UUID, MAIN_PW, BASE, "nobody",
+                                 registry_path=self.registry)
+        self.assertEqual(ctx.exception.status, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()

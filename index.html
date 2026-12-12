@@ -1427,6 +1427,29 @@
     <span id="player-users-filter-count" class="field-help player-users-filter-count" aria-live="polite"></span>
   </div>
   <div id="player-users-list"></div>
+  <div id="people-configs" class="people-configs">
+    <h3 class="people-configs-title">People</h3>
+    <p class="field-help people-configs-intro">Each person can get their own AIOStreams profile with a short link like <code>your-server/alex/manifest.json</code> served as <code>/stremio/u/alex/…</code> — no long credentials to copy. <strong>Locked</strong> people inherit your catalogs, providers and layout and only change their own languages/quality/tags inside AIOStreams. <strong>Customizer</strong> people may also add their own presets/services and override filters/branding in their AIOStreams settings. People never get portal access.</p>
+    <form id="people-form" class="player-users-form">
+      <div class="player-users-form-field">
+        <label for="people-name">Person name</label>
+        <input id="people-name" maxlength="32" required autocomplete="off" placeholder="e.g. Alex">
+      </div>
+      <div class="player-users-form-field">
+        <label for="people-tier">Access level</label>
+        <select id="people-tier">
+          <option value="locked" selected>Locked — own languages &amp; quality only</option>
+          <option value="customizer">Customizer — may add own addons &amp; layout</option>
+        </select>
+      </div>
+      <div class="player-users-form-actions">
+        <button type="submit" class="light-button player-users-submit-btn">Add person profile</button>
+        <button type="button" id="people-refresh" class="text-button player-user-btn">Refresh people</button>
+      </div>
+    </form>
+    <div id="people-status" role="status" aria-live="polite"></div>
+    <div id="people-list"></div>
+  </div>
   <div id="player-users-pairing-callout" class="player-users-pairing-callout" aria-labelledby="player-users-pairing-title">
     <div class="player-pairing-header">
       <div>
