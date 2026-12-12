@@ -4440,17 +4440,11 @@ function renderPlaybackReadiness() {
   }
 }
 
-document.getElementById('open-stack-settings')?.addEventListener('click', () => {
-  const settings = document.getElementById('setup');
-  if (settings) settings.open = true;
-});
-
 document.getElementById('open-stack-password')?.addEventListener('click', event => {
   const settings = document.getElementById('setup');
   const password = document.getElementById('stack-admin-password');
   if (!settings || !password) return;
   event.preventDefault();
-  settings.open = true;
   window.portalNavigation?.showTarget(password);
   password.scrollIntoView({block: 'center'});
   password.focus({preventScroll: true});

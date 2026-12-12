@@ -26,7 +26,7 @@
   <div class="topbar-actions">
     <a id="topbar-open-player" class="btn-primary topbar-action-btn u-hidden" href="#" target="_blank" rel="noopener noreferrer">Open Player ↗</a>
     <button type="button" id="topbar-copy-manifest" class="btn-secondary topbar-action-btn u-hidden" title="Copy primary manifest URL">Copy Manifest ⧉</button>
-    <span class="host-badge" id="topbar-health-badge"><span class="status-dot" id="topbar-status-dot"></span> <span id="topbar-health-text">LOCAL</span></span>
+    <span class="host-badge"><span class="status-dot" id="topbar-status-dot"></span> <span id="topbar-health-text">LOCAL</span></span>
     <span class="host-badge latency-badge" id="topbar-latency-badge" title="Live fleet ping latency"><span class="latency-dot"></span> <span id="topbar-latency-text">-- ms</span></span>
     <button type="button" id="btn-shortcuts-help" class="icon-button topbar-shortcut-btn" title="Keyboard Shortcuts (?)">⌨</button>
   </div>
@@ -41,7 +41,7 @@
   </div>
   <details class="startup-checklist"><summary><span>Service checks</span><span id="startup-checks-badge" class="checks-summary-badge" data-state="waiting">Checking…</span></summary><pre id="startup-checks">Checking services…</pre></details>
   <div class="stack-actions" id="stack-next-actions">
-    <a class="text-button" id="open-stack-manifest" href="#manifest">Addon hub</a>
+    <a class="text-button" href="#manifest">Addon hub</a>
     <a class="text-button" id="open-stack-settings" href="#setup">Stack settings</a>
     <a class="text-button" id="open-stack-password" href="#stack-admin-password">Set admin password</a>
     <a class="text-button" href="#integrations">Manage services</a>
@@ -77,7 +77,7 @@
 
     <div class="addon-hub-cards">
       <!-- Card 1: AIOStreams -->
-      <div class="addon-hub-card" id="hub-card-aiostreams">
+      <div class="addon-hub-card">
         <div class="hub-card-header">
           <div class="hub-card-title-group">
             <span class="hub-card-icon icon-aiostreams">⚡</span>
@@ -110,7 +110,7 @@
       <!-- Card 2: AIOMetadata (optional standalone; catalogs merge into AIOStreams) -->
       <details class="hub-card-disclosure">
         <summary>AIOMetadata <span class="hub-badge badge-metadata">OPTIONAL STANDALONE</span> <span id="hub-status-aiometadata" class="status-pill" data-state="pending">Pending setup</span></summary>
-      <div class="addon-hub-card" id="hub-card-aiometadata">
+      <div class="addon-hub-card">
         <div class="hub-card-header">
           <div class="hub-card-title-group">
             <span class="hub-card-icon icon-aiometadata">🎬</span>
@@ -183,7 +183,7 @@
     </div>
 
     <!-- Bottom Toolbar: Quick Downloads / Tools bar -->
-    <div class="addon-hub-toolbar" id="share-export-menu">
+    <div class="addon-hub-toolbar">
       <div class="hub-toolbar-label">
         <span class="hub-toolbar-icon">🧰</span>
         <span>Quick Downloads &amp; Export Tools</span>
@@ -286,7 +286,7 @@
 <header class="setup-page-heading"><div class="eyebrow">YOUR STACK</div><h2>Setup</h2><p>Connect your accounts, choose your catalogs, and make this stack your own.</p></header>
 <div id="setup-sync-status" class="setup-sync-bar"><span class="sync-dot" id="setup-sync-dot"></span><span id="setup-sync-text">Checking saved settings and service readiness…</span><span id="setup-sync-badge" class="setup-sync-badge" hidden>Saved</span></div>
 <form id="setup-form">
-<!-- STEP 1: Admin & Network Access -->
+
 <details class="tool-group" open><summary>Access &amp; addresses</summary>
 <div class="setup-step-card" id="step-admin-network">
   <div class="setup-step-header">
@@ -341,7 +341,7 @@
       <div><span class="field-label">Player address</span><code id="guide-player-preview">https://watch.yourdomain.com</code></div>
       <button type="button" class="light-button" id="btn-copy-guide-player-url">Copy address</button>
     </div>
-    <div class="integrated-proxy-card" id="proxy-config-details">
+    <div class="integrated-proxy-card">
       <div class="integrated-proxy-inputs">
         <div class="proxy-input-field">
           <label class="field-label" for="proxy-url">External Domain / Base URL</label>
@@ -469,7 +469,7 @@
 </div>
 </details>
 
-<!-- STEP 2: Streaming accounts -->
+
 <details class="tool-group" open><summary>Streaming accounts</summary>
 <div class="setup-step-card" id="step-streaming-providers">
   <div class="setup-step-header">
@@ -484,7 +484,7 @@
     <label class="field-label">Streaming provider mode <span>BACKEND</span></label>
     <div class="mode-selector-pills" role="radiogroup" aria-label="Streaming Provider Mode">
       <button type="button" class="mode-pill active" id="mode-debrid" data-mode="debrid" role="radio" aria-checked="true"><span class="mode-pill-icon">⚡</span><span class="mode-pill-title">Debrid (Default)</span><span class="mode-pill-desc">Real-Debrid, TorBox, PM, AllDebrid</span></button>
-      <button type="button" class="mode-pill" id="mode-usenet" data-mode="usenet" role="radio" aria-checked="false"><span class="mode-pill-icon">📰</span><span class="mode-pill-title">Usenet Only</span><span class="mode-pill-desc">NNTP &amp; NZB Indexers (No Debrid)</span></button>
+      <button type="button" class="mode-pill" data-mode="usenet" role="radio" aria-checked="false"><span class="mode-pill-icon">📰</span><span class="mode-pill-title">Usenet Only</span><span class="mode-pill-desc">NNTP &amp; NZB Indexers (No Debrid)</span></button>
       <button type="button" class="mode-pill" id="mode-hybrid" data-mode="hybrid" role="radio" aria-checked="false"><span class="mode-pill-icon">🔀</span><span class="mode-pill-title">Hybrid</span><span class="mode-pill-desc">Debrid + Usenet Failover</span></button>
     </div>
     <input type="hidden" id="streaming-mode" name="STREAMING_MODE" value="debrid">
@@ -617,7 +617,7 @@
     </div>
   </div>
 
-  <div class="optional-setup u-mt-14" id="easynews-setup">
+  <div class="optional-setup u-mt-14">
     <h3>EasyNews Direct Streaming · optional</h3>
     <p>Optional EasyNews credentials for direct Usenet web search &amp; streaming in AIOStreams.</p>
     <div class="field-grid">
@@ -632,7 +632,7 @@
 </div>
 </details>
 
-<!-- STEP 3: Addon Enhancements & Catalogs -->
+
 <details class="tool-group" open><summary>Catalogs, sources &amp; playback</summary>
 <div class="setup-step-card" id="step-addon-catalogs">
   <div class="setup-step-header">
@@ -786,7 +786,7 @@
           <button type="button" id="btn-save-and-restart-service" class="light-button tuning-save-restart-btn">Save &amp; Restart Service ⚡</button>
           <button type="button" id="btn-restart-service" class="light-button">Restart service ↻</button>
         </div>
-        <p id="restart-service-hint" class="field-help tuning-restart-hint">Use <strong>Save &amp; Restart Service</strong> to write the tuning values above to <code>.env</code> and immediately restart the selected service.</p>
+        <p class="field-help tuning-restart-hint">Use <strong>Save &amp; Restart Service</strong> to write the tuning values above to <code>.env</code> and immediately restart the selected service.</p>
         <span id="restart-service-status" class="field-help tuning-restart-status" role="status" aria-live="polite"></span>
       </div>
     </div>
@@ -837,7 +837,7 @@
 <section id="integrations" class="integrations-section"><div class="integrations-heading"><div><div class="eyebrow">SERVICE FLEET &amp; DASHBOARDS</div><h2>Manage services</h2></div><div class="service-toolbar"><button type="button" id="open-service-logs" class="text-button">View logs</button><button type="button" id="refresh-services" class="text-button">Refresh status ↻</button></div></div><p class="section-description">Open a service UI to customize it, inspect live logs, or restart individual services. Service dashboards open through the portal; their individual ports do not need to be exposed.</p><div class="service-summary-bar"><div class="service-summary"><span class="status-dot" id="services-summary-dot" aria-hidden="true"></span><span id="services-summary">Checking your local services…</span><span id="services-online-pill" class="services-online-pill" data-state="checking">-- / -- Online</span></div><div id="service-filter-bar" class="service-filter-bar" role="group" aria-label="Filter services by status"><button type="button" id="filter-services-all" class="service-filter-pill is-active" data-service-filter="all" aria-pressed="true">All <span class="service-filter-count" id="filter-count-all">0</span></button><button type="button" id="filter-services-online" class="service-filter-pill" data-service-filter="online" aria-pressed="false">Online <span class="service-filter-count" id="filter-count-online">0</span></button><button type="button" id="filter-services-attention" class="service-filter-pill" data-service-filter="attention" aria-pressed="false">Attention / Stopped <span class="service-filter-count" id="filter-count-attention">0</span></button></div></div><div id="service-grid" class="service-grid"></div></section>
 <details class="panel advanced-tools" id="advanced-tools"><summary>System Diagnostics, Backups &amp; Maintenance (Optional)</summary>
 <details class="tool-group"><summary>Health and telemetry</summary>
-<section class="operations-section panel" id="telemetry"><div class="integrations-heading"><div><div class="eyebrow">LIVE TELEMETRY &amp; SELF-HEALING</div><h2>Stack Health &amp; Watchdog.</h2></div><div class="telemetry-controls"><span id="health-last-updated" class="telemetry-updated-badge" data-state="idle" title="Last telemetry update">Updated: --</span><select id="auto-refresh-select" class="subtle-select" aria-label="Telemetry auto-refresh interval"><option value="0">Auto-refresh: Off</option><option value="5000">Auto-refresh: 5s</option><option value="10000" selected>Auto-refresh: 10s</option><option value="30000">Auto-refresh: 30s</option></select><button type="button" id="refresh-health" class="light-button">Refresh Health ↻</button><button type="button" id="run-watchdog-probe" class="light-button">Run Probe 🛡️</button></div></div><p class="section-description">Real-time resource telemetry across your active containers, self-healing endpoint watchdog status, and automated backup rotation.</p><div class="telemetry-grid"><div class="telemetry-card"><div class="stat-label">Active Containers</div><div class="stat-val text-green" id="health-fleet-count">-- / --</div><div class="stat-sub" id="health-fleet-status">All containers monitored</div></div><div class="telemetry-card"><div class="stat-label">Stack Memory</div><div class="stat-val" id="health-mem-used">-- GB</div><div class="stat-sub" id="health-mem-host">of -- GB Host (--%)</div><div class="stat-bar"><div class="stat-fill u-width-0" id="health-mem-fill" data-level="ok"></div></div></div><div class="telemetry-card"><div class="stat-label">Stack CPU Load</div><div class="stat-val text-blue" id="health-cpu-load">--%</div><div class="stat-sub" id="health-cpu-sub">Across active containers</div><div class="stat-bar"><div class="stat-fill u-width-0" id="health-cpu-fill" data-level="ok"></div></div></div><div class="telemetry-card"><div class="stat-label">Watchdog &amp; Backups</div><div class="stat-val text-green" id="health-watchdog-state">-- / -- Online</div><div class="stat-sub" id="health-backup-summary">Checking storage…</div></div><div class="telemetry-card" id="zilean-cache-card"><div class="telemetry-card-head"><div class="stat-label">Zilean DMM Cache</div><span id="zilean-scraping-badge" class="telemetry-status-pill" data-state="active">Scraping active</span></div><div class="stat-val text-green" id="zilean-dmm-availability">Checking…</div><div class="stat-sub" id="zilean-torrent-hash-count">Cached Hashes: --</div><div class="stat-sub" id="zilean-last-sync-status">Last Sync: Checking…</div><div class="stat-sub telemetry-schedule-hint" id="zilean-schedule-hint">Schedule: 0 6 * * * (UTC)</div></div></div><details id="fleet-details" class="fleet-details">
+<section class="operations-section panel" id="telemetry"><div class="integrations-heading"><div><div class="eyebrow">LIVE TELEMETRY &amp; SELF-HEALING</div><h2>Stack Health &amp; Watchdog.</h2></div><div class="telemetry-controls"><span id="health-last-updated" class="telemetry-updated-badge" data-state="idle" title="Last telemetry update">Updated: --</span><select id="auto-refresh-select" class="subtle-select" aria-label="Telemetry auto-refresh interval"><option value="0">Auto-refresh: Off</option><option value="5000">Auto-refresh: 5s</option><option value="10000" selected>Auto-refresh: 10s</option><option value="30000">Auto-refresh: 30s</option></select><button type="button" id="refresh-health" class="light-button">Refresh Health ↻</button><button type="button" id="run-watchdog-probe" class="light-button">Run Probe 🛡️</button></div></div><p class="section-description">Real-time resource telemetry across your active containers, self-healing endpoint watchdog status, and automated backup rotation.</p><div class="telemetry-grid"><div class="telemetry-card"><div class="stat-label">Active Containers</div><div class="stat-val text-green" id="health-fleet-count">-- / --</div><div class="stat-sub">All containers monitored</div></div><div class="telemetry-card"><div class="stat-label">Stack Memory</div><div class="stat-val" id="health-mem-used">-- GB</div><div class="stat-sub" id="health-mem-host">of -- GB Host (--%)</div><div class="stat-bar"><div class="stat-fill u-width-0" id="health-mem-fill" data-level="ok"></div></div></div><div class="telemetry-card"><div class="stat-label">Stack CPU Load</div><div class="stat-val text-blue" id="health-cpu-load">--%</div><div class="stat-sub" id="health-cpu-sub">Across active containers</div><div class="stat-bar"><div class="stat-fill u-width-0" id="health-cpu-fill" data-level="ok"></div></div></div><div class="telemetry-card"><div class="stat-label">Watchdog &amp; Backups</div><div class="stat-val text-green" id="health-watchdog-state">-- / -- Online</div><div class="stat-sub" id="health-backup-summary">Checking storage…</div></div><div class="telemetry-card" id="zilean-cache-card"><div class="telemetry-card-head"><div class="stat-label">Zilean DMM Cache</div><span id="zilean-scraping-badge" class="telemetry-status-pill" data-state="active">Scraping active</span></div><div class="stat-val text-green" id="zilean-dmm-availability">Checking…</div><div class="stat-sub" id="zilean-torrent-hash-count">Cached Hashes: --</div><div class="stat-sub" id="zilean-last-sync-status">Last Sync: Checking…</div><div class="stat-sub telemetry-schedule-hint" id="zilean-schedule-hint">Schedule: 0 6 * * * (UTC)</div></div></div><details id="fleet-details" class="fleet-details">
 <summary>
   <span>Per-container fleet metrics (CPU, RAM, Net I/O) ▾</span>
   <span class="fleet-summary-hint">Click to expand</span>
@@ -992,7 +992,7 @@
     </div>
   </div>
 
-  <div class="op-card" id="card-player-preferences">
+  <div class="op-card">
     <div class="op-card-header">
       <div class="op-card-title-group">
         <span class="op-badge">PLAYER</span>
@@ -1170,7 +1170,7 @@
 </div>
 </section>
 </details>
-<details id="operations-details" class="tool-group">
+<details class="tool-group">
 <summary>Diagnostics and benchmarks</summary>
 <section class="operations-section panel" id="operations">
 <div class="integrations-heading">
@@ -1590,7 +1590,7 @@
   <div class="sticky-save-content">
     <div class="sticky-save-text">
       <span class="save-status-dot"></span>
-      <span id="save-status-label">Unsaved changes detected</span>
+      <span>Unsaved changes detected</span>
     </div>
     <div class="sticky-save-actions">
       <button type="button" id="btn-discard-changes" class="btn-secondary">Discard</button>
@@ -1610,3 +1610,4 @@
 </nav>
 <div id="toast-container" class="toast-container" aria-live="polite"></div>
 </body></html>
+
