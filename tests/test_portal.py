@@ -107,6 +107,21 @@ class PortalTests(unittest.TestCase):
             result = portal.validate_provider("usenet")
         self.assertEqual(result["status"], "rejected")
 
+    def test_hybrid_playback_busy_usenet_warns_and_fails_closed(self):
+        # Roadie-review residual: hybrid mode must not report overall
+        # success when the only auth path (usenet) is busy — the busy
+        # troubleshoot text must survive and the stream step is skipped.
+        env = {"USENET_HOST": "news.example.org", "USENET_PORT": "119",
+               "USENET_USER": "fixture", "USENET_PASS": "fixture", "USENET_SSL": "false"}
+        with patch.object(portal, "read_saved_env", return_value=env), \
+                patch.object(portal, "test_nntp_login",
+                             return_value=(False, "Busy: all connections are busy streaming")):
+            result = portal.run_playback_test(mode="hybrid")
+        self.assertFalse(result["success"])
+        self.assertEqual(result["steps"][0]["status"], "warning")
+        self.assertIn("busy streaming", result["troubleshoot"])
+        self.assertEqual(result["steps"][1]["status"], "skipped")
+
     def test_people_short_target_maps_to_native_mounts(self):
         cases = [
             ("/u/alex", ("redirect", "/u/alex/web/")),
@@ -1198,11 +1213,13 @@ class PortalTests(unittest.TestCase):
             "NZB_INDEXER_API_KEY": "dummy_nzb_key"
         })
         with patch("tools.indexer_validation.OPENER.open") as mock_url:
-            mock_resp = unittest.mock.MagicMock()
-            mock_resp.read.return_value = b"<caps><searching></searching></caps>"
-            mock_resp.status = 200
-            mock_resp.__enter__.return_value = mock_resp
-            mock_url.return_value = mock_resp
+            def _fake_open(req, **kwargs):
+                mock_resp = unittest.mock.MagicMock()
+                mock_resp.read.return_value = b'<rss version="2.0"><channel></channel></rss>' if 't=search' in req.full_url else b"<caps><searching></searching></caps>"
+                mock_resp.status = 200
+                mock_resp.__enter__.return_value = mock_resp
+                return mock_resp
+            mock_url.side_effect = _fake_open
 
             status, body, _ = self.request(
                 "/api/test-provider", "POST",
@@ -1506,11 +1523,13 @@ class PortalTests(unittest.TestCase):
 
     def test_validate_provider_nzb_drunkenslug_explicit_url_and_key(self):
         with patch("tools.indexer_validation.OPENER.open") as mock_url:
-            mock_resp = unittest.mock.MagicMock()
-            mock_resp.read.return_value = b"<caps><searching></searching></caps>"
-            mock_resp.status = 200
-            mock_resp.__enter__.return_value = mock_resp
-            mock_url.return_value = mock_resp
+            def _fake_open(req, **kwargs):
+                mock_resp = unittest.mock.MagicMock()
+                mock_resp.read.return_value = b'<rss version="2.0"><channel></channel></rss>' if 't=search' in req.full_url else b"<caps><searching></searching></caps>"
+                mock_resp.status = 200
+                mock_resp.__enter__.return_value = mock_resp
+                return mock_resp
+            mock_url.side_effect = _fake_open
 
             status, body, _ = self.request(
                 "/api/test-provider", "POST",
@@ -1526,7 +1545,7 @@ class PortalTests(unittest.TestCase):
             self.assertEqual(data.get("status"), "valid")
             self.assertIn("drunkenslug.com", data.get("detail", ""))
 
-            req = mock_url.call_args[0][0]
+            req = mock_url.call_args_list[0][0][0]
             self.assertEqual(req.full_url, "https://drunkenslug.com/api?t=caps&apikey=slug-custom-api-key")
 
             # Also verify if URL already ends in /api/
@@ -1542,7 +1561,7 @@ class PortalTests(unittest.TestCase):
             self.assertEqual(status, 200)
             data = json.loads(body)
             self.assertEqual(data.get("status"), "valid")
-            req2 = mock_url.call_args[0][0]
+            req2 = mock_url.call_args_list[2][0][0]
             self.assertEqual(req2.full_url, "https://drunkenslug.com/api?t=caps&apikey=slug-custom-api-key")
 
     def test_validate_provider_nzb_drunkenslug_saved_key_via_extra_indexers(self):
@@ -1553,11 +1572,13 @@ class PortalTests(unittest.TestCase):
             "USENET_EXTRA_INDEXERS_B64": base64.b64encode(json.dumps(slug_indexer).encode()).decode()
         })
         with patch("tools.indexer_validation.OPENER.open") as mock_url:
-            mock_resp = unittest.mock.MagicMock()
-            mock_resp.read.return_value = b"<caps><server version=\"1.0\"/></caps>"
-            mock_resp.status = 200
-            mock_resp.__enter__.return_value = mock_resp
-            mock_url.return_value = mock_resp
+            def _fake_open(req, **kwargs):
+                mock_resp = unittest.mock.MagicMock()
+                mock_resp.read.return_value = b'<rss version="2.0"><channel></channel></rss>' if 't=search' in req.full_url else b"<caps><server version=\"1.0\"/></caps>"
+                mock_resp.status = 200
+                mock_resp.__enter__.return_value = mock_resp
+                return mock_resp
+            mock_url.side_effect = _fake_open
 
             # 1. Lookup by id with key="saved"
             status, body, _ = self.request(
@@ -1574,7 +1595,7 @@ class PortalTests(unittest.TestCase):
             data = json.loads(body)
             self.assertEqual(data.get("status"), "valid")
             self.assertIn("drunkenslug.com", data.get("detail", ""))
-            req = mock_url.call_args[0][0]
+            req = mock_url.call_args_list[0][0][0]
             self.assertEqual(req.full_url, "https://drunkenslug.com/api?t=caps&apikey=saved-slug-token")
 
             # 2. Lookup by domain without key (key=None or empty) and without id
@@ -1589,7 +1610,7 @@ class PortalTests(unittest.TestCase):
             self.assertEqual(status, 200)
             data = json.loads(body)
             self.assertEqual(data.get("status"), "valid")
-            req2 = mock_url.call_args[0][0]
+            req2 = mock_url.call_args_list[2][0][0]
             self.assertEqual(req2.full_url, "https://drunkenslug.com/api?t=caps&apikey=saved-slug-token")
 
             # 3. Lookup via USENET_EXTRA_INDEXERS directly in env
@@ -1612,7 +1633,7 @@ class PortalTests(unittest.TestCase):
             self.assertEqual(status, 200)
             data = json.loads(body)
             self.assertEqual(data.get("status"), "valid")
-            req3 = mock_url.call_args[0][0]
+            req3 = mock_url.call_args_list[4][0][0]
             self.assertEqual(req3.full_url, "https://drunkenslug.com/api?t=caps&apikey=direct-saved-slug-token")
 
     def test_flaresolverr_status_endpoint(self):

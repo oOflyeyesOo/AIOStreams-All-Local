@@ -958,6 +958,7 @@ def run_playback_test(mode=None, content_id=None, kind=None):
         elif _is_nntp_busy(usenet_msg):
             auth_step.update(status="warning", detail=f"NNTP login could not be tested, the server is busy: {usenet_msg}")
             troubleshoot = "Every connection to your Usenet server is busy streaming. Wait a few minutes and run the test again; your credentials are likely fine."
+            overall_success = False
         else:
             auth_step.update(status="fail", detail="Neither Debrid nor Usenet credentials passed validation.")
             troubleshoot = "Check your Debrid API key and Usenet login in the setup form."

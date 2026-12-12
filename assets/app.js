@@ -5464,7 +5464,7 @@ async function runOperations() {
       document.getElementById('provider-key').value = '';
       if (['ok', 'valid', 'ready', 'connected'].includes(status)) {
         setOpPill('provider-state-pill', 'ok', 'Valid');
-      } else if (['warn', 'attention'].includes(status)) {
+      } else if (['warn', 'attention', 'unavailable'].includes(status)) {
         setOpPill('provider-state-pill', 'warn', 'Attention');
       } else {
         setOpPill('provider-state-pill', 'error', 'Invalid');
