@@ -29,9 +29,10 @@ SERVICE_PORT_MAP = {
     "jikan-api": (8080, 8001, "PORT_JIKAN_API"),
 }
 
-SERVICE_CONTAINERS = {
-    "subsense": "stremio-subsense",
-}
+# No service currently needs a container-name override: every container
+# name matches its service name (the old subsense mapping was retired
+# with the service). Kept as the canonical lookup for watchdog/tools.
+SERVICE_CONTAINERS = {}
 
 # Optional services gated by Compose replica env flags; absent hosts are always on.
 OPTIONAL_SERVICE_REPLICAS = {

@@ -35,7 +35,6 @@ services:
       - ZILEAN_THREADS=${ZILEAN_THREADS:-}
       - ZILEAN_BATCH_SIZE=${ZILEAN_BATCH_SIZE:-}
       - ZILEAN_GC_SERVER=${ZILEAN_GC_SERVER:-}
-      - SUBSENSE_WARP_ENABLED=${SUBSENSE_WARP_ENABLED:-false}
       # The outer port mappings above control host access to the nested services.
       - INTERNAL_BIND_IP=0.0.0.0
       - PORTAL_BIND_IP=0.0.0.0

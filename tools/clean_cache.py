@@ -87,9 +87,6 @@ def clean_stack_cache(repo_root: Path = None, include_poster_cache: bool = False
 
     # Ephemeral cache paths to purge
     purge_targets = [
-        ("StremThru Torrent Hashlists", data_root / "stremthru" / "hashlists"),
-        ("StremThru IMDb Dumps", data_root / "stremthru" / "imdb"),
-        ("StremThru Internal Cache", data_root / "stremthru" / "cache"),
         ("Prowlarr Logs", data_root / "prowlarr" / "logs"),
         ("Posters+ Logs", data_root / "postersplus" / "logs"),
     ]

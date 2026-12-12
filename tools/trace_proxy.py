@@ -41,9 +41,8 @@ if TCP_PORTS is not None:
 else:  # inventory unavailable; last known-good targets (see above)
     TARGETS = {'lumiere-db':('lumiere-db',8000),
                'prowlarr':('prowlarr',9696), 'zilean':('zilean',8181),
-               'aiometadata':('aiometadata',4005), 'subsense':('subsense',3100),
-               'anime-kitsu':('anime-kitsu',7000), 'postersplus':('postersplus',8000),
-               'stremthru':('stremthru',8080)}
+               'aiometadata':('aiometadata',4005), 'bttrsubs':('bttrsubs',7000),
+               'anime-kitsu':('anime-kitsu',7000), 'postersplus':('postersplus',8000)}
 LOCK = threading.Lock()
 EVENTS = []
 FINGERPRINT_KEY = secrets.token_bytes(32)
