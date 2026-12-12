@@ -1056,14 +1056,23 @@ def _postersplus_response_is_healthy(res):
     return True
 
 
-def wait_for_postersplus(max_attempts=20, interval=2):
+def wait_for_postersplus(max_attempts=45, interval=2):
     print(f"[Posters+ Setup] Waiting for Posters+ at {POSTERSPLUS_URL}...", flush=True)
     for attempt in range(1, max_attempts + 1):
-        res = make_request(f"{POSTERSPLUS_URL}/?access_key={ADDON_PASSWORD}", timeout=2)
-        if _postersplus_response_is_healthy(res):
+        # This Posters+ build answers 403 for the access-key root probe and
+        # 404 for unrouted paths, so the old availability probe read as
+        # "offline" even while the service was serving — which silently
+        # skipped the AIOMetadata profile setup and left the web player
+        # without catalogs. /health answers 200 without credentials: that is
+        # the availability signal; the access key matters at configure time.
+        res = make_request(f"{POSTERSPLUS_URL}/health", timeout=2)
+        if isinstance(res, dict) and res.get("status") == "ok":
             print(f"[Posters+ Setup] ✓ Posters+ is online and ready! (attempt {attempt})", flush=True)
             return True
-        if attempt >= 8 and not is_url_reachable(POSTERSPLUS_URL, timeout=1.0):
+        if attempt >= 35 and not is_url_reachable(f"{POSTERSPLUS_URL}/health", timeout=1.0):
+            # A freshly recreated container can need a minute or more before
+            # its HTTP API answers, even after the Docker healthcheck passes;
+            # only a sustained unreachable window is treated as fatal.
             print(f"[Posters+ Setup] ℹ️ Posters+ is unreachable at {POSTERSPLUS_URL}. Check its container, selected Compose profile, and Docker network.", flush=True)
             return False
         time.sleep(interval)
@@ -1077,7 +1086,9 @@ def wait_for_aiometadata(max_attempts=30, interval=2):
         if isinstance(res, dict) and not res.get("error") and res.get("id"):
             print(f"[AIOMetadata Setup] ✓ AIOMetadata is online and ready! (attempt {attempt})", flush=True)
             return True
-        if attempt >= 8 and not is_url_reachable(AIOMETADATA_URL, timeout=1.0):
+        if attempt >= 16 and not is_url_reachable(AIOMETADATA_URL, timeout=1.0):
+            # Same warm-up rule as Posters+: recreated containers may be
+            # unreachable for a while; only a sustained outage is fatal.
             print(f"[AIOMetadata Setup] ℹ️ AIOMetadata is unreachable at {AIOMETADATA_URL}. Check its container, selected Compose profile, and Docker network.", flush=True)
             return False
         time.sleep(interval)
