@@ -277,8 +277,8 @@ test('refreshServices renders status pills, role badges, normalized service keys
       { name: 'AIOStreams', group: 'Core', enabled: true, reachable: true, proxyUrl: '/service-proxy/aiostreams/', uiUrl: 'http://server:3001' },
       { name: 'Byparr', group: 'Indexers', enabled: true, reachable: true, uiUrl: 'http://server:8191' },
       { name: 'Anime Kitsu', group: 'Metadata', enabled: true, starting: true, reachable: false, uiUrl: 'http://server:7005' },
-      { name: 'SubSense', group: 'Subtitles', enabled: true, reachable: false, uiUrl: 'http://server:3100' },
-      { name: 'StremThru', group: 'Proxies', enabled: false, reachable: false },
+      { name: 'BttrSubs', group: 'Subtitles', enabled: true, reachable: false, uiUrl: 'http://server:7001' },
+      { name: 'Posters+', group: 'Metadata', enabled: false, reachable: false },
       { name: 'LumiereDB', group: 'Metadata', enabled: true, reachable: true, proxyUrl: '/service-proxy/lumiere-db/' },
     ],
   });
@@ -289,7 +289,7 @@ test('refreshServices renders status pills, role badges, normalized service keys
   const grid = env.nodes.get('service-grid');
   assert.equal(grid.children.length, 6);
 
-  const [aioCard, byparrCard, kitsuCard, subsenseCard, stremthruCard, lumiereCard] = grid.children;
+  const [aioCard, byparrCard, kitsuCard, bttrCard, postersCard, lumiereCard] = grid.children;
 
   // Status pills: Online, Starting, Stopped, Profile Off
   assert.equal(aioCard.querySelector('.service-state').textContent, 'Online');
@@ -298,18 +298,18 @@ test('refreshServices renders status pills, role badges, normalized service keys
   assert.equal(kitsuCard.querySelector('.service-state').textContent, 'Starting');
   assert.equal(kitsuCard.dataset.serviceState, 'starting');
 
-  assert.equal(subsenseCard.querySelector('.service-state').textContent, 'Stopped');
-  assert.equal(subsenseCard.dataset.serviceState, 'unreachable');
+  assert.equal(bttrCard.querySelector('.service-state').textContent, 'Stopped');
+  assert.equal(bttrCard.dataset.serviceState, 'unreachable');
 
-  assert.equal(stremthruCard.querySelector('.service-state').textContent, 'Profile Off');
-  assert.equal(stremthruCard.dataset.serviceState, 'profile-disabled');
+  assert.equal(postersCard.querySelector('.service-state').textContent, 'Profile Off');
+  assert.equal(postersCard.dataset.serviceState, 'profile-disabled');
 
   // Role badges
   assert.equal(aioCard.querySelector('.service-role-badge').textContent, 'Debrid/Store');
   assert.equal(byparrCard.querySelector('.service-role-badge').textContent, 'Indexer');
   assert.equal(kitsuCard.querySelector('.service-role-badge').textContent, 'Metadata');
-  assert.equal(subsenseCard.querySelector('.service-role-badge').textContent, 'Media/Subtitles');
-  assert.equal(stremthruCard.querySelector('.service-role-badge').textContent, 'Tunnel/Proxy');
+  assert.equal(bttrCard.querySelector('.service-role-badge').textContent, 'Media/Subtitles');
+  assert.equal(postersCard.querySelector('.service-role-badge').textContent, 'Metadata');
 
   // Normalized service keys for Logs & Restart
   assert.equal(byparrCard.dataset.serviceKey, 'flaresolverr');
@@ -327,13 +327,13 @@ test('refreshServices renders status pills, role badges, normalized service keys
   assert.equal(env.viewerCalls[0].name, 'AIOStreams');
   assert.equal(env.viewerCalls[0].url, '/service-proxy/aiostreams/');
 
-  // Restart button present only on active restartable services (omitted on Profile Off StremThru)
+  // Restart button present only on active restartable services (omitted on Profile Off Posters+)
   assert.ok(aioCard.querySelector('.service-restart-btn'));
   assert.ok(byparrCard.querySelector('.service-restart-btn'));
   assert.ok(kitsuCard.querySelector('.service-restart-btn'));
-  assert.ok(subsenseCard.querySelector('.service-restart-btn'));
+  assert.ok(bttrCard.querySelector('.service-restart-btn'));
   assert.ok(lumiereCard.querySelector('.service-restart-btn'));
-  assert.equal(stremthruCard.querySelector('.service-restart-btn'), null);
+  assert.equal(postersCard.querySelector('.service-restart-btn'), null);
 
   // Summary & counter pill & filter counts
   assert.equal(env.nodes.get('services-summary').textContent, '3 of 5 enabled services reachable · 1 optional off');

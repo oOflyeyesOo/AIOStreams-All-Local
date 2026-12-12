@@ -20,7 +20,7 @@ const assert=require('node:assert/strict');const fs=require('node:fs');const {ch
   assert.equal(await page.evaluate(()=>calls.length),0);
   await page.locator('#player-users > summary').click();
   await page.locator('#player-user-name').fill('Alex');
-  await page.getByRole('button',{name:'Add person',exact:true}).click();
+  await page.getByRole('button',{name:'Add shared profile',exact:true}).click();
   await page.getByText('PIN — copy it now:').waitFor();
   await page.getByRole('button',{name:'Copy PIN',exact:true}).click();
   assert.equal(await page.evaluate(()=>copies[0]),'12345678');

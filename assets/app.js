@@ -2013,10 +2013,7 @@ const SERVICE_KEY_MAP = {
   'anime-kitsu': 'anime-kitsu',
   posters: 'postersplus',
   postersplus: 'postersplus',
-  subsense: 'subsense',
-  stremiosubsense: 'subsense',
-  'stremio-subsense': 'subsense',
-  stremthru: 'stremthru',
+  bttrsubs: 'bttrsubs',
   lumieredb: 'lumiere-db',
   'lumiere-db': 'lumiere-db',
   cloudflared: 'cloudflared',
@@ -2024,8 +2021,8 @@ const SERVICE_KEY_MAP = {
 
 const RESTARTABLE_SERVICES = new Set([
   'aiostreams', 'zilean', 'prowlarr', 'aiometadata',
-  'subsense', 'cloudflared', 'shared-postgres', 'shared-redis',
-  'stremthru', 'anime-kitsu', 'lumiere-db',
+  'bttrsubs', 'cloudflared', 'shared-postgres', 'shared-redis',
+  'anime-kitsu', 'lumiere-db',
   'postersplus', 'flaresolverr', 'jikan-api',
 ]);
 
@@ -2038,8 +2035,7 @@ const SERVICE_CATALOG = {
   'anime-kitsu': { role: 'Metadata', tone: 'metadata', summary: 'Anime catalog & Kitsu IDs' },
   postersplus: { role: 'Metadata', tone: 'metadata', summary: 'Enhanced poster & rating artwork' },
   'lumiere-db': { role: 'Metadata', tone: 'metadata', summary: 'Local IMDb search index' },
-  subsense: { role: 'Media/Subtitles', tone: 'subtitles', summary: 'Multi-source subtitle provider' },
-  stremthru: { role: 'Tunnel/Proxy', tone: 'proxy', summary: 'Debrid store & stream proxy' },
+  bttrsubs: { role: 'Media/Subtitles', tone: 'subtitles', summary: 'Retimed subtitles synced to your file' },
   cloudflared: { role: 'Tunnel/Proxy', tone: 'proxy', summary: 'Cloudflare edge tunnel' },
 };
 
@@ -6292,7 +6288,7 @@ async function deriveAesGcmKey(passphrase, saltBytes, iterations = 600000) {
 
 const BUNDLE_IMPORT_ALLOWED_KEYS = new Set([
   'BASE_URL', 'AIOMETADATA_HOST', 'AIOMETADATA_TEMPLATE', 'AIO_ANIME_REPLICAS', 'AIO_TUNNEL_REPLICAS',
-  'PORT_PORTAL', 'PORT_AIOSTREAMS', 'PORT_AIOMETADATA', 'PORT_SUBSENSE',
+  'PORT_PORTAL', 'PORT_AIOSTREAMS', 'PORT_AIOMETADATA', 'PORT_BTTRSUBS',
   'KITSU_URL', 'NUVIO_ORIGIN',
   'STREAMING_MODE', 'BACKUP_SCHEDULE', 'ADDON_PASSWORD', 'TZ',
   'ENABLE_ANIME_SOURCES', 'ENABLE_TORRENTIO', 'TORRENTIO_URL', 'ENABLE_DMM',

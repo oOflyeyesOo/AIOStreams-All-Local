@@ -1039,6 +1039,22 @@ input::placeholder {
   color: var(--text-muted);
   line-height: 1.5;
   margin: 6px 0 0;
+  max-width: 72ch;
+}
+
+.people-configs {
+  margin-top: 28px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+}
+
+.people-configs-title {
+  font-size: 16px;
+  margin: 0 0 6px;
+}
+
+.people-configs-intro {
+  margin-bottom: 14px;
 }
 
 .section-divider {
