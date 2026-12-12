@@ -342,28 +342,6 @@ INTERNAL_SERVICE_TARGETS = {
     "jikan-api": ("jikan-api", 8080, 8001),
 }
 
-def is_dns_error(exc):
-    if isinstance(exc, socket.gaierror):
-        return True
-    reason = getattr(exc, "reason", None)
-    if isinstance(reason, socket.gaierror):
-        return True
-    msg = str(reason if reason is not None else exc).lower()
-    return any(ind in msg for ind in (
-        "name has no usable address",
-        "name or service not known",
-        "getaddrinfo failed",
-        "nodename nor servname provided",
-        "errno -5",
-        "errno -2",
-        "errno 11001",
-        "eai_noname",
-        "eai_again",
-        "eai_nodata",
-        "eai_addrfamily",
-        "gaierror",
-    ))
-
 def get_service_fallback_url(url):
     """
     If url targets a known container, return mapped localhost fallback URL.
@@ -1886,14 +1864,14 @@ def get_aiostreams_version(max_age=60.0):
 PORTAL_API_GET_PATHS = {
     "/api/setup-status", "/api/export-manifest", "/api/playback-readiness",
     "/api/integrations", "/api/maintenance", "/api/search-status",
-    "/api/diagnostics/export", "/api/diagnostics-export", "/api/diagnostics",
+    "/api/diagnostics/export", "/api/diagnostics",
     "/api/config-export", "/api/export-profile", "/api/export-aiometadata",
     "/api/profile-recommendation", "/api/update-plan", "/api/proxy-config",
     "/api/status", "/api/manifest-info", "/api/env", "/api/logs",
     "/api/templates", "/api/backup", "/api/resources", "/api/health-stats",
     "/api/watchdog", "/api/zilean", "/api/zilean-stats",
-    "/api/lumiere/stats", "/api/lumiere-stats", "/api/backups",
-    "/api/lumiere/search", "/api/lumiere-search",
+    "/api/lumiere/stats", "/api/backups",
+    "/api/lumiere/search",
     "/api/flaresolverr", "/api/benchmark", "/api/clean-cache",
     "/api/aniskip", "/api/health-stream", "/api/player-preferences",
     "/api/cloudflare/status", "/api/reachability", "/api/player-users",
@@ -1902,10 +1880,10 @@ PORTAL_API_GET_PATHS = {
 PORTAL_API_POST_PATHS = {
     "/api/webhook-test", "/api/setup", "/api/repush-config", "/api/aiometadata/apply-template",
     "/api/validate-provider", "/api/test-provider", "/api/smoke-test", "/api/test-playback",
-    "/api/config-import", "/api/save-env", "/api/quick-setup",
-    "/api/settings", "/api/env", "/api/save", "/api/restart",
+    "/api/config-import", "/api/save-env",
+    "/api/env", "/api/save", "/api/restart",
     "/api/clean-cache", "/api/watchdog", "/api/backup", "/api/backups/prune", "/api/backups/restore",
-    "/api/lumiere/rebuild", "/api/aniskip", "/api/player-preferences",
+    "/api/lumiere/rebuild", "/api/player-preferences",
     "/api/cloudflare/push-dns", "/api/cloudflare/tunnel", "/api/reachability", "/api/player-users",
     "/api/config-bundle-raw",
 }
@@ -2630,7 +2608,7 @@ button:hover {{ background: #0369a1; }}
             return
         if self.check_proxy_referer_fallback(path, url_parts.query):
             return
-        if path in ("/api/aniskip", "/aniskip"):
+        if path == "/api/aniskip":
             self.send_response(200)
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
@@ -2795,7 +2773,7 @@ button:hover {{ background: #0369a1; }}
             self.handle_proxy_route(path, url_parts.query)
             return
 
-        if path in ("/api/aniskip", "/aniskip"):
+        if path == "/api/aniskip":
             query = urllib.parse.parse_qs(url_parts.query)
             raw_id = (query.get("id") or [""])[0].strip()
             if len(raw_id) > 100 or not re.fullmatch(r"[a-zA-Z0-9:_.-]*", raw_id):
@@ -3014,7 +2992,7 @@ button:hover {{ background: #0369a1; }}
                 except Exception:
                     self.json_response({'status': 'unavailable'}, 503)
             return
-        if path in ("/api/diagnostics/export", "/api/diagnostics-export"):
+        if path == "/api/diagnostics/export":
             report_text = generate_diagnostics_report()
             body = report_text.encode("utf-8")
             self.send_response(200)
@@ -3221,10 +3199,10 @@ button:hover {{ background: #0369a1; }}
         elif path in ("/api/zilean", "/api/zilean-stats"):
             self.handle_api_zilean_stats()
             return
-        elif path in ("/api/lumiere/stats", "/api/lumiere-stats"):
+        elif path == "/api/lumiere/stats":
             self.handle_api_lumiere_stats()
             return
-        elif path in ("/api/lumiere/search", "/api/lumiere-search"):
+        elif path == "/api/lumiere/search":
             self.handle_api_lumiere_search()
             return
         elif path == "/api/backups":
@@ -3538,7 +3516,7 @@ button:hover {{ background: #0369a1; }}
                 self.json_response({"error": "Configuration import failed validation."}, 400)
             return
 
-        if path in ("/api/save-env", "/api/quick-setup", "/api/settings", "/api/env", "/api/save"):
+        if path in ("/api/save-env", "/api/env", "/api/save"):
             self.handle_api_save_env()
             return
         elif path == "/api/restart":
