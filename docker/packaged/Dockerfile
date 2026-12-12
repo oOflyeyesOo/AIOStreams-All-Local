@@ -17,6 +17,7 @@ COPY docker/controller/controller.py /controller.py
 COPY tools/release_manager.py /tools/release_manager.py
 COPY tools/docker_transport.py /tools/docker_transport.py
 COPY tools/usenet_config.py /tools/usenet_config.py
+COPY tools/usenet_backbones.py /tools/usenet_backbones.py
 COPY tools/env_secrets.py /tools/env_secrets.py
 COPY init/service_inventory.py /init/service_inventory.py
 ENTRYPOINT ["python3", "-u", "/controller.py"]
@@ -29,6 +30,7 @@ COPY templates/builtin /app/resources/templates
 FROM python:3.15-alpine AS bootstrap
 COPY init/bootstrap /init
 COPY tools/usenet_config.py /init/tools/usenet_config.py
+COPY tools/usenet_backbones.py /init/tools/usenet_backbones.py
 COPY tools/env_secrets.py /init/tools/env_secrets.py
 COPY init/service_inventory.py /init/service_inventory.py
 COPY templates /templates
