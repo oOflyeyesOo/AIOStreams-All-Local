@@ -12,6 +12,7 @@ Start with the guide that matches what you want to do:
 ## Run and maintain
 
 - [Operations](OPERATIONS.md) — security, backups, updates, and troubleshooting
+- [Updating an existing LXC install](LXC-UPDATE-RUNBOOK.md) — move an older LXC stack to the redesign branch
 - [Remote access](CLOUDFLARE-AND-WEB-PLAYER.md) — tunnel and reverse-proxy basics
 - [Zilean tuning](ZILEAN-TUNING.md) — background-import controls
 
