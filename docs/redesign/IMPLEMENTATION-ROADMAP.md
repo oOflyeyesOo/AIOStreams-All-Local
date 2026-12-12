@@ -154,8 +154,12 @@ nav, and apply progress panel are requirements, not mockup details.
         `#theme-select`: System/Dark/Light/Ocean/Ember, stored in
         localStorage `aio-theme`, resolved onto `<html data-theme>` by a
         pre-paint inline head script, token overrides in app.css);
+        cross-service Log alerts digest DONE (`#log-alerts-card` under the
+        status strip: latest warning/error lines from enabled services'
+        recent logs, tap a row to open that service's logs, session-only
+        Dismiss; refreshed throttled from `refreshServices`);
         remaining: version/update lines,
-        setup-state dots, cross-service Log alerts digest, persistent
+        setup-state dots, persistent
         Activity journal, card fold memory,
         Remote-access DNS-points-here verdict, backup retention
         (newest 7 scheduled) with restore preflight. Roadie's fingerprint

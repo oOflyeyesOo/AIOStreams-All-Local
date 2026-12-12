@@ -172,6 +172,7 @@ function createServicesEnv(options = {}) {
       calls.push({ path, options: reqOptions });
       if (options.api) return options.api(path, reqOptions);
       if (path === '/api/integrations') return { integrations: integrationsData };
+      if (path.startsWith('/api/logs')) return { success: true, logs: options.logs || '' };
       if (path === '/api/lumiere/stats') return { success: true, online: true, phase: 'idle', ready: true, docs: 125000, episodes: 2100000 };
       if (path === '/api/restart') return { success: true, message: 'Restart initiated.' };
       return { success: true };
@@ -257,6 +258,10 @@ test('index.html preserves required Services IDs and filter controls', () => {
     'services-summary-dot',
     'services-online-pill',
     'service-status-strip',
+    'log-alerts-card',
+    'log-alerts-list',
+    'log-alerts-count',
+    'log-alerts-clear',
     'service-filter-bar',
     'filter-services-all',
     'filter-services-online',
@@ -353,6 +358,31 @@ test('refreshServices renders status pills, role badges, normalized service keys
   assert.equal(flowNodes[0].dataset.serviceKey, 'aiostreams');
   assert.equal(flowNodes[0].dataset.state, 'online');
   assert.ok(flowNodes.some((child) => child.dataset.state === 'attention'));
+});
+
+test('log alerts digest surfaces recent warning and error lines and opens logs on click', async () => {
+  const env = createServicesEnv({
+    integrations: [
+      { name: 'AIOStreams', enabled: true, reachable: true, uiUrl: 'http://server:3001' },
+    ],
+    logs: [
+      '2026-12-12 INFO startup complete',
+      '2026-12-12 ERROR auth failed for profile x',
+      '2026-12-12 WARN slow upstream response',
+      '2026-12-12 ERROR second failure here',
+    ].join('\n'),
+  });
+  await vm.runInContext('refreshServices()', env.context);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const card = env.nodes.get('log-alerts-card');
+  assert.equal(card.hidden, false);
+  assert.match(env.nodes.get('log-alerts-count').textContent, /3 lines/);
+  const list = env.nodes.get('log-alerts-list');
+  assert.equal(list.children.length, 3);
+  assert.match(list.children[0].textContent, /second failure/);
+  list.children[0].click();
+  assert.deepEqual(env.logCalls, ['aiostreams']);
 });
 
 test('Open UI falls back to external link when service URL cannot be embedded', async () => {

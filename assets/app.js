@@ -1973,6 +1973,10 @@ async function refreshServices() {
     });
   }
 
+  // Log alerts digest (Easy AIOStreams pattern): latest warning/error
+  // lines across enabled services, one click away from the full log.
+  try { if (typeof refreshLogAlerts === 'function') refreshLogAlerts(flowEntries); } catch (_) {}
+
   const active = integrations.filter(item => item.enabled !== false);
   const reachableCount = active.filter(item => resolveServiceStatus(item, resolveServiceKey(item)).filterBucket === 'online').length;
   const summaryEl = document.getElementById('services-summary');
@@ -2047,6 +2051,84 @@ async function refreshServices() {
     }
   }
 
+}
+
+const LOG_ALERT_KEYS = new Set([
+  'aiostreams', 'aiometadata', 'prowlarr', 'zilean', 'lumiere-db',
+  'bttrsubs', 'postersplus', 'anime-kitsu', 'jikan-api', 'jikan-mongo',
+  'flaresolverr', 'shared-postgres', 'shared-redis', 'portal',
+  'controller', 'cloudflared',
+]);
+let logAlertsLastRun = 0;
+let logAlertsDismissed = false;
+
+async function refreshLogAlerts(flowEntries) {
+  const card = document.getElementById('log-alerts-card');
+  const list = document.getElementById('log-alerts-list');
+  if (!card || !list || logAlertsDismissed || !Array.isArray(flowEntries)) return;
+  const now = Date.now();
+  if (logAlertsLastRun && now - logAlertsLastRun < 60000) return;
+  logAlertsLastRun = now;
+  const keys = [];
+  const names = {};
+  for (const entry of flowEntries) {
+    if (!entry || entry.service?.enabled === false) continue;
+    const key = entry.serviceKey;
+    if (key && LOG_ALERT_KEYS.has(key) && !keys.includes(key)) {
+      keys.push(key);
+      names[key] = entry.service?.name || key;
+    }
+  }
+  if (!keys.length) return;
+  const results = await Promise.allSettled(
+    keys.map((key) => api(`/api/logs?container=${encodeURIComponent(key)}&tail=200`))
+  );
+  if (logAlertsDismissed) return;
+  const alertRe = /\b(error|err|warn|warning|fatal|panic|exception|failed|failure)\b/i;
+  const noiseRe = /health[^\n]{0,40}(ok|pass|healthy|200)/i;
+  const rows = [];
+  results.forEach((result, index) => {
+    if (result.status !== 'fulfilled') return;
+    const text = result.value?.logs;
+    if (typeof text !== 'string' || !text) return;
+    const hits = text.split('\n').filter((line) => alertRe.test(line) && !noiseRe.test(line));
+    const key = keys[index];
+    for (const line of hits.slice(-3).reverse()) {
+      rows.push({ key, name: names[key], line: line.trim().slice(0, 220) });
+    }
+  });
+  list.replaceChildren?.();
+  if (!rows.length) {
+    card.hidden = true;
+    return;
+  }
+  for (const row of rows.slice(0, 12)) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'log-alerts-row';
+    const chip = document.createElement('span');
+    chip.className = 'log-alerts-service';
+    chip.textContent = row.name;
+    const body = document.createElement('span');
+    body.className = 'log-alerts-text';
+    body.textContent = row.line;
+    btn.append(chip, body);
+    btn.addEventListener('click', () => {
+      if (typeof showContainerLogs === 'function') showContainerLogs(row.key);
+    });
+    list.append(btn);
+  }
+  const count = document.getElementById('log-alerts-count');
+  if (count) count.textContent = `${rows.length} line${rows.length === 1 ? '' : 's'} in recent logs — tap one to open that service's log`;
+  card.hidden = false;
+  const clear = document.getElementById('log-alerts-clear');
+  if (clear && !clear.dataset?.wired) {
+    if (clear.dataset) clear.dataset.wired = '1';
+    clear.addEventListener('click', () => {
+      logAlertsDismissed = true;
+      card.hidden = true;
+    });
+  }
 }
 
 const SERVICE_KEY_MAP = {

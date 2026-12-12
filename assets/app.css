@@ -1564,6 +1564,65 @@ input[data-saved="true"]::placeholder {
   margin: 18px 0 16px;
 }
 
+.log-alerts-card {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--amber, #f59e0b);
+  border-radius: 10px;
+  font-size: 12.5px;
+}
+
+.log-alerts-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.log-alerts-title {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.log-alerts-count {
+  color: var(--text-sub);
+}
+
+.log-alerts-head .text-button {
+  margin-left: auto;
+}
+
+.log-alerts-row {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  width: 100%;
+  margin-top: 8px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-sub);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.log-alerts-row:hover {
+  background: var(--panel-2, rgba(127, 140, 160, 0.12));
+}
+
+.log-alerts-service {
+  flex: none;
+  font-weight: 700;
+  color: var(--amber, #f59e0b);
+}
+
+.log-alerts-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .service-status-strip {
   display: flex;
   align-items: center;
