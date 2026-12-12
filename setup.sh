@@ -27,7 +27,7 @@ ensure_directories() {
              data/redis \
              data/postgres \
              data/aiometadata \
-             data/postersplus \
+             data/pictorium \
              init/postgres \
              templates/setup-templates \
              templates/formatters \
@@ -79,8 +79,8 @@ check_prerequisites() {
     fi
 
     # Host-published ports: AIOStreams, BttrSubs, AIOMetadata, Anime Kitsu,
-    # Jikan, Portal, Zilean, FlareSolverr/Byparr, Posters+, Prowlarr
-    local ports=(3001 4005 7000 7005 8001 8088 8181 8191 9039 9696)
+    # Jikan, Portal, Zilean, FlareSolverr/Byparr, Pictorium, Prowlarr
+    local ports=(3001 4005 7000 7005 8001 8088 8181 8191 8090 9696)
     local conflicts=0
 
     for port in "${ports[@]}"; do

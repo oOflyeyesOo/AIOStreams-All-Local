@@ -250,34 +250,34 @@ class ProwlarrFailureTests(SilentFailuresBase):
             self.assertIn("✓ Prowlarr authentication method updated", out.getvalue())
 
 
-class PostersPlusHealthTests(SilentFailuresBase):
+class PictoriumHealthTests(SilentFailuresBase):
     def test_error_bodies_are_not_healthy(self):
-        self.assertFalse(bootstrap._postersplus_response_is_healthy({"detail": "Invalid access key"}))
-        self.assertFalse(bootstrap._postersplus_response_is_healthy(
+        self.assertFalse(bootstrap._pictorium_response_is_healthy({"detail": "Invalid access key"}))
+        self.assertFalse(bootstrap._pictorium_response_is_healthy(
             {"error": 401, "message": "access_key invalid"}))
-        self.assertFalse(bootstrap._postersplus_response_is_healthy({"error": -1, "message": "down"}))
-        self.assertFalse(bootstrap._postersplus_response_is_healthy(None))
-        self.assertFalse(bootstrap._postersplus_response_is_healthy({"status": 404, "text": "not found"}))
+        self.assertFalse(bootstrap._pictorium_response_is_healthy({"error": -1, "message": "down"}))
+        self.assertFalse(bootstrap._pictorium_response_is_healthy(None))
+        self.assertFalse(bootstrap._pictorium_response_is_healthy({"status": 404, "text": "not found"}))
 
     def test_success_bodies_are_healthy(self):
-        self.assertTrue(bootstrap._postersplus_response_is_healthy({"status": "ok", "posters": []}))
-        self.assertTrue(bootstrap._postersplus_response_is_healthy({"status": 200, "text": "<html>"}))
-        self.assertTrue(bootstrap._postersplus_response_is_healthy({"posters": []}))
+        self.assertTrue(bootstrap._pictorium_response_is_healthy({"status": "ok", "posters": []}))
+        self.assertTrue(bootstrap._pictorium_response_is_healthy({"status": 200, "text": "<html>"}))
+        self.assertTrue(bootstrap._pictorium_response_is_healthy({"posters": []}))
 
     def test_wait_reports_auth_failure_instead_of_ready(self):
         with patch.object(bootstrap, "make_request",
                           return_value={"detail": "Invalid access key"}):
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
-                self.assertFalse(bootstrap.wait_for_postersplus(max_attempts=1, interval=0))
-            self.assertNotIn("✓ Posters+ is online and ready", out.getvalue())
+                self.assertFalse(bootstrap.wait_for_pictorium(max_attempts=1, interval=0))
+            self.assertNotIn("✓ Pictorium is online and ready", out.getvalue())
 
     def test_wait_reports_ready_on_success(self):
         with patch.object(bootstrap, "make_request", return_value={"status": "ok"}):
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
-                self.assertTrue(bootstrap.wait_for_postersplus(max_attempts=1, interval=0))
-            self.assertIn("✓ Posters+ is online and ready", out.getvalue())
+                self.assertTrue(bootstrap.wait_for_pictorium(max_attempts=1, interval=0))
+            self.assertIn("✓ Pictorium is online and ready", out.getvalue())
 
 
 class SectionSummaryTests(SilentFailuresBase):

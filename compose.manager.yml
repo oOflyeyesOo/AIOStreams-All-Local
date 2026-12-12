@@ -93,7 +93,7 @@ services:
     - aiostreams-data:/app/data/aiostreams
     - prowlarr-data:/app/data/prowlarr
     - aiometadata-data:/app/data/aiometadata
-    - postersplus-data:/app/data/postersplus
+    - pictorium-data:/app/data/pictorium
     - lumiere-db-data:/app/data/lumiere-db
     - jikan-mongo-data:/app/data/jikan-mongo
     - jikan-redis-data:/app/data/jikan-redis
@@ -109,8 +109,8 @@ services:
     - COMPOSE_CONTROL_SOCKET=/runtime/control.sock
     - AIOSTREAMS_URL=${AIOSTREAMS_URL:-http://aiostreams:3000}
     - AIOMETADATA_URL=${AIOMETADATA_URL:-http://aiometadata:4005}
-    - POSTERSPLUS_URL=${POSTERSPLUS_URL:-http://postersplus:8000}
-    - POSTERSPLUS_ACCESS_KEY=${POSTERSPLUS_ACCESS_KEY:-${ADDON_PASSWORD:-admin}}
+    - PICTORIUM_URL=${PICTORIUM_URL:-http://pictorium:8080}
+    - PICTORIUM_CONTAINER_URL=${PICTORIUM_CONTAINER_URL:-http://pictorium:8080}
     - PROWLARR_URL=${PROWLARR_URL:-http://prowlarr:9696}
     - FLARESOLVERR_URL=${FLARESOLVERR_URL:-http://flaresolverr:8191}
     - ZILEAN_URL=${ZILEAN_URL:-http://zilean:8181}
@@ -146,7 +146,7 @@ services:
     - PORT_ANIME_KITSU=${PORT_ANIME_KITSU:-7005}
     - PORT_AIOMETADATA=${PORT_AIOMETADATA:-4005}
     - PORT_JIKAN_API=${PORT_JIKAN_API:-8001}
-    - PORT_POSTERSPLUS=${PORT_POSTERSPLUS:-9039}
+    - PORT_PICTORIUM=${PORT_PICTORIUM:-8090}
     - PORT_BTTRSUBS=${PORT_BTTRSUBS:-7000}
     healthcheck:
       test:
@@ -332,13 +332,13 @@ services:
     volumes:
     - prowlarr-data:/prowlarr
     - aiometadata-data:/aiometadata
-    - postersplus-data:/postersplus
+    - pictorium-data:/pictorium
     - aiostreams-data:/aiostreams
     - lumiere-db-data:/lumiere-db
     command:
     - sh
     - -ec
-    - "umask 077\nmkdir -p /prowlarr /aiometadata /postersplus /aiostreams /lumiere-db\nif grep -q '\"uuid\": *null' /aiostreams/aiostreams_install.json\
+    - "umask 077\nmkdir -p /prowlarr /aiometadata /pictorium /aiostreams /lumiere-db\nif grep -q '\"uuid\": *null' /aiostreams/aiostreams_install.json\
       \ 2>/dev/null; then\n  rm -f /aiostreams/aiostreams_install.json\nfi\nif [ ! -f /prowlarr/config.xml ]; then\n  awk\
       \ '\n    function xml_escape(s, out, i, c) {\n      out = \"\"\n      for (i = 1; i <= length(s); i++) {\n        c\
       \ = substr(s, i, 1)\n        if (c == \"&\") out = out \"&amp;\"\n        else if (c == \"<\") out = out \"&lt;\"\n\
@@ -362,7 +362,7 @@ services:
       \ substr(line, end_pos + 1)\n            has_auth_req = 1\n          }\n        }\n        print line\n      }\n   \
       \   exit 0\n    }\n  ' /prowlarr/config.xml > /prowlarr/config.xml.tmp\n  mv /prowlarr/config.xml.tmp /prowlarr/config.xml\n\
       fi\nchown 1000:1000 /prowlarr /prowlarr/config.xml\nchown 1001:1001 /aiometadata\nchown 65532:65532 /lumiere-db\nchmod\
-      \ 0750 /prowlarr /aiostreams /aiometadata /lumiere-db\nchmod 0755 /postersplus\nchmod 0600 /prowlarr/config.xml\n"
+      \ 0750 /prowlarr /aiostreams /aiometadata /lumiere-db\nchmod 0755 /pictorium\nchmod 0600 /prowlarr/config.xml\n"
   prowlarr:
     image: lscr.io/linuxserver/prowlarr:version-3.1.0.5799
     restart: unless-stopped
@@ -432,8 +432,8 @@ services:
     - AIOSTREAMS_URL=${AIOSTREAMS_URL:-http://aiostreams:3000}
     - AIOMETADATA_URL=${AIOMETADATA_URL:-http://aiometadata:4005}
     - AIOMETADATA_HOST=${AIOMETADATA_HOST:-}
-    - POSTERSPLUS_URL=${POSTERSPLUS_URL:-http://postersplus:8000}
-    - POSTERSPLUS_ACCESS_KEY=${POSTERSPLUS_ACCESS_KEY:-${ADDON_PASSWORD:-admin}}
+    - PICTORIUM_URL=${PICTORIUM_URL:-http://pictorium:8080}
+    - PICTORIUM_CONTAINER_URL=${PICTORIUM_CONTAINER_URL:-http://pictorium:8080}
     - ZILEAN_URL=${ZILEAN_URL:-http://zilean:8181}
     - BASE_URL=${BASE_URL:-http://localhost:3001}
     - ADDON_PASSWORD=${ADDON_PASSWORD:-admin}
@@ -832,8 +832,8 @@ services:
       stremio-net:
         aliases:
         - jikan-typesense
-  postersplus:
-    image: ghcr.io/umbraprojects/postersplus@sha256:646e16e12120a14b0d3e642c233121d52cf3cfdda55b9701c080f2af96c32cc2
+  pictorium:
+    image: ghcr.io/eful97/pictorium@sha256:423177a227a5081f990cc090cff37cefae7aa93bec15eb45d0b382a6435b2584
     restart: unless-stopped
     logging:
       driver: json-file
@@ -841,36 +841,33 @@ services:
         max-size: 10m
         max-file: '3'
         compress: 'true'
-    mem_limit: ${POSTERSPLUS_MEM_LIMIT:-384m}
-    pids_limit: 128
+    mem_limit: ${PICTORIUM_MEM_LIMIT:-512m}
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
     ports:
-    - ${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_POSTERSPLUS:-9039}:8000
+    - ${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_PICTORIUM:-8090}:8080
     healthcheck:
       test:
-      - CMD
-      - python3
-      - -c
-      - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)
+      - CMD-SHELL
+      - wget -qO- http://127.0.0.1:8080/api/health?probe=1 >/dev/null 2>&1 || exit 1
       interval: 15s
       timeout: 5s
       retries: 5
       start_period: 20s
     environment:
-    - PORT=8000
-    - TMDB_API_KEY=${TMDB_API_KEY:-}
-    - MDBLIST_API_KEY=${MDBLIST_API_KEY:-}
-    - RPDB_API_KEY=${RPDB_API_KEY:-}
-    - ACCESS_KEY=${POSTERSPLUS_ACCESS_KEY:-${ADDON_PASSWORD:-admin}}
-    - AIOSTREAMS_URL=http://aiostreams:3000
-    - CACHE_DIR=/app/cache
+    - PICTORIUM_TMDB_KEY=${TMDB_API_KEY:-}
+    - PICTORIUM_MDBLIST_KEY=${MDBLIST_API_KEY:-}
+    - PICTORIUM_TVDB_API_KEY=${TVDB_API_KEY:-}
+    - PICTORIUM_ADMIN_TOKEN=${PICTORIUM_ADMIN_TOKEN:-}
+    - PICTORIUM_QUALITY_SOURCE=${PICTORIUM_QUALITY_SOURCE:-justwatch}
     volumes:
-    - postersplus-data:/app/cache
+    - pictorium-data:/data
     networks:
       stremio-net:
         aliases:
-        - postersplus
+        - pictorium
     depends_on:
       init-configs:
         condition: service_completed_successfully
@@ -983,7 +980,7 @@ volumes:
   aiostreams-data: {}
   prowlarr-data: {}
   aiometadata-data: {}
-  postersplus-data: {}
+  pictorium-data: {}
   lumiere-db-data: {}
   jikan-mongo-data: {}
   jikan-redis-data: {}

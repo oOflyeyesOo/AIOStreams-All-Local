@@ -69,35 +69,35 @@ class BootstrapTests(unittest.TestCase):
             self.assertEqual(env_path.read_text(encoding="utf-8"), "BASE_URL=https://new.example\n")
 
     def test_optional_metadata_is_skipped_when_aiometadata_is_unavailable(self):
-        # Posters+ is an enhancement, never a gate: its absence no longer
+        # Pictorium is an enhancement, never a gate: its absence no longer
         # skips metadata setup. Only AIOMetadata itself being unreachable
         # skips the optional section. (Renamed from the old
         # both-dependencies contract when the gate was decoupled.)
-        with patch.object(bootstrap, "wait_for_postersplus", return_value=False), \
+        with patch.object(bootstrap, "wait_for_pictorium", return_value=False), \
              patch.object(bootstrap, "wait_for_aiometadata", return_value=False), \
              patch.object(bootstrap, "setup_aiometadata_tamtaro") as configure_metadata:
             self.assertIsNone(bootstrap.setup_optional_metadata())
         configure_metadata.assert_not_called()
 
     def test_optional_metadata_configures_without_posters_when_unavailable(self):
-        with patch.object(bootstrap, "wait_for_postersplus", return_value=False), \
+        with patch.object(bootstrap, "wait_for_pictorium", return_value=False), \
              patch.object(bootstrap, "wait_for_aiometadata", return_value=True), \
              patch.object(bootstrap, "setup_aiometadata_tamtaro", return_value="http://aiometadata:4005/manifest.json") as configure_metadata:
             self.assertEqual(
                 bootstrap.setup_optional_metadata(),
                 "http://aiometadata:4005/manifest.json",
             )
-        configure_metadata.assert_called_once_with(posters_available=False)
+        configure_metadata.assert_called_once_with(pictorium_available=False)
 
     def test_optional_metadata_configures_with_posters_when_ready(self):
-        with patch.object(bootstrap, "wait_for_postersplus", return_value=True), \
+        with patch.object(bootstrap, "wait_for_pictorium", return_value=True), \
              patch.object(bootstrap, "wait_for_aiometadata", return_value=True), \
              patch.object(bootstrap, "setup_aiometadata_tamtaro", return_value="http://aiometadata:4005/manifest.json") as configure_metadata:
             self.assertEqual(
                 bootstrap.setup_optional_metadata(),
                 "http://aiometadata:4005/manifest.json",
             )
-        configure_metadata.assert_called_once_with(posters_available=True)
+        configure_metadata.assert_called_once_with(pictorium_available=True)
 
     def test_prowlarr_indexer_setup_skips_existing_definitions(self):
         schemas = [
@@ -333,7 +333,7 @@ class BootstrapTests(unittest.TestCase):
              patch.object(bootstrap, "tune_prowlarr_indexers"), \
              patch.object(bootstrap, "setup_usenet_indexer"), \
              patch.object(bootstrap, "sync_aiostreams_native_usenet"), \
-             patch.object(bootstrap, "wait_for_postersplus", return_value=True), \
+             patch.object(bootstrap, "wait_for_pictorium", return_value=True), \
              patch.object(bootstrap, "wait_for_aiometadata", return_value=True), \
              request_mock, \
              patch.object(bootstrap, "setup_aiostreams_default_user",
@@ -355,7 +355,7 @@ class BootstrapTests(unittest.TestCase):
         exit_code, configure, output = self._run_main_with_metadata_requests({"error": 401})
         self.assertEqual(exit_code, 2)
         configure.assert_called_once()
-        self.assertIn("Section summary: 1 section(s) did not complete: Posters+/AIOMetadata.", output)
+        self.assertIn("Section summary: 1 section(s) did not complete: Pictorium/AIOMetadata.", output)
 
     def test_metadata_rotation_without_tmdb_key_still_fails_closed(self):
         # The rotation path is untouched by the degraded-success fix: a
@@ -1251,7 +1251,7 @@ class BootstrapSecurityHardeningTests(unittest.TestCase):
                 "srv=srv-secret!",
                 "idx=idx-secret!",
                 "short=p@s4",
-                "url=http://postersplus:8000/?access_key=admin",
+                "url=http://pictorium:8080/api/poster/movie/27205?access_key=admin",
             )
         rendered = out.getvalue()
         for sensitive in (

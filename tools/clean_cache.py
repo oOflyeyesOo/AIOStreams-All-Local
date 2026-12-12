@@ -88,20 +88,20 @@ def clean_stack_cache(repo_root: Path = None, include_poster_cache: bool = False
     # Ephemeral cache paths to purge
     purge_targets = [
         ("Prowlarr Logs", data_root / "prowlarr" / "logs"),
-        ("Posters+ Logs", data_root / "postersplus" / "logs"),
+        ("Pictorium Logs", data_root / "pictorium" / "logs"),
     ]
 
     errors = []
     if include_poster_cache:
         # The volume also stores databases. Purge only image files, never the volume.
-        poster_root = data_root / "postersplus"
+        poster_root = data_root / "pictorium"
         if poster_root.exists() and not _has_workspace_symlink(poster_root, allowed_roots) and any(r == poster_root.resolve() or r in poster_root.resolve().parents for r in allowed_roots):
             images = [p for p in poster_root.rglob("*") if p.is_file() and not p.is_symlink()
                       and p.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp", ".avif", ".gif"}]
             for image in images:
-                purge_targets.append(("Posters+ Image Cache", image))
+                purge_targets.append(("Pictorium Image Cache", image))
         elif poster_root.exists():
-            errors.append("Posters+ cache target escapes workspace")
+            errors.append("Pictorium cache target escapes workspace")
 
     # Include bytecode cache across workspace, excluding data and git directories to avoid walking database volumes.
     try:

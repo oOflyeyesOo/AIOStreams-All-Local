@@ -125,7 +125,7 @@ function Ensure-Directories {
         "data/redis",
         "data/postgres",
         "data/aiometadata",
-        "data/postersplus",
+        "data/pictorium",
         "init/postgres",
         "templates/setup-templates",
         "templates/formatters",
@@ -206,7 +206,7 @@ function Test-SystemPrerequisites {
         @{ Port = 8088; Service = "Setup Portal" }
         @{ Port = 8181; Service = "Zilean (DMM Cache)" }
         @{ Port = 8191; Service = "FlareSolverr / Byparr" }
-        @{ Port = 9039; Service = "Posters+" }
+        @{ Port = 8090; Service = "Pictorium" }
         @{ Port = 9696; Service = "Prowlarr" }
     )
 

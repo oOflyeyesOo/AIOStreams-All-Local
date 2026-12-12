@@ -141,15 +141,15 @@ def test_aiometadata():
         record("9. AIOMetadata Rich Provider", False, str(e))
 
 
-def test_postersplus():
+def test_pictorium():
     try:
-        with urllib.request.urlopen("http://postersplus:8000/health", timeout=5) as resp:
+        with urllib.request.urlopen("http://pictorium:8080/api/health?probe=1", timeout=5) as resp:
             if resp.status == 200:
-                record("10. Posters+ Rating Badges", True, "Health check 200 OK (dynamic rating/HDR/4K badge engine active)")
+                record("10. Pictorium Posters", True, "Health check 200 OK (dynamic rating/HDR/4K badge engine active)")
             else:
-                record("10. Posters+ Rating Badges", False, f"Status code: {resp.status}")
+                record("10. Pictorium Posters", False, f"Status code: {resp.status}")
     except Exception as e:
-        record("10. Posters+ Rating Badges", False, str(e))
+        record("10. Pictorium Posters", False, str(e))
 
 
 def test_bttrsubs():
@@ -293,7 +293,7 @@ def main():
     test_flaresolverr()
     test_zilean()
     test_aiometadata()
-    test_postersplus()
+    test_pictorium()
     test_bttrsubs()
     test_aiostreams_native_usenet()
     test_anime_kitsu()

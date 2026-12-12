@@ -7,7 +7,7 @@ INTEGRATIONS = (
     ("Zilean", "zilean", 8181, "Indexers"),
     ("AIOMetadata", "aiometadata", 4005, "Metadata"),
     ("Anime Kitsu", "anime-kitsu", 7000, "Metadata"),
-    ("Posters+", "postersplus", 8000, "Metadata"),
+    ("Pictorium", "pictorium", 8080, "Metadata"),
     ("BttrSubs", "bttrsubs", 7000, "Subtitles"),
     ("LumiereDB", "lumiere-db", 8000, "Metadata"),
 )
@@ -17,7 +17,7 @@ APPLICATION_SERVICE_COUNT = len(INTEGRATIONS)
 
 # (container_port, default_host_port, env_port_var)
 SERVICE_PORT_MAP = {
-    "postersplus": (8000, 9039, "PORT_POSTERSPLUS"),
+    "pictorium": (8080, 8090, "PORT_PICTORIUM"),
     "aiometadata": (4005, 4005, "PORT_AIOMETADATA"),
     "aiostreams": (3000, 3001, "PORT_AIOSTREAMS"),
     "prowlarr": (9696, 9696, "PORT_PROWLARR"),
@@ -49,7 +49,7 @@ MANAGED_SERVICES = frozenset({
     "zilean",
     "aiometadata",
     "anime-kitsu",
-    "postersplus",
+    "pictorium",
     "bttrsubs",
     "lumiere-db",
     "jikan-api",
@@ -75,7 +75,7 @@ HEALTH_PROBES = {
     "zilean": {"path": "/dmm/filtered?query=ping", "expected_code": [200], "critical": False, "host_exposed": True},
     "aiometadata": {"path": "/health/live", "expected_code": [200], "critical": True, "host_exposed": True},
     "anime-kitsu": {"path": "/manifest.json", "expected_code": [200], "critical": False, "host_exposed": True},
-    "postersplus": {"path": "/health", "expected_code": [200], "critical": False, "host_exposed": True},
+    "pictorium": {"path": "/api/health?probe=1", "expected_code": [200], "critical": False, "host_exposed": True},
     "bttrsubs": {"path": "/", "expected_code": [200], "critical": False, "host_exposed": True},
     "lumiere-db": {"path": "/health", "expected_code": [200], "critical": False, "host_exposed": False},
     # Not in INTEGRATIONS (it is an optional anime support service), but probed

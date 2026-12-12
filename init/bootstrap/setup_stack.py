@@ -240,7 +240,7 @@ def is_dns_error(exc):
 def get_service_fallback_url(url):
     """
     If url targets a known container name, generate the mapped localhost fallback URL.
-    E.g. http://postersplus:8000/... -> http://127.0.0.1:9039/...
+    E.g. http://pictorium:8080/... -> http://127.0.0.1:8090/...
          http://aiometadata:4005/... -> http://127.0.0.1:4005/...
     """
     if not url:
@@ -265,7 +265,7 @@ PROWLARR_API_KEY = os.environ.get("PROWLARR_API_KEY", "prowlarr_internal_secret_
 FLARESOLVERR_URL = os.environ.get("FLARESOLVERR_URL", "http://flaresolverr:8191").rstrip("/")
 AIOSTREAMS_URL = os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/")
 AIOMETADATA_URL = os.environ.get("AIOMETADATA_URL", "http://aiometadata:4005").rstrip("/")
-POSTERSPLUS_URL = os.environ.get("POSTERSPLUS_URL", "http://postersplus:8000").rstrip("/")
+PICTORIUM_URL = os.environ.get("PICTORIUM_URL", "http://pictorium:8080").rstrip("/")
 BASE_URL = os.environ.get("BASE_URL", "http://localhost:3001").rstrip("/")
 
 AIOMETADATA_HOST = os.environ.get("AIOMETADATA_HOST", "").rstrip("/")
@@ -1036,8 +1036,8 @@ def sync_aiostreams_native_usenet():
         return False
 
 
-def _postersplus_response_is_healthy(res):
-    """True only for a genuinely successful Posters+ response.
+def _pictorium_response_is_healthy(res):
+    """True only for a genuinely successful Pictorium response.
 
     make_request returns {"error": ...} for HTTP/connection failures and
     the parsed body otherwise. The old check also accepted any body that
@@ -1055,27 +1055,24 @@ def _postersplus_response_is_healthy(res):
     return True
 
 
-def wait_for_postersplus(max_attempts=45, interval=2):
-    print(f"[Posters+ Setup] Waiting for Posters+ at {POSTERSPLUS_URL}...", flush=True)
+def wait_for_pictorium(max_attempts=45, interval=2):
+    print(f"[Pictorium Setup] Waiting for Pictorium at {PICTORIUM_URL}...", flush=True)
     for attempt in range(1, max_attempts + 1):
-        # This Posters+ build answers 403 for the access-key root probe and
-        # 404 for unrouted paths, so the old availability probe read as
-        # "offline" even while the service was serving — which silently
-        # skipped the AIOMetadata profile setup and left the web player
-        # without catalogs. /health answers 200 without credentials: that is
-        # the availability signal; the access key matters at configure time.
-        res = make_request(f"{POSTERSPLUS_URL}/health", timeout=2)
-        if isinstance(res, dict) and res.get("status") == "ok":
-            print(f"[Posters+ Setup] ✓ Posters+ is online and ready! (attempt {attempt})", flush=True)
+        # Pictorium answers /api/health?probe=1 without credentials; that is
+        # the availability signal. Its keys are instance env, applied at
+        # render time, so a failed probe here must never gate the profile.
+        res = make_request(f"{PICTORIUM_URL}/api/health?probe=1", timeout=2)
+        if isinstance(res, dict) and not res.get("error") and res.get("status") in ("ok", "healthy"):
+            print(f"[Pictorium Setup] ✓ Pictorium is online and ready! (attempt {attempt})", flush=True)
             return True
-        if attempt >= 35 and not is_url_reachable(f"{POSTERSPLUS_URL}/health", timeout=1.0):
+        if attempt >= 35 and not is_url_reachable(f"{PICTORIUM_URL}/api/health?probe=1", timeout=1.0):
             # A freshly recreated container can need a minute or more before
             # its HTTP API answers, even after the Docker healthcheck passes;
             # only a sustained unreachable window is treated as fatal.
-            print(f"[Posters+ Setup] ℹ️ Posters+ is unreachable at {POSTERSPLUS_URL}. Check its container, selected Compose profile, and Docker network.", flush=True)
+            print(f"[Pictorium Setup] ℹ️ Pictorium is unreachable at {PICTORIUM_URL}. Check its container, selected Compose profile, and Docker network.", flush=True)
             return False
         time.sleep(interval)
-    print(f"[Posters+ Setup] ℹ️ Posters+ timed out while starting up at {POSTERSPLUS_URL}; continuing without optional rating posters.", flush=True)
+    print(f"[Pictorium Setup] ℹ️ Pictorium timed out while starting up at {PICTORIUM_URL}; continuing without optional rating posters.", flush=True)
     return False
 
 def wait_for_aiometadata(max_attempts=30, interval=2):
@@ -1086,7 +1083,7 @@ def wait_for_aiometadata(max_attempts=30, interval=2):
             print(f"[AIOMetadata Setup] ✓ AIOMetadata is online and ready! (attempt {attempt})", flush=True)
             return True
         if attempt >= 16 and not is_url_reachable(AIOMETADATA_URL, timeout=1.0):
-            # Same warm-up rule as Posters+: recreated containers may be
+            # Same warm-up rule as Pictorium: recreated containers may be
             # unreachable for a while; only a sustained outage is fatal.
             print(f"[AIOMetadata Setup] ℹ️ AIOMetadata is unreachable at {AIOMETADATA_URL}. Check its container, selected Compose profile, and Docker network.", flush=True)
             return False
@@ -1094,11 +1091,11 @@ def wait_for_aiometadata(max_attempts=30, interval=2):
     print(f"[AIOMetadata Setup] ℹ️ AIOMetadata timed out while starting up at {AIOMETADATA_URL}; continuing without optional metadata.", flush=True)
     return False
 
-def setup_aiometadata_tamtaro(posters_available=True):
+def setup_aiometadata_tamtaro(pictorium_available=True):
     global TMDB_API_KEY, TVDB_API_KEY, MDBLIST_API_KEY, RPDB_API_KEY, FANART_API_KEY, GEMINI_API_KEY, SIMKL_CLIENT_ID, ANILIST_TOKEN
     template_path = resolve_aiometadata_template_path()
     template_name = os.path.basename(template_path)
-    print(f"[AIOMetadata Setup] Configuring Tamtaro AIOMetadata profile ({template_name}) with Posters+ integration...", flush=True)
+    print(f"[AIOMetadata Setup] Configuring Tamtaro AIOMetadata profile ({template_name}) with Pictorium integration...", flush=True)
     config = {}
     if os.path.exists(template_path):
         try:
@@ -1199,25 +1196,30 @@ def setup_aiometadata_tamtaro(posters_available=True):
     # Account token-record IDs are created by AIOMetadata OAuth, never client IDs
     # or raw access tokens. Keep existing linked records loaded above.
 
-    # Configure Posters+ Rating Poster Provider with multi-shape support.
-    # Posters+ is an enhancement, never a gate: when it is unreachable the
-    # profile is still created with standard TMDB/Fanart posters.
-    if posters_available:
+    # Configure the Pictorium rating poster provider with multi-shape support.
+    # Pictorium is an enhancement, never a gate: when it is unreachable the
+    # profile is still created with standard TMDB/Fanart posters. AIOMetadata
+    # 4.2.3 reads customPosterUrlPattern only with posterRatingProvider
+    # "custom" (unknown providers resolve to an empty pattern, and the legacy
+    # customPosterUrl/customArt keys are ignored); {shape} in the pattern
+    # also derives the landscape variant automatically.
+    if pictorium_available:
         config["usePosterProxy"] = True
-        config["posterRatingProvider"] = "customArt"
-        poster_key = os.environ.get("POSTERSPLUS_ACCESS_KEY") or os.environ.get("ADDON_PASSWORD")
-        internal_poster_base = os.environ.get("POSTERSPLUS_CONTAINER_URL") or "http://postersplus:8000"
-        if "127.0.0.1" not in POSTERSPLUS_URL and "localhost" not in POSTERSPLUS_URL:
-            internal_poster_base = POSTERSPLUS_URL
-        poster_url = f"{internal_poster_base}/poster?stremio_id={{id}}&type={{type}}&shape={{shape}}"
-        if poster_key:
-            poster_url += '&access_key=' + urllib.parse.quote(poster_key, safe='')
-        config["customPosterUrl"] = poster_url
+        config["posterRatingProvider"] = "custom"
+        internal_poster_base = os.environ.get("PICTORIUM_CONTAINER_URL") or "http://pictorium:8080"
+        if "127.0.0.1" not in PICTORIUM_URL and "localhost" not in PICTORIUM_URL:
+            internal_poster_base = PICTORIUM_URL
+        poster_url = f"{internal_poster_base}/api/poster/{{type}}/{{tmdb_id|imdb_id}}?shape={{shape}}"
+        config["customPosterUrlPattern"] = poster_url
+        config.pop("customPosterUrl", None)
+        config.pop("customArt", None)
         config["enableRatingPostersForLibrary"] = True
-        config.setdefault("customArt", {})["posterUrl"] = poster_url
-        config["customArt"]["proxy"] = True
     else:
-        print("[AIOMetadata Setup] Posters+ unavailable; using standard TMDB/Fanart posters.", flush=True)
+        config["posterRatingProvider"] = "none"
+        config.pop("customPosterUrlPattern", None)
+        config.pop("customPosterUrl", None)
+        config.pop("customArt", None)
+        print("[AIOMetadata Setup] Pictorium unavailable; using standard TMDB/Fanart posters.", flush=True)
 
     # Fanart is optional, but AIOMetadata requires its key if any slot selects it.
     art_source = "fanart" if str(api_keys.get("fanart") or "").strip() else "tmdb"
@@ -1229,7 +1231,7 @@ def setup_aiometadata_tamtaro(posters_available=True):
             art_providers[kind] = kind_cfg
         kind_cfg["logo"] = art_source
         kind_cfg["background"] = art_source
-        kind_cfg["poster"] = "custom" if posters_available else art_source
+        kind_cfg["poster"] = "custom" if pictorium_available else art_source
 
     # TVDB is optional; without TVDB_API_KEY, AIOMetadata logs thousands of missing-key errors
     # per hour on series/anime lookups, so fall back to TMDB/MAL unless TVDB is configured.
@@ -1354,13 +1356,13 @@ def setup_aiometadata_tamtaro(posters_available=True):
             print("[AIOMetadata Setup] Personalized metadata manifest generated.", flush=True)
         elif uuid and comp:
             manifest_url = f"{AIOMETADATA_URL}/stremio/{uuid}/{comp}/manifest.json"
-            print(f"[AIOMetadata Setup] ✓ Tamtaro + Posters+ manifest generated: {manifest_url}", flush=True)
+            print(f"[AIOMetadata Setup] ✓ Tamtaro + Pictorium manifest generated: {manifest_url}", flush=True)
         elif uuid:
             manifest_url = f"{AIOMETADATA_URL}/stremio/{uuid}/manifest.json"
-            print(f"[AIOMetadata Setup] ✓ Tamtaro + Posters+ manifest generated: {manifest_url}", flush=True)
+            print(f"[AIOMetadata Setup] ✓ Tamtaro + Pictorium manifest generated: {manifest_url}", flush=True)
         elif "manifestUrl" in res:
             manifest_url = res["manifestUrl"]
-            print(f"[AIOMetadata Setup] ✓ Tamtaro + Posters+ manifest generated: {manifest_url}", flush=True)
+            print(f"[AIOMetadata Setup] ✓ Tamtaro + Pictorium manifest generated: {manifest_url}", flush=True)
         else:
             print(f"[AIOMetadata Setup] Config saved. Default manifest: {manifest_url}", flush=True)
     else:
@@ -1372,18 +1374,18 @@ def setup_aiometadata_tamtaro(posters_available=True):
 def setup_optional_metadata():
     """Configure the metadata addon only when its profile services are ready."""
     rotating_saved_profile = os.environ.get("AIO_PASSWORD_PREVIOUS") and os.environ.get("AIOMETADATA_PROFILE_UUID")
-    # Posters+ enhances posters; it must never gate the whole metadata
+    # Pictorium enhances posters; it must never gate the whole metadata
     # profile. When it is unreachable, create the profile with standard
     # TMDB/Fanart posters instead of skipping metadata entirely.
-    posters_available = True
+    pictorium_available = True
     if not rotating_saved_profile:
-        posters_available = wait_for_postersplus()
-        if not posters_available:
-            print("[AIOMetadata Setup] ℹ️ Posters+ is unavailable; continuing with standard posters.", flush=True)
+        pictorium_available = wait_for_pictorium()
+        if not pictorium_available:
+            print("[AIOMetadata Setup] ℹ️ Pictorium is unavailable; continuing with standard posters.", flush=True)
     if not wait_for_aiometadata():
         print("[AIOMetadata Setup] ℹ️ AIOMetadata is unavailable; continuing without optional metadata.", flush=True)
         return None
-    return setup_aiometadata_tamtaro(posters_available=posters_available)
+    return setup_aiometadata_tamtaro(pictorium_available=pictorium_available)
 
 # ==============================================================================
 # 4. AIOSTREAMS DEFAULT TEMPLATE & ADDON AUTO-CONFIGURATION
@@ -2321,7 +2323,7 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
 
     config["addonName"] = "AIOStreams (All-Local Self-Hosted - Tamtaro SEL)"
     config["accessKey"] = os.environ.get("CONFIG_ACCESS_KEY") or ADDON_PASSWORD
-    config["addonDescription"] = "Unified all-in-one local scraper & debrid super-addon powered by Tamtaro SEL sorting, Vidhin regexes, Seadex, Posters+, and local containers."
+    config["addonDescription"] = "Unified all-in-one local scraper & debrid super-addon powered by Tamtaro SEL sorting, Vidhin regexes, Seadex, Pictorium, and local containers."
     config["services"] = services
     config["presets"] = validated_presets
 
@@ -2949,16 +2951,16 @@ def run_stream_diagnostics(config_info, aiometadata_manifest=None):
     print("   Running Verification Test On Internal Server   ", flush=True)
     print("==================================================", flush=True)
 
-    # 2. Test Posters+ Server
-    print(f"[Test 1/4] Testing Posters+ server ({POSTERSPLUS_URL})...", flush=True)
-    p_res = make_request(f"{POSTERSPLUS_URL}/?access_key={ADDON_PASSWORD}", timeout=2)
-    if isinstance(p_res, dict) and (not p_res.get("error") or p_res.get("status") in (200, 301, 302) or "access_key" in str(p_res.get("text", "")) or "detail" in p_res or "access_key" in str(p_res)):
-        print(f"[Test 1/4] ✓ Posters+ server is reachable and active!", flush=True)
+    # 2. Test Pictorium Server
+    print(f"[Test 1/4] Testing Pictorium server ({PICTORIUM_URL})...", flush=True)
+    p_res = make_request(f"{PICTORIUM_URL}/api/health?probe=1", timeout=2)
+    if isinstance(p_res, dict) and not p_res.get("error") and p_res.get("status") in ("ok", "healthy", 200):
+        print(f"[Test 1/4] ✓ Pictorium server is reachable and active!", flush=True)
     elif isinstance(p_res, dict) and p_res.get("error") == -1:
-        print(f"[Test 1/4] ℹ️ Posters+ server is starting up or unreachable (optional metadata badge provider).", flush=True)
+        print(f"[Test 1/4] ℹ️ Pictorium server is starting up or unreachable (optional metadata badge provider).", flush=True)
     else:
         err_msg = p_res.get("message", str(p_res)) if isinstance(p_res, dict) else str(p_res)
-        print(f"[Test 1/4] ℹ️ Posters+ server status: {err_msg} (optional service)", flush=True)
+        print(f"[Test 1/4] ℹ️ Pictorium server status: {err_msg} (optional service)", flush=True)
 
     # 3. Test AIOMetadata Manifest
     aiom_target = aiometadata_manifest or f"{AIOMETADATA_URL}/manifest.json"
@@ -3098,14 +3100,14 @@ def main(argv=None):
         section_failures.append("Usenet sync")
         print(f"[Usenet Setup] Note: {e}", flush=True)
 
-    # 3. Posters+ & AIOMetadata (Tamtaro + Posters+)
+    # 3. Pictorium & AIOMetadata (Tamtaro + Pictorium)
     aiometadata_manifest = None
     try:
         aiometadata_manifest = setup_optional_metadata()
     except Exception as e:
-        section_failures.append("Posters+/AIOMetadata")
-        print(f"[AIOMetadata/Posters+ Setup] Error: {e}", flush=True)
-        print("[AIOMetadata/Posters+ Setup] ℹ️ Continuing with AIOStreams providers only.", flush=True)
+        section_failures.append("Pictorium/AIOMetadata")
+        print(f"[AIOMetadata/Pictorium Setup] Error: {e}", flush=True)
+        print("[AIOMetadata/Pictorium Setup] ℹ️ Continuing with AIOStreams providers only.", flush=True)
 
     if os.environ.get("AIO_PASSWORD_PREVIOUS") and os.environ.get("AIOMETADATA_PROFILE_UUID") and not aiometadata_manifest:
         print("[Setup] ERROR: The saved AIOMetadata profile could not be updated. Check its setup output and retry the password change.", flush=True)

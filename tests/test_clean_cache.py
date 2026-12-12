@@ -18,8 +18,8 @@ class TestCleanCache(unittest.TestCase):
 
         # Setup mock directory structures
         self.hashlists = self.temp_dir / "data" / "prowlarr" / "logs"
-        self.imdb = self.temp_dir / "data" / "postersplus" / "logs"
-        self.posters = self.temp_dir / "data" / "postersplus"
+        self.imdb = self.temp_dir / "data" / "pictorium" / "logs"
+        self.posters = self.temp_dir / "data" / "pictorium"
         self.pycache = self.temp_dir / "subdir" / "__pycache__"
 
         for p in (self.hashlists, self.imdb, self.posters, self.pycache):
@@ -86,9 +86,9 @@ class TestCleanCache(unittest.TestCase):
         self.assertFalse((self.posters / "poster.jpg").exists())
         self.assertFalse((self.pycache / "module.cpython-311.pyc").exists())
 
-    def test_cleans_prowlarr_and_postersplus_logs_and_preserves_symlink_safety(self):
+    def test_cleans_prowlarr_and_pictorium_logs_and_preserves_symlink_safety(self):
         prowlarr_logs = self.temp_dir / "data" / "prowlarr" / "logs"
-        posters_logs = self.temp_dir / "data" / "postersplus" / "logs"
+        posters_logs = self.temp_dir / "data" / "pictorium" / "logs"
         prowlarr_logs.mkdir(parents=True, exist_ok=True)
         posters_logs.mkdir(parents=True, exist_ok=True)
         (prowlarr_logs / "prowlarr.txt").write_bytes(b"l" * 512)

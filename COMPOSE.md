@@ -37,7 +37,7 @@ the stack editor.
 | Prowlarr | Torrent indexer management and search |
 | Zilean | Local DMM hash cache |
 | LumiereDB | Local title-search index used by AIOMetadata |
-| Posters+ | Optional poster artwork integration |
+| Pictorium | Dynamic poster generator (AIOMetadata poster provider) |
 | BttrSubs | Optional synced subtitle addon |
 | PostgreSQL and Redis | Shared internal data and cache services |
 

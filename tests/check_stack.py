@@ -49,7 +49,7 @@ HTTP_CHECKS.update(
 TCP_CHECKS = {"shared-postgres": 5432, "shared-redis": 6379, **{
     host: TCP_PORTS[host] for host in (
         "flaresolverr",
-        "postersplus", "zilean", "lumiere-db",
+        "pictorium", "zilean", "lumiere-db",
     )
 }}
 

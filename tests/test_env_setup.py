@@ -113,7 +113,7 @@ class EnvironmentSetupTests(unittest.TestCase):
                 'SECRET_KEY=fixture-existing-secret\n'
                 'POSTGRES_PASSWORD=fixture-existing-db-password\n'
                 'PROWLARR_API_KEY=fixture-existing-prowlarr-key\n'
-                'POSTERSPLUS_ACCESS_KEY=fixture-existing-posters-key\n'
+                'PICTORIUM_ADMIN_TOKEN=fixture-existing-pictorium-token\n'
                 'BTTRSUBS_CONFIG_SECRET=fixture-existing-bttrsubs-secret\n'
                 'JIKAN_REDIS_PASSWORD=fixture-existing-jikan-redis-password\n'
                 'JIKAN_TYPESENSE_API_KEY=fixture-existing-jikan-typesense-key\n'
@@ -136,7 +136,7 @@ class EnvironmentSetupTests(unittest.TestCase):
                 'SECRET_KEY': next(iter(INTERNAL_SECRET_DEFAULTS['SECRET_KEY'])),
                 'POSTGRES_PASSWORD': 'postgres_supersecret_db_pass_2026',
                 'PROWLARR_API_KEY': 'prowlarr_internal_secret_key_99',
-                'POSTERSPLUS_ACCESS_KEY': 'admin',
+                'PICTORIUM_ADMIN_TOKEN': 'admin',
                 'CUSTOM_SETTING': 'unchanged',
             }
             (root / '.env').write_text(''.join(f'{key}={value}\n' for key, value in existing.items()))
@@ -234,7 +234,7 @@ class EnvironmentSetupTests(unittest.TestCase):
                 'SECRET_KEY=fixture-existing-secret\n'
                 'POSTGRES_PASSWORD=fixture-existing-db-password\n'
                 'PROWLARR_API_KEY=fixture-existing-prowlarr-key\n'
-                'POSTERSPLUS_ACCESS_KEY=fixture-existing-posters-key\n'
+                'PICTORIUM_ADMIN_TOKEN=fixture-existing-pictorium-token\n'
                 'CLOUDFLARE_TUNNEL_TOKEN=eyJhIjoiMSJ9\n'
                 'COMPOSE_PROFILES="scrapers,anime-db,tunnel" # legacy comment\n'
             )
@@ -263,7 +263,7 @@ class EnvironmentSetupTests(unittest.TestCase):
                 'SECRET_KEY=fixture-existing-secret\n'
                 'POSTGRES_PASSWORD=fixture-existing-db-password\n'
                 'PROWLARR_API_KEY=fixture-existing-prowlarr-key\n'
-                'POSTERSPLUS_ACCESS_KEY=fixture-existing-posters-key\n'
+                'PICTORIUM_ADMIN_TOKEN=fixture-existing-pictorium-token\n'
                 'AIO_ANIME_REPLICAS=yes\n'
                 'AIO_TUNNEL_REPLICAS=true\n'
                 'CLOUDFLARE_TUNNEL_TOKEN=\n'

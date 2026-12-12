@@ -128,7 +128,7 @@ _WATCHDOG_PROBE_ORDER = (
     "zilean",
     "prowlarr",
     "flaresolverr",
-    "postersplus",
+    "pictorium",
     "lumiere-db",
     "jikan-api",
 )

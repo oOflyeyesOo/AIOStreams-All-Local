@@ -38,9 +38,9 @@ class ApplianceCacheTests(unittest.TestCase):
         caches = [self.cache_file(self.data, path) for path in (
             "stremthru/hashlists/hash.txt", "stremthru/imdb/title.tsv",
             "stremthru/cache/query.json", "prowlarr/logs/log.txt",
-            "postersplus/logs/log.txt", "postersplus/poster.jpg",
+            "pictorium/logs/log.txt", "pictorium/poster.jpg",
         )]
-        database = self.cache_file(self.data, "postersplus/cache.db")
+        database = self.cache_file(self.data, "pictorium/cache.db")
         credentials = self.cache_file(self.data, "prowlarr/config.xml")
         preview = clean_cache.clean_stack_cache(self.workspace, include_poster_cache=True, dry_run=True)
         self.assertTrue(preview["success"], preview["errors"])
@@ -66,7 +66,7 @@ class ApplianceCacheTests(unittest.TestCase):
         self.link(self.workspace / "data", self.data)
         (self.data / "stremthru").mkdir()
         self.link(self.data / "stremthru/cache", self.outside)
-        self.link(self.data / "postersplus", self.outside)
+        self.link(self.data / "pictorium", self.outside)
         sentinel = self.cache_file(self.outside, "keep.jpg")
         result = clean_cache.clean_stack_cache(self.workspace, include_poster_cache=True)
         self.assertFalse(result["success"])

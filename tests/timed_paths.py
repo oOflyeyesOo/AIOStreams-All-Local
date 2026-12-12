@@ -83,9 +83,8 @@ report['measurements'].append(measure('SubSense corrected configured route','htt
 saved={}
 if Path('/app/.env').is_file():
  saved=dict(line.split('=',1) for line in Path('/app/.env').read_text().splitlines() if '=' in line and not line.startswith('#'))
-poster_key=os.environ.get('POSTERSPLUS_ACCESS_KEY') or saved.get('POSTERSPLUS_ACCESS_KEY','')
-poster_url='http://postersplus:8000/poster?'+urllib.parse.urlencode({'stremio_id':'tt1375666',**({'access_key':poster_key} if poster_key else {})})
-report['measurements'].append(measure('Posters corrected query route',poster_url,limit=256*1024))
+poster_url = 'http://pictorium:8080/api/poster/movie/tt1375666?shape=poster'
+report['measurements'].append(measure('Pictorium corrected query route',poster_url,limit=256*1024))
 for name,url in [('StremThru transport health','http://stremthru:8080/v0/health')]:
  row=measure(name,url);row['scope']='health only';row['successful']=row.get('http')==200;report['measurements'].append(row)
 for kind,ident in cases:

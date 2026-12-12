@@ -284,7 +284,7 @@ test('refreshServices renders status pills, role badges, normalized service keys
       { name: 'Byparr', group: 'Indexers', enabled: true, reachable: true, uiUrl: 'http://server:8191' },
       { name: 'Anime Kitsu', group: 'Metadata', enabled: true, starting: true, reachable: false, uiUrl: 'http://server:7005' },
       { name: 'BttrSubs', group: 'Subtitles', enabled: true, reachable: false, uiUrl: 'http://server:7001' },
-      { name: 'Posters+', group: 'Metadata', enabled: false, reachable: false },
+      { name: 'Pictorium', group: 'Metadata', enabled: false, reachable: false },
       { name: 'LumiereDB', group: 'Metadata', enabled: true, reachable: true, proxyUrl: '/service-proxy/lumiere-db/' },
     ],
   });
@@ -333,7 +333,7 @@ test('refreshServices renders status pills, role badges, normalized service keys
   assert.equal(env.viewerCalls[0].name, 'AIOStreams');
   assert.equal(env.viewerCalls[0].url, '/service-proxy/aiostreams/');
 
-  // Restart button present only on active restartable services (omitted on Profile Off Posters+)
+  // Restart button present only on active restartable services (omitted on Profile Off Pictorium)
   assert.ok(aioCard.querySelector('.service-restart-btn'));
   assert.ok(byparrCard.querySelector('.service-restart-btn'));
   assert.ok(kitsuCard.querySelector('.service-restart-btn'));
@@ -350,7 +350,7 @@ test('refreshServices renders status pills, role badges, normalized service keys
   assert.equal(env.nodes.get('filter-count-attention').textContent, '2');
 
   // Request-flow strip: headline plus one node per enabled service,
-  // chain order starting with AIOStreams (disabled Posters+ excluded).
+  // chain order starting with AIOStreams (disabled Pictorium excluded).
   const strip = env.nodes.get('service-status-strip');
   assert.equal(strip.querySelector('.service-flow-headline').textContent, '2 need attention');
   const flowNodes = strip.children.filter((child) => child.className === 'service-flow-node');

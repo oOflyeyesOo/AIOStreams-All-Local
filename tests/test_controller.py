@@ -267,7 +267,7 @@ class ControllerTests(unittest.TestCase):
             'flaresolverr': {},
             'stremthru': {},
             'aiometadata': {},
-            'postersplus': {},
+            'pictorium': {},
             'lumiere-db': {},
             'anime-kitsu': {'deploy': {'replicas': 1}},
             'jikan-api': {'deploy': {'replicas': 1}},
@@ -296,7 +296,7 @@ class ControllerTests(unittest.TestCase):
                 controller.apply()
 
         self.assertEqual(seen_env, {'AIO_ANIME_REPLICAS': '1', 'AIO_TUNNEL_REPLICAS': '1'})
-        for svc in ['prowlarr', 'zilean', 'flaresolverr', 'stremthru', 'aiometadata', 'postersplus', 'lumiere-db', 'anime-kitsu', 'jikan-api', 'cloudflared']:
+        for svc in ['prowlarr', 'zilean', 'flaresolverr', 'stremthru', 'aiometadata', 'pictorium', 'lumiere-db', 'anime-kitsu', 'jikan-api', 'cloudflared']:
             self.assertIn(svc, started)
 
     def test_log_command_allows_configured_codes_and_rejects_others(self):
