@@ -3028,6 +3028,8 @@ button:hover {{ background: #0369a1; }}
             self.json_response({"status": "ok", "service": "portal"})
             return
         if path == "/version":
+            if not self.authorize():
+                return
             self.json_response({"version": APP_VERSION, "service": "aio-local-portal"})
             return
         if path == "/ready":
@@ -3052,6 +3054,8 @@ button:hover {{ background: #0369a1; }}
                 self.json_response({"status": "starting", "dependencies": {"aiostreams": "unavailable"}}, 503)
             return
         if path == "/manifest-ready":
+            if not self.authorize():
+                return
             try:
                 base = os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/")
                 manifest_url = base + "/stremio/u/local/manifest.json"

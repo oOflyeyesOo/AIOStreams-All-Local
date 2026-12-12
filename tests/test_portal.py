@@ -373,6 +373,8 @@ class PortalTests(unittest.TestCase):
         status, body, _ = self.request("/healthz")
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body.decode())["status"], "ok")
+        status, body, _ = self.request("/version")
+        self.assertEqual(status, 401)
         status, body, _ = self.request("/version", auth=True)
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body.decode())["version"], portal.APP_VERSION)
@@ -384,6 +386,8 @@ class PortalTests(unittest.TestCase):
             "__exit__": lambda self, *args: None,
             "read": lambda self: json.dumps(manifest).encode(),
         })()
+        status, body, _ = self.request("/manifest-ready")
+        self.assertEqual(status, 401)
         with patch("urllib.request.urlopen", return_value=response):
             status, body, _ = self.request("/manifest-ready", auth=True)
         self.assertEqual(status, 200)
