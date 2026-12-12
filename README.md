@@ -109,7 +109,7 @@ docker run -d \
 
 On **Proxmox VE 8 or 9**, run the standard Source Compose deployment inside an **unprivileged (`unprivileged: 1`) LXC container** rather than the `--privileged` Docker-in-Docker appliance image:
 
-Automated creation: `scripts/proxmox-lxc.sh` (run on the Proxmox host as root) creates the hardened unprivileged LXC with Docker, optional shared GPU passthrough, pre-installed DockTun, and AIOStreams readiness. Preview it first with `bash scripts/proxmox-lxc.sh --non-interactive --dry-run`. DockTun defaults to port 8081 so it does not collide with StremThru (8080).
+Automated creation: `scripts/proxmox-lxc.sh` (run on the Proxmox host as root) creates the hardened unprivileged LXC with Docker, optional shared GPU passthrough, pre-installed DockTun, and AIOStreams readiness. Preview it first with `bash scripts/proxmox-lxc.sh --non-interactive --dry-run`. DockTun defaults to port 8080; if you also run Wolf Den inside the LXC (it defaults to 8080), pass `--docktun-port 8081` to the installer instead.
 
 Run without `--non-interactive` for the [guided installer](docs/LXC-GUIDED-SETUP.md): accept detected defaults, enter optional provider credentials with hidden input, or import private configuration files. You can skip keys and finish setup in the portal later.
 

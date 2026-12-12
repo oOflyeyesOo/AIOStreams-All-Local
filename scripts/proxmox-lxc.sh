@@ -95,11 +95,10 @@ SSH_PUBKEY=""
 ADMIN_USER="mediaadmin"
 GPU_MODE="auto"
 PCI_SLOT=""
-# Default 8081 (not 8080): Wolf Den defaults to 8080; Docker treats
-# 0.0.0.0:8080 as overlapping, so DockTun on 8080 would make Wolf Den
-# fail to start. Stage 5 always stages the AIOStreams project, so 8081 is
-# the safe default; --docktun-port overrides.
-DOCKTUN_PORT="8081"
+# Default 8080 (DockTun's own default). NOTE: Wolf Den also defaults
+# to 8080, and Docker treats 0.0.0.0:8080 as overlapping — if you run
+# Wolf Den inside this LXC, pass --docktun-port 8081 instead.
+DOCKTUN_PORT="8080"
 DOCKTUN_DIR="/opt/docktun"
 DOCKTUN_IMAGE="${DOCKTUN_IMAGE:-ghcr.io/ooflyeyesoo/docktun:latest}"
 DOCKTUN_ADMIN_USER=""
@@ -500,8 +499,8 @@ Options:
                                   userspace warns loudly and continues
                                   CPU-only unless --strict is passed)
       --pci-slot <slot>           Target GPU PCI slot on multi-GPU hosts (e.g. 0000:01:00.0)
-      --docktun-port <port>       DockTun dashboard port (default: 8081; 8080 collides
-                                  with Wolf Den — it defaults to 8080)
+      --docktun-port <port>       DockTun dashboard port (default: 8080; collides
+                                  with Wolf Den if you run it — use 8081 then)
       --docktun-dir <dir>         DockTun directory inside LXC (default: /opt/docktun)
       --docker-data-dir <dir>     Relocate Docker's data root inside the LXC
                                   (daemon.json data-root; default: Docker default
@@ -4001,7 +4000,7 @@ validate_inputs() {
 
   [[ "$DOCKTUN_PORT" =~ ^[1-9][0-9]*$ ]] && (( 10#$DOCKTUN_PORT >= 1 && 10#$DOCKTUN_PORT <= 65535 )) || die "Invalid --docktun-port '${DOCKTUN_PORT}'"
   if [[ "$DOCKTUN_PORT" == "8080" ]]; then
-    log_warn "--docktun-port 8080 collides with Wolf Den (defaults to 8080); Docker treats 0.0.0.0:8080 as overlapping, so Wolf Den will fail to start if you run it in this LXC. Use the default 8081 or pass --docktun-port 8081."
+    log_warn "--docktun-port 8080 collides with Wolf Den if you run it in this LXC (it defaults to 8080); Docker treats 0.0.0.0:8080 as overlapping, so Wolf Den would fail to start. Pass --docktun-port 8081 if you run Wolf Den here."
   fi
   validate_docktun_dir
   [[ "$ADMIN_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "Invalid --admin-user '${ADMIN_USER}' (must be a valid Linux username)"
@@ -5506,8 +5505,8 @@ set -euo pipefail
 DRY_RUN="${DRY_RUN:-0}"
 ADMIN_USER="${ADMIN_USER:-mediaadmin}"
 SSH_PUBKEY="${SSH_PUBKEY:-}"
-# 8081 default: see host-side DOCKTUN_PORT (Wolf Den:8080 collision).
-DOCKTUN_PORT="${DOCKTUN_PORT:-8081}"
+# 8080 default: see host-side DOCKTUN_PORT (Wolf Den collision note).
+DOCKTUN_PORT="${DOCKTUN_PORT:-8080}"
 DOCKTUN_DIR="${DOCKTUN_DIR:-/opt/docktun}"
 DOCKTUN_IMAGE="${DOCKTUN_IMAGE:-ghcr.io/ooflyeyesoo/docktun:latest}"
 DOCKTUN_ADMIN_USER="${DOCKTUN_ADMIN_USER:-}"
@@ -8040,7 +8039,7 @@ This directory is mounted inside the DockTun container as \`/opt/projects/aiostr
     docktun:
       external: true
   \`\`\`
-- **Port \`8080\` & \`80\` Collisions**: DockTun runs on host port \`${DOCKTUN_PORT}\` (and ZeroConf \`http://docktun.local\` binds \`:80\` + \`5353/udp\` when enabled). Wolf Den also defaults to \`8080\`, which Docker treats as overlapping with DockTun's port — if DockTun is on \`8080\`, Wolf Den will fail to start. Keeping \`INTERNAL_BIND_IP=127.0.0.1\` does NOT prevent this; only moving DockTun's port does (the script now defaults to \`8081\`; override with \`--docktun-port\`).
+- **Port \`8080\` & \`80\` Collisions**: DockTun runs on host port \`${DOCKTUN_PORT}\` (and ZeroConf \`http://docktun.local\` binds \`:80\` + \`5353/udp\` when enabled). Wolf Den also defaults to \`8080\`, which Docker treats as overlapping with DockTun's port — if DockTun is on \`8080\`, Wolf Den will fail to start. Keeping \`INTERNAL_BIND_IP=127.0.0.1\` does NOT prevent this; only moving DockTun's port does (the script defaults to \`8080\`; if you run Wolf Den in this LXC, override with \`--docktun-port 8081\`).
 
 ## Shared GPU Compose Snippets (Host-Driven, Current LXC Mode: \`${GPU_MODE}\`)
 
