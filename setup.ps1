@@ -121,7 +121,7 @@ function Ensure-Directories {
     $dirs = @(
         "data/aiostreams",
         "data/prowlarr",
-        "data/subsense",
+        "data/bttrsubs",
         "data/redis",
         "data/postgres",
         "data/aiometadata",
@@ -199,11 +199,10 @@ function Test-SystemPrerequisites {
     Write-Info "Checking target port availability..."
     $portsToCheck = @(
         @{ Port = 3001; Service = "AIOStreams" }
-        @{ Port = 3100; Service = "SubSense Subtitles" }
+        @{ Port = 7000; Service = "BttrSubs Subtitles" }
         @{ Port = 4005; Service = "AIOMetadata" }
         @{ Port = 7005; Service = "Anime Kitsu" }
         @{ Port = 8001; Service = "Jikan API" }
-        @{ Port = 8080; Service = "StremThru Proxy" }
         @{ Port = 8088; Service = "Setup Portal" }
         @{ Port = 8181; Service = "Zilean (DMM Cache)" }
         @{ Port = 8191; Service = "FlareSolverr / Byparr" }
@@ -396,11 +395,10 @@ function Show-StremioLinks {
     Write-Host "  • AIOStreams Portal:     http://localhost:3001"
     Write-Host "  • AIOStreams Web Player: http://localhost:3001/jellyfin/web/"
     Write-Host "  • AIOMetadata:           http://localhost:4005"
-    Write-Host "  • SubSense Subtitles:    http://localhost:3100"
+    Write-Host "  • BttrSubs Subtitles:     http://localhost:7000"
     Write-Host "  • Anime Kitsu:           http://localhost:7005"
     Write-Host "  • Prowlarr Indexers:     http://localhost:9696"
     Write-Host "  • Zilean Hash Cache:     http://localhost:8181"
-    Write-Host "  • StremThru Proxy UI:    http://localhost:8080"
 
     Write-Host "  AIOMetadata (:4005) serves as your primary local rich metadata & catalog provider."
     Write-Host ""

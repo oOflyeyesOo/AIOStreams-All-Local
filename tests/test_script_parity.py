@@ -38,11 +38,10 @@ EXPECTED_PORTAL_URLS = [
     ("AIOStreams Portal", "http://localhost:3001"),
     ("AIOStreams Web Player", "http://localhost:3001/jellyfin/web/"),
     ("AIOMetadata", "http://localhost:4005"),
-    ("SubSense Subtitles", "http://localhost:3100"),
+    ("BttrSubs Subtitles", "http://localhost:7000"),
     ("Anime Kitsu", "http://localhost:7005"),
     ("Prowlarr Indexers", "http://localhost:9696"),
     ("Zilean Hash Cache", "http://localhost:8181"),
-    ("StremThru Proxy UI", "http://localhost:8080"),
 ]
 
 
@@ -56,10 +55,10 @@ class ScriptParityTests(unittest.TestCase):
         self.sh_text = (ROOT / "setup.sh").read_text(encoding="utf-8")
         self.ps1_text = (ROOT / "setup.ps1").read_text(encoding="utf-8")
 
-    def test_each_script_lists_nine_portal_urls(self):
+    def test_each_script_lists_eight_portal_urls(self):
         for label, text in (("setup.sh", self.sh_text), ("setup.ps1", self.ps1_text)):
             with self.subTest(script=label):
-                self.assertEqual(len(extract_portal_urls(text)), 9, label)
+                self.assertEqual(len(extract_portal_urls(text)), 8, label)
 
     def test_portal_url_lists_match(self):
         self.assertEqual(

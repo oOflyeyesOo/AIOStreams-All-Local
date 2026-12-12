@@ -23,7 +23,7 @@ ensure_directories() {
     echo -e "${CYAN}[i] Ensuring directory structures exist...${NC}"
     mkdir -p data/aiostreams \
              data/prowlarr \
-             data/subsense \
+             data/bttrsubs \
              data/redis \
              data/postgres \
              data/aiometadata \
@@ -78,9 +78,9 @@ check_prerequisites() {
         return 0
     fi
 
-    # Host-published ports: AIOStreams, SubSense, AIOMetadata, Anime Kitsu,
-    # Jikan, StremThru, Portal, Zilean, FlareSolverr/Byparr, Posters+, Prowlarr
-    local ports=(3001 3100 4005 7005 8001 8080 8088 8181 8191 9039 9696)
+    # Host-published ports: AIOStreams, BttrSubs, AIOMetadata, Anime Kitsu,
+    # Jikan, Portal, Zilean, FlareSolverr/Byparr, Posters+, Prowlarr
+    local ports=(3001 4005 7000 7005 8001 8088 8181 8191 9039 9696)
     local conflicts=0
 
     for port in "${ports[@]}"; do
@@ -151,11 +151,10 @@ show_links() {
     echo -e "  • AIOStreams Portal:     http://localhost:3001"
     echo -e "  • AIOStreams Web Player: http://localhost:3001/jellyfin/web/"
     echo -e "  • AIOMetadata:           http://localhost:4005"
-    echo -e "  • SubSense Subtitles:    http://localhost:3100"
+    echo -e "  • BttrSubs Subtitles:     http://localhost:7000"
     echo -e "  • Anime Kitsu:           http://localhost:7005"
     echo -e "  • Prowlarr Indexers:     http://localhost:9696"
-    echo -e "  • Zilean Hash Cache:     http://localhost:8181"
-    echo -e "  • StremThru Proxy UI:    http://localhost:8080\n"
+    echo -e "  • Zilean Hash Cache:     http://localhost:8181\n"
 
     echo -e "  AIOMetadata (:4005) serves as your primary local rich metadata & catalog provider.\n"
 }

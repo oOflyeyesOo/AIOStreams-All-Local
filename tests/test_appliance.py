@@ -219,7 +219,7 @@ class ApplianceTests(unittest.TestCase):
         self.assertNotIn('--scale portal=0', script)
         self.assertNotIn('python3 -u /app/init/bootstrap/setup_stack.py', script)
         self.assertIn("'/^stack-bootstrap$/d'", script)
-        self.assertIn("'/^subsense$/d'", script)
+        self.assertIn("'/^bttrsubs$/d'", script)
         self.assertIn("v.get('deploy', {}).get('replicas') != 0", script)
         self.assertIn('docker compose build "${build_services[@]}"', script)
         self.assertIn('docker compose exec -T portal', script)
@@ -352,7 +352,7 @@ class ApplianceTests(unittest.TestCase):
 
             for svc_name in ('controller', 'stack-bootstrap', 'cloudflared'):
                 self.assertIn('mem_limit', services[svc_name], f'{filename}:{svc_name} missing mem_limit')
-            for svc_name in ('postersplus', 'subsense'):
+            for svc_name in ('postersplus',):
                 self.assertIn('healthcheck', services[svc_name], f'{filename}:{svc_name} missing healthcheck')
             for svc_name, svc in services.items():
                 self.assertIn('no-new-privileges:true', svc.get('security_opt', []), f'{filename}:{svc_name} missing no-new-privileges')
