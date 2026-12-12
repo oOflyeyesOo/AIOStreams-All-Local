@@ -115,6 +115,7 @@ class EnvironmentSetupTests(unittest.TestCase):
                 'PROWLARR_API_KEY=fixture-existing-prowlarr-key\n'
                 'POSTERSPLUS_ACCESS_KEY=fixture-existing-posters-key\n'
                 'STREMTHRU_AUTH=fixture-existing-stremthru-auth\n'
+                'BTTRSUBS_CONFIG_SECRET=fixture-existing-bttrsubs-secret\n'
                 'CUSTOM_SETTING=preserve-this\n'
             )
 
@@ -158,7 +159,9 @@ class EnvironmentSetupTests(unittest.TestCase):
             (state / 'aiostreams_install.json').write_text('{"uuid":"fixture"}')
             (root / '.env.example').write_text('AIO_ANIME_REPLICAS=0\n')
             legacy = {
-                key: next(iter(values))
+                # Empty unsafe-sets (e.g. BTTRSUBS_CONFIG_SECRET) have no known
+                # placeholder value; any fixture string serves as the preset value.
+                key: next(iter(values), 'fixture-legacy-secret')
                 for key, values in INTERNAL_SECRET_DEFAULTS.items()
             }
             legacy['ADDON_PASSWORD'] = 'admin'
