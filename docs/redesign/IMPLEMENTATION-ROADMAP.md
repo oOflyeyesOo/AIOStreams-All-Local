@@ -141,10 +141,12 @@ nav, and apply progress panel are requirements, not mockup details.
         backbone and at owner level when it only shares the company;
         surfaced as `USENET_BACKBONE_WARNINGS` in `/api/env` and rendered
         under the extra-servers editor), NNTP "busy is not bad
-        credentials" distinction DONE, and indexer main/fallback tiers
-        (Prowlarr tags + sequential groups queried only below a result
-        threshold) with `apilimits` parsing in indexer validation
-        (remaining).
+        credentials" distinction DONE, and indexer validation DONE
+        (caps probe now followed by one tiny search that proves the key —
+        Newznab error codes 100/101/102 reject — and `apilimits` daily
+        API/grab quotas are parsed and reported; the bootstrap half,
+        main/fallback Prowlarr tags + sequential groups queried only
+        below a result threshold, remains).
       - Easy portal grabs: Services & Health glanceability (headline,
         request-flow strip, version/update lines, setup-state dots),
         cross-service Log alerts digest, persistent Activity journal,
