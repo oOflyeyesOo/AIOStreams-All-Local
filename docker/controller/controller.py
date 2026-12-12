@@ -146,7 +146,6 @@ PS_ALL_TABLE = ['docker', 'ps', '-a', '--format',
                  '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.State}}\t{{.Command}}\t{{.Labels}}\t{{.Networks}}']
 STATS_FORMATS = ('{{.Name}}\t{{.MemPerc}}',
                   '{{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.NetIO}}\t{{.PIDs}}')
-EXEC_PROGRAMS = ('psql', 'pg_dump', 'pg_isready')
 
 
 def _own_project():
@@ -174,6 +173,50 @@ def _project_container_ids():
                              f'label=com.docker.compose.project={project}'],
                             capture_output=True, text=True, timeout=12)
     return set(listing.stdout.split()) if listing.returncode == 0 else set()
+
+
+def _psql_query_ok(query):
+    """Only single read-only SELECT statements may ride the psql -c shapes."""
+    text = query.strip()
+    if text.endswith(';'):
+        text = text[:-1].rstrip()
+    if not text or ';' in text or '\\!' in text:
+        return False
+    lowered = text.lower()
+    if 'copy' in lowered and 'program' in lowered:
+        return False
+    return lowered.startswith('select ')
+
+
+def _exec_argv_ok(args):
+    """Exact argv shapes for the postgres maintenance programs.
+
+    Trailing arguments used to be unconstrained, which let a socket caller
+    append psql meta-commands or COPY ... TO PROGRAM. Every production
+    caller (doctor/backup) uses one of the shapes below.
+    """
+    stdin = len(args) > 2 and args[2] == '-i'
+    offset = 1 if stdin else 0
+    if len(args) < 4 + offset:
+        return False
+    rest = args[3 + offset:]
+    if rest == ['pg_isready', '-U', 'postgres', '-d', 'postgres']:
+        return not stdin
+    if (len(rest) == 10 and rest[:9] == ['pg_dump', '-U', 'postgres', '--clean', '--if-exists',
+                                          '--create', '--no-owner', '--no-privileges', '--dbname']
+            and re.fullmatch(r'[A-Za-z0-9_.-]+', rest[9])):
+        return not stdin
+    if rest and rest[0] == 'psql':
+        if stdin:
+            return rest in (
+                ['psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1'],
+                ['psql', '-U', 'postgres', '-f', '/docker-entrypoint-initdb.d/01-init-dbs.sql'],
+            )
+        if len(rest) == 7 and rest[1:6] == ['-U', 'postgres', '-d', 'postgres', '-tAc']:
+            return _psql_query_ok(rest[6])
+        if len(rest) == 6 and rest[1:5] == ['-U', 'postgres', '-At', '-c']:
+            return _psql_query_ok(rest[5])
+    return False
 
 
 def _validate_docker_args(args):
@@ -210,11 +253,8 @@ def _validate_docker_args(args):
     if args[1] == 'logs' and len(args) == 5 and args[2] == '--tail':
         return True, None
     if args[1] == 'exec':
-        offset = 1 if args[2] == '-i' else 0
-        if len(args) >= 4 + offset and args[3 + offset] in EXEC_PROGRAMS:
-            if all(a in ('docker', 'exec', '-i') or a == args[2 + offset] or a == args[3 + offset]
-                   for a in args[:4 + offset]):
-                return True, None
+        if _exec_argv_ok(args):
+            return True, None
         return False, 'Unsupported docker exec invocation.'
     if args[1] == 'compose':
         if 'ps' not in args:
@@ -246,6 +286,11 @@ def docker_run(args, input_bytes=None, timeout=30):
                 return 404, {'error': 'Refusing to restart a container outside this stack.'}
             if labels[1] not in RESTART_SERVICES:
                 return 400, {'error': f'Unsupported service: {labels[1]}.'}
+        elif args[1] == 'inspect':
+            target = args[4] if args[2] in ('--format', '-f') else args[2]
+            labels = _label_line(target)
+            if labels is None or labels[0] != _own_project():
+                return 404, {'error': 'Container is outside this Compose project.'}
         elif args[1] == 'logs':
             if not args[3].isdigit() or int(args[3]) > 200:
                 return 400, {'error': 'Unsupported log tail.'}
@@ -256,6 +301,8 @@ def docker_run(args, input_bytes=None, timeout=30):
             labels = _label_line(args[2 + offset])
             if labels is None or labels[0] != _own_project() or labels[1] != 'shared-postgres':
                 return 404, {'error': "Exec is limited to this project's shared-postgres."}
+            if input_bytes and args[2] != '-i':
+                return 400, {'error': 'Stdin is only accepted for psql restore execs.'}
         res = subprocess.run(args, capture_output=True, input=input_bytes, timeout=timeout)
         return 200, {
             'returncode': res.returncode,

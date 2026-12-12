@@ -634,12 +634,57 @@ class ControllerTests(unittest.TestCase):
                 ['docker', 'exec', 'pg1', 'psql', '-U', 'postgres', '-At', '-c', 'SELECT 1'])
             self.assertEqual(status, 200)
             status, _ = controller.docker_run(
-                ['docker', 'exec', '-i', 'pg1', 'psql', '-U', 'postgres'])
+                ['docker', 'exec', '-i', 'pg1', 'psql', '-U', 'postgres', '-d', 'postgres',
+                 '-v', 'ON_ERROR_STOP=1'], input_bytes=b'SELECT 1')
             self.assertEqual(status, 200)
             status, _ = controller.docker_run(
                 ['docker', 'exec', 'aio1', 'psql', '-U', 'postgres'])
             self.assertEqual(status, 404)
         self.assertEqual(run.call_count, 2)
+
+    def test_docker_run_exec_rejects_unapproved_program_shapes(self):
+        for args in (
+            ['docker', 'exec', 'pg1', 'psql', '-U', 'postgres'],
+            ['docker', 'exec', 'pg1', 'psql', '-U', 'postgres', '-At', '-c', "COPY t TO PROGRAM 'id'"],
+            ['docker', 'exec', 'pg1', 'psql', '-U', 'postgres', '-At', '-c', 'DROP TABLE t'],
+            ['docker', 'exec', 'pg1', 'psql', '-U', 'postgres', '-At', '-c', 'SELECT 1; SELECT 2'],
+            ['docker', 'exec', 'pg1', 'psql', '-U', 'postgres', '-At', '-c', 'SELECT 1 \\!'],
+            ['docker', 'exec', 'pg1', 'pg_dump', '-U', 'postgres', '--clean'],
+            ['docker', 'exec', 'pg1', 'pg_dump', '-U', 'postgres', '--clean', '--if-exists',
+             '--create', '--no-owner', '--no-privileges', '--dbname', 'a;b'],
+            ['docker', 'exec', 'pg1', 'pg_isready', '-U', 'postgres'],
+            ['docker', 'exec', '-i', 'pg1', 'psql', '-U', 'postgres', '-c', 'SELECT 1'],
+            ['docker', 'exec', '-i', 'pg1', 'sh', '-c', 'id'],
+        ):
+            status, payload = controller.docker_run(args)
+            self.assertEqual(status, 404, args)
+            self.assertIn('error', payload)
+
+    def test_docker_run_exec_rejects_stdin_for_query_shapes(self):
+        with patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
+             patch.object(controller, '_own_project', return_value='aio-test'), \
+             patch.object(controller, '_label_line', return_value=('aio-test', 'shared-postgres')), \
+             patch.object(controller.subprocess, 'run',
+                          return_value=Mock(returncode=0, stdout=b'', stderr=b'')) as run:
+            status, _ = controller.docker_run(
+                ['docker', 'exec', 'pg1', 'psql', '-U', 'postgres', '-At', '-c', 'SELECT 1'],
+                input_bytes=b'SELECT 1')
+        self.assertEqual(status, 400)
+        run.assert_not_called()
+
+    def test_docker_run_inspect_is_limited_to_own_project(self):
+        fmt = '{{.State.Status}} {{.State.Running}}'
+        with patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
+             patch.object(controller, '_own_project', return_value='aio-test'), \
+             patch.object(controller, '_label_line', side_effect=[
+                 ('other', 'x'), ('aio-test', 'x')]), \
+             patch.object(controller.subprocess, 'run',
+                          return_value=Mock(returncode=0, stdout=b'', stderr=b'')) as run:
+            status, _ = controller.docker_run(['docker', 'inspect', '--format', fmt, 'other1'])
+            self.assertEqual(status, 404)
+            status, _ = controller.docker_run(['docker', 'inspect', 'own1', '--format', fmt])
+            self.assertEqual(status, 200)
+        self.assertEqual(run.call_count, 1)
 
     def test_docker_run_transports_stats_output_as_base64(self):
         import base64
