@@ -147,14 +147,16 @@ nav, and apply progress panel are requirements, not mockup details.
         API/grab quotas are parsed and reported; the bootstrap half,
         main/fallback Prowlarr tags + sequential groups queried only
         below a result threshold, remains).
-      - Easy portal grabs: Services & Health glanceability (headline,
-        request-flow strip, version/update lines, setup-state dots),
-        cross-service Log alerts digest, persistent Activity journal,
-        per-browser themes + card fold memory, Remote-access
-        DNS-points-here verdict, backup retention (newest 7 scheduled)
-        with restore preflight. Roadie's fingerprint merge for
-        non-destructive apply stays deferred unless apply-clobbering
-        actually bites.
+      - Easy portal grabs: request-flow status strip DONE (`#service-status-strip`
+        above the service grid: headline — All running / N need attention —
+        plus one status dot per enabled service in chain order,
+        rendered inside `refreshServices`); remaining: version/update lines,
+        setup-state dots, cross-service Log alerts digest, persistent
+        Activity journal, per-browser themes + card fold memory,
+        Remote-access DNS-points-here verdict, backup retention
+        (newest 7 scheduled) with restore preflight. Roadie's fingerprint
+        merge for non-destructive apply stays deferred unless
+        apply-clobbering actually bites.
       - Dead-code inventory closed: Parts 1-6 executed, Search Broker
         and the stale six-page browser tests retired.
       - Container trim DONE: the `init-postgres` one-shot service is

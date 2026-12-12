@@ -1508,6 +1508,55 @@ input[data-saved="true"]::placeholder {
   margin: 18px 0 16px;
 }
 
+.service-status-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--line, #263244);
+  border-radius: 10px;
+  font-size: 12.5px;
+}
+
+.service-flow-headline {
+  font-weight: 700;
+  color: var(--text);
+  margin-right: 4px;
+}
+
+.service-flow-node {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--text-sub);
+}
+
+.service-flow-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-muted, #64748b);
+  flex: none;
+}
+
+.service-flow-node[data-state="online"] .service-flow-dot {
+  background: var(--green);
+  box-shadow: 0 0 7px var(--green-glow);
+}
+
+.service-flow-node[data-state="attention"] .service-flow-dot {
+  background: var(--amber);
+  box-shadow: 0 0 7px var(--accent-gold-glow);
+}
+
+.service-flow-arrow {
+  color: var(--text-muted, #64748b);
+  font-size: 11px;
+}
+
 .service-summary {
   display: inline-flex;
   align-items: center;

@@ -256,6 +256,7 @@ test('index.html preserves required Services IDs and filter controls', () => {
     'services-summary',
     'services-summary-dot',
     'services-online-pill',
+    'service-status-strip',
     'service-filter-bar',
     'filter-services-all',
     'filter-services-online',
@@ -342,6 +343,16 @@ test('refreshServices renders status pills, role badges, normalized service keys
   assert.equal(env.nodes.get('filter-count-all').textContent, '6');
   assert.equal(env.nodes.get('filter-count-online').textContent, '3');
   assert.equal(env.nodes.get('filter-count-attention').textContent, '2');
+
+  // Request-flow strip: headline plus one node per enabled service,
+  // chain order starting with AIOStreams (disabled Posters+ excluded).
+  const strip = env.nodes.get('service-status-strip');
+  assert.equal(strip.querySelector('.service-flow-headline').textContent, '2 need attention');
+  const flowNodes = strip.children.filter((child) => child.className === 'service-flow-node');
+  assert.equal(flowNodes.length, 5);
+  assert.equal(flowNodes[0].dataset.serviceKey, 'aiostreams');
+  assert.equal(flowNodes[0].dataset.state, 'online');
+  assert.ok(flowNodes.some((child) => child.dataset.state === 'attention'));
 });
 
 test('Open UI falls back to external link when service URL cannot be embedded', async () => {

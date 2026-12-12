@@ -1931,13 +1931,46 @@ async function refreshServices() {
     return card;
   };
 
+  const flowEntries = [];
   for (const service of integrations) {
     const serviceKey = resolveServiceKey(service);
     const statusMeta = resolveServiceStatus(service, serviceKey);
+    flowEntries.push({ service, serviceKey, statusMeta });
     if (statusMeta.filterBucket === 'online') onlineCount++;
     else if (statusMeta.filterBucket === 'attention') attentionCount++;
     else disabledCount++;
     if (grid) grid.append(buildServiceCard(service, serviceKey, statusMeta));
+  }
+
+  // Request-flow strip (Easy AIOStreams pattern): headline plus one
+  // dot per enabled service in chain order. Lives inside refreshServices
+  // so the vm suites that extract this function carry it along.
+  const strip = document.getElementById('service-status-strip');
+  if (strip) {
+    strip.replaceChildren?.();
+    const chainOrder = ['aiostreams', 'aiometadata', 'prowlarr', 'zilean', 'lumiere-db', 'bttrsubs', 'postersplus', 'jikan-api', 'anime-kitsu'];
+    const ordered = flowEntries
+      .filter((entry) => entry.service.enabled !== false)
+      .sort((a, b) => {
+        const ia = chainOrder.indexOf(a.serviceKey);
+        const ib = chainOrder.indexOf(b.serviceKey);
+        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+      });
+    const upCount = ordered.filter((entry) => entry.statusMeta.filterBucket === 'online').length;
+    const headline = ordered.length === 0
+      ? 'No services enabled'
+      : (upCount === ordered.length ? 'All running' : (upCount > 0 ? `${ordered.length - upCount} need attention` : 'Stack down'));
+    strip.append(makeEl('span', 'service-flow-headline', { text: headline }));
+    ordered.forEach((entry, index) => {
+      if (index > 0) strip.append(makeEl('span', 'service-flow-arrow', { text: '→', ariaLabel: 'then' }));
+      const node = makeEl('span', 'service-flow-node', {
+        dataset: { serviceKey: entry.serviceKey, state: entry.statusMeta.filterBucket },
+        title: `${entry.service.name}: ${entry.statusMeta.label}`,
+        ariaLabel: `${entry.service.name}: ${entry.statusMeta.label}`,
+      });
+      node.append(makeEl('span', 'service-flow-dot'), makeEl('span', '', { text: entry.service.name }));
+      strip.append(node);
+    });
   }
 
   const active = integrations.filter(item => item.enabled !== false);
