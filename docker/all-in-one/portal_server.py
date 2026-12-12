@@ -80,7 +80,6 @@ ALLOWED_SAVE_ENV_KEYS = {
     "BASE_URL", "AIOMETADATA_HOST", "AIOMETADATA_TEMPLATE",
     "AIO_ANIME_REPLICAS", "AIO_TUNNEL_REPLICAS", LEGACY_COMPOSE_PROFILES_KEY,
     "PORT_PORTAL", "PORT_AIOSTREAMS", "PORT_AIOMETADATA", "PORT_BTTRSUBS",
-    "KITSU_URL", "NUVIO_ORIGIN",
     "STREAMING_MODE", "BACKUP_SCHEDULE", "ADDON_PASSWORD", "TZ",
     "ENABLE_ANIME_SOURCES", "ENABLE_TORRENTIO", "TORRENTIO_URL", "ENABLE_DMM",
     "ZILEAN_ENABLE_SCRAPING", "ZILEAN_SCRAPE_SCHEDULE", "ZILEAN_BATCH_SIZE", "ZILEAN_THREADS", "ZILEAN_GC_SERVER",
@@ -1645,7 +1644,7 @@ def public_service_urls(base_url):
         is_local = host == "localhost" or "." not in host or host.endswith((".local", ".lan"))
     if ":" in host:
         host = f"[{host}]"
-    ports = {"KITSU_URL": 7005}
+    ports = {}
     urls = {key: f"{parsed.scheme}://{host}:{port}" for key, port in ports.items()}
     if is_local:
         urls["AIOMETADATA_HOST"] = f"{parsed.scheme}://{host}:4005"

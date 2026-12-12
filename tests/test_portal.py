@@ -575,11 +575,11 @@ class PortalTests(unittest.TestCase):
             self.assertEqual(self.request("/api/setup", "POST", auth=True)[0], 503)
 
     def test_public_addresses_follow_base_without_overwriting_custom_hosts(self):
-        portal.save_env_updates({"BASE_URL": "http://oldnas:3000", "KITSU_URL": "http://oldnas:7005", "NUVIO_ORIGIN": "https://player.example.org"})
+        portal.save_env_updates({"BASE_URL": "http://oldnas:3000", "AIOMETADATA_HOST": "http://oldnas:4005", "TORRENTIO_URL": "https://player.example.org"})
         self.assertEqual(self.request("/api/save", "POST", {"BASE_URL": "http://newnas:3000"}, True)[0], 200)
         content = (self.root / ".env").read_text()
-        self.assertIn("KITSU_URL=http://newnas:7005", content)
-        self.assertIn("NUVIO_ORIGIN=https://player.example.org", content)
+        self.assertIn("AIOMETADATA_HOST=http://newnas:4005", content)
+        self.assertIn("TORRENTIO_URL=https://player.example.org", content)
 
     def test_authorized_templates(self):
         self.assertEqual(self.request("/api/templates", auth=True)[0], 200)
