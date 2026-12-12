@@ -114,7 +114,6 @@ class EnvironmentSetupTests(unittest.TestCase):
                 'POSTGRES_PASSWORD=fixture-existing-db-password\n'
                 'PROWLARR_API_KEY=fixture-existing-prowlarr-key\n'
                 'POSTERSPLUS_ACCESS_KEY=fixture-existing-posters-key\n'
-                'STREMTHRU_AUTH=fixture-existing-stremthru-auth\n'
                 'BTTRSUBS_CONFIG_SECRET=fixture-existing-bttrsubs-secret\n'
                 'CUSTOM_SETTING=preserve-this\n'
             )
@@ -136,7 +135,6 @@ class EnvironmentSetupTests(unittest.TestCase):
                 'POSTGRES_PASSWORD': 'postgres_supersecret_db_pass_2026',
                 'PROWLARR_API_KEY': 'prowlarr_internal_secret_key_99',
                 'POSTERSPLUS_ACCESS_KEY': 'admin',
-                'STREMTHRU_AUTH': '   ',
                 'CUSTOM_SETTING': 'unchanged',
             }
             (root / '.env').write_text(''.join(f'{key}={value}\n' for key, value in existing.items()))
@@ -235,7 +233,6 @@ class EnvironmentSetupTests(unittest.TestCase):
                 'POSTGRES_PASSWORD=fixture-existing-db-password\n'
                 'PROWLARR_API_KEY=fixture-existing-prowlarr-key\n'
                 'POSTERSPLUS_ACCESS_KEY=fixture-existing-posters-key\n'
-                'STREMTHRU_AUTH=fixture-existing-stremthru-auth\n'
                 'CLOUDFLARE_TUNNEL_TOKEN=eyJhIjoiMSJ9\n'
                 'COMPOSE_PROFILES="scrapers,anime-db,tunnel" # legacy comment\n'
             )
@@ -265,7 +262,6 @@ class EnvironmentSetupTests(unittest.TestCase):
                 'POSTGRES_PASSWORD=fixture-existing-db-password\n'
                 'PROWLARR_API_KEY=fixture-existing-prowlarr-key\n'
                 'POSTERSPLUS_ACCESS_KEY=fixture-existing-posters-key\n'
-                'STREMTHRU_AUTH=fixture-existing-stremthru-auth\n'
                 'AIO_ANIME_REPLICAS=yes\n'
                 'AIO_TUNNEL_REPLICAS=true\n'
                 'CLOUDFLARE_TUNNEL_TOKEN=\n'

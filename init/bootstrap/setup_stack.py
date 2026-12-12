@@ -94,7 +94,7 @@ def _collect_secret_values():
         if not isinstance(value, str) or not value:
             continue
         upper_name = name.upper()
-        if not (upper_name == "STREMTHRU_AUTH" or any(part in upper_name for part in _SECRET_KEY_PARTS)):
+        if not any(part in upper_name for part in _SECRET_KEY_PARTS):
             continue
         if len(value) >= 4:
             secrets.add(value)

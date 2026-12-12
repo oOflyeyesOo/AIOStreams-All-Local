@@ -242,8 +242,7 @@ class PackagedPortalTests(unittest.TestCase):
                 'SECRET_KEY=\n'
                 'POSTGRES_PASSWORD=\n'
                 'PROWLARR_API_KEY=\n'
-                'POSTERSPLUS_ACCESS_KEY=\n'
-                'STREMTHRU_AUTH=\n',
+                'POSTERSPLUS_ACCESS_KEY=\n',
                 encoding='utf-8',
             )
             target = root / 'config'

@@ -95,9 +95,8 @@ SSH_PUBKEY=""
 ADMIN_USER="mediaadmin"
 GPU_MODE="auto"
 PCI_SLOT=""
-# Default 8081 (not 8080): the AIOStreams core stack publishes stremthru on
-# 127.0.0.1:8080, and Wolf Den also defaults to 8080; Docker treats
-# 0.0.0.0:8080 as overlapping, so DockTun on 8080 would make either service
+# Default 8081 (not 8080): Wolf Den defaults to 8080; Docker treats
+# 0.0.0.0:8080 as overlapping, so DockTun on 8080 would make Wolf Den
 # fail to start. Stage 5 always stages the AIOStreams project, so 8081 is
 # the safe default; --docktun-port overrides.
 DOCKTUN_PORT="8081"
@@ -502,7 +501,7 @@ Options:
                                   CPU-only unless --strict is passed)
       --pci-slot <slot>           Target GPU PCI slot on multi-GPU hosts (e.g. 0000:01:00.0)
       --docktun-port <port>       DockTun dashboard port (default: 8081; 8080 collides
-                                  with stremthru and Wolf Den — both default to 8080)
+                                  with Wolf Den — it defaults to 8080)
       --docktun-dir <dir>         DockTun directory inside LXC (default: /opt/docktun)
       --docker-data-dir <dir>     Relocate Docker's data root inside the LXC
                                   (daemon.json data-root; default: Docker default
@@ -537,10 +536,10 @@ Options:
                                   (opt out of the default auto-start)
       --aio-env-file <file>       Host KEY=value file merged into the LXC project
                                   .env before the stack starts (user keys win over
-                                  generated defaults, never over the 6 generated
+                                  generated defaults, never over the 5 generated
                                   secrets ADDON_PASSWORD, SECRET_KEY,
                                   POSTGRES_PASSWORD, PROWLARR_API_KEY,
-                                  POSTERSPLUS_ACCESS_KEY, STREMTHRU_AUTH).
+                                  POSTERSPLUS_ACCESS_KEY).
                                   Only key names are ever printed, never values;
                                   the file is copied into the LXC with 0600 perms
                                   and is never deleted — remove it from the host
@@ -4002,7 +4001,7 @@ validate_inputs() {
 
   [[ "$DOCKTUN_PORT" =~ ^[1-9][0-9]*$ ]] && (( 10#$DOCKTUN_PORT >= 1 && 10#$DOCKTUN_PORT <= 65535 )) || die "Invalid --docktun-port '${DOCKTUN_PORT}'"
   if [[ "$DOCKTUN_PORT" == "8080" ]]; then
-    log_warn "--docktun-port 8080 collides with the AIOStreams core stack (stremthru publishes 127.0.0.1:8080) and with Wolf Den (also defaults to 8080); Docker treats 0.0.0.0:8080 as overlapping either way, so the other service will fail to start if you run it in this LXC. Use the default 8081 or pass --docktun-port 8081."
+    log_warn "--docktun-port 8080 collides with Wolf Den (defaults to 8080); Docker treats 0.0.0.0:8080 as overlapping, so Wolf Den will fail to start if you run it in this LXC. Use the default 8081 or pass --docktun-port 8081."
   fi
   validate_docktun_dir
   [[ "$ADMIN_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "Invalid --admin-user '${ADMIN_USER}' (must be a valid Linux username)"
@@ -5507,7 +5506,7 @@ set -euo pipefail
 DRY_RUN="${DRY_RUN:-0}"
 ADMIN_USER="${ADMIN_USER:-mediaadmin}"
 SSH_PUBKEY="${SSH_PUBKEY:-}"
-# 8081 default: see host-side DOCKTUN_PORT (stremthru:8080 + Wolf Den:8080 collisions).
+# 8081 default: see host-side DOCKTUN_PORT (Wolf Den:8080 collision).
 DOCKTUN_PORT="${DOCKTUN_PORT:-8081}"
 DOCKTUN_DIR="${DOCKTUN_DIR:-/opt/docktun}"
 DOCKTUN_IMAGE="${DOCKTUN_IMAGE:-ghcr.io/ooflyeyesoo/docktun:latest}"
@@ -7154,7 +7153,7 @@ lxc_install_docktun() {
   fi
 
   if [[ "$DOCKTUN_PORT" == "8080" ]]; then
-    lxc_log_warn "DockTun is on port 8080, which collides with the AIOStreams core stack (stremthru publishes 127.0.0.1:8080) and with Wolf Den (also defaults to 8080); Docker treats 0.0.0.0:8080 as overlapping, so the other service will fail to start if you run it in this LXC. Keeping INTERNAL_BIND_IP=127.0.0.1 does NOT prevent this - only moving DockTun's port does. Re-run with --docktun-port 8081."
+    lxc_log_warn "DockTun is on port 8080, which collides with Wolf Den (defaults to 8080); Docker treats 0.0.0.0:8080 as overlapping, so Wolf Den will fail to start if you run it in this LXC. Keeping INTERNAL_BIND_IP=127.0.0.1 does NOT prevent this - only moving DockTun's port does. Re-run with --docktun-port 8081."
   fi
 
   if [[ "${DRY_RUN}" != "1" ]] && lxc_port_in_use "$DOCKTUN_PORT"; then
@@ -7322,21 +7321,19 @@ lxc_resolve_aio_urls() {
 
 lxc_render_aio_env() {
   local mode_or_val="$1"
-  local addon_pw="" secret_key="" pg_pw="" prowl_key="" posters_key="" strem_auth=""
+  local addon_pw="" secret_key="" pg_pw="" prowl_key="" posters_key=""
   if [[ "$mode_or_val" == "generate" ]]; then
     addon_pw="$(lxc_generate_hex_secret)"
     secret_key="$(lxc_generate_hex_secret)"
     pg_pw="$(lxc_generate_hex_secret)"
     prowl_key="$(lxc_generate_hex_secret)"
     posters_key="$(lxc_generate_hex_secret)"
-    strem_auth="$(lxc_generate_hex_secret)"
   else
     addon_pw="$mode_or_val"
     secret_key="$mode_or_val"
     pg_pw="$mode_or_val"
     prowl_key="$mode_or_val"
     posters_key="$mode_or_val"
-    strem_auth="$mode_or_val"
   fi
   local anime_replicas="0" enable_anime="false" tunnel_replicas="0"
   case "${AIO_ANIME,,}" in
@@ -7373,13 +7370,12 @@ SECRET_KEY=${secret_key}
 POSTGRES_PASSWORD=${pg_pw}
 PROWLARR_API_KEY=${prowl_key}
 POSTERSPLUS_ACCESS_KEY=${posters_key}
-STREMTHRU_AUTH=${strem_auth}
 
 # Public & Internal Endpoints
 BASE_URL=${base_url}
 AIOMETADATA_HOST=${aiometa_host}
 
-# Keep internal companion services (including stremthru:8080) bound to 127.0.0.1
+# Keep internal companion services bound to 127.0.0.1
 INTERNAL_BIND_IP=127.0.0.1
 NODE_OPTIONS=--dns-result-order=ipv4first
 
@@ -7460,7 +7456,7 @@ lxc_merge_aio_env_file() {
       continue
     fi
     case "$key" in
-      ADDON_PASSWORD|SECRET_KEY|POSTGRES_PASSWORD|PROWLARR_API_KEY|POSTERSPLUS_ACCESS_KEY|STREMTHRU_AUTH)
+      ADDON_PASSWORD|SECRET_KEY|POSTGRES_PASSWORD|PROWLARR_API_KEY|POSTERSPLUS_ACCESS_KEY)
         lxc_log_info "Keeping generated secret '${key}' (the ${source_label} value for a generated secret is ignored)."
         continue
         ;;
@@ -8019,8 +8015,8 @@ This directory is mounted inside the DockTun container as \`/opt/projects/aiostr
 | File / Folder | Purpose |
 |---|---|
 | \`data/\` | Persistent application data directory (\`chmod 2775\`, owned by \`${ADMIN_USER}:docker\` when initially empty). |
-| \`.env.generated\` | Pre-generated \`0600\` env starter containing unique 64-char hex values for \`ADDON_PASSWORD\`, \`SECRET_KEY\`, \`POSTGRES_PASSWORD\`, \`PROWLARR_API_KEY\`, \`POSTERSPLUS_ACCESS_KEY\`, \`STREMTHRU_AUTH\`, \`AIO_ANIME_REPLICAS=0|1\`, \`AIO_TUNNEL_REPLICAS=0\`, \`INTERNAL_BIND_IP=127.0.0.1\`, \`BASE_URL=https://${AIO_DOMAIN}\`, \`AIOMETADATA_HOST\`, and \`NODE_OPTIONS=--dns-result-order=ipv4first\`. *(Under \`--template-hygiene\`, regenerated cleanly per key on clone first boot.)* |
-| \`.env.template\` | Non-secret reference template (\`REPLACE_WITH_64_HEX_CHARS\` for all 6 secret keys). Safe to keep in Git. |
+| \`.env.generated\` | Pre-generated \`0600\` env starter containing unique 64-char hex values for \`ADDON_PASSWORD\`, \`SECRET_KEY\`, \`POSTGRES_PASSWORD\`, \`PROWLARR_API_KEY\`, \`POSTERSPLUS_ACCESS_KEY\`, \`AIO_ANIME_REPLICAS=0|1\`, \`AIO_TUNNEL_REPLICAS=0\`, \`INTERNAL_BIND_IP=127.0.0.1\`, \`BASE_URL=https://${AIO_DOMAIN}\`, \`AIOMETADATA_HOST\`, and \`NODE_OPTIONS=--dns-result-order=ipv4first\`. *(Under \`--template-hygiene\`, regenerated cleanly per key on clone first boot.)* |
+| \`.env.template\` | Non-secret reference template (\`REPLACE_WITH_64_HEX_CHARS\` for all 5 secret keys). Safe to keep in Git. |
 | \`nginx-proxy-streaming.conf.example\` | TLS reverse proxy config with \`proxy_buffering off\`, HTTP \`206\` byte-range headers, and WebSocket upgrades (includes Debian 12 Nginx 1.22 \`http2\` note). |
 | \`check-readiness.sh\` | Diagnostic check for \`/dev/net/tun\`, Docker, \`/dev/shm\`, root-disk free space, \`nofile=65536\`, DNS, GPU (\`nvidia-smi\`/\`vainfo\`), UFW + \`DOCKER-USER\`, DockTun \`/healthz\`, stack HTTP endpoints (AIOStreams \`:3001\`, AIOMetadata \`:4005\`, portal \`:8088\` — warn only, the stack may not be deployed yet), and port conflicts. |
 | \`README.md\` | This directory guide (preserved on re-runs or \`--aio-repo\` clones). |
@@ -8044,7 +8040,7 @@ This directory is mounted inside the DockTun container as \`/opt/projects/aiostr
     docktun:
       external: true
   \`\`\`
-- **Port \`8080\` & \`80\` Collisions**: DockTun runs on host port \`${DOCKTUN_PORT}\` (and ZeroConf \`http://docktun.local\` binds \`:80\` + \`5353/udp\` when enabled). The AIOStreams core stack publishes \`stremthru\` on \`127.0.0.1:8080\`, which Docker treats as overlapping with DockTun's port — if DockTun is on \`8080\`, \`stremthru\` will fail to start. The same applies to Wolf Den, which also defaults to \`8080\`. Keeping \`INTERNAL_BIND_IP=127.0.0.1\` does NOT prevent this; only moving DockTun's port does (the script now defaults to \`8081\`; override with \`--docktun-port\`).
+- **Port \`8080\` & \`80\` Collisions**: DockTun runs on host port \`${DOCKTUN_PORT}\` (and ZeroConf \`http://docktun.local\` binds \`:80\` + \`5353/udp\` when enabled). Wolf Den also defaults to \`8080\`, which Docker treats as overlapping with DockTun's port — if DockTun is on \`8080\`, Wolf Den will fail to start. Keeping \`INTERNAL_BIND_IP=127.0.0.1\` does NOT prevent this; only moving DockTun's port does (the script now defaults to \`8081\`; override with \`--docktun-port\`).
 
 ## Shared GPU Compose Snippets (Host-Driven, Current LXC Mode: \`${GPU_MODE}\`)
 
@@ -8632,7 +8628,7 @@ _lxc_filter_bootstrap_env() {
     key="${key%"${key##*[![:space:]]}"}"
     [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
     case "$key" in
-      ADDON_PASSWORD|SECRET_KEY|POSTGRES_PASSWORD|PROWLARR_API_KEY|POSTERSPLUS_ACCESS_KEY|STREMTHRU_AUTH)
+      ADDON_PASSWORD|SECRET_KEY|POSTGRES_PASSWORD|PROWLARR_API_KEY|POSTERSPLUS_ACCESS_KEY)
         continue
         ;;
     esac

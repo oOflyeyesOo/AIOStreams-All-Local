@@ -9,7 +9,6 @@ INTERNAL_SECRET_DEFAULTS = {
     'POSTGRES_PASSWORD': {'postgres_supersecret_db_pass_2026', 'postgres'},
     'PROWLARR_API_KEY': {'prowlarr_internal_secret_key_99'},
     'POSTERSPLUS_ACCESS_KEY': {'admin'},
-    'STREMTHRU_AUTH': {'admin'},
     # BttrSubs per-config encryption. Empty unsafe set: generated when
     # absent/empty, preserved once set (rotating it breaks install URLs).
     'BTTRSUBS_CONFIG_SECRET': set(),

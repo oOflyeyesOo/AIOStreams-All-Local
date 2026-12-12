@@ -23,7 +23,7 @@ class ApplianceTests(unittest.TestCase):
                 (root / 'probe').unlink()
             except OSError:
                 self.skipTest('Symlink creation requires OS permission')
-            (root / '.env.example').write_text('AIO_ANIME_REPLICAS=0\nAIO_TUNNEL_REPLICAS=0\nADDON_PASSWORD=\nSECRET_KEY=\nPOSTGRES_PASSWORD=\nPROWLARR_API_KEY=\nPOSTERSPLUS_ACCESS_KEY=\nSTREMTHRU_AUTH=\nUSENET_ENABLED=false\nUSENET_HOST=\nUSENET_USER=\nUSENET_PASS=\nPREMIUMIZE_API_KEY=\n')
+            (root / '.env.example').write_text('AIO_ANIME_REPLICAS=0\nAIO_TUNNEL_REPLICAS=0\nADDON_PASSWORD=\nSECRET_KEY=\nPOSTGRES_PASSWORD=\nPROWLARR_API_KEY=\nPOSTERSPLUS_ACCESS_KEY=\nUSENET_ENABLED=false\nUSENET_HOST=\nUSENET_USER=\nUSENET_PASS=\nPREMIUMIZE_API_KEY=\n')
             (root / '.env').write_text('PREMIUMIZE_API_KEY=fixture-saved\n')
             password = "fixture$pass'\""
             prepare_env.prepare(root, data, {'AIO_ANIME_REPLICAS': '0', 'ADDON_PASSWORD': 'fixture-master-password', 'USENET_ENABLED': 'true', 'USENET_HOST': 'news.fixture', 'USENET_USER': 'fixture-user', 'USENET_PASS': password})
@@ -136,7 +136,7 @@ class ApplianceTests(unittest.TestCase):
                 self.skipTest('Symlink creation requires OS permission')
             (root / '.env.example').write_text(
                 'ADDON_PASSWORD=\nSECRET_KEY=\nPOSTGRES_PASSWORD=\nPROWLARR_API_KEY=\n'
-                'POSTERSPLUS_ACCESS_KEY=\nSTREMTHRU_AUTH=\n'
+                'POSTERSPLUS_ACCESS_KEY=\n'
             )
             (data / '.env').parent.mkdir(parents=True, exist_ok=True)
             (data / '.env').write_text(
@@ -144,7 +144,7 @@ class ApplianceTests(unittest.TestCase):
                 'SECRET_KEY=e2c019d4536f9a039b56f8f1dfba8919634e2c8846bb1999252c79213bc01b09\n'
                 'POSTGRES_PASSWORD=postgres_supersecret_db_pass_2026\n'
                 'PROWLARR_API_KEY=prowlarr_internal_secret_key_99\n'
-                'POSTERSPLUS_ACCESS_KEY=admin\nSTREMTHRU_AUTH=\n'
+                'POSTERSPLUS_ACCESS_KEY=admin\n'
                 'CUSTOM_SETTING=preserve-me\n'
             )
             prepare_env.prepare(root, data, {})
