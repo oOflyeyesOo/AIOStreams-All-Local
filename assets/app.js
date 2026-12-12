@@ -1871,9 +1871,9 @@ async function refreshServices() {
     }
 
     const quickSettingTarget = {
-      AIOStreams: '#quick-setting-streaming',
-      AIOMetadata: '#quick-setting-metadata-preset',
-      Zilean: '#quick-setting-zilean'
+      AIOStreams: '#step-streaming-providers',
+      AIOMetadata: '#step-addon-catalogs',
+      Zilean: '#stack-tuning-panel'
     }[service.name];
     if (quickSettingTarget) {
       actions.append(makeAction('a', 'service-embed-btn', 'Quick settings ↗', {
@@ -6031,8 +6031,11 @@ async function updateZileanCacheStats(providedStats) {
       availEl.className = isHealthy ? 'stat-val text-green' : 'stat-val text-amber';
     }
     if (countEl) {
-      const count = stats.cached_hashes ?? stats.hash_count ?? stats.hashes ?? (isHealthy ? '500k+ DMM' : '0');
-      countEl.textContent = `Cached Hashes: ${typeof count === 'number' ? count.toLocaleString() : count}`;
+      const bits = [];
+      if (stats.status_code) bits.push(`HTTP ${stats.status_code}`);
+      if (stats.latency_ms) bits.push(`${stats.latency_ms} ms`);
+      if (stats.engine) bits.push(String(stats.engine));
+      countEl.textContent = `Zilean: ${bits.length ? bits.join(' · ') : 'not reported'}`;
     }
     if (syncEl) {
       if (stats.last_sync) {

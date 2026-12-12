@@ -577,7 +577,7 @@ test('refreshServices renders AIOStreams player/quick actions and LumiereDB stat
   assert.equal(playerLink.href, 'http://server:3001/jellyfin/web/');
   const aioQuick = byText(aioCard, 'Quick settings ↗');
   assert.ok(aioQuick, 'Expected Quick settings link on AIOStreams card');
-  assert.equal(aioQuick.href, '#quick-setting-streaming');
+  assert.equal(aioQuick.href, '#step-streaming-providers');
   const jellyfinBtn = byText(aioCard, 'Jellyfin URL ⧉');
   assert.ok(jellyfinBtn, 'Expected Jellyfin URL button on AIOStreams card');
   jellyfinBtn.click();
@@ -585,8 +585,8 @@ test('refreshServices renders AIOStreams player/quick actions and LumiereDB stat
   assert.equal(env.copied[0].text, 'http://server:8088/jellyfin');
 
   // Quick settings links use the per-service anchor
-  assert.equal(byText(metaCard, 'Quick settings ↗').href, '#quick-setting-metadata-preset');
-  assert.equal(byText(zileanCard, 'Quick settings ↗').href, '#quick-setting-zilean');
+  assert.equal(byText(metaCard, 'Quick settings ↗').href, '#step-addon-catalogs');
+  assert.equal(byText(zileanCard, 'Quick settings ↗').href, '#stack-tuning-panel');
 
   // LumiereDB: stats badge populated from /api/lumiere/stats, plus stats/rebuild buttons
   const statsBadge = lumiereCard.querySelector('.service-meta-stats');
