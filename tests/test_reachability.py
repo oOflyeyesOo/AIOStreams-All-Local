@@ -75,7 +75,6 @@ class TestComposePortConsistency(unittest.TestCase):
         for _, host_port, _ in (
             SERVICE_PORT_MAP["prowlarr"],
             SERVICE_PORT_MAP["zilean"],
-            SERVICE_PORT_MAP["stremthru"],
             SERVICE_PORT_MAP["postersplus"],
             SERVICE_PORT_MAP["subsense"],
             SERVICE_PORT_MAP["anime-kitsu"],

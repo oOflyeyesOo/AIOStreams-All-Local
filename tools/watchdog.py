@@ -126,7 +126,6 @@ _WATCHDOG_PROBE_ORDER = (
     "aiometadata",
     "subsense",
     "anime-kitsu",
-    "stremthru",
     "zilean",
     "prowlarr",
     "flaresolverr",

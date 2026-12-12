@@ -103,7 +103,10 @@ class PortalTests(unittest.TestCase):
         result=json.loads(body);self.assertTrue(result['USENET_PASSWORD_SAVED']);self.assertEqual(result['USENET_USER'],'fixture-user')
 
     def test_integration_probes_use_container_ports(self):
-        self.assertEqual(len(portal.INTEGRATIONS), 10)
+        # Nine integrations since StremThru was replaced by AIOStreams'
+        # native library preset (its Torz pipeline was stripped, Store
+        # browsing is native now, and the container crash-looped).
+        self.assertEqual(len(portal.INTEGRATIONS), 9)
         expected = {
             "anime-kitsu": 7000,
             "postersplus": 8000,
@@ -111,6 +114,7 @@ class PortalTests(unittest.TestCase):
         actual = {host: port for _, host, port, _ in portal.INTEGRATIONS}
         self.assertEqual({host: actual[host] for host in expected}, expected)
         self.assertNotIn("infinidysk", actual)
+        self.assertNotIn("stremthru", actual)
 
     def test_diagnostics_redacts_provider_values(self):
         with patch.object(portal, "probe_integration", return_value={

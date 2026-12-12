@@ -97,7 +97,6 @@ services:
       - PROWLARR_URL=${PROWLARR_URL:-http://prowlarr:9696}
       - FLARESOLVERR_URL=${FLARESOLVERR_URL:-http://flaresolverr:8191}
       - ZILEAN_URL=${ZILEAN_URL:-http://zilean:8181}
-      - STREMTHRU_URL=${STREMTHRU_URL:-http://stremthru:8080}
       - ADDON_PASSWORD=${ADDON_PASSWORD:-}
       - PORTAL_AUTH_REQUIRED=${PORTAL_AUTH_REQUIRED:-true}
       - BASE_URL=${BASE_URL:-}
@@ -190,17 +189,13 @@ services:
       - REMUXDB_BASE_URL=${REMUXDB_BASE_URL:-https://remuxdb.1632022.xyz}
       - MEDIA_INFO_PROBE=${MEDIA_INFO_PROBE:-false}
       - MEDIA_INFO_PROBE_ON=stremio,jellyfin,library
-      - MEDIA_INFO_BACKFILL=stremthru,remuxdb
+      - MEDIA_INFO_BACKFILL=remuxdb
 
       # --- Internal Tracker Integrations ---
       - BUILTIN_PROWLARR_URL=http://prowlarr:9696
       - BUILTIN_PROWLARR_API_KEY=${PROWLARR_API_KEY:-prowlarr_internal_secret_key_99}
       - AIOSTREAMS_PROWLARR_WAIT=${AIOSTREAMS_PROWLARR_WAIT:-auto}
 
-      # --- Local Debrid Proxy & Stream Router (StremThru) ---
-      - BUILTIN_STREMTHRU_URL=http://stremthru:8080
-      - STREMTHRU_STORE_URL=http://stremthru:8080/stremio/store/
-      - STREMTHRU_TORZ_URL=http://stremthru:8080/stremio/torz/
       - FORCE_PROXY_ENABLED=${FORCE_PROXY_ENABLED:-true}
       - FORCE_PROXY_ID=${FORCE_PROXY_ID:-builtin}
       - FORCE_PROXY_URL=${BASE_URL:-http://localhost:3001}
@@ -208,7 +203,6 @@ services:
       - FORCE_PROXY_PROXIED_SERVICES=["realdebrid","premiumize","alldebrid","torbox","debridlink","easynews","none"]
       - STREAM_CACHE_TTL=${STREAM_CACHE_TTL:-1800}
       - PIPELINE_CACHE_TTL=${PIPELINE_CACHE_TTL:-1800}
-      - ENCRYPT_STREMTHRU_URLS=false
 
       # --- Metadata & Debrid Auto-Configuration ---
       - TMDB_API_KEY=${TMDB_API_KEY:-}
@@ -472,7 +466,6 @@ services:
       - AIOMETADATA_HOST=${AIOMETADATA_HOST:-}
       - POSTERSPLUS_URL=${POSTERSPLUS_URL:-http://postersplus:8000}
       - POSTERSPLUS_ACCESS_KEY=${POSTERSPLUS_ACCESS_KEY:-${ADDON_PASSWORD:-admin}}
-      - STREMTHRU_URL=${STREMTHRU_URL:-http://stremthru:8080}
       - ZILEAN_URL=${ZILEAN_URL:-http://zilean:8181}
       - BASE_URL=${BASE_URL:-http://localhost:3001}
       - ADDON_PASSWORD=${ADDON_PASSWORD:-admin}
@@ -544,61 +537,6 @@ services:
       stremio-net:
         aliases:
           - flaresolverr
-
-  # ============================================================================
-  # 5. STREAM PROXIES & DEBRID ROUTERS
-  # ============================================================================
-  stremthru:
-    image: muniftanjim/stremthru:0.106.0
-    container_name: stremthru
-    restart: unless-stopped
-    logging: *default-logging
-    mem_limit: ${STREMTHRU_MEM_LIMIT:-768m}
-    pids_limit: 200
-    security_opt:
-      - no-new-privileges:true
-    dns:
-      - 1.1.1.1
-      - 8.8.8.8
-    ports:
-      - "${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_STREMTHRU:-8080}:8080"
-    healthcheck:
-      test: ["CMD-SHELL", "wget -q -O - http://localhost:8080/v0/health > /dev/null || exit 1"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
-    environment:
-      - PORT=8080
-      - STREMTHRU_PORT=8080
-      - GOMEMLIMIT=384MiB
-      - GOGC=80
-      - STREMTHRU_FEATURE_DMM_HASHLIST=false
-      - STREMTHRU_FEATURE_IMDB_TITLE=false
-      - STREMTHRU_FEATURE_ANIME=false
-      - STREMTHRU_AUTH=${STREMTHRU_AUTH:-}
-      - STREMTHRU_PROXY_AUTH=${STREMTHRU_AUTH:-}
-      - STREMTHRU_AUTH_ADMIN=${ADDON_PASSWORD:-}
-      - STREMTHRU_VAULT_SECRET=${SECRET_KEY:-e2c019d4536f9a039b56f8f1dfba8919634e2c8846bb1999252c79213bc01b09}
-      - STREMTHRU_REDIS_URI=redis://shared-redis:6379/3
-      - STREMTHRU_DATABASE_URI=sqlite:///app/data/stremthru.db
-      - STREMTHRU_STORE_AUTH=*:realdebrid:${REALDEBRID_API_KEY:-},*:premiumize:${PREMIUMIZE_API_KEY:-},*:alldebrid:${ALLDEBRID_API_KEY:-},*:torbox:${TORBOX_API_KEY:-},*:debridlink:${DEBRIDLINK_API_KEY:-},admin:realdebrid:${REALDEBRID_API_KEY:-},admin:premiumize:${PREMIUMIZE_API_KEY:-},admin:alldebrid:${ALLDEBRID_API_KEY:-},admin:torbox:${TORBOX_API_KEY:-},admin:debridlink:${DEBRIDLINK_API_KEY:-}
-      - TMDB_API_KEY=${TMDB_API_KEY:-}
-      - TVDB_API_KEY=${TVDB_API_KEY:-}
-      - MDBLIST_API_KEY=${MDBLIST_API_KEY:-}
-      - RPDB_API_KEY=${RPDB_API_KEY:-}
-      - STREMTHRU_TMDB_API_KEY=${TMDB_API_KEY:-}
-      - STREMTHRU_TVDB_API_KEY=${TVDB_API_KEY:-}
-      - STREMTHRU_MDBLIST_API_KEY=${MDBLIST_API_KEY:-}
-      - STREMTHRU_RPDB_API_KEY=${RPDB_API_KEY:-}
-    volumes:
-      - ./data/stremthru:/app/data
-    networks:
-      stremio-net:
-        aliases:
-          - stremthru
-    depends_on:
-      - shared-redis
 
   # Cloudflare Tunnel (Optional Zero-Trust HTTPS ingress without opening router ports)
   cloudflared:

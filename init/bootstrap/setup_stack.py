@@ -6,7 +6,7 @@ Automates zero-touch configuration across all stack services upon launch:
 2. Usenet: Synchronizes native Usenet provider credentials with AIOStreams.
 3. AIOStreams: Automatically compiles and registers our ready-to-stream 'All-Local Self-Hosted'
    template (Prowlarr, Knaben, Torrentio, AIOMetadata, SubSense,
-   and StremThru Store) with Debrid & Usenet credentials, mapped to alias '/stremio/u/local/manifest.json'.
+   and the native Library) with Debrid & Usenet credentials, mapped to alias '/stremio/u/local/manifest.json'.
 4. Diagnostic Verification: Tests manifest and stream resolution on the internal Stremio engine.
 """
 import os
@@ -266,7 +266,6 @@ FLARESOLVERR_URL = os.environ.get("FLARESOLVERR_URL", "http://flaresolverr:8191"
 AIOSTREAMS_URL = os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/")
 AIOMETADATA_URL = os.environ.get("AIOMETADATA_URL", "http://aiometadata:4005").rstrip("/")
 POSTERSPLUS_URL = os.environ.get("POSTERSPLUS_URL", "http://postersplus:8000").rstrip("/")
-STREMTHRU_URL = os.environ.get("STREMTHRU_URL", "http://stremthru:8080").rstrip("/")
 BASE_URL = os.environ.get("BASE_URL", "http://localhost:3001").rstrip("/")
 
 AIOMETADATA_HOST = os.environ.get("AIOMETADATA_HOST", "").rstrip("/")
@@ -1604,32 +1603,18 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
             }
         },
         {
-            "type": "stremthruTorz",
-            "instanceId": "stremthru-local",
-            "enabled": False,
-            "options": {
-                "name": "StremThru Torz (Local)",
-                "url": f"{STREMTHRU_URL}/stremio/torz/",
-                "timeout": 3000,
-                "resources": ["stream"],
-                "mediaTypes": [],
-                "includeP2P": False,
-                "useMultipleInstances": False
-            }
-        },
-        {
-            "type": "stremthruStore",
-            "instanceId": "stremthru-store-local",
+            "type": "library",
+            "instanceId": "library-local",
             "enabled": True,
             "options": {
-                "name": "StremThru Store (Local)",
-                "url": f"{STREMTHRU_URL}/stremio/store/",
-                "timeout": 3000,
-                "resources": ["catalog", "meta", "stream"],
+                "name": "Library",
+                "timeout": 4000,
+                "resources": ["stream", "catalog", "meta"],
                 "mediaTypes": [],
+                "showRefreshActions": ["catalog"],
+                "skipProcessing": False,
                 "hideStreams": False,
-                "webDl": False,
-                "usenet": False
+                "useMultipleInstances": False
             }
         },
         {
@@ -1974,20 +1959,20 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
             t["options"]["name"] for t in live_tv_targets), flush=True)
 
     if any(s.get('enabled') and s.get('id') not in ('aiostreams', 'easynews') for s in services):
-        if not any(p.get("type") == "stremthruStore" for p in presets):
+        if not any(p.get("type") == "library" for p in presets):
             presets.append({
-                "type": "stremthruStore",
-                "instanceId": "stremthru-store-local",
+                "type": "library",
+                "instanceId": "library-local",
                 "enabled": True,
                 "options": {
-                    "name": "StremThru Store (Local)",
-                    "url": f"{STREMTHRU_URL}/stremio/store/",
-                    "timeout": 3000,
-                    "resources": ["catalog", "meta", "stream"],
+                    "name": "Library",
+                    "timeout": 4000,
+                    "resources": ["stream", "catalog", "meta"],
                     "mediaTypes": [],
+                    "showRefreshActions": ["catalog"],
+                    "skipProcessing": False,
                     "hideStreams": False,
-                    "webDl": False,
-                    "usenet": False
+                    "useMultipleInstances": False
                 }
             })
         if not any(p.get("type") == "zilean" for p in presets):
@@ -2122,20 +2107,33 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
                 removed_preset_ids.add(pid)
             continue
         elif ptype == "stremthruStore":
-            if not any(s.get('enabled') and s.get('id') not in ('aiostreams', 'easynews') for s in services):
+            # Superseded by the native library preset (same debrid-cloud
+            # browsing, no companion container). Strip on sight.
+            if pid:
+                removed_preset_ids.add(pid)
+            continue
+        elif ptype == "library":
+            # Native debrid-library browsing: select the configured debrid
+            # services the library preset supports and serve all resources.
+            compatible = {'alldebrid', 'debrider', 'debridlink', 'easydebrid',
+                          'offcloud', 'premiumize', 'pikpak', 'realdebrid',
+                          'torbox', 'torrin', 'nzbdav', 'altmount'}
+            selected = [s['id'] for s in services
+                        if s.get('enabled') and s.get('id') in compatible]
+            if not selected:
+                print("[AIOStreams Setup] ℹ️ Library preset has no configured debrid service; omitting.", flush=True)
                 if pid:
                     removed_preset_ids.add(pid)
                 continue
-            opts["timeout"] = 2500
-            if reachable(f"{STREMTHRU_URL}/stremio/store/manifest.json", timeout=1.0):
-                p["enabled"] = True
-                print("[AIOStreams Setup] ✓ StremThru Store (Debrid Cloud Library) is online and active.", flush=True)
-                validated_presets.append(p)
-            else:
-                p["enabled"] = False
-                print("[AIOStreams Setup] ℹ️ StremThru Store is unreachable; preset omitted. Check its container and Docker network.", flush=True)
-                if pid:
-                    removed_preset_ids.add(pid)
+            opts["services"] = selected
+            opts["resources"] = ["stream", "catalog", "meta"]
+            try:
+                opts["timeout"] = int(opts.get("timeout"))
+            except (TypeError, ValueError):
+                opts["timeout"] = 4000
+            p["enabled"] = True
+            print(f"[AIOStreams Setup] ✓ Library (Debrid Cloud) is online and active for: {', '.join(selected)}.", flush=True)
+            validated_presets.append(p)
         elif ptype == "easynews-search":
             p["enabled"] = bool(EASYNEWS_USER and EASYNEWS_PASSWORD)
             # Direct EasyNews delivery owns this account.

@@ -9,7 +9,6 @@ INTEGRATIONS = (
     ("Anime Kitsu", "anime-kitsu", 7000, "Metadata"),
     ("Posters+", "postersplus", 8000, "Metadata"),
     ("SubSense", "subsense", 3100, "Subtitles"),
-    ("StremThru", "stremthru", 8080, "Proxies"),
     ("LumiereDB", "lumiere-db", 8000, "Metadata"),
 )
 
@@ -24,7 +23,6 @@ SERVICE_PORT_MAP = {
     "prowlarr": (9696, 9696, "PORT_PROWLARR"),
     "flaresolverr": (8191, 8191, "PORT_FLARESOLVERR"),
     "zilean": (8181, 8181, "PORT_ZILEAN"),
-    "stremthru": (8080, 8080, "PORT_STREMTHRU"),
     "subsense": (3100, 3100, "PORT_SUBSENSE"),
     "stremio-subsense": (3100, 3100, "PORT_SUBSENSE"),
     "anime-kitsu": (7000, 7005, "PORT_ANIME_KITSU"),
@@ -53,7 +51,6 @@ MANAGED_SERVICES = frozenset({
     "anime-kitsu",
     "postersplus",
     "subsense",
-    "stremthru",
     "lumiere-db",
     "jikan-api",
     "jikan-mongo",
@@ -80,7 +77,6 @@ HEALTH_PROBES = {
     "anime-kitsu": {"path": "/manifest.json", "expected_code": [200], "critical": False, "host_exposed": True},
     "postersplus": {"path": "/health", "expected_code": [200], "critical": False, "host_exposed": True},
     "subsense": {"path": "/", "expected_code": [200], "critical": False, "host_exposed": True},
-    "stremthru": {"path": "/v0/health", "expected_code": [200], "critical": False, "host_exposed": True},
     "lumiere-db": {"path": "/health", "expected_code": [200], "critical": False, "host_exposed": False},
     # Not in INTEGRATIONS (it is an optional anime support service), but probed
     # by reachability and the live-stack checker, so it belongs here too.

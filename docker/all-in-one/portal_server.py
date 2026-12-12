@@ -317,13 +317,13 @@ def launch_setup():
 HOST_PORT_MAP = {
     "aiostreams": 3001, "aiometadata": 4005, "zilean": 8181,
     "prowlarr": 9696, "flaresolverr": 8191, "anime-kitsu": 7005, "postersplus": 9039,
-    "subsense": 3100, "stremthru": 8080, "lumiere-db": 8000,
+    "subsense": 3100, "lumiere-db": 8000,
     "jikan-api": 8001
 }
 SERVICE_UI_PATHS = {
     "aiostreams": "/configure", "aiometadata": "/configure",
     "prowlarr": "/",
-    "subsense": "/configure", "postersplus": "/admin", "stremthru": "/",
+    "subsense": "/configure", "postersplus": "/admin",
     "anime-kitsu": "/", "lumiere-db": "/stats",
     "jikan-api": "/v4",
 }
@@ -336,7 +336,6 @@ INTERNAL_SERVICE_TARGETS = {
     "flaresolverr": ("flaresolverr", 8191, 8191),
     "postersplus": ("postersplus", 8000, 9039),
     "subsense": ("subsense", 3100, 3100),
-    "stremthru": ("stremthru", 8080, 8080),
     "anime-kitsu": ("anime-kitsu", 7000, 7005),
     "lumiere-db": ("lumiere-db", 8000, 8000),
     "jikan-api": ("jikan-api", 8080, 8001),
@@ -1043,7 +1042,7 @@ def run_playback_test(mode=None, content_id=None, kind=None):
         client_stream_url = resolved_candidate["url"]
         target_url = client_stream_url
         parsed = urllib.parse.urlsplit(target_url)
-        ports = {None: ("aiostreams", 3000), 3000: ("aiostreams", 3000), 3001: ("aiostreams", 3000), 8080: ("stremthru", 8080)}
+        ports = {None: ("aiostreams", 3000), 3000: ("aiostreams", 3000), 3001: ("aiostreams", 3000)}
         base_host = urllib.parse.urlsplit(env_vars.get("BASE_URL", "")).hostname
         if (parsed.hostname in ("localhost", "127.0.0.1", "aio.yourdomain.com", base_host) or parsed.port in (3000, 3001)) and parsed.port in ports:
             h, pt = ports[parsed.port]
@@ -1507,7 +1506,7 @@ def public_address_status(configured, published_port=3001, applied_url=None):
             issue = "missing"
         elif host == "localhost" or host.endswith(".localhost"):
             issue = "loopback"
-        elif host in ("aiostreams", "aiometadata", "portal", "stremthru", "comet"):
+        elif host in ("aiostreams", "aiometadata", "portal", "comet"):
             issue = "internal"
         elif host == "yourdomain.com" or host.endswith(".yourdomain.com"):
             issue = "placeholder"
@@ -4052,7 +4051,7 @@ button:hover {{ background: #0369a1; }}
             "aiostreams", "portal", "controller", "flaresolverr",
             "prowlarr", "zilean", "shared-postgres", "shared-redis",
             "postersplus", "anime-kitsu", "subsense",
-            "stremthru", "aiometadata", "lumiere-db", "setup",
+            "aiometadata", "lumiere-db", "setup",
             "jikan-api", "jikan-mongo", "cloudflared"
         }
 
@@ -4366,7 +4365,7 @@ button:hover {{ background: #0369a1; }}
                         allowed_services = {
                             "aiostreams", "zilean", "prowlarr", "aiometadata",
                             "subsense", "cloudflared", "shared-postgres", "shared-redis",
-                            "stremthru", "anime-kitsu", "lumiere-db",
+                            "anime-kitsu", "lumiere-db",
                             "postersplus", "flaresolverr", "jikan-api",
                         }
                         if candidate not in allowed_services:
