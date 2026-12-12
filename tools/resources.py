@@ -36,11 +36,11 @@ def _docker_run(args, timeout=12, check=False):
 
 AIO_CONTAINERS = {
     "aiostreams", "zilean", "prowlarr",
-    "flaresolverr", "stremthru", "cloudflared",
-    "aio-tunnel", "anime-kitsu", "aiometadata", "postersplus", "stremio-subsense",
+    "flaresolverr", "cloudflared",
+    "aio-tunnel", "anime-kitsu", "aiometadata", "postersplus", "bttrsubs",
     "shared-redis", "shared-postgres", "lumiere-db",
     "jikan-api", "jikan-mongo",
-    "aio-portal", "stack-bootstrap", "init-configs", "init-postgres", "aio-stack"
+    "aio-portal", "stack-bootstrap", "init-configs", "aio-stack"
 }
 
 

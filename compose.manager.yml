@@ -257,8 +257,6 @@ services:
         aliases:
         - aiostreams
     depends_on:
-      init-postgres:
-        condition: service_completed_successfully
       init-configs:
         condition: service_completed_successfully
       shared-redis:
@@ -311,8 +309,8 @@ services:
         aliases:
         - zilean
     depends_on:
-      init-postgres:
-        condition: service_completed_successfully
+      shared-postgres:
+        condition: service_healthy
     volumes: []
   init-configs:
     image: alpine:3.25.0
@@ -640,8 +638,6 @@ services:
         condition: service_healthy
       shared-postgres:
         condition: service_healthy
-      init-postgres:
-        condition: service_completed_successfully
       init-configs:
         condition: service_completed_successfully
   lumiere-db:
@@ -865,41 +861,6 @@ services:
         aliases:
         - shared-redis
         - redis
-  init-postgres:
-    image: ${AIO_IMAGE_PREFIX:-ghcr.io/ooflyeyesoo/aio-local}-postgres-init:${AIO_IMAGE_TAG:-latest}
-    restart: 'no'
-    logging:
-      driver: json-file
-      options:
-        max-size: 10m
-        max-file: '3'
-        compress: 'true'
-    mem_limit: 128m
-    pids_limit: 64
-    security_opt:
-    - no-new-privileges:true
-    depends_on:
-      shared-postgres:
-        condition: service_healthy
-    environment:
-    - PGPASSWORD=${POSTGRES_PASSWORD:-postgres_supersecret_db_pass_2026}
-    volumes: []
-    entrypoint:
-    - sh
-    - -c
-    - "if [ -f /init-databases.sh ]; then\n  exec sh /init-databases.sh\nelse\n  echo \"[init-postgres] Waiting for shared-postgres...\"\
-      \n  until psql -h shared-postgres -U postgres -d postgres -c \"SELECT 1;\" >/dev/null 2>&1; do sleep 1; done\n  for\
-      \ db in zilean aiometadata; do\n    psql -h shared-postgres -U postgres -d postgres -c \"CREATE DATABASE $$db;\" 2>/dev/null\
-      \ || true\n  done\n  psql -h shared-postgres -U postgres -d postgres -c \"ALTER SYSTEM SET synchronous_commit = 'on';\
-      \ ALTER SYSTEM SET autovacuum_vacuum_scale_factor = '0.05'; ALTER SYSTEM SET autovacuum_vacuum_cost_limit = '200'; ALTER\
-      \ SYSTEM SET checkpoint_completion_target = '0.9'; ALTER SYSTEM SET maintenance_work_mem = '128MB'; ALTER SYSTEM SET\
-      \ work_mem = '32MB'; ALTER SYSTEM SET shared_buffers = '256MB'; ALTER SYSTEM SET effective_cache_size = '512MB'; ALTER\
-      \ SYSTEM SET max_connections = '50'; SELECT pg_reload_conf();\" 2>/dev/null || true\n  echo \"[init-postgres] Done!\"\
-      \n  exit 0\nfi\n"
-    networks:
-      stremio-net:
-        aliases:
-        - init-postgres
   shared-postgres:
     image: postgres:16-alpine
     restart: unless-stopped

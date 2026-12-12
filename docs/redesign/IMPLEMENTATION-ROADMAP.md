@@ -157,6 +157,16 @@ nav, and apply progress panel are requirements, not mockup details.
         actually bites.
       - Dead-code inventory closed: Parts 1-6 executed, Search Broker
         and the stale six-page browser tests retired.
+      - Container trim DONE: the `init-postgres` one-shot service is
+        removed from both composes (databases are created by
+        `init/postgres/01-init-dbs.sql` on first volume init; the
+        repeat-safe `init-databases.sh` stays for the test compose).
+        `init-configs` (seeds the Prowlarr API key before first boot)
+        and `stack-bootstrap` (fresh-install provisioning) are kept —
+        their stopped residue after setup is by design. The controller
+        apply now tolerates a failed applications up-step (warns and
+        continues to bootstrap) instead of the old SubSense-only
+        special case.
 
 ## Frozen contracts
 

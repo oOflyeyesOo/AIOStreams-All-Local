@@ -1198,22 +1198,6 @@ WHITELISTED_SEL_URLS=["https://raw.githubusercontent.com/Tam-Taro/SEL-Filtering-
           lines.push(`    networks:`);
           lines.push(`      - stremio-net`);
 
-          lines.push(`\n  # One-shot database initializer ensuring all application databases exist on existing volumes`);
-          lines.push(`  init-postgres:`);
-          lines.push(`    image: postgres:16-alpine`);
-          lines.push(`    container_name: init-postgres`);
-          lines.push(`    restart: "no"`);
-          lines.push(`    depends_on:`);
-          lines.push(`      - shared-postgres`);
-          lines.push(`    environment:`);
-          lines.push(`      - PGPASSWORD=\${POSTGRES_PASSWORD}`);
-          let pgCmds = [`until pg_isready -h shared-postgres -U postgres; do sleep 1; done;`];
-          if (s.zilean) pgCmds.push(`psql -h shared-postgres -U postgres -tc \\"SELECT 1 FROM pg_database WHERE datname = 'zilean'\\" | grep -q 1 || psql -h shared-postgres -U postgres -c 'CREATE DATABASE zilean;';`);
-          if (s.aiometadata) pgCmds.push(`psql -h shared-postgres -U postgres -tc \\"SELECT 1 FROM pg_database WHERE datname = 'aiometadata'\\" | grep -q 1 || psql -h shared-postgres -U postgres -c 'CREATE DATABASE aiometadata;';`);
-          lines.push(`    command: >`);
-          lines.push(`      sh -c "${pgCmds.join(' ')}"`);
-          lines.push(`    networks:`);
-          lines.push(`      - stremio-net`);
         }
       }
 

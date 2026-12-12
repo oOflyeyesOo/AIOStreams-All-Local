@@ -178,7 +178,7 @@ class ControllerTests(unittest.TestCase):
         config = {'services': {'controller': {'restart': 'unless-stopped'},
                               'portal': {'restart': 'unless-stopped', 'depends_on': {'controller': {}}},
                               'shared-postgres': {'restart': 'unless-stopped'},
-                              'init-postgres': {'restart': 'no'}, 'init-configs': {'restart': 'no'},
+                              'init-configs': {'restart': 'no'},
                               'stack-bootstrap': {'restart': 'no'}}}
         with patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), patch.object(controller, 'command_json', side_effect=[[own], config]), patch.object(controller, 'log_command') as command:
             controller.apply()
@@ -189,36 +189,36 @@ class ControllerTests(unittest.TestCase):
                 self.assertNotIn('controller', arguments[arguments.index('--wait-timeout') + 1 + 1:])
         self.assertEqual(controller.JOB['status'], 'complete')
 
-    def test_subsense_health_failure_does_not_block_bootstrap(self):
+    def test_application_failure_does_not_block_bootstrap(self):
         own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
                'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
-        config = {'services': {'aiostreams': {}, 'subsense': {}, 'stack-bootstrap': {}}}
+        config = {'services': {'aiostreams': {}, 'bttrsubs': {}, 'stack-bootstrap': {}}}
         steps = []
 
         def command(args, step, **kwargs):
             steps.append(args)
-            if args[-1] == 'subsense':
-                raise RuntimeError('SubSense is unhealthy')
+            if 'bttrsubs' in args:
+                raise RuntimeError('BttrSubs is unhealthy')
 
         with patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
              patch.object(controller, 'command_json', side_effect=[[own], config]), \
              patch.object(controller, 'log_command', side_effect=command):
             controller.apply()
 
-        self.assertEqual([args[-1] for args in steps], ['aiostreams', 'subsense', 'stack-bootstrap'])
+        self.assertIn('stack-bootstrap', [args[-1] for args in steps])
         self.assertEqual(controller.JOB['status'], 'complete')
-        self.assertIn('SubSense is unhealthy', controller.JOB['logs'][-1])
+        self.assertTrue(any('BttrSubs is unhealthy' in line for line in controller.JOB['logs']))
 
-    def test_subsense_warning_survives_later_bootstrap_failure(self):
+    def test_application_warning_survives_later_bootstrap_failure(self):
         own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
                'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
-        config = {'services': {'aiostreams': {}, 'subsense': {}, 'stack-bootstrap': {}}}
+        config = {'services': {'aiostreams': {}, 'bttrsubs': {}, 'stack-bootstrap': {}}}
         steps = []
 
         def command(args, step, **kwargs):
             steps.append(args)
-            if args[-1] == 'subsense':
-                raise RuntimeError('SubSense is unhealthy')
+            if 'bttrsubs' in args:
+                raise RuntimeError('BttrSubs is unhealthy')
             if args[-1] == 'stack-bootstrap':
                 raise RuntimeError('bootstrap failed')
 
@@ -227,9 +227,9 @@ class ControllerTests(unittest.TestCase):
              patch.object(controller, 'log_command', side_effect=command):
             controller.apply()
 
-        self.assertEqual([args[-1] for args in steps], ['aiostreams', 'subsense', 'stack-bootstrap'])
+        self.assertIn('stack-bootstrap', [args[-1] for args in steps])
         self.assertEqual(controller.JOB['status'], 'failed')
-        self.assertTrue(any('SubSense is unhealthy' in line for line in controller.JOB['logs']))
+        self.assertTrue(any('BttrSubs is unhealthy' in line for line in controller.JOB['logs']))
 
     def test_refreshes_only_aiostreams_when_bootstrap_changes_player_alias(self):
         own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},

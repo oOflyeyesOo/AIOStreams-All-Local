@@ -20,10 +20,13 @@ class PackagedPortalTests(unittest.TestCase):
             command = config['services']['shared-postgres']['command']
             self.assertIn('synchronous_commit=on', str(command))
             self.assertNotIn('synchronous_commit=off', str(command))
-        for filename in ('docker-compose.yml', 'init/postgres/init-databases.sh'):
+        for filename in ('docker-compose.yml', 'compose.manager.yml'):
             contents = (ROOT / filename).read_text(encoding='utf-8')
-            self.assertIn("ALTER SYSTEM SET synchronous_commit = 'on'", contents)
-            self.assertNotIn("synchronous_commit = 'off'", contents)
+            self.assertIn('synchronous_commit=on', contents)
+            self.assertNotIn('synchronous_commit=off', contents)
+        contents = (ROOT / 'init/postgres/init-databases.sh').read_text(encoding='utf-8')
+        self.assertIn("ALTER SYSTEM SET synchronous_commit = 'on'", contents)
+        self.assertNotIn("synchronous_commit = 'off'", contents)
 
     def test_bitmagnet_is_decommissioned_from_compose(self):
         for filename in ('docker-compose.yml', 'compose.manager.yml'):

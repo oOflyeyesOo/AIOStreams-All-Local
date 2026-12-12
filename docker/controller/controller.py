@@ -522,24 +522,21 @@ def apply():
         up = ['up', '-d', '--no-deps', '--no-build', '--wait', '--wait-timeout', '600']
         if databases:
             log_command(run + up + databases, 'Applying database settings')
-        for initializer in ('init-postgres', 'init-configs'):
+        for initializer in ('init-configs',):
             if initializer in rendered['services']:
                 log_command(run + ['run', '--rm', '--no-deps', initializer], 'Preparing application storage')
         # --no-deps is essential: portal depends on controller, and following that
         # dependency could replace this very controller halfway through its job.
-        applications = [name for name in services if name not in databases and name != 'subsense']
+        applications = [name for name in services if name not in databases]
         if applications:
-            log_command(run + up + applications, 'Applying keys and starting services')
-        if 'subsense' in services:
             try:
-                subtitle_up = ['up', '-d', '--no-deps', '--no-build', '--wait', '--wait-timeout', '30']
-                log_command(run + subtitle_up + ['subsense'], 'Starting optional SubSense subtitles', timeout=90)
+                log_command(run + up + applications, 'Applying keys and starting services')
             except (RuntimeError, OSError) as error:
-                # Log it now, not only on the success path at the end of
-                # apply(): if a later step fails, the warning used to be
-                # dropped with it and never reached the portal diagnostics.
+                # One unhealthy service must not stop the apply: bootstrap
+                # still runs, and a genuinely dead core service (aiostreams)
+                # fails there with a clearer error than this up-step would.
                 with LOCK:
-                    JOB['logs'].append(redact(f'Warning: {error}. Setup can continue without SubSense.'))
+                    JOB['logs'].append(redact(f'Warning: {error}. Continuing so bootstrap can still run.'))
         bootstrap_code = log_command(
             run + ['run', '--rm', '--no-deps', 'stack-bootstrap'],
             'Connecting indexers, metadata, subtitles and players',
