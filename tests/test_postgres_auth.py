@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class PostgresAuthTests(unittest.TestCase):
     def test_unused_aio_superuser_is_absent_from_init_and_compose(self):
         for rel_path in (
+            'init/postgres/01-init-dbs.sql',
             'init/postgres/init-databases.sh',
             'docker-compose.yml',
             'compose.manager.yml',

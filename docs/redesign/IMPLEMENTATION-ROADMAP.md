@@ -167,6 +167,14 @@ nav, and apply progress panel are requirements, not mockup details.
         apply now tolerates a failed applications up-step (warns and
         continues to bootstrap) instead of the old SubSense-only
         special case.
+      - Database pass DONE (first slice): the unused `aio` superuser
+        creation (hardcoded password) is removed from `01-init-dbs.sql`
+        and the auth test now scans that file too; the live role was
+        dropped on the validation stack. Existing volumes keep the role
+        until dropped manually. Audit notes: shared-postgres tuning is
+        already in compose command flags; Jikan Mongo collections are
+        tiny seeded sets with only app-created indexes; unused-index
+        stats were not trusted for drops (stats reset on restart).
 
 ## Frozen contracts
 
