@@ -124,7 +124,7 @@ def is_running_in_docker() -> bool:
 _WATCHDOG_PROBE_ORDER = (
     "aiostreams",
     "aiometadata",
-    "subsense",
+    "bttrsubs",
     "anime-kitsu",
     "zilean",
     "prowlarr",

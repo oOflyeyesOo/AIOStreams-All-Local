@@ -452,7 +452,7 @@ class ControllerTests(unittest.TestCase):
         with patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
              patch.object(controller, 'command_json', return_value=[own]), \
              patch.object(controller.subprocess, 'run', side_effect=Mock(returncode=0, stdout='\n')) as run:
-            status, payload = controller.service_logs('subsense', 60)
+            status, payload = controller.service_logs('zilean', 60)
         self.assertEqual(status, 404)
         self.assertEqual(run.call_count, 1)
 

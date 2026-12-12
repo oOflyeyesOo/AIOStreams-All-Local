@@ -80,7 +80,7 @@ _PROTECTED_PROCESS_ENV_PREFIXES = ("PYTHON", "LD_")
 ALLOWED_SAVE_ENV_KEYS = {
     "BASE_URL", "AIOMETADATA_HOST", "AIOMETADATA_TEMPLATE",
     "AIO_ANIME_REPLICAS", "AIO_TUNNEL_REPLICAS", LEGACY_COMPOSE_PROFILES_KEY,
-    "PORT_PORTAL", "PORT_AIOSTREAMS", "PORT_AIOMETADATA", "PORT_SUBSENSE",
+    "PORT_PORTAL", "PORT_AIOSTREAMS", "PORT_AIOMETADATA", "PORT_BTTRSUBS",
     "KITSU_URL", "NUVIO_ORIGIN",
     "STREAMING_MODE", "BACKUP_SCHEDULE", "ADDON_PASSWORD", "TZ",
     "ENABLE_ANIME_SOURCES", "ENABLE_TORRENTIO", "TORRENTIO_URL", "ENABLE_DMM",
@@ -101,6 +101,7 @@ ALLOWED_SAVE_ENV_KEYS = {
     "TRAKT_CLIENT_ID", "TRAKT_CLIENT_SECRET", "SIMKL_CLIENT_ID", "SIMKL_CLIENT_SECRET",
     "ANILIST_CLIENT_ID", "ANILIST_CLIENT_SECRET", "ANILIST_TOKEN",
     "SUBDL_API_KEY", "SUBSOURCE_API_KEY", "WYZIE_API_KEY", "OPENSUBTITLES_API_KEY",
+    "BTTRSUBS_MANIFEST_URL",
     "USENET_ENABLED", "USENET_HOST", "USENET_PORT", "USENET_USER", "USENET_PASS",
     "USENET_CONNECTIONS", "USENET_SSL", "USENET_PRIORITY", "USENET_PAR2_REBUILD",
     "USENET_EXTRA_SERVERS", "USENET_EXTRA_INDEXERS",
@@ -317,13 +318,13 @@ def launch_setup():
 HOST_PORT_MAP = {
     "aiostreams": 3001, "aiometadata": 4005, "zilean": 8181,
     "prowlarr": 9696, "flaresolverr": 8191, "anime-kitsu": 7005, "postersplus": 9039,
-    "subsense": 3100, "lumiere-db": 8000,
+    "bttrsubs": 7000, "lumiere-db": 8000,
     "jikan-api": 8001
 }
 SERVICE_UI_PATHS = {
     "aiostreams": "/configure", "aiometadata": "/configure",
     "prowlarr": "/",
-    "subsense": "/configure", "postersplus": "/admin",
+    "bttrsubs": "/configure", "postersplus": "/admin",
     "anime-kitsu": "/", "lumiere-db": "/stats",
     "jikan-api": "/v4",
 }
@@ -335,7 +336,7 @@ INTERNAL_SERVICE_TARGETS = {
     "zilean": ("zilean", 8181, 8181),
     "flaresolverr": ("flaresolverr", 8191, 8191),
     "postersplus": ("postersplus", 8000, 9039),
-    "subsense": ("subsense", 3100, 3100),
+    "bttrsubs": ("bttrsubs", 7000, 7000),
     "anime-kitsu": ("anime-kitsu", 7000, 7005),
     "lumiere-db": ("lumiere-db", 8000, 8000),
     "jikan-api": ("jikan-api", 8080, 8001),
@@ -4050,7 +4051,7 @@ button:hover {{ background: #0369a1; }}
         safe_containers = {
             "aiostreams", "portal", "controller", "flaresolverr",
             "prowlarr", "zilean", "shared-postgres", "shared-redis",
-            "postersplus", "anime-kitsu", "subsense",
+            "postersplus", "anime-kitsu", "bttrsubs",
             "aiometadata", "lumiere-db", "setup",
             "jikan-api", "jikan-mongo", "cloudflared"
         }
@@ -4364,7 +4365,7 @@ button:hover {{ background: #0369a1; }}
                         candidate = str(body["service"]).strip()
                         allowed_services = {
                             "aiostreams", "zilean", "prowlarr", "aiometadata",
-                            "subsense", "cloudflared", "shared-postgres", "shared-redis",
+                            "bttrsubs", "cloudflared", "shared-postgres", "shared-redis",
                             "anime-kitsu", "lumiere-db",
                             "postersplus", "flaresolverr", "jikan-api",
                         }

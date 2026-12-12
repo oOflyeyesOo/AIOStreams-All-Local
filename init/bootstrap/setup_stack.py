@@ -5,7 +5,7 @@ Automates zero-touch configuration across all stack services upon launch:
 1. Prowlarr: Registers FlareSolverr Cloudflare bypass and auto-seeds top public torrent trackers.
 2. Usenet: Synchronizes native Usenet provider credentials with AIOStreams.
 3. AIOStreams: Automatically compiles and registers our ready-to-stream 'All-Local Self-Hosted'
-   template (Prowlarr, Knaben, Torrentio, AIOMetadata, SubSense,
+   template (Prowlarr, Knaben, Torrentio, AIOMetadata, BttrSubs,
    and the native Library) with Debrid & Usenet credentials, mapped to alias '/stremio/u/local/manifest.json'.
 4. Diagnostic Verification: Tests manifest and stream resolution on the internal Stremio engine.
 """
@@ -1644,15 +1644,15 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
         },
         {
             "type": "custom",
-            "instanceId": "subsense-local",
+            "instanceId": "bttrsubs-local",
             "enabled": True,
             "options": {
-                "name": "SubSense Subtitles (Local)",
-                "manifestUrl": "http://subsense:3100/manifest.json",
+                "name": "BttrSubs (Local)",
+                "manifestUrl": "http://bttrsubs:7000/manifest.json",
                 "libraryAddon": False,
                 "resultPassthrough": False,
                 "forceToTop": False,
-                "timeout": 10000
+                "timeout": 11000
             }
         },
         {
@@ -1990,25 +1990,25 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
                 }
             })
 
-    subtitle_config = {"languages": ["eng"]}
-    for env_key, config_key in (
-        ("SUBDL_API_KEY", "subdlApiKey"),
-        ("SUBSOURCE_API_KEY", "subsourceApiKey"),
-        ("WYZIE_API_KEY", "wyzieApiKey"),
-        ("OPENSUBTITLES_API_KEY", "openSubtitlesApiKey"),
-    ):
-        if os.environ.get(env_key):
-            subtitle_config[config_key] = os.environ[env_key]
-    # SubSense serves subtitle resources only beneath a configuration segment.
-    subtitle_public = urllib.parse.quote(json.dumps({"languages": ["eng"]}), safe='')
-    subtitle_url = f"http://subsense:3100/{subtitle_public}/manifest.json"
-    if probe_services and reachable("http://subsense:3100/manifest.json", timeout=1.0):
-        try:
-            encrypted = make_request("http://subsense:3100/api/config/encrypt", method="POST", data={"config": subtitle_config})
-            if isinstance(encrypted, dict) and encrypted.get("encrypted"):
-                subtitle_url = f"http://subsense:3100/{urllib.parse.quote(encrypted['encrypted'], safe='')}/manifest.json"
-        except Exception as e:
-            print(f"[AIOStreams Setup] Note encrypting subtitle config: {e}", flush=True)
+    # BttrSubs serves subtitles beneath a per-configuration install URL
+    # created once in its /configure page (per-person keys live encrypted
+    # server-side there, not in this stack's env). Until the operator sets
+    # BTTRSUBS_MANIFEST_URL, the preset is omitted with guidance below.
+    subtitle_url = (os.environ.get("BTTRSUBS_MANIFEST_URL") or "").strip()
+    if not any(p.get("instanceId") == "bttrsubs-local" for p in presets):
+        presets.append({
+            "type": "custom",
+            "instanceId": "bttrsubs-local",
+            "enabled": True,
+            "options": {
+                "name": "BttrSubs (Local)",
+                "manifestUrl": subtitle_url or "http://bttrsubs:7000/manifest.json",
+                "libraryAddon": False,
+                "resultPassthrough": False,
+                "forceToTop": False,
+                "timeout": 11000
+            }
+        })
 
 
     # Post-process presets: verify reachability for custom manifests to prevent
@@ -2251,14 +2251,25 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
                 else:
                     print(f"[AIOStreams Setup] ℹ️ AIOMetadata manifest not reachable ({effective_aiom_manifest}); omitting from active presets.", flush=True)
             elif pid == "subsense-local":
+                # Superseded by BttrSubs; template-carried copies are stripped.
+                removed_preset_ids.add(pid)
+                continue
+            elif pid == "bttrsubs-local":
                 opts["manifestUrl"] = subtitle_url
                 opts["resources"] = ["subtitles"]
-                if reachable(subtitle_url, timeout=1.0):
+                opts["timeout"] = 11000
+                if subtitle_url and reachable(subtitle_url, timeout=2.0):
                     p["enabled"] = True
-                    print(f"[AIOStreams Setup] ✓ SubSense Subtitles (Local) is online and active.", flush=True)
+                    print(f"[AIOStreams Setup] ✓ BttrSubs (Local) is online and active.", flush=True)
                     validated_presets.append(p)
+                elif not subtitle_url:
+                    print(f"[AIOStreams Setup] ℹ️ BttrSubs is not configured yet; create a configuration at its /configure page and set BTTRSUBS_MANIFEST_URL. Omitting preset.", flush=True)
+                    if pid:
+                        removed_preset_ids.add(pid)
                 else:
-                    print(f"[AIOStreams Setup] ℹ️ SubSense is unreachable; omitting from active presets. Check its container and Docker network.", flush=True)
+                    print(f"[AIOStreams Setup] ℹ️ BttrSubs manifest unreachable ({subtitle_url}); omitting from active presets.", flush=True)
+                    if pid:
+                        removed_preset_ids.add(pid)
             elif pid == "anime-kitsu-local":
                 opts["resources"] = ["catalog", "meta"]
                 murl = opts.get("manifestUrl", "http://anime-kitsu:7000/manifest.json")

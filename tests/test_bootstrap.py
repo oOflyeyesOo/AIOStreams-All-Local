@@ -442,12 +442,16 @@ class BootstrapTests(unittest.TestCase):
         )
 
     def test_subtitles_use_configured_path_even_without_optional_keys(self):
-        with patch.object(bootstrap,"make_request",return_value={}):
-            config=bootstrap.build_default_config(probe_services=False)
-        subtitle=next(p for p in config['presets'] if p['instanceId']=='subsense-local')
-        self.assertNotEqual(subtitle['options']['manifestUrl'],'http://subsense:3100/manifest.json')
-        self.assertEqual(subtitle['options']['resources'],['subtitles'])
-        self.assertFalse(any(p['instanceId']=='aiometadata-local' for p in config['presets']))
+        # BttrSubs serves subtitles beneath its per-configuration install
+        # URL; with BTTRSUBS_MANIFEST_URL set the preset carries it verbatim.
+        with patch.dict(os.environ, {"BTTRSUBS_MANIFEST_URL": "http://bttrsubs:7000/tok123/manifest.json"}), \
+             patch.object(bootstrap, "make_request", return_value={}):
+            config = bootstrap.build_default_config(probe_services=False)
+        subtitle = next(p for p in config['presets'] if p['instanceId'] == 'bttrsubs-local')
+        self.assertEqual(subtitle['options']['manifestUrl'], 'http://bttrsubs:7000/tok123/manifest.json')
+        self.assertEqual(subtitle['options']['resources'], ['subtitles'])
+        self.assertEqual(subtitle['options']['timeout'], 11000)
+        self.assertFalse(any(p['instanceId'] == 'aiometadata-local' for p in config['presets']))
 
 
     def test_usenet_uses_native_nzb_route_and_skips_torrent_sources_without_debrid(self):
@@ -582,14 +586,15 @@ class BootstrapTests(unittest.TestCase):
         self.assertNotIn("nzbdav", config["proxy"].get("proxiedServices"))
         self.assertNotIn("infinidysk", config["proxy"].get("proxiedServices"))
 
-    def test_stremthru_store_preset_configured_with_debrid(self):
+    def test_library_preset_configured_with_debrid(self):
         with patch.object(bootstrap, "PREMIUMIZE_API_KEY", "mock-prem-key"):
             config = bootstrap.build_default_config(probe_services=False)
-            store_preset = next((p for p in config.get("presets", []) if p["type"] == "stremthruStore"), None)
-            self.assertIsNotNone(store_preset)
-            self.assertTrue(store_preset["enabled"])
-            self.assertEqual(store_preset["instanceId"], "stremthru-store-local")
-            self.assertIn("catalog", store_preset["options"]["resources"])
+            library_preset = next((p for p in config.get("presets", []) if p["type"] == "library"), None)
+            self.assertIsNotNone(library_preset)
+            self.assertTrue(library_preset["enabled"])
+            self.assertIn("premiumize", library_preset["options"]["services"])
+            self.assertIn("catalog", library_preset["options"]["resources"])
+            self.assertFalse(any(p["type"] == "stremthruStore" for p in config.get("presets", [])))
 
     def test_optional_tvdb_key_does_not_block_aiostreams_config(self):
         with patch.object(bootstrap, "TVDB_API_KEY", "optional-tvdb-key"):
@@ -1076,23 +1081,28 @@ class BootstrapTests(unittest.TestCase):
                 self.assertEqual(config.get("preferredLanguages"), ["Japanese"])
                 self.assertEqual(config.get("preferredSubtitleLanguages"), ["English"])
 
-    def test_opensubtitles_api_key_passed_to_subsense_when_set(self):
-        captured = []
+    def test_aiometadata_local_preset_is_not_duplicated(self):
+        # Regression guard: the custom-addon elif chain must append the
+        # aiometadata preset exactly once (a severed chain once appended it
+        # again via the generic custom fallback, and AIOStreams rejected
+        # the whole profile with USER_INVALID_CONFIG).
+        with patch.object(bootstrap, "is_url_reachable", return_value=True):
+            config = bootstrap.build_default_config(
+                aiometadata_manifest="http://aiometadata:4005/stremio/fixture/manifest.json",
+                probe_services=True,
+            )
+        matches = [p for p in config["presets"] if p.get("instanceId") == "aiometadata-local"]
+        self.assertEqual(len(matches), 1)
 
-        def fake_request(url, method="GET", data=None, headers=None, timeout=12):
-            if url.endswith("/api/config/encrypt"):
-                captured.append(data)
-                return {"encrypted": "enc-subsense-token"}
-            return {}
-
-        with patch.dict(os.environ, {"OPENSUBTITLES_API_KEY": "os-fixture-key"}), \
-             patch.object(bootstrap, "make_request", side_effect=fake_request):
-            config = bootstrap.build_default_config(probe_services=True)
-
-        self.assertEqual(len(captured), 1)
-        self.assertEqual(captured[0]["config"].get("openSubtitlesApiKey"), "os-fixture-key")
-        sub = next(p for p in config["presets"] if p["instanceId"] == "subsense-local")
-        self.assertEqual(sub["options"]["manifestUrl"], "http://subsense:3100/enc-subsense-token/manifest.json")
+    def test_bttrsubs_preset_omitted_until_manifest_url_configured(self):
+        # Without BTTRSUBS_MANIFEST_URL the BttrSubs preset is omitted with
+        # guidance (the operator creates a configuration in its UI first);
+        # subtitle keys in env no longer flow anywhere (per-person keys
+        # live in BttrSubs' encrypted install URL server-side).
+        with patch.dict(os.environ, {"OPENSUBTITLES_API_KEY": "os-fixture-key",
+                                      "BTTRSUBS_MANIFEST_URL": ""}):
+            config = bootstrap.build_default_config(probe_services=False)
+        self.assertFalse(any(p["instanceId"] == "bttrsubs-local" for p in config["presets"]))
 
     def test_builtin_proxy_updates_stale_base_url_for_public_domain(self):
         base = {

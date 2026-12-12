@@ -38,7 +38,7 @@ COMPOSE_FILE = os.environ.get('AIO_COMPOSE_FILE', 'docker-compose.yml')
 SOCKET = '/runtime/control.sock'
 LOCK = threading.Lock()
 JOB = {'status': 'idle', 'step': 'Ready to configure', 'logs': deque(maxlen=80), 'exit_code': None}
-RESTART_SERVICES = {'aiostreams', 'zilean', 'prowlarr', 'aiometadata', 'subsense',
+RESTART_SERVICES = {'aiostreams', 'zilean', 'prowlarr', 'aiometadata', 'bttrsubs',
                     'cloudflared', 'shared-postgres', 'shared-redis',
                     'bento', 'anime-kitsu', 'lumiere-db', 'postersplus', 'flaresolverr', 'jikan-api'}
 # Containers whose logs the portal may request. The portal serves its own

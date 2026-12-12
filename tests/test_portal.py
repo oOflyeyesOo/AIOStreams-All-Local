@@ -103,9 +103,8 @@ class PortalTests(unittest.TestCase):
         result=json.loads(body);self.assertTrue(result['USENET_PASSWORD_SAVED']);self.assertEqual(result['USENET_USER'],'fixture-user')
 
     def test_integration_probes_use_container_ports(self):
-        # Nine integrations since StremThru was replaced by AIOStreams'
-        # native library preset (its Torz pipeline was stripped, Store
-        # browsing is native now, and the container crash-looped).
+        # Nine integrations: StremThru was replaced by AIOStreams' native
+        # library preset, and SubSense swapped for BttrSubs.
         self.assertEqual(len(portal.INTEGRATIONS), 9)
         expected = {
             "anime-kitsu": 7000,
@@ -115,6 +114,7 @@ class PortalTests(unittest.TestCase):
         self.assertEqual({host: actual[host] for host in expected}, expected)
         self.assertNotIn("infinidysk", actual)
         self.assertNotIn("stremthru", actual)
+        self.assertNotIn("subsense", actual)
 
     def test_diagnostics_redacts_provider_values(self):
         with patch.object(portal, "probe_integration", return_value={
@@ -653,8 +653,8 @@ class PortalTests(unittest.TestCase):
         self.assertIsNone(data["aiometadataManifest"])
 
     def test_service_ui_links_respect_port_and_proxy_overrides(self):
-        env = {"PORT_SUBSENSE": "13100", "UI_PROWLARR_URL": "https://prowlarr.example.net"}
-        self.assertEqual(portal.service_ui_url("subsense", "nas.lan:8088", env), "http://nas.lan:13100/configure")
+        env = {"PORT_BTTRSUBS": "17000", "UI_PROWLARR_URL": "https://prowlarr.example.net"}
+        self.assertEqual(portal.service_ui_url("bttrsubs", "nas.lan:8088", env), "http://nas.lan:17000/configure")
         self.assertEqual(portal.service_ui_url("prowlarr", "nas.lan:8088", env), "https://prowlarr.example.net")
         self.assertIsNone(portal.service_ui_url("zilean", "nas.lan:8088", env))
 
@@ -1336,12 +1336,11 @@ class PortalTests(unittest.TestCase):
         core_services = [
             ("aiometadata", 4005, "Metadata"),
             ("postersplus", 8000, "Metadata"),
-            ("subsense", 3100, "Subtitles"),
+            ("bttrsubs", 7000, "Subtitles"),
             ("lumiere-db", 8000, "Metadata"),
             ("prowlarr", 9696, "Indexers"),
             ("flaresolverr", 8191, "Tools"),
             ("zilean", 8181, "Indexers"),
-            ("stremthru", 8080, "Debrid"),
         ]
         with patch.object(portal, "read_saved_env", return_value={"COMPOSE_PROFILES": "scrapers"}), patch("socket.create_connection"):
             for service, port, group in core_services:
@@ -1586,15 +1585,15 @@ class PortalTests(unittest.TestCase):
         # redacts credential-bearing URLs before responding.
         with patch.dict(os.environ, {"COMPOSE_CONTROL_SOCKET": "/tmp/fixture-control.sock"}), \
              patch.object(portal, "control_request", return_value=(200, {
-                 "container": "subsense",
-                 "logs": "SubSense log output https://example.invalid/?api_key=fixture-secret"})) as request:
-            status, body, _ = self.request("/api/logs?container=subsense", auth=True)
+                 "container": "bttrsubs",
+                 "logs": "BttrSubs log output https://example.invalid/?api_key=fixture-secret"})) as request:
+            status, body, _ = self.request("/api/logs?container=bttrsubs", auth=True)
             self.assertEqual(status, 200)
             data = json.loads(body)
-            self.assertEqual(data["container"], "subsense")
-            self.assertIn("SubSense log output", data["logs"])
+            self.assertEqual(data["container"], "bttrsubs")
+            self.assertIn("BttrSubs log output", data["logs"])
             self.assertNotIn("fixture-secret", data["logs"])
-            request.assert_called_once_with("GET", "/logs?container=subsense&tail=60")
+            request.assert_called_once_with("GET", "/logs?container=bttrsubs&tail=60")
 
     def test_container_logs_setup_endpoint(self):
         status, body, _ = self.request("/api/logs?container=setup", auth=True)
@@ -3679,9 +3678,9 @@ class PortalTests(unittest.TestCase):
         # Project-name validation lives in the controller; the portal
         # forwards the request and trusts its scoped response.
         with patch.dict(os.environ, {"COMPOSE_CONTROL_SOCKET": "/tmp/fixture-control.sock"}), \
-             patch.object(portal, "control_request", return_value=(200, {"container": "subsense", "logs": "healthy log output"})) as request:
-            status, body, _ = self.request("/api/logs?container=subsense", auth=True)
-            request.assert_called_once_with("GET", "/logs?container=subsense&tail=60")
+             patch.object(portal, "control_request", return_value=(200, {"container": "bttrsubs", "logs": "healthy log output"})) as request:
+            status, body, _ = self.request("/api/logs?container=bttrsubs", auth=True)
+            request.assert_called_once_with("GET", "/logs?container=bttrsubs&tail=60")
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["logs"], "healthy log output")
 

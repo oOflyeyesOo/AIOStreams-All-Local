@@ -801,48 +801,37 @@ services:
       init-configs:
         condition: service_completed_successfully
 
-  # SubSense (Multi-provider subtitle aggregator: OpenSubtitles, SubSource, SubDL, YIFY)
-  subsense:
-    image: nepiraw/stremio-subsense:2.4.3
-    container_name: stremio-subsense
+  # BttrSubs (Subtitle addon built for AIOStreams: synced subtitles, English-dub
+  # captions, anime-first sources; per-person configs via its /configure page)
+  bttrsubs:
+    image: ghcr.io/jager-gg/bttrsubs:1
+    container_name: bttrsubs
     restart: unless-stopped
     logging: *default-logging
-    mem_limit: ${SUBSENSE_MEM_LIMIT:-384m}
-    pids_limit: 200
+    mem_limit: ${BTTRSUBS_MEM_LIMIT:-256m}
+    pids_limit: 128
     security_opt:
       - no-new-privileges:true
-    dns:
-      - 1.1.1.1
-      - 8.8.8.8
     ports:
-      - "${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_SUBSENSE:-3100}:3100"
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fsSL http://127.0.0.1:3100/ > /dev/null || exit 1"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 20s
+      - "${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_BTTRSUBS:-7000}:7000"
     environment:
-      - PORT=3100
-      - HOST=0.0.0.0
-      - NODE_OPTIONS=--max-old-space-size=192
-      - SUBSENSE_ENCRYPTION_KEY=${SECRET_KEY:-e2c019d4536f9a039b56f8f1dfba8919634e2c8846bb1999252c79213bc01b09}
-      - REDIS_URL=redis://shared-redis:6379/1
-      - WARP_ENABLED=${SUBSENSE_WARP_ENABLED:-false}
-      - LOG_LEVEL=info
+      - CONFIG_SECRET=${BTTRSUBS_CONFIG_SECRET:-${SECRET_KEY:-}}
+      - PUBLIC_BASE_URL=${BTTRSUBS_PUBLIC_URL:-http://bttrsubs:7000}
+      - ADMIN_PASSWORD=${ADDON_PASSWORD:-}
+      - ADDON_PASSWORD=${ADDON_PASSWORD:-}
+      - AIOSTREAMS_BASE=http://aiostreams:3000
+      - OWN_AIOSTREAMS=${BASE_URL:-}
+      - ALLOWED_AIOSTREAMS=http://aiostreams:3000
       - OPENSUBTITLES_API_KEY=${OPENSUBTITLES_API_KEY:-}
-      - SUBDL_API_KEY=${SUBDL_API_KEY:-}
-      - SUBSOURCE_API_KEY=${SUBSOURCE_API_KEY:-}
-      - WYZIE_API_KEY=${WYZIE_API_KEY:-}
+      - PORT=7000
     volumes:
-      - ./data/subsense:/app/data
+      - ./data/bttrsubs:/app/cache
     networks:
       stremio-net:
         aliases:
-          - subsense
-          - stremio-subsense
+          - bttrsubs
     depends_on:
-      - shared-redis
+      - aiostreams
 
   # ============================================================================
   # 9. SUPPORTING SHARED DATABASES
