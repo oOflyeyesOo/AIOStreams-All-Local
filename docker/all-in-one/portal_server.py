@@ -684,7 +684,13 @@ def validate_provider(provider, key=None, url=None, indexer_id=None):
         if not host or not user or not password:
             return {"status": "invalid", "detail": "Usenet host, user, or password is not configured."}
         ok, msg = test_nntp_login(host, port, user, password, use_ssl)
-        return {"status": "valid" if ok else "rejected", "detail": f"Usenet NNTP server ({host}:{port}): {msg}"}
+        if ok:
+            status = "valid"
+        elif _is_nntp_busy(msg):
+            status = "unavailable"
+        else:
+            status = "rejected"
+        return {"status": status, "detail": f"Usenet NNTP server ({host}:{port}): {msg}"}
 
     if provider == "nzb":
         from tools.indexer_validation import validate_indexer
@@ -748,6 +754,20 @@ def validate_provider(provider, key=None, url=None, indexer_id=None):
         return {"status": "unavailable", "detail": "Provider could not be reached for validation."}
 
 
+def _nntp_busy_message(reply):
+    """(Roadie) 481/482/502 mentioning connections usually means every
+    connection is busy streaming — the login itself is fine."""
+    text = (reply or "").strip()
+    low = text.lower()
+    if text[:3] in ("481", "482", "502") and ("connection" in low or "too many" in low):
+        return f"Busy: all connections are busy streaming, so the login could not be tested (credentials are likely fine). Server said: {text}"
+    return None
+
+
+def _is_nntp_busy(message):
+    return str(message or "").startswith("Busy:")
+
+
 def test_nntp_login(host, port, user, password, use_ssl=True, timeout=3):
     if not host or not user or not password:
         return False, "Missing host, username, or password"
@@ -781,9 +801,15 @@ def test_nntp_login(host, port, user, password, use_ssl=True, timeout=3):
             pass_resp = f.readline().decode("utf-8", errors="ignore")
             if pass_resp.startswith("281"):
                 return True, "Authentication accepted"
+            busy = _nntp_busy_message(pass_resp)
+            if busy:
+                return False, busy
             return False, f"Authentication rejected: {pass_resp.strip()}"
         elif user_resp.startswith("281"):
             return True, "Authentication accepted"
+        busy = _nntp_busy_message(user_resp)
+        if busy:
+            return False, busy
         return False, f"Unexpected server response: {user_resp.strip()}"
     except Exception as e:
         return False, str(e)
@@ -893,6 +919,10 @@ def run_playback_test(mode=None, content_id=None, kind=None):
             nntp_ok, nntp_msg = test_nntp_login(host, port, user, password, env_vars.get("USENET_SSL", "true") != "false")
             if nntp_ok:
                 auth_step.update(status="pass", detail=f"NNTP login passed to {host}:{port}.")
+            elif _is_nntp_busy(nntp_msg):
+                auth_step.update(status="warning", detail=f"NNTP login could not be tested, the server is busy: {nntp_msg}")
+                troubleshoot = "Every connection to your Usenet server is busy streaming. Wait a few minutes and run the test again; your credentials are likely fine."
+                overall_success = False
             else:
                 auth_step.update(status="fail", detail=f"NNTP login failed: {nntp_msg}")
                 troubleshoot = f"Verify your Usenet server address ({host}) and credentials with your Usenet provider."
@@ -913,8 +943,9 @@ def run_playback_test(mode=None, content_id=None, kind=None):
         except (ValueError, TypeError):
             port = 563
         usenet_ok = False
+        usenet_msg = ""
         if host and user and password:
-            usenet_ok, _ = test_nntp_login(host, port, user, password, env_vars.get("USENET_SSL", "true") != "false")
+            usenet_ok, usenet_msg = test_nntp_login(host, port, user, password, env_vars.get("USENET_SSL", "true") != "false")
 
         valid_debrids = [p.capitalize() for p, ok, _ in debrid_results if ok]
         if valid_debrids or usenet_ok:
@@ -924,6 +955,9 @@ def run_playback_test(mode=None, content_id=None, kind=None):
             if usenet_ok:
                 details.append(f"NNTP login to {host} passed")
             auth_step.update(status="pass", detail="; ".join(details) + ".")
+        elif _is_nntp_busy(usenet_msg):
+            auth_step.update(status="warning", detail=f"NNTP login could not be tested, the server is busy: {usenet_msg}")
+            troubleshoot = "Every connection to your Usenet server is busy streaming. Wait a few minutes and run the test again; your credentials are likely fine."
         else:
             auth_step.update(status="fail", detail="Neither Debrid nor Usenet credentials passed validation.")
             troubleshoot = "Check your Debrid API key and Usenet login in the setup form."

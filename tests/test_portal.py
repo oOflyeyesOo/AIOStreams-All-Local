@@ -74,6 +74,39 @@ class PortalTests(unittest.TestCase):
         with patch("socket.create_connection", side_effect=OSError("fixture connection failed")):
             self.assertFalse(portal.test_nntp_login("news.example.org", 119, "fixture", "fixture", False)[0])
 
+    def test_nntp_busy_server_is_not_a_credential_rejection(self):
+        # Roadie distinction: 481/482/502 mentioning connections means every
+        # connection is busy streaming; only a plain auth failure rejects.
+        sock = MagicMock()
+        sock.makefile.return_value.readline.side_effect = [
+            b"200 ready\r\n", b"381 password\r\n", b"481 Too many connections open\r\n"]
+        with patch("socket.create_connection", return_value=sock):
+            ok, detail = portal.test_nntp_login("news.example.org", 119, "fixture", "fixture", False)
+        self.assertFalse(ok)
+        self.assertTrue(detail.startswith("Busy:"), detail)
+        self.assertIn("likely fine", detail)
+        sock.close.assert_called_once()
+
+        sock = MagicMock()
+        sock.makefile.return_value.readline.side_effect = [b"200 ready\r\n", b"481 authentication failed\r\n"]
+        with patch("socket.create_connection", return_value=sock):
+            ok, detail = portal.test_nntp_login("news.example.org", 119, "fixture", "fixture", False)
+        self.assertFalse(ok)
+        self.assertFalse(detail.startswith("Busy:"))
+        sock.close.assert_called_once()
+
+    def test_validate_provider_usenet_busy_is_unavailable_not_rejected(self):
+        env = {"USENET_HOST": "news.example.org", "USENET_PORT": "119",
+               "USENET_USER": "fixture", "USENET_PASS": "fixture", "USENET_SSL": "false"}
+        with patch.object(portal, "read_saved_env", return_value=env), \
+                patch.object(portal, "test_nntp_login", return_value=(False, "Busy: all connections are busy streaming")):
+            result = portal.validate_provider("usenet")
+        self.assertEqual(result["status"], "unavailable")
+        with patch.object(portal, "read_saved_env", return_value=env), \
+                patch.object(portal, "test_nntp_login", return_value=(False, "Authentication rejected: 481 nope")):
+            result = portal.validate_provider("usenet")
+        self.assertEqual(result["status"], "rejected")
+
     def test_player_user_endpoints_require_admin_and_same_origin(self):
         from tools import player_users
         listing = {"success": True, "revision": "fixture", "users": [], "enabled": True, "pinSignInEnabled": True}
