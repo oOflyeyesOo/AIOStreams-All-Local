@@ -1062,7 +1062,7 @@ def wait_for_pictorium(max_attempts=45, interval=2):
         # the availability signal. Its keys are instance env, applied at
         # render time, so a failed probe here must never gate the profile.
         res = make_request(f"{PICTORIUM_URL}/api/health?probe=1", timeout=2)
-        if isinstance(res, dict) and not res.get("error") and res.get("status") in ("ok", "healthy"):
+        if isinstance(res, dict) and not res.get("error") and res.get("status") in ("ok", "healthy", "alive"):
             print(f"[Pictorium Setup] ✓ Pictorium is online and ready! (attempt {attempt})", flush=True)
             return True
         if attempt >= 35 and not is_url_reachable(f"{PICTORIUM_URL}/api/health?probe=1", timeout=1.0):
