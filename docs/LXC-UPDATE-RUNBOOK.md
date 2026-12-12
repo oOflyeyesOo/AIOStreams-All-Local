@@ -11,6 +11,11 @@ What changes in this update, in brief:
   replaced by BttrSubs; the Bento preset is removed. On the next portal
   apply, saved profiles have retired presets (`stremthruTorz`,
   `stremthruStore`, `subsense-local`, `bento-anime`) stripped automatically.
+- Posters+ is replaced by Pictorium (dynamic poster generator, host
+  port 8090 by default via `PORT_PICTORIUM`). No action needed: the
+  portal apply rewires AIOMetadata's poster provider to Pictorium.
+  The old `data/postersplus` directory is no longer used and can be
+  deleted.
 - Local Jikan now runs with Redis + Typesense sidecars and a patched
   image (worker-leak fix baked in); full-text anime search works for
   titles present in the local catalog.
@@ -84,6 +89,9 @@ Notes:
 - `jikan-redis` and `jikan-typesense` start with the anime profile and
   create their own `data/` volumes. Do not add a `pids_limit` to
   `jikan-typesense`: version 0.24.1 crash-loops under a PID cap.
+- `pictorium` replaces the old `postersplus` service (host port
+  `PORT_PICTORIUM`, default 8090). If 8090 is already taken on this
+  host, set `PORT_PICTORIUM` in `.env` before `docker compose up`.
 - First Jikan start seeds genres/producers automatically. The full
   catalog crawl is manual and optional (hours, MAL rate-limited):
 
@@ -91,6 +99,16 @@ Notes:
   docker exec -d <jikan-api-container> sh -c \
     'php artisan indexer:anime --delay=1 >> /tmp/indexer-anime.log 2>&1'
   ```
+
+Existing DockTun installs were placed on host port 8081 and keep
+that port when the installer re-runs (it preserves the detected
+port). To move DockTun to 8080 instead: in
+`/opt/docktun/docker-compose.yml` replace the three `8081` literals
+(the `ports:` mapping, the `PORT=8081` environment, and zeroconf
+`DOCKTUN_PORT=8081`) with `8080`, then recreate with
+`docker compose up -d` in that directory. Only do this if Wolf Den
+does not also run in this LXC — Wolf Den defaults to 8080 as well,
+and both cannot bind it; leave DockTun on 8081 in that case.
 
 ## 6. Re-apply and verify
 
@@ -109,7 +127,7 @@ Notes:
 ```sh
 git checkout docs/portal-redesign   # previous branch
 docker compose up -d --build
-docker compose stop jikan-redis jikan-typesense bttrsubs   # optional
+docker compose stop jikan-redis jikan-typesense bttrsubs pictorium   # optional
 ```
 
 Then re-apply in the portal. Note that applying under the old code
