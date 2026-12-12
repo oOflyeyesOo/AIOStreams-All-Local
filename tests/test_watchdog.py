@@ -50,7 +50,14 @@ class EndpointDerivationTests(unittest.TestCase):
         self.addCleanup(self._env.stop)
 
     def _endpoints(self, in_docker):
-        with mock.patch.object(watchdog, "is_running_in_docker", return_value=in_docker):
+        with (
+            mock.patch.object(watchdog, "is_running_in_docker", return_value=in_docker),
+            # Isolate from the checkout's real .env: the file takes
+            # precedence over os.environ for replica flags and ports.
+            mock.patch.object(
+                watchdog, "_resolve_env_file", return_value=Path("no-such-env-file.env")
+            ),
+        ):
             return watchdog.get_service_endpoints()
 
     def test_in_docker_endpoints_derive_from_inventory(self):
@@ -346,6 +353,9 @@ class ProbeStatusTests(unittest.TestCase):
     def test_unprobed_services_report_unknown(self):
         with (
             mock.patch.dict(os.environ, {"AIO_ANIME_REPLICAS": "0"}),
+            mock.patch.object(
+                watchdog, "_resolve_env_file", return_value=Path("no-such-env-file.env")
+            ),
             mock.patch.object(watchdog, "is_running_in_docker", return_value=False),
             mock.patch.object(
                 watchdog, "probe_single_endpoint", side_effect=self._healthy_probe
@@ -394,6 +404,9 @@ class ProbeStatusTests(unittest.TestCase):
     def test_telemetry_after_probe_mixes_known_and_unknown(self):
         with (
             mock.patch.dict(os.environ, {"AIO_ANIME_REPLICAS": "0"}),
+            mock.patch.object(
+                watchdog, "_resolve_env_file", return_value=Path("no-such-env-file.env")
+            ),
             mock.patch.object(watchdog, "is_running_in_docker", return_value=False),
             mock.patch.object(
                 watchdog, "probe_single_endpoint", side_effect=self._healthy_probe
@@ -569,7 +582,7 @@ class RestartFailureAlertTests(unittest.TestCase):
         )
         with (
             mock.patch.dict(os.environ, {"COMPOSE_PROJECT_NAME": "aio-test"}),
-            mock.patch.object(watchdog.subprocess, "run", run),
+            mock.patch.object(watchdog, "_docker_run", run),
             mock.patch.object(watchdog, "restart_container", return_value=False),
             mock.patch.object(
                 watchdog,
@@ -620,7 +633,7 @@ class MemoryRestartScopeTests(unittest.TestCase):
             side_effect=_docker_run_side_effect(stats_stdout, inspect_stdout)
         )
         with (
-            mock.patch.object(watchdog.subprocess, "run", run),
+            mock.patch.object(watchdog, "_docker_run", run),
             mock.patch.object(
                 watchdog,
                 "restart_container",
@@ -853,7 +866,7 @@ class WatchdogSecurityAndTelemetryTests(unittest.TestCase):
             mock.patch.dict(os.environ, {"AIO_PROJECT_NAME": "", "COMPOSE_PROJECT_NAME": ""}),
             mock.patch.object(watchdog, "is_running_in_docker", return_value=False),
             mock.patch.object(watchdog, "_env_file_value", return_value=""),
-            mock.patch.object(watchdog.subprocess, "run", return_value=res_mock),
+            mock.patch.object(watchdog, "_docker_run", return_value=res_mock),
         ):
             self.assertEqual(watchdog._expected_compose_project(), "custom-aio-stack")
 
