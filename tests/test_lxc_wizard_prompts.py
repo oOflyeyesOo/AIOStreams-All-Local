@@ -195,7 +195,7 @@ class WizardPromptTests(unittest.TestCase):
                 py_shim = f'python3() {{ {py_exec} "$@"; }}; export -f python3\n'
             result = subprocess.run(
                 [self.bash, "-c", py_shim + 'source ./loader.sh\n' + body],
-                cwd=root, capture_output=True, text=True, timeout=30,
+                cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
             )
             contents = {
                 item.name: item.read_text(encoding="utf-8")
@@ -231,7 +231,7 @@ class WizardPromptTests(unittest.TestCase):
             )
             result = subprocess.run(
                 [self.bash, "-c", script],
-                cwd=root, capture_output=True, text=True, timeout=30,
+                cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
             )
             contents = {
                 item.name: item.read_text(encoding="utf-8")
@@ -241,7 +241,7 @@ class WizardPromptTests(unittest.TestCase):
             return result, contents
 
     def assert_ok(self, result):
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.returncode, 0, (result.stdout or "") + (result.stderr or ""))
 
     # --- Fix 1: server hosts pasted as URLs -------------------------------
 
