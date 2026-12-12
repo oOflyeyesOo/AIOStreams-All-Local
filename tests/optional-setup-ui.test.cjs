@@ -2006,26 +2006,19 @@ test('Overview hub status pills and copy feedback elements exist and update clea
   assert.equal(env.nodes.get('hub-status-mediaserver').textContent, 'WebDAV only');
 });
 
-test('setFormDirty updates inline setup-form dirty badge, sync badge, and dataset state', async () => {
+test('setFormDirty updates inline setup-form dirty badge and dataset state', async () => {
   const env = form({ configuredKeys: ['PROVIDER_KEY'] });
   await vm.runInContext('loadSettings()', env.context);
   assert.equal(env.nodes.get('setup-dirty-badge').hidden, true);
   assert.equal(env.nodes.get('setup-form').dataset.dirty, 'false');
-  assert.equal(env.nodes.get('setup-sync-badge').hidden, false);
-  assert.equal(env.nodes.get('setup-sync-badge').textContent, 'Saved');
-  assert.equal(env.nodes.get('setup-sync-badge').dataset.state, 'saved');
 
   vm.runInContext('setFormDirty(true)', env.context);
   assert.equal(env.nodes.get('setup-dirty-badge').hidden, false);
   assert.equal(env.nodes.get('setup-form').dataset.dirty, 'true');
-  assert.equal(env.nodes.get('setup-sync-badge').textContent, 'Unsaved changes');
-  assert.equal(env.nodes.get('setup-sync-badge').dataset.state, 'dirty');
 
   vm.runInContext('setFormDirty(false)', env.context);
   assert.equal(env.nodes.get('setup-dirty-badge').hidden, true);
   assert.equal(env.nodes.get('setup-form').dataset.dirty, 'false');
-  assert.equal(env.nodes.get('setup-sync-badge').textContent, 'Saved');
-  assert.equal(env.nodes.get('setup-sync-badge').dataset.state, 'saved');
 });
 
 test('loadSettings sets saved secret pills and dataset.saved across API keys, Usenet, EasyNews, and Cloudflare', async () => {
@@ -2154,7 +2147,6 @@ test('Stack tuning Save & Restart, Restart hint, Zilean search test, and Zilean 
   // Verify index.html exposes all new Setup QoL IDs
   const html = fs.readFileSync('index.html', 'utf8');
   for (const id of [
-    'setup-sync-badge',
     'setup-dirty-badge',
     'cf-tunnel-token-saved',
     'cf-api-token-saved',

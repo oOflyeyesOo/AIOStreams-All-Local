@@ -3100,31 +3100,9 @@ function setFormDirty(dirty) {
   if (dirtyBadge) {
     dirtyBadge.hidden = !dirty;
   }
-  const syncStatus = document.getElementById('setup-sync-status');
-  if (syncStatus) {
-    syncStatus.classList?.toggle?.('is-dirty', Boolean(dirty));
-  }
-  const syncBadge = document.getElementById('setup-sync-badge');
-  if (syncBadge) {
-    syncBadge.hidden = false;
-    if (syncBadge.dataset) syncBadge.dataset.state = dirty ? 'dirty' : 'saved';
-    syncBadge.textContent = dirty ? 'Unsaved changes' : 'Saved';
-  }
-  const syncText = document.getElementById('setup-sync-text');
-  const syncDot = document.getElementById('setup-sync-dot');
   const stickyBar = document.getElementById('sticky-save-bar');
   if (stickyBar) {
     stickyBar.hidden = !dirty;
-  }
-  if (!syncText) return;
-  if (dirty) {
-    syncText.textContent = 'Unsaved changes — click "Connect my stack" to apply and sync.';
-    if (syncText.style) syncText.style.color = '#f59e0b';
-    if (syncDot?.style) { syncDot.style.background = '#f59e0b'; syncDot.style.boxShadow = '0 0 8px #f59e0b'; }
-  } else {
-    syncText.textContent = 'Settings loaded. Service readiness is checked separately above.';
-    if (syncText.style) syncText.style.color = '#34d399';
-    if (syncDot?.style) { syncDot.style.background = '#10b981'; syncDot.style.boxShadow = '0 0 8px #10b981'; }
   }
 }
 
