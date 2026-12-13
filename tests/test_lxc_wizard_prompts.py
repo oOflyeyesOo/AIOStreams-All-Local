@@ -482,12 +482,12 @@ class WizardPromptTests(unittest.TestCase):
 
     def test_all_defaults_wizard_consumes_exactly_thirteen_reads(self):
         # hostname, ctid, os, cores, memory, disk, gpu, network, domain,
-        # repo, backup, keys path, indexers path. Storage is skipped (no
-        # pvesm off-host) and bridge is skipped (no bridges in this VM), so
-        # neither new prompt reads here; the prompt functions are covered
-        # above. The leftover check pins the count: one missing line dies
-        # on EOF, one extra line fails the check.
-        answers = ["test-lxc", "101", "", "", "", "", "", "", "", "", "n", "none", "none"]
+        # repo, backup, keys path, indexers path, optional console password.
+        # Storage is skipped (no pvesm off-host) and bridge is skipped (no
+        # bridges in this VM), so neither new prompt reads here; the prompt
+        # functions are covered above. The leftover check pins the count: one
+        # missing line dies on EOF, one extra line fails the check.
+        answers = ["test-lxc", "101", "", "", "", "", "", "", "", "", "n", "none", "none", ""]
         result, files = self.run_fixture(
             "run_interactive_wizard\n"
             "[[ \"$WIZARD_RAN\" == 1 ]]\n"

@@ -1283,10 +1283,10 @@
     "animeEpisodeDates": "earliest",
     "usePosterProxy": true,
     "posterRatingProvider": "customArt",
-    "customPosterUrl": "http://postersplus:8000/poster?stremio_id={id}&type={type}&shape={shape}&access_key=admin",
+    "customPosterUrl": "",
     "enableRatingPostersForLibrary": true,
     "customArt": {
-      "posterUrl": "http://postersplus:8000/poster?stremio_id={id}&type={type}&shape={shape}&access_key=admin",
+      "posterUrl": "",
       "proxy": true
     },
     "traktWatchTracking": true,

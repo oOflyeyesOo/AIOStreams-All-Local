@@ -470,6 +470,8 @@ services:
     - ANILIST_TOKEN=${ANILIST_TOKEN:-}
     - AIOMETADATA_TEMPLATE=${AIOMETADATA_TEMPLATE:-tamtaro-aiometadata-with-anime.json}
     - JIKAN_API_BASE=${JIKAN_API_BASE:-https://api.tenrai.org/v4}
+    - BTTRSUBS_MANIFEST_URL=${BTTRSUBS_MANIFEST_URL:-}
+    - OPENSUBTITLES_API_KEY=${OPENSUBTITLES_API_KEY:-}
     command: python3 -u /init/setup_stack.py
     networks:
       stremio-net:
@@ -821,9 +823,23 @@ services:
     mem_limit: ${JIKAN_TYPESENSE_MEM_LIMIT:-1024m}
     security_opt:
     - no-new-privileges:true
-    command:
-    - --data-dir=/data
-    - --api-key=${JIKAN_TYPESENSE_API_KEY:-}
+    entrypoint:
+    - /bin/sh
+    - -c
+    - set -- --data-dir=/data; if [ -n "$JIKAN_TYPESENSE_API_KEY" ]; then set -- "$@" "--api-key=$JIKAN_TYPESENSE_API_KEY";
+      fi; exec /opt/typesense-server "$@"
+    environment:
+    - JIKAN_TYPESENSE_API_KEY=${JIKAN_TYPESENSE_API_KEY:-}
+    healthcheck:
+      test:
+      - CMD
+      - bash
+      - -c
+      - exec 3<>/dev/tcp/127.0.0.1/8108 && printf 'GET /health HTTP/1.0\r\n\r\n' >&3 && grep -q '"ok":true' <&3
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     volumes:
     - jikan-typesense-data:/data
     networks:
@@ -896,6 +912,17 @@ services:
     - PORT=7000
     volumes:
     - bttrsubs-data:/app/cache
+    healthcheck:
+      test:
+      - CMD
+      - node
+      - -e
+      - 'require(''http'').get(''http://127.0.0.1:7000/'', r => process.exit(r.statusCode === 200 ? 0 : 1)).on(''error'',
+        () => process.exit(1))'
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     networks:
       stremio-net:
         aliases:
@@ -969,6 +996,12 @@ services:
         aliases:
         - shared-postgres
         - postgres
+    entrypoint:
+    - sh
+    - -c
+    - printf %s LS0gQXV0b21hdGljYWxseSBjcmVhdGUgZGF0YWJhc2VzIGZvciBaaWxlYW4gYW5kIEFJT01ldGFkYXRhIG9uIGZpcnN0IFBvc3RncmVzIGluaXRpYWxpemF0aW9uClNFTEVDVCAnQ1JFQVRFIERBVEFCQVNFIHppbGVhbicgV0hFUkUgTk9UIEVYSVNUUyAoU0VMRUNUIEZST00gcGdfZGF0YWJhc2UgV0hFUkUgZGF0bmFtZSA9ICd6aWxlYW4nKVxnZXhlYwpTRUxFQ1QgJ0NSRUFURSBEQVRBQkFTRSBhaW9tZXRhZGF0YScgV0hFUkUgTk9UIEVYSVNUUyAoU0VMRUNUIEZST00gcGdfZGF0YWJhc2UgV0hFUkUgZGF0bmFtZSA9ICdhaW9tZXRhZGF0YScpXGdleGVjCg==
+      | base64 -d > /docker-entrypoint-initdb.d/01-init-dbs.sql && exec docker-entrypoint.sh "$@"
+    - --
 networks:
   stremio-net:
     driver: bridge

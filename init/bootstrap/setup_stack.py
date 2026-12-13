@@ -20,6 +20,7 @@ import re
 import urllib.request
 import urllib.error
 import urllib.parse
+import http.cookiejar
 import tempfile
 import copy
 import socket
@@ -266,6 +267,7 @@ FLARESOLVERR_URL = os.environ.get("FLARESOLVERR_URL", "http://flaresolverr:8191"
 AIOSTREAMS_URL = os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/")
 AIOMETADATA_URL = os.environ.get("AIOMETADATA_URL", "http://aiometadata:4005").rstrip("/")
 PICTORIUM_URL = os.environ.get("PICTORIUM_URL", "http://pictorium:8080").rstrip("/")
+BTTRSUBS_URL = os.environ.get("BTTRSUBS_URL", "http://bttrsubs:7000").rstrip("/")
 BASE_URL = os.environ.get("BASE_URL", "http://localhost:3001").rstrip("/")
 
 AIOMETADATA_HOST = os.environ.get("AIOMETADATA_HOST", "").rstrip("/")
@@ -2767,6 +2769,52 @@ def preserve_player_users(config, headers, saved=None):
     return config
 
 
+def auto_configure_bttrsubs(uuid, profile_password):
+    """Auto-generate a BttrSubs manifest URL via /configure when credentials are present."""
+    existing = (os.environ.get("BTTRSUBS_MANIFEST_URL") or "").strip()
+    if existing:
+        return existing
+    if not uuid or not profile_password:
+        return None
+    if not is_url_reachable(f"{BTTRSUBS_URL}/", timeout=2.0):
+        return None
+    try:
+        jar = http.cookiejar.CookieJar()
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+        if ADDON_PASSWORD:
+            login_body = urllib.parse.urlencode({"password": ADDON_PASSWORD, "next": "/configure"}).encode("utf-8")
+            login_req = urllib.request.Request(
+                f"{BTTRSUBS_URL}/login",
+                data=login_body,
+                headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
+                method="POST",
+            )
+            with opener.open(login_req, timeout=5) as resp:
+                if resp.status >= 400:
+                    return None
+        payload = {
+            "aiostreamsAddress": AIOSTREAMS_URL,
+            "aiostreamsId": uuid,
+            "aiostreamsPassword": profile_password,
+            "languages": ["English"],
+            "opensubtitles": bool((os.environ.get("OPENSUBTITLES_API_KEY") or "").strip()),
+        }
+        cfg_req = urllib.request.Request(
+            f"{BTTRSUBS_URL}/configure",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Accept": "application/json"},
+            method="POST",
+        )
+        with opener.open(cfg_req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        manifest_url = (data.get("manifestUrl") or "").strip() if isinstance(data, dict) else ""
+        if manifest_url:
+            return manifest_url
+    except Exception as e:
+        print(f"[AIOStreams Setup] ℹ️ BttrSubs auto-configuration skipped ({e}); configure manually at /configure.", flush=True)
+    return None
+
+
 def setup_aiostreams_default_user(aiometadata_manifest=None):
     print("[AIOStreams Setup] Configuring default out-of-the-box configuration with Tamtaro & Debrid...", flush=True)
 
@@ -2924,6 +2972,23 @@ def setup_aiostreams_default_user(aiometadata_manifest=None):
                 print(f"[AIOStreams Setup] ✓ Persisted install metadata to {path}", flush=True)
             except Exception:
                 pass
+
+    if uuid and encrypted_password and not (os.environ.get("BTTRSUBS_MANIFEST_URL") or "").strip():
+        bttr_manifest = auto_configure_bttrsubs(uuid, profile_password)
+        if bttr_manifest:
+            os.environ["BTTRSUBS_MANIFEST_URL"] = bttr_manifest
+            update_env_file("BTTRSUBS_MANIFEST_URL", bttr_manifest)
+            try:
+                u_headers = aiostreams_profile_headers(uuid, profile_password)
+                saved_user_data = fetch_aiostreams_user_data(u_headers)
+                effective_manifest = aiometadata_manifest or resolve_existing_aiometadata_manifest(saved_user_data)
+                config = build_default_config(aiometadata_manifest=effective_manifest)
+                config = preserve_player_users(config, u_headers, saved=saved_user_data)
+                u_res = make_request(f"{AIOSTREAMS_URL}/api/v1/user", method="PUT", data={"config": config}, headers=u_headers)
+                if isinstance(u_res, dict) and u_res.get("success"):
+                    print("[AIOStreams Setup] ✓ Auto-configured BttrSubs and wired manifest into AIOStreams.", flush=True)
+            except Exception as e:
+                print(f"[AIOStreams Setup] ℹ️ BttrSubs manifest generated ({bttr_manifest}) but AIOStreams update failed: {e}", flush=True)
 
     canonical_direct_manifest = f"{BASE_URL}/stremio/{uuid}/{encrypted_password}/manifest.json" if uuid and encrypted_password else None
     alias_manifest = f"{BASE_URL}/stremio/u/local/manifest.json"

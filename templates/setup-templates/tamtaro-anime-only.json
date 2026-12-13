@@ -106,15 +106,15 @@
       },
       {
         "type": "custom",
-        "instanceId": "subsense-local",
+        "instanceId": "bttrsubs-local",
         "enabled": true,
         "options": {
-          "name": "SubSense Subtitles (Local)",
-          "manifestUrl": "http://subsense:3100/manifest.json",
+          "name": "BttrSubs (Local)",
+          "manifestUrl": "http://bttrsubs:7000/manifest.json",
           "libraryAddon": false,
           "resultPassthrough": false,
           "forceToTop": false,
-          "timeout": 10000
+          "timeout": 11000
         }
       },
       {

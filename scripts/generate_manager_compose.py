@@ -1,4 +1,5 @@
 """Generate the paste-and-deploy stack from the source stack (requires PyYAML)."""
+import base64
 from pathlib import Path
 import sys
 import re
@@ -88,6 +89,14 @@ def generate(source):
     controller = source['services']['controller']
     controller['environment'].append('AIO_COMPOSE_FILE=compose.manager.yml')
     controller['depends_on'] = {'portal': {'condition': 'service_healthy'}}
+    init_sql_text = (ROOT / 'init/postgres/01-init-dbs.sql').read_text(encoding='utf-8')
+    b64_sql = base64.b64encode(init_sql_text.encode('utf-8')).decode('ascii')
+    source['services']['shared-postgres']['entrypoint'] = [
+        'sh',
+        '-c',
+        f'printf %s {b64_sql} | base64 -d > /docker-entrypoint-initdb.d/01-init-dbs.sql && exec docker-entrypoint.sh "$@"',
+        '--',
+    ]
     bootstrap_deps = source['services']['stack-bootstrap'].get('depends_on')
     if isinstance(bootstrap_deps, list):
         bootstrap_deps.append('controller')
