@@ -815,6 +815,7 @@ services:
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${JIKAN_TYPESENSE_MEM_LIMIT:-1024m}
+    pids_limit: 256
     security_opt:
       - no-new-privileges:true
     entrypoint: ["/bin/sh", "-c", "set -- --data-dir=/data; if [ -n \"$JIKAN_TYPESENSE_API_KEY\" ]; then set -- \"$@\" \"--api-key=$JIKAN_TYPESENSE_API_KEY\"; fi; exec /opt/typesense-server \"$@\""]

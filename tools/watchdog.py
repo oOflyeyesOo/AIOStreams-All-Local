@@ -131,6 +131,7 @@ _WATCHDOG_PROBE_ORDER = (
     "pictorium",
     "lumiere-db",
     "jikan-api",
+    "jikan-typesense",
 )
 
 

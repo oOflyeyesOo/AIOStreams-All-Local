@@ -54,8 +54,8 @@ class TestComposePortConsistency(unittest.TestCase):
         mgr_services = self.manager["services"]
 
         for svc, (internal_port, default_host_port, _) in SERVICE_PORT_MAP.items():
-            if svc == "lumiere-db":
-                continue
+            if svc in ("lumiere-db", "jikan-typesense"):
+                continue  # internal-only: no published host port in either compose
             self.assertIn(svc, services)
             self.assertIn(svc, mgr_services)
             h_port, c_port = _extract_host_container_ports(services[svc]["ports"][0])

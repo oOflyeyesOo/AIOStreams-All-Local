@@ -27,11 +27,14 @@ SERVICE_PORT_MAP = {
     "anime-kitsu": (7000, 7005, "PORT_ANIME_KITSU"),
     "lumiere-db": (8000, 8000, "PORT_LUMIERE_DB"),
     "jikan-api": (8080, 8001, "PORT_JIKAN_API"),
+    "jikan-typesense": (8108, 8108, "PORT_JIKAN_TYPESENSE"),
 }
 
-# No service currently needs a container-name override: every container
-# name matches its service name (the old subsense mapping was retired
-# with the service). Kept as the canonical lookup for watchdog/tools.
+# No service currently needs a container-name override in this table: every
+# probed/managed container name matches its service name (the old subsense
+# mapping was retired with the service). The one exception is the portal
+# (container_name: aio-portal in docker-compose.yml), which watchdog never
+# probes. Kept as the canonical lookup for watchdog/tools.
 SERVICE_CONTAINERS = {}
 
 # Optional services gated by Compose replica env flags; absent hosts are always on.
@@ -85,6 +88,10 @@ HEALTH_PROBES = {
     # Not in INTEGRATIONS (it is an optional anime support service), but probed
     # by reachability and the live-stack checker, so it belongs here too.
     "jikan-api": {"path": "/v4", "expected_code": [200], "critical": False, "host_exposed": True},
+    # Internal-only (port unpublished): probed over the container network via
+    # service DNS, same as lumiere-db. Mongo/Redis have no HTTP surface, so
+    # they stay covered by their Compose healthchecks only.
+    "jikan-typesense": {"path": "/health", "expected_code": [200], "critical": False, "host_exposed": False},
 }
 
 

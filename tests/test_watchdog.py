@@ -84,7 +84,11 @@ class EndpointDerivationTests(unittest.TestCase):
         endpoints = self._endpoints(False)
         services = [e["service"] for e in endpoints]
         self.assertNotIn("lumiere-db", services)
-        self.assertEqual(len(endpoints), len(HEALTH_PROBES) - 1)
+        self.assertNotIn("jikan-typesense", services)
+        self.assertEqual(
+            len(endpoints),
+            len([p for p in HEALTH_PROBES.values() if p["host_exposed"]]),
+        )
         for endpoint in endpoints:
             service = endpoint["service"]
             probe = HEALTH_PROBES[service]
