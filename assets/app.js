@@ -40,6 +40,27 @@ function escapeHtml(str) {
     .replace(/'/g, '&#039;');
 }
 
+function safeHttpUrl(value, allowRelative = true) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const isAbsoluteHttp = /^https?:\/\//i.test(trimmed);
+  if (!isAbsoluteHttp) {
+    if (!allowRelative || trimmed.startsWith('//')) return null;
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) return null;
+  }
+  try {
+    const base = typeof location !== 'undefined' && /^https?:\/\//i.test(location.origin || '')
+      ? location.origin
+      : 'http://localhost';
+    const parsed = new URL(trimmed, base);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return isAbsoluteHttp ? parsed.href : (parsed.pathname + parsed.search + parsed.hash);
+  } catch (_) {
+    return null;
+  }
+}
+
 // Shared UI helpers — single source of truth for status pills and
 // button busy state. Previously each handler (and runOperations, below)
 // kept its own copy, so some forgot aria-busy or failed to restore
@@ -1185,14 +1206,32 @@ async function loadManifest() {
   const dashAio = document.getElementById('aiostreams-dashboard');
   const cfgAiom = document.getElementById('configure-aiometadata');
 
-  if (cfgAio && info.aiostreamsConfigure) cfgAio.href = info.aiostreamsConfigure;
-  if (dashAio && info.aiostreamsDashboard) dashAio.href = info.aiostreamsDashboard;
-  if (cfgAiom && info.aiometadataConfigure) cfgAiom.href = info.aiometadataConfigure;
-  if (customization && (info.aiostreamsConfigure || info.aiometadataConfigure)) {
+  const safeUrl = (value, allowRelative = true) => {
+    if (typeof safeHttpUrl === 'function') return safeHttpUrl(value, allowRelative);
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    const isAbs = /^https?:\/\//i.test(trimmed);
+    if (!isAbs && (!allowRelative || trimmed.startsWith('//') || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed))) return null;
+    try {
+      const base = typeof location !== 'undefined' && /^https?:\/\//i.test(location.origin || '') ? location.origin : 'http://localhost';
+      const parsed = new URL(trimmed, base);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+      return isAbs ? parsed.href : (parsed.pathname + parsed.search + parsed.hash);
+    } catch (_) { return null; }
+  };
+  const safeCfgAio = safeUrl(info.aiostreamsConfigure);
+  const safeDashAio = safeUrl(info.aiostreamsDashboard);
+  const safeCfgAiom = safeUrl(info.aiometadataConfigure);
+  if (cfgAio && safeCfgAio) cfgAio.href = safeCfgAio;
+  if (dashAio && safeDashAio) dashAio.href = safeDashAio;
+  if (cfgAiom && safeCfgAiom) cfgAiom.href = safeCfgAiom;
+  if (customization && (safeCfgAio || safeCfgAiom)) {
     customization.hidden = false;
   }
-  if (info.directManifest) {
-    currentManifest = info.aliasManifest || info.directManifest;
+  const safeDirectManifest = safeUrl(info.aliasManifest || info.directManifest);
+  if (info.directManifest && safeDirectManifest) {
+    currentManifest = safeDirectManifest;
     const manifestEl = document.getElementById('manifest-url');
     if (manifestEl) {
       manifestEl.textContent = currentManifest;
@@ -1202,14 +1241,16 @@ async function loadManifest() {
     const copyBtn = document.getElementById('copy-manifest');
     if (copyBtn) copyBtn.disabled = false;
     const install = document.getElementById('install-stremio');
-    install.href = currentManifest.replace(/^https?:/, 'stremio:');
-    install.classList.remove('disabled');
+    if (install) {
+      install.href = currentManifest.replace(/^https?:/, 'stremio:');
+      install.classList.remove('disabled');
+    }
     const installAioWeb = document.getElementById('install-aiostreams-web');
     if (installAioWeb) {
       installAioWeb.href = `https://web.aiostreams.org/#/server/add?serverUrl=${encodeURIComponent(serverUrl)}`;
     }
     const aioPort = (cachedEnv && cachedEnv.ports && cachedEnv.ports.aiostreams) || (cachedEnv && cachedEnv.PORT_AIOSTREAMS) || 3001;
-    const playerUrl = info.jellyfinWebPlayer || `${location.protocol}//${location.hostname}:${aioPort}/jellyfin/web/`;
+    const playerUrl = safeUrl(info.jellyfinWebPlayer) || `${location.protocol}//${location.hostname}:${aioPort}/jellyfin/web/`;
     const launchEmbedded = document.getElementById('btn-launch-embedded-player');
     if (launchEmbedded) {
       launchEmbedded.href = playerUrl;
@@ -1249,23 +1290,23 @@ async function loadManifest() {
     const profileBadge = document.getElementById('aiom-profile-badge');
     if (profileBadge) profileBadge.style.color = '#10b981';
   }
-  if (info.aiometadataConfigure) {
+  if (safeCfgAiom) {
     const quickLink = document.getElementById('quick-configure-aiometa');
-    if (quickLink) quickLink.href = info.aiometadataConfigure;
+    if (quickLink) quickLink.href = safeCfgAiom;
   }
-  if (info.aiometadataManifest) {
-    currentAiometaManifest = info.aiometadataManifest;
+  const safeAiomManifest = safeUrl(info.aiometadataManifest);
+  if (safeAiomManifest) {
+    currentAiometaManifest = safeAiomManifest;
     setHubCardStatus('hub-status-aiometadata', 'ready', 'Ready');
     const tracking = document.getElementById('connect-tracking');
     const setupTracking = document.getElementById('setup-connect-tracking');
-    if (info.aiometadataConfigure) {
-      const configureUrl = info.aiometadataConfigure;
+    if (safeCfgAiom) {
       if (tracking) {
-        tracking.href = configureUrl;
+        tracking.href = safeCfgAiom;
         tracking.classList.remove('disabled');
       }
       if (setupTracking) {
-        setupTracking.href = configureUrl;
+        setupTracking.href = safeCfgAiom;
         setupTracking.classList.remove('disabled');
       }
     }
@@ -1300,8 +1341,8 @@ function closeServiceViewer() {
     dialog.classList?.remove?.('closing');
     if (dialog.open) dialog.close();
     if (iframe) iframe.src = 'about:blank';
-    if (activeElementBeforeFrameDialog?.isConnected) {
-      activeElementBeforeFrameDialog.focus({preventScroll: true});
+    if (activeElementBeforeFrameDialog && activeElementBeforeFrameDialog.isConnected !== false && typeof activeElementBeforeFrameDialog.focus === 'function') {
+      try { activeElementBeforeFrameDialog.focus({preventScroll: true}); } catch (_) {}
     }
     if (serviceViewerScroll) window.scrollTo(serviceViewerScroll);
     activeElementBeforeFrameDialog = null;
@@ -1319,6 +1360,7 @@ function canEmbedService(value) {
   if (!value) return false;
   try {
     const url = new URL(value, location.origin);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
     return url.origin === location.origin || url.protocol === 'https:' || (url.protocol === 'http:' && location.protocol === 'http:');
   } catch (_) {
     return false;
@@ -1326,34 +1368,56 @@ function canEmbedService(value) {
 }
 
 function openServiceViewer(title, url, directUrl) {
+  const resolveSafeUrl = (value) => {
+    if (typeof safeHttpUrl === 'function') return safeHttpUrl(value);
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    if (!trimmed || trimmed.startsWith('//')) return null;
+    if (!/^https?:\/\//i.test(trimmed) && /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) return null;
+    try {
+      const base = typeof location !== 'undefined' && /^https?:\/\//i.test(location.origin || '') ? location.origin : 'http://localhost';
+      const parsed = new URL(trimmed, base);
+      return (parsed.protocol === 'http:' || parsed.protocol === 'https:') ? trimmed : null;
+    } catch (_) { return null; }
+  };
+  const safeUrl = resolveSafeUrl(url);
+  if (!safeUrl) {
+    if (typeof notify === 'function') notify('Blocked unsafe service URL.', true);
+    return;
+  }
+  const safeDirectUrl = resolveSafeUrl(directUrl);
   const dialog = document.getElementById('service-frame-modal');
   const titleEl = document.getElementById('service-frame-title');
   const iframe = document.getElementById('service-frame-iframe');
   const external = document.getElementById('service-frame-external');
   const direct = document.getElementById('service-frame-direct');
   if (!dialog || !iframe) {
-    window.open(url, '_blank', 'noopener,noreferrer');
+    window.open(safeUrl, '_blank', 'noopener,noreferrer');
     return;
   }
   if (dialog.open) return;
   activeElementBeforeFrameDialog = document.activeElement;
   serviceViewerScroll = {left: window.scrollX, top: window.scrollY, behavior: 'instant'};
   if (titleEl) titleEl.textContent = title || 'Service Viewer';
-  if (external) external.href = url;
+  if (external) {
+    external.href = safeUrl;
+    external.rel = 'noopener noreferrer';
+  }
   if (direct) {
-    if (directUrl) {
-      direct.href = directUrl;
+    if (safeDirectUrl) {
+      direct.href = safeDirectUrl;
+      direct.rel = 'noopener noreferrer';
       direct.style.display = '';
-      direct.title = `Open ${title || 'service'} directly on native host port (${directUrl})`;
+      direct.title = `Open ${title || 'service'} directly on native host port (${safeDirectUrl})`;
     } else {
       direct.style.display = 'none';
     }
   }
   iframe.title = title || 'Embedded service';
-  iframe.src = url;
+  iframe.src = safeUrl;
 
   const playerHelper = document.getElementById('service-frame-player-helper');
-  const isWebPlayer = (title && title.toLowerCase().includes('player')) || (url && url.includes('/jellyfin'));
+  const isWebPlayer = (title && title.toLowerCase().includes('player')) || safeUrl.includes('/jellyfin');
   const toggleHudBtn = document.getElementById('btn-toggle-stats-hud');
   if (toggleHudBtn) toggleHudBtn.style.display = isWebPlayer ? '' : 'none';
   if (playerHelper) {
@@ -1737,10 +1801,30 @@ async function refreshServices() {
   // Action element (button or link) in a service card. Always stops
   // propagation so the card's own click handler does not also fire;
   // opts.onClick, if given, runs after that and receives (event, node).
+  const safeServiceUrl = (value) => {
+    if (typeof safeHttpUrl === 'function') return safeHttpUrl(value);
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    if (!trimmed || trimmed.startsWith('//')) return null;
+    if (!/^https?:\/\//i.test(trimmed) && /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) return null;
+    try {
+      const base = typeof location !== 'undefined' && /^https?:\/\//i.test(location.origin || '')
+        ? location.origin
+        : 'http://localhost';
+      const parsed = new URL(trimmed, base);
+      return (parsed.protocol === 'http:' || parsed.protocol === 'https:') ? trimmed : null;
+    } catch (_) {
+      return null;
+    }
+  };
   const makeAction = (tag, className, text, opts = {}) => {
     const node = makeEl(tag, className, { text, title: opts.title, ariaLabel: opts.ariaLabel });
     if (tag === 'button') node.type = 'button';
-    if (opts.href !== undefined) node.href = opts.href;
+    if (opts.href !== undefined) {
+      const hrefStr = String(opts.href);
+      const safeHref = hrefStr.startsWith('#') ? hrefStr : safeServiceUrl(hrefStr);
+      if (safeHref) node.href = safeHref;
+    }
     if (opts.target !== undefined) node.target = opts.target;
     if (opts.rel !== undefined) node.rel = opts.rel;
     if (opts.disabled !== undefined) node.disabled = opts.disabled;
@@ -1830,7 +1914,8 @@ async function refreshServices() {
     const body = makeEl('div', 'service-card-body');
     const actions = makeEl('div', 'service-card-actions');
 
-    const embedUrl = service.proxyUrl || service.uiUrl;
+    const rawEmbedUrl = service.proxyUrl || service.uiUrl;
+    const embedUrl = safeServiceUrl(rawEmbedUrl);
     if (embedUrl && service.enabled !== false) {
       if (canEmbedService(embedUrl)) {
         card.classList?.add?.('service-card-interactive');
@@ -1888,7 +1973,7 @@ async function refreshServices() {
       const aioPort = (typeof cachedEnv !== 'undefined' && cachedEnv && cachedEnv.ports && cachedEnv.ports.aiostreams) || (typeof cachedEnv !== 'undefined' && cachedEnv && cachedEnv.PORT_AIOSTREAMS) || 3001;
       const aioOrigin = service.uiUrl ? new URL(service.uiUrl, location.origin).origin : `http://${location.hostname}:${aioPort}`;
       const infoObj = typeof cachedManifestInfo !== 'undefined' ? cachedManifestInfo : null;
-      const playerUrl = infoObj?.jellyfinWebPlayer || `${aioOrigin}/jellyfin/web/`;
+      const playerUrl = safeServiceUrl(infoObj?.jellyfinWebPlayer) || `${aioOrigin}/jellyfin/web/`;
 
       // Version badge: the AIOStreams version comes from /api/env via
       // cachedEnv. Settings may still be loading when services first
@@ -2060,7 +2145,7 @@ async function refreshServices() {
   const hubPlayer = document.getElementById('hub-open-web-player');
   const topbarPlayer = document.getElementById('topbar-open-player');
   const aioPort = (typeof cachedEnv !== 'undefined' && cachedEnv && cachedEnv.ports && cachedEnv.ports.aiostreams) || (typeof cachedEnv !== 'undefined' && cachedEnv && cachedEnv.PORT_AIOSTREAMS) || 3001;
-  const directPlayerUrl = info?.jellyfinWebPlayer || `${location.protocol}//${location.hostname}:${aioPort}/jellyfin/web/`;
+  const directPlayerUrl = safeServiceUrl(info?.jellyfinWebPlayer) || `${location.protocol}//${location.hostname}:${aioPort}/jellyfin/web/`;
   if (aioAction) {
     aioAction.style.display = enabled ? 'block' : 'none';
     if (enabled) {
@@ -3064,11 +3149,12 @@ if (syncAiomBtn) {
         cachedEnv.AIOMETADATA_APPLIED_TEMPLATE = res.template || val;
         renderMetadataPresetStatus(cachedEnv.AIOMETADATA_APPLIED_TEMPLATE);
         flashStatus(`✓ Applied ${val} to AIOMetadata!`);
-        if (res.configureUrl) {
+        const safeConfigureUrl = safeHttpUrl(res.configureUrl);
+        if (safeConfigureUrl) {
           const quickLink = document.getElementById('quick-configure-aiometa');
-          if (quickLink) quickLink.href = res.configureUrl;
+          if (quickLink) quickLink.href = safeConfigureUrl;
           const confAiom = document.getElementById('configure-aiometadata');
-          if (confAiom) confAiom.href = res.configureUrl;
+          if (confAiom) confAiom.href = safeConfigureUrl;
         }
         if (res.uuid) {
           const uuidSpan = document.getElementById('aiom-active-uuid');
@@ -4779,11 +4865,18 @@ async function runPlaybackTest() {
       }
       if (descPlayback) descPlayback.textContent = 'Press Play in the preview to verify browser playback.';
 
-      if (res.stream_url && typeof res.stream_url === 'string' && /^https?:\/\//i.test(res.stream_url) && videoContainer && videoContainer.style) {
+      let safeStreamUrl = null;
+      if (typeof res.stream_url === 'string' && /^https?:\/\//i.test(res.stream_url.trim())) {
+        try {
+          const parsedStream = new URL(res.stream_url.trim());
+          if (parsedStream.protocol === 'http:' || parsedStream.protocol === 'https:') safeStreamUrl = parsedStream.href;
+        } catch (_) {}
+      }
+      if (safeStreamUrl && videoContainer && videoContainer.style) {
         if (previewEmpty) previewEmpty.hidden = true;
         videoContainer.style.display = 'block';
         if (videoPreview) {
-          videoPreview.src = res.stream_url;
+          videoPreview.src = safeStreamUrl;
           videoPreview.onplaying = () => {
             if (statusEl) {
               statusEl.textContent = '✓ Browser playback started';
@@ -4799,7 +4892,10 @@ async function runPlaybackTest() {
             if (descPlayback) descPlayback.textContent = 'The browser could not play the preview. Try the direct link in your player.';
           };
         }
-        if (streamLink) streamLink.href = res.stream_url;
+        if (streamLink) {
+          streamLink.href = safeStreamUrl;
+          streamLink.rel = 'noopener noreferrer';
+        }
       } else {
         if (previewEmpty) previewEmpty.hidden = false;
         if (stepPlayback?.dataset) stepPlayback.dataset.stepState = 'pass';
@@ -6007,7 +6103,8 @@ function syncZileanCacheCardIndicator(stats = {}) {
 
 function renderTelemetryFleetRows(tbody, containers) {
   if (!tbody || !Array.isArray(containers)) return;
-  tbody.innerHTML = '';
+  if (typeof tbody.replaceChildren === 'function') tbody.replaceChildren();
+  else tbody.innerHTML = '';
   if (containers.length === 0) {
     const emptyRow = document.createElement('tr');
     emptyRow.innerHTML = '<td colspan="6" class="telemetry-empty-cell">No active containers reported.</td>';
@@ -6290,6 +6387,8 @@ function initHealthTelemetry() {
     try {
       await refreshHealthTelemetry();
       notify('Stack health updated ↻');
+    } catch (err) {
+      notify(`Stack health refresh failed: ${err.message}`, true);
     } finally {
       if (btn) {
         btn.disabled = false;
@@ -6325,7 +6424,11 @@ function initHealthTelemetry() {
 
   document.getElementById('btn-prune-backups')?.addEventListener('click', async event => {
     const keepVal = document.getElementById('backup-keep-last')?.value || 5;
-    await pruneBackups(keepVal, event.currentTarget);
+    try {
+      await pruneBackups(keepVal, event.currentTarget);
+    } catch (err) {
+      notify(`Failed to prune backups: ${err.message}`, true);
+    }
   });
 
   const select = document.getElementById('auto-refresh-select');
@@ -6875,23 +6978,55 @@ function initShortcutsAndHUD() {
   const shortcutsBtn = document.getElementById('btn-shortcuts-help');
   const shortcutsModal = document.getElementById('shortcuts-modal');
   const closeShortcutsBtn = document.getElementById('close-shortcuts-modal');
+  let activeElementBeforeShortcutsModal = null;
+  let shortcutsBackdropPointerDown = false;
+
+  const openShortcutsModal = () => {
+    if (!shortcutsModal || shortcutsModal.open) return;
+    activeElementBeforeShortcutsModal = typeof document !== 'undefined' ? document.activeElement : null;
+    if (typeof shortcutsModal.showModal === 'function') {
+      shortcutsModal.showModal();
+    } else {
+      shortcutsModal.setAttribute('open', '');
+      closeShortcutsBtn?.focus?.({ preventScroll: true });
+    }
+  };
+
+  const closeShortcutsModal = () => {
+    if (!shortcutsModal) return;
+    if (typeof shortcutsModal.close === 'function') {
+      if (shortcutsModal.open) shortcutsModal.close();
+    } else {
+      shortcutsModal.removeAttribute('open');
+    }
+    if (activeElementBeforeShortcutsModal && activeElementBeforeShortcutsModal.isConnected !== false && typeof activeElementBeforeShortcutsModal.focus === 'function') {
+      try { activeElementBeforeShortcutsModal.focus({ preventScroll: true }); } catch (_) {}
+    }
+    activeElementBeforeShortcutsModal = null;
+  };
 
   if (shortcutsBtn && shortcutsModal) {
-    shortcutsBtn.addEventListener('click', () => {
-      if (typeof shortcutsModal.showModal === 'function') {
-        shortcutsModal.showModal();
-      } else {
-        shortcutsModal.setAttribute('open', '');
-      }
-    });
+    shortcutsBtn.addEventListener('click', openShortcutsModal);
   }
   if (closeShortcutsBtn && shortcutsModal) {
-    closeShortcutsBtn.addEventListener('click', () => {
-      if (typeof shortcutsModal.close === 'function') {
-        shortcutsModal.close();
-      } else {
-        shortcutsModal.removeAttribute('open');
-      }
+    closeShortcutsBtn.addEventListener('click', closeShortcutsModal);
+  }
+  if (shortcutsModal) {
+    shortcutsModal.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      closeShortcutsModal();
+    });
+    shortcutsModal.addEventListener('pointerdown', (e) => {
+      const rect = shortcutsModal.getBoundingClientRect?.();
+      if (!rect) return;
+      shortcutsBackdropPointerDown = e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom;
+    });
+    shortcutsModal.addEventListener('click', (e) => {
+      const rect = shortcutsModal.getBoundingClientRect?.();
+      if (!rect) return;
+      const outside = e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom;
+      if (outside && shortcutsBackdropPointerDown) closeShortcutsModal();
+      shortcutsBackdropPointerDown = false;
     });
   }
 
@@ -6931,8 +7066,9 @@ function initShortcutsAndHUD() {
     launchEmbeddedBtn.addEventListener('click', (e) => {
       e.preventDefault();
       const aioPort = (cachedEnv && cachedEnv.ports && cachedEnv.ports.aiostreams) || (cachedEnv && cachedEnv.PORT_AIOSTREAMS) || 3001;
-      const playerUrl = cachedManifestInfo?.jellyfinWebPlayer || `${location.protocol}//${location.hostname}:${aioPort}/jellyfin/web/`;
-      window.open(playerUrl, '_blank', 'noopener,noreferrer');
+      const rawPlayerUrl = cachedManifestInfo?.jellyfinWebPlayer || `${location.protocol}//${location.hostname}:${aioPort}/jellyfin/web/`;
+      const playerUrl = safeHttpUrl(rawPlayerUrl, false);
+      if (playerUrl) window.open(playerUrl, '_blank', 'noopener,noreferrer');
     });
   }
 
@@ -6980,7 +7116,7 @@ function initShortcutsAndHUD() {
         }
         if (shortcutsModal && shortcutsModal.open) {
           e.preventDefault();
-          shortcutsModal.close();
+          closeShortcutsModal();
           return;
         }
         if (statsHud && statsHud.style.display !== 'none') {
@@ -6998,8 +7134,8 @@ function initShortcutsAndHUD() {
       if (e.key === '?' || (e.shiftKey && e.key === '/')) {
         e.preventDefault();
         if (shortcutsModal) {
-          if (shortcutsModal.open) shortcutsModal.close();
-          else if (typeof shortcutsModal.showModal === 'function') shortcutsModal.showModal();
+          if (shortcutsModal.open) closeShortcutsModal();
+          else openShortcutsModal();
         }
       } else if (e.key === 'f' || e.key === 'F') {
         const frameDialog = document.getElementById('service-frame-modal');
