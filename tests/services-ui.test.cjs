@@ -189,6 +189,16 @@ function createServicesEnv(options = {}) {
   );
   vm.runInContext(viewerCode + '\n' + servicesCode, context);
 
+  // Stats HUD wiring lives inside initShortcutsAndHUD in the full app; slice
+  // just that segment (button consts through the HUD listeners) so tests can
+  // click the toggle without booting the whole shortcuts init.
+  const hudBase = source.indexOf('function initShortcutsAndHUD()');
+  const hudStart = source.indexOf("const toggleHudBtn", hudBase);
+  const hudEnd = source.indexOf('const launchEmbeddedBtn', hudStart);
+  if (hudBase !== -1 && hudStart !== -1 && hudEnd !== -1) {
+    vm.runInContext(source.slice(hudStart, hudEnd), context);
+  }
+
   if (options.trackViewer !== false) {
     const origOpen = context.openServiceViewer;
     context.openServiceViewer = (name, url, directUrl) => {
@@ -550,6 +560,34 @@ test('openServiceViewer hides Stats HUD for admin dashboards and reveals it for 
   dialog.open = false;
   vm.runInContext("openServiceViewer('AIOStreams Web Player', 'http://server:3001/jellyfin/web/')", env.context);
   assert.equal(env.nodes.get('btn-toggle-stats-hud').style.display, '');
+});
+
+test('Stats HUD paints live values from the embedded player video element', () => {
+  const env = createServicesEnv({ trackViewer: false });
+  const dialog = env.document.getElementById('service-frame-modal');
+  dialog.showModal = () => { dialog.open = true; };
+  vm.runInContext("openServiceViewer('AIOStreams Web Player', 'http://server:3001/jellyfin/web/')", env.context);
+
+  const fakeVideo = {
+    videoWidth: 1920, videoHeight: 1080, paused: false,
+    currentTime: 100, duration: 6000,
+    currentSrc: 'http://server:3001/stream.m3u8', src: '',
+    buffered: {length: 1, start: () => 90, end: () => 132},
+    getVideoPlaybackQuality: () => ({totalVideoFrames: 2400, droppedVideoFrames: 7}),
+  };
+  env.nodes.get('service-frame-iframe').contentDocument = {
+    querySelector: (sel) => (sel === 'video' ? fakeVideo : null),
+  };
+
+  env.nodes.get('btn-toggle-stats-hud').click();
+  assert.equal(env.nodes.get('player-stats-hud').style.display, 'block');
+  assert.equal(env.nodes.get('hud-stat-resolution').textContent, '1920×1080');
+  assert.equal(env.nodes.get('hud-stat-buffer').textContent, '32.0 s ahead');
+  assert.equal(env.nodes.get('hud-stat-latency').textContent, '7');
+  assert.equal(env.nodes.get('hud-stat-delivery').textContent, 'HLS adaptive');
+
+  env.nodes.get('btn-toggle-stats-hud').click();
+  assert.equal(env.nodes.get('player-stats-hud').style.display, 'none');
 });
 
 test('refreshServices renders AIOStreams player/quick actions and LumiereDB stats extras', async () => {

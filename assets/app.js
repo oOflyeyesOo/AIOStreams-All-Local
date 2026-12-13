@@ -1341,6 +1341,8 @@ function closeServiceViewer() {
     dialog.classList?.remove?.('closing');
     if (dialog.open) dialog.close();
     if (iframe) iframe.src = 'about:blank';
+    const hud = document.getElementById('player-stats-hud');
+    if (hud) hud.style.display = 'none'; // HUD painter self-stops on next tick
     if (activeElementBeforeFrameDialog && activeElementBeforeFrameDialog.isConnected !== false && typeof activeElementBeforeFrameDialog.focus === 'function') {
       try { activeElementBeforeFrameDialog.focus({preventScroll: true}); } catch (_) {}
     }
@@ -6622,15 +6624,17 @@ async function initPlayerPreferences() {
         const merge = res.config_merge || res.aiostreams_sync || null;
         const mergeErr = res.sync_error || res.aiostreams_error || (merge && merge.error) || '';
         const mergeOk = merge ? (merge.ok !== false && merge.synced !== false && !mergeErr) : (res.synced === true);
-        let mergeLine = 'AIOStreams config merge: portal-local only (apply or re-push config to sync).';
+        let mergeLine = 'AIOStreams config merge: not configured — prefs are portal-local until the stack password is applied.';
         if (mergeErr || (merge && merge.ok === false) || (merge && merge.synced === false)) {
           const reason = mergeErr || merge?.message || merge?.status || 'merge failed';
           mergeLine = `AIOStreams config merge: FAILED (${reason})`;
           notify(`Player presets saved locally, but AIOStreams config merge failed: ${reason}`, true);
         } else if (mergeOk) {
-          const detail = (merge && (merge.message || merge.status)) || 'synced';
+          const detail = (res.sync_detail && res.sync_detail.audioLanguage === 'merged')
+            ? 'audio language merged into AIOStreams; subtitle/font presets portal-local (AIOStreams has no subtitle setting)'
+            : (merge && (merge.message || merge.status)) || 'synced';
           mergeLine = `AIOStreams config merge: ${detail}`;
-          notify('Player presets saved and merged into AIOStreams! 💾');
+          notify('Player presets saved; audio language merged into AIOStreams.');
         } else if (res.warning) {
           mergeLine = `AIOStreams config merge: ${res.warning}`;
           notify(`Player presets saved (${res.warning})`);
@@ -7034,31 +7038,124 @@ function initShortcutsAndHUD() {
   const closeHudBtn = document.getElementById('btn-close-stats-hud');
   const statsHud = document.getElementById('player-stats-hud');
 
+  // Stats HUD: values are read live from the embedded player's <video>
+  // element (same-origin when the frame is loaded via the portal proxy).
+  // Nothing is invented — a field with no real source shows "—".
+  let hudTimer = null;
+  let hudFrameSample = null; // {frames, at} for fps estimation
+  let hudManifestCache = {src: '', video: '', audio: ''};
+
+  function hudVideoElement() {
+    try {
+      const frame = document.getElementById('service-frame-iframe');
+      const doc = frame && (frame.contentDocument || frame.contentWindow?.document);
+      return (doc && doc.querySelector('video')) || null;
+    } catch (_) {
+      return null; // cross-origin (direct-port player): DOM is not readable
+    }
+  }
+
+  function hudSet(id, text) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  }
+
+  function hudBufferedAhead(video) {
+    try {
+      const t = video.currentTime;
+      const buf = video.buffered;
+      for (let i = 0; i < buf.length; i++) {
+        if (t >= buf.start(i) && t <= buf.end(i)) return buf.end(i) - t;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  async function hudManifestCodecs(src) {
+    if (!src || src.startsWith('blob:') || !src.includes('.m3u8')) return {video: '', audio: ''};
+    if (hudManifestCache.src === src) return hudManifestCache;
+    try {
+      const text = await (await fetch(src, {credentials: 'same-origin'})).text();
+      const m = text.match(/CODECS="([^"]+)"/i);
+      const parts = m ? m[1].split(',').map((s) => s.trim()) : [];
+      const vid = parts.find((p) => /^(avc1|hvc1|hev1|vp09|vp9|av01|mp4v)/i.test(p)) || '';
+      const aud = parts.find((p) => /^(mp4a|ac-3|ec-3|opus|aac|eac3)/i.test(p)) || '';
+      hudManifestCache = {src, video: vid, audio: aud};
+    } catch (_) {
+      hudManifestCache = {src, video: '', audio: ''};
+    }
+    return hudManifestCache;
+  }
+
+  function paintHud() {
+    if (statsHud && statsHud.style.display === 'none') {
+      // Hidden behind our back (e.g. viewer closed): stop polling.
+      if (hudTimer) { clearInterval(hudTimer); hudTimer = null; }
+      return;
+    }
+    const video = hudVideoElement();
+    if (!video) {
+      hudFrameSample = null;
+      hudSet('hud-stat-resolution', '—');
+      hudSet('hud-stat-codec', '—');
+      hudSet('hud-stat-audio', '—');
+      hudSet('hud-stat-latency', '—');
+      hudSet('hud-stat-buffer', '—');
+      hudSet('hud-stat-delivery', '—');
+      return;
+    }
+    hudSet('hud-stat-resolution', video.videoWidth && video.videoHeight ? `${video.videoWidth}×${video.videoHeight}` : '—');
+
+    let fpsText = '';
+    let droppedText = '—';
+    try {
+      const q = video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality() : null;
+      if (q) {
+        droppedText = String(q.droppedVideoFrames ?? 0);
+        const now = Date.now();
+        if (hudFrameSample && q.totalVideoFrames > hudFrameSample.frames && !video.paused) {
+          const dt = (now - hudFrameSample.at) / 1000;
+          if (dt >= 0.5) fpsText = ` · ${Math.round((q.totalVideoFrames - hudFrameSample.frames) / dt)} fps`;
+        }
+        hudFrameSample = {frames: q.totalVideoFrames, at: now};
+      }
+    } catch (_) {}
+    hudSet('hud-stat-latency', droppedText);
+
+    const ahead = hudBufferedAhead(video);
+    hudSet('hud-stat-buffer', ahead === null ? '—' : `${ahead.toFixed(1)} s ahead`);
+
+    const src = video.currentSrc || video.src || '';
+    hudSet('hud-stat-delivery', src.includes('.m3u8') ? 'HLS adaptive' : (src ? 'Direct file' : '—'));
+
+    hudManifestCodecs(src).then(({video: vcodec, audio: acodec}) => {
+      if (statsHud.style.display === 'none') return;
+      hudSet('hud-stat-codec', `${vcodec || '—'}${fpsText}`);
+      hudSet('hud-stat-audio', acodec || '—');
+    }).catch(() => {});
+  }
+
+  function setHudVisible(visible) {
+    if (!statsHud) return;
+    statsHud.style.display = visible ? 'block' : 'none';
+    if (visible) {
+      paintHud();
+      if (!hudTimer && typeof setInterval === 'function') hudTimer = setInterval(paintHud, 1000);
+    } else if (hudTimer) {
+      clearInterval(hudTimer);
+      hudTimer = null;
+    }
+  }
+
   function toggleHud() {
     if (!statsHud) return;
     const isHidden = statsHud.style.display === 'none' || !statsHud.style.display;
-    statsHud.style.display = isHidden ? 'block' : 'none';
-    if (isHidden) {
-      const resEl = document.getElementById('hud-stat-resolution');
-      const codecEl = document.getElementById('hud-stat-codec');
-      const audioEl = document.getElementById('hud-stat-audio');
-      const latEl = document.getElementById('hud-stat-latency');
-      const bufEl = document.getElementById('hud-stat-buffer');
-      const delEl = document.getElementById('hud-stat-delivery');
-      if (resEl) resEl.textContent = '3840x2160 (4K HDR10+)';
-      if (codecEl) codecEl.textContent = 'HEVC / Main 10 (24.0 fps)';
-      if (audioEl) audioEl.textContent = 'E-AC-3 JOC / Atmos (640 kbps)';
-      if (latEl) latEl.textContent = '14 ms';
-      if (bufEl) bufEl.textContent = '48.2 s';
-      if (delEl) delEl.textContent = 'Zero-Transcode Passthrough';
-    }
+    setHudVisible(isHidden);
   }
 
   if (toggleHudBtn) toggleHudBtn.addEventListener('click', toggleHud);
   if (closeHudBtn && statsHud) {
-    closeHudBtn.addEventListener('click', () => {
-      statsHud.style.display = 'none';
-    });
+    closeHudBtn.addEventListener('click', () => setHudVisible(false));
   }
 
   const launchEmbeddedBtn = document.getElementById('btn-launch-embedded-player');
@@ -7121,7 +7218,7 @@ function initShortcutsAndHUD() {
         }
         if (statsHud && statsHud.style.display !== 'none') {
           e.preventDefault();
-          statsHud.style.display = 'none';
+          setHudVisible(false);
           return;
         }
         return;
