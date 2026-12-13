@@ -3,13 +3,25 @@
 INTEGRATIONS = (
     ("AIOStreams", "aiostreams", 3000, "Core"),
     ("Prowlarr", "prowlarr", 9696, "Indexers"),
-    ("Byparr", "flaresolverr", 8191, "Indexers"),
+    ("Reclassified", "flaresolverr", 8191, "Indexers"),
     ("Zilean", "zilean", 8181, "Indexers"),
     ("AIOMetadata", "aiometadata", 4005, "Metadata"),
     ("Anime Kitsu", "anime-kitsu", 7000, "Metadata"),
     ("Pictorium", "pictorium", 8080, "Metadata"),
     ("BttrSubs", "bttrsubs", 7000, "Subtitles"),
     ("LumiereDB", "lumiere-db", 8000, "Metadata"),
+)
+
+# Card-only infrastructure inventory (mockup 9): probed over TCP for the
+# Services page $ infrastructure section, but deliberately NOT in
+# INTEGRATIONS/HEALTH_PROBES — these have no HTTP surface and the
+# reachability/watchdog probe specs derive from INTEGRATIONS.
+INFRA_SERVICES = (
+    ("Jikan API", "jikan-api", 8080, "Metadata"),
+    ("PostgreSQL", "shared-postgres", 5432, "Infra"),
+    ("Redis (shared)", "shared-redis", 6379, "Infra"),
+    ("Jikan Mongo", "jikan-mongo", 27017, "Infra"),
+    ("Cloudflare Tunnel", "cloudflared", 8080, "Infra"),
 )
 
 TCP_PORTS = {host: port for _, host, port, _ in INTEGRATIONS}
@@ -59,6 +71,9 @@ MANAGED_SERVICES = frozenset({
     "jikan-api",
     "jikan-mongo",
     "jikan-typesense",
+    "shared-postgres",
+    "shared-redis",
+    "cloudflared",
 })
 
 LEGACY_COMPOSE_PROFILES_KEY = "COMPOSE_PROFILES"
@@ -81,7 +96,7 @@ HEALTH_PROBES = {
     "aiometadata": {"path": "/health/live", "expected_code": [200], "critical": True, "host_exposed": True},
     "anime-kitsu": {"path": "/manifest.json", "expected_code": [200], "critical": False, "host_exposed": True},
     "pictorium": {"path": "/api/health?probe=1", "expected_code": [200], "critical": False, "host_exposed": True},
-    "bttrsubs": {"path": "/", "expected_code": [200], "critical": False, "host_exposed": True},
+    "bttrsubs": {"path": "/manifest.json", "expected_code": [200], "critical": False, "host_exposed": True},
     "lumiere-db": {"path": "/health", "expected_code": [200], "critical": False, "host_exposed": False},
     # Not in INTEGRATIONS (it is an optional anime support service), but probed
     # by reachability and the live-stack checker, so it belongs here too.

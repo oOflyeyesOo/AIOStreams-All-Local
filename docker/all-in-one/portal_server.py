@@ -51,6 +51,7 @@ APP_VERSION = os.environ.get("APP_VERSION", "1.6.0")
 if WEB_ROOT not in sys.path:
     sys.path.insert(0, WEB_ROOT)
 from init.service_inventory import (
+    INFRA_SERVICES,
     INTEGRATIONS,
     LEGACY_COMPOSE_PROFILES_KEY,
     derive_replica_flags,
@@ -452,7 +453,11 @@ def probe_integration(item):
     enabled = is_service_active(host, env_vars)
 
     reachable = False
-    if enabled:
+    if enabled and host == "cloudflared":
+        # The tunnel container listens on its metrics port regardless of
+        # tunnel state; configured means a tunnel token is saved.
+        reachable = bool(env_vars.get("CLOUDFLARE_TUNNEL_TOKEN"))
+    elif enabled:
         try:
             with socket.create_connection((host, port), timeout=1.5):
                 reachable = True
@@ -468,7 +473,7 @@ def probe_integration(item):
                         reachable = True
                 except OSError:
                     reachable = False
-    return {"name": name, "group": group, "reachable": reachable, "enabled": enabled,
+    return {"name": name, "host": host, "group": group, "reachable": reachable, "enabled": enabled,
             "setupState": "not-set-up" if not enabled else ("set-up" if reachable else "not-responding")}
 
 
@@ -3324,8 +3329,9 @@ button:hover {{ background: #0369a1; }}
         try:
             with ThreadPoolExecutor(max_workers=10) as pool:
                 integrations = list(pool.map(probe_integration, INTEGRATIONS))
+                infra = list(pool.map(probe_integration, INFRA_SERVICES))
             env = read_saved_env()
-            for item, (_, service, _, _) in zip(integrations, INTEGRATIONS):
+            for item, (_, service, _, _) in zip(integrations + infra, INTEGRATIONS + INFRA_SERVICES):
                 if not item.get("enabled", True):
                     continue
                 ui_url = service_ui_url(service, self.headers.get("Host", "localhost"), env)
@@ -3334,7 +3340,9 @@ button:hover {{ background: #0369a1; }}
                 proxy_path = SERVICE_UI_PATHS.get(service)
                 if proxy_path is not None:
                     item["proxyUrl"] = f"/service-proxy/{service}{proxy_path}"
-            self.json_response({"integrations": integrations})
+            for item in infra:
+                item["infra"] = True
+            self.json_response({"integrations": integrations + infra})
         except Exception:
             self.json_response({"error": "Internal server error occurred while checking integrations."}, 500)
 

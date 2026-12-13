@@ -1980,6 +1980,11 @@ input[data-saved="true"]::placeholder {
   border-color: rgba(52, 211, 153, 0.25);
 }
 
+.service-icon[data-role-tone="infra"] {
+  color: #93c5fd;
+  border-color: rgba(96, 165, 250, 0.25);
+}
+
 .service-card strong {
   display: inline-block;
   font-size: 14.5px;
@@ -2026,10 +2031,59 @@ input[data-saved="true"]::placeholder {
   color: #a7f3d0;
 }
 
+.service-role-badge[data-role-tone="infra"] {
+  border-color: rgba(96, 165, 250, 0.32);
+  background: rgba(96, 165, 250, 0.11);
+  color: #bfdbfe;
+}
+
 .service-card .service-role-badge.service-update-badge {
   border-color: rgba(251, 191, 36, 0.45);
   background: rgba(251, 191, 36, 0.16);
   color: #fde68a;
+}
+
+.service-card-resources {
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+  font-family: monospace;
+  font-size: 11px;
+}
+
+.service-card-resources[hidden] {
+  display: none;
+}
+
+.service-card-res-row {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: 2px 8px;
+  align-items: center;
+}
+
+.service-card-res-label {
+  color: var(--text-muted, #8b98a5);
+  letter-spacing: 0.04em;
+}
+
+.service-card-res-value {
+  color: var(--text-main);
+  font-weight: 600;
+  text-align: right;
+}
+
+.service-card-res-bar {
+  grid-column: 1 / -1;
+}
+
+.service-card-checked {
+  color: var(--text-muted, #8b98a5);
+  text-align: right;
+}
+
+.service-infra-grid {
+  margin-top: 14px;
 }
 
 .service-setup-dot {
