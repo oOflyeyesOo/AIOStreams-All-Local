@@ -182,7 +182,7 @@ class GuidedLxcKeysTests(unittest.TestCase):
             '[[ "$AIO_ENV_FILE" == "./import.env" ]]\n'
             '[[ "$AIO_INDEXERS_FILE" == "./import.json" ]]\n',
             {"import.env": "REALDEBRID_API_KEY=fixture-only\n", "import.json": "{}\n"},
-            answers=["1"],
+            answers=["1", ""],
         )
         self.assert_ok(result)
         self.assertIn("Detected existing AIOStreams/DockTun LXC", result.stdout + result.stderr)
@@ -197,6 +197,7 @@ class GuidedLxcKeysTests(unittest.TestCase):
             '[[ "$WIZARD_RAN" == "1" ]]\n'
             '[[ "$AIO_ENV_FILE" == "./import.env" ]]\n'
             '[[ "$AIO_INDEXERS_FILE" == "./import.json" ]]\n',
+            answers=[""],
         )
         self.assert_ok(result)
         self.assertIn("KEYS_STEP_RAN", result.stdout + result.stderr)

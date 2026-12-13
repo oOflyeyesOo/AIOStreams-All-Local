@@ -500,6 +500,8 @@ services:
       - ANILIST_TOKEN=${ANILIST_TOKEN:-}
       - AIOMETADATA_TEMPLATE=${AIOMETADATA_TEMPLATE:-tamtaro-aiometadata-with-anime.json}
       - JIKAN_API_BASE=${JIKAN_API_BASE:-https://api.tenrai.org/v4}
+      - BTTRSUBS_MANIFEST_URL=${BTTRSUBS_MANIFEST_URL:-}
+      - OPENSUBTITLES_API_KEY=${OPENSUBTITLES_API_KEY:-}
     command: python3 -u /init/setup_stack.py
     networks:
       stremio-net:
@@ -815,7 +817,15 @@ services:
     mem_limit: ${JIKAN_TYPESENSE_MEM_LIMIT:-1024m}
     security_opt:
       - no-new-privileges:true
-    command: ["--data-dir=/data", "--api-key=${JIKAN_TYPESENSE_API_KEY:-}"]
+    entrypoint: ["/bin/sh", "-c", "set -- --data-dir=/data; if [ -n \"$JIKAN_TYPESENSE_API_KEY\" ]; then set -- \"$@\" \"--api-key=$JIKAN_TYPESENSE_API_KEY\"; fi; exec /opt/typesense-server \"$@\""]
+    environment:
+      - JIKAN_TYPESENSE_API_KEY=${JIKAN_TYPESENSE_API_KEY:-}
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8108 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"ok\":true' <&3"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     volumes:
       - ./data/jikan-typesense:/data
     networks:
@@ -886,6 +896,12 @@ services:
       - PORT=7000
     volumes:
       - ./data/bttrsubs:/app/cache
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:7000/', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     networks:
       stremio-net:
         aliases:

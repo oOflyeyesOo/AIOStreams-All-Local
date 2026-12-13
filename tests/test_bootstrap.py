@@ -1349,3 +1349,44 @@ class BootstrapSecurityHardeningTests(unittest.TestCase):
             dest_srv.server_close()
             t1.join()
             t2.join()
+
+    def test_auto_configure_bttrsubs_generates_manifest_and_falls_back_gracefully(self):
+        class FakeResp:
+            def __init__(self, status, body):
+                self.status = status
+                self._body = body.encode("utf-8")
+
+            def read(self):
+                return self._body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        class FakeOpener:
+            def __init__(self):
+                self.requests = []
+
+            def open(self, req, timeout=None):
+                self.requests.append((req.full_url, req.data))
+                if req.full_url.endswith("/login"):
+                    return FakeResp(200, '{"next":"/configure"}')
+                return FakeResp(200, '{"manifestUrl":"http://bttrsubs:7000/auto123/manifest.json"}')
+
+        opener = FakeOpener()
+        with patch.dict(os.environ, {"BTTRSUBS_MANIFEST_URL": "", "OPENSUBTITLES_API_KEY": "os-key-123"}), \
+             patch.object(bootstrap, "is_url_reachable", return_value=True), \
+             patch("urllib.request.build_opener", return_value=opener):
+            url = bootstrap.auto_configure_bttrsubs("user-uuid-1", "secret-pw")
+
+        self.assertEqual(url, "http://bttrsubs:7000/auto123/manifest.json")
+        self.assertEqual(len(opener.requests), 2)
+        cfg_body = json.loads(opener.requests[1][1].decode("utf-8"))
+        self.assertEqual(cfg_body["aiostreamsId"], "user-uuid-1")
+        self.assertTrue(cfg_body["opensubtitles"])
+
+        with patch.dict(os.environ, {"BTTRSUBS_MANIFEST_URL": ""}), \
+             patch.object(bootstrap, "is_url_reachable", return_value=False):
+            self.assertIsNone(bootstrap.auto_configure_bttrsubs("user-uuid-1", "secret-pw"))

@@ -21,7 +21,7 @@ param (
     [switch]$Restore,
     [string]$Archive = "",
     [switch]$Prune,
-    [int]$KeepLast = 5,
+    [int]$KeepLast = 7,
     [switch]$Watchdog,
     [switch]$Test,
     [switch]$Benchmark,
@@ -490,7 +490,7 @@ function Invoke-Watchdog {
 }
 
 function Invoke-PruneBackups {
-    param([int]$Keep = 5)
+    param([int]$Keep = 7)
     Write-Header "Pruning Old Stack Backups (Retaining last $Keep)"
     $py = Find-PythonCommand
     if ($py) {
@@ -525,7 +525,7 @@ function Show-Menu {
     Write-Host " 7) Update Stack & Pull Latest Images (docker compose pull)"
     Write-Host " 8) Create Full Stack Backup (Auto-Prune to 5)"
     Write-Host " 9) Restore Stack from Backup Archive"
-    Write-Host " 10) Prune Old Backups (Keep Last 5)"
+    Write-Host " 10) Prune Old Backups (Keep Last 7)"
     Write-Host " 11) Run Self-Healing Watchdog Health Probe"
     Write-Host " 12) Run Automated 23-Service E2E Verification Suite" -ForegroundColor Yellow
     Write-Host " 13) Run Pathway & Speed Benchmark Suite" -ForegroundColor Yellow
