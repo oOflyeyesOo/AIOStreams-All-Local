@@ -10,6 +10,7 @@ import os
 import sys
 import json
 import ast
+import copy
 import base64
 import binascii
 import urllib.parse
@@ -1922,7 +1923,8 @@ def get_aiostreams_version(max_age=60.0):
     return version
 
 
-_ENGINE_SESSION_CACHE = {"cookie": "", "timestamp": float("-inf")}
+_ENGINE_SESSION_CACHE = {}
+_ENGINE_SESSION_LOCK = threading.Lock()
 
 
 def _aiostreams_admin_cookie(aio_base, password, max_age=3600.0, force=False):
@@ -1933,20 +1935,27 @@ def _aiostreams_admin_cookie(aio_base, password, max_age=3600.0, force=False):
     Cached and only re-minted on expiry or rejection — login is
     rate-limited upstream, so never mint per request.
     """
-    now = time.monotonic()
-    if not force and _ENGINE_SESSION_CACHE["cookie"] and (now - _ENGINE_SESSION_CACHE["timestamp"]) < max_age:
-        return _ENGINE_SESSION_CACHE["cookie"]
-    payload = json.dumps({"username": "admin", "password": password}).encode("utf-8")
-    req = urllib.request.Request(
-        f"{aio_base}/api/v1/auth/login", data=payload,
-        headers={"Content-Type": "application/json", "Accept": "application/json"}, method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=5) as resp:
-        cookies = [part.split(";")[0] for part in (resp.headers.get_all("Set-Cookie") or []) if part]
-    cookie = "; ".join(cookies)
-    if cookie:
-        _ENGINE_SESSION_CACHE.update(cookie=cookie, timestamp=now)
-    return cookie
+    cache_key = (aio_base, password)
+    with _ENGINE_SESSION_LOCK:
+        now = time.monotonic()
+        cached = _ENGINE_SESSION_CACHE.get(cache_key)
+        if not force and cached and cached.get("cookie") and (now - cached.get("timestamp", float("-inf"))) < max_age:
+            return cached["cookie"]
+        payload = json.dumps({"username": "admin", "password": password}).encode("utf-8")
+        req = urllib.request.Request(
+            f"{aio_base}/api/v1/auth/login", data=payload,
+            headers={"Content-Type": "application/json", "Accept": "application/json"}, method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            cookies = [part.split(";")[0] for part in (resp.headers.get_all("Set-Cookie") or []) if part]
+        cookie = "; ".join(cookies)
+        if cookie:
+            # Drop stale entries for other passwords on this aio_base so rotation
+            # doesn't leave old credentials in memory.
+            for key in [k for k in _ENGINE_SESSION_CACHE if k[0] == aio_base and k != cache_key]:
+                _ENGINE_SESSION_CACHE.pop(key, None)
+            _ENGINE_SESSION_CACHE[cache_key] = {"cookie": cookie, "timestamp": time.monotonic()}
+        return cookie
 
 
 def _fetch_engine_status(endpoint, cookie):
@@ -2190,15 +2199,154 @@ def save_player_preferences(prefs):
     except OSError:
         pass
 
-    # Portal-local only. The previous background sync called
-    # PATCH /api/v1/user, which upstream AIOStreams does not implement
-    # (it 404s into the catch-all and was swallowed), with a non-existent
-    # subtitle key and ISO-code values the config schema rejects. A
-    # correct sync needs a full-config GET ?raw=true + merge + PUT cycle
-    # with the install UUID credential; until that exists, saving stays
-    # local by design rather than pretending to sync.
-
     return dict(normalized)
+
+
+_AIOSTREAMS_LANG_MAP = {
+    "english": "English", "eng": "English", "en": "English",
+    "japanese": "Japanese", "jpn": "Japanese", "ja": "Japanese",
+    "chinese": "Chinese", "chi": "Chinese", "zho": "Chinese", "zh": "Chinese",
+    "russian": "Russian", "rus": "Russian", "ru": "Russian",
+    "arabic": "Arabic", "ara": "Arabic", "ar": "Arabic",
+    "portuguese": "Portuguese", "por": "Portuguese", "pt": "Portuguese",
+    "portuguese (brazil)": "Portuguese (Brazil)", "pt-br": "Portuguese (Brazil)",
+    "spanish": "Spanish", "spa": "Spanish", "es": "Spanish",
+    "french": "French", "fre": "French", "fra": "French", "fr": "French",
+    "german": "German", "ger": "German", "deu": "German", "de": "German",
+    "italian": "Italian", "ita": "Italian", "it": "Italian",
+    "korean": "Korean", "kor": "Korean", "ko": "Korean",
+    "hindi": "Hindi", "hin": "Hindi", "hi": "Hindi",
+    "bengali": "Bengali", "ben": "Bengali", "bn": "Bengali",
+    "punjabi": "Punjabi", "pan": "Punjabi", "pa": "Punjabi",
+    "marathi": "Marathi", "mar": "Marathi", "mr": "Marathi",
+    "gujarati": "Gujarati", "guj": "Gujarati", "gu": "Gujarati",
+    "tamil": "Tamil", "tam": "Tamil", "ta": "Tamil",
+    "telugu": "Telugu", "tel": "Telugu", "te": "Telugu",
+    "kannada": "Kannada", "kan": "Kannada", "kn": "Kannada",
+    "malayalam": "Malayalam", "mal": "Malayalam", "ml": "Malayalam",
+    "thai": "Thai", "tha": "Thai", "th": "Thai",
+    "vietnamese": "Vietnamese", "vie": "Vietnamese", "vi": "Vietnamese",
+    "indonesian": "Indonesian", "ind": "Indonesian", "id": "Indonesian",
+    "turkish": "Turkish", "tur": "Turkish", "tr": "Turkish",
+    "hebrew": "Hebrew", "heb": "Hebrew", "he": "Hebrew",
+    "persian": "Persian", "fas": "Persian", "per": "Persian", "fa": "Persian",
+    "ukrainian": "Ukrainian", "ukr": "Ukrainian", "uk": "Ukrainian",
+    "greek": "Greek", "gre": "Greek", "ell": "Greek", "el": "Greek",
+    "lithuanian": "Lithuanian", "lit": "Lithuanian", "lt": "Lithuanian",
+    "latvian": "Latvian", "lav": "Latvian", "lv": "Latvian",
+    "estonian": "Estonian", "est": "Estonian", "et": "Estonian",
+    "polish": "Polish", "pol": "Polish", "pl": "Polish",
+    "czech": "Czech", "ces": "Czech", "cze": "Czech", "cs": "Czech",
+    "slovak": "Slovak", "slk": "Slovak", "slo": "Slovak", "sk": "Slovak",
+    "hungarian": "Hungarian", "hun": "Hungarian", "hu": "Hungarian",
+    "romanian": "Romanian", "ron": "Romanian", "rum": "Romanian", "ro": "Romanian",
+    "bulgarian": "Bulgarian", "bul": "Bulgarian", "bg": "Bulgarian",
+    "serbian": "Serbian", "srp": "Serbian", "sr": "Serbian",
+    "croatian": "Croatian", "hrv": "Croatian", "hr": "Croatian",
+    "slovenian": "Slovenian", "slv": "Slovenian", "sl": "Slovenian",
+    "dutch": "Dutch", "dut": "Dutch", "nld": "Dutch", "nl": "Dutch",
+    "danish": "Danish", "dan": "Danish", "da": "Danish",
+    "finnish": "Finnish", "fin": "Finnish", "fi": "Finnish",
+    "swedish": "Swedish", "swe": "Swedish", "sv": "Swedish",
+    "norwegian": "Norwegian", "nor": "Norwegian", "no": "Norwegian",
+    "malay": "Malay", "msa": "Malay", "may": "Malay", "ms": "Malay",
+    "latino": "Latino", "dual audio": "Dual Audio", "dubbed": "Dubbed",
+    "multi": "Multi", "original": "Original", "unknown": "Unknown",
+}
+
+
+class PlayerPrefsSyncError(RuntimeError):
+    """Raised when syncing player preferences to AIOStreams fails."""
+
+    def __init__(self, message, status=502):
+        super().__init__(message)
+        self.status = status
+
+
+def _aiostreams_user_request(uuid, password, path, payload=None):
+    """Call AIOStreams /api/v1/user with Basic auth and fallback URL support."""
+    aio_url = os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/")
+    endpoints = [aio_url]
+    fallback = get_service_fallback_url(aio_url)
+    if fallback and fallback not in endpoints:
+        endpoints.append(fallback)
+    auth = base64.b64encode(f"{uuid}:{password}".encode("utf-8")).decode("ascii")
+    body = json.dumps(payload).encode("utf-8") if payload is not None else None
+    method = "PUT" if payload is not None else "GET"
+
+    last_exc = None
+    for base in endpoints:
+        req = urllib.request.Request(
+            f"{base}{path}",
+            data=body,
+            headers={
+                "Authorization": f"Basic {auth}",
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+            method=method,
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=3) as resp:
+                result = json.load(resp)
+            if not isinstance(result, dict) or result.get("success") is not True:
+                raise PlayerPrefsSyncError("AIOStreams did not accept the player preferences update.", 502)
+            return result.get("data") or {}
+        except urllib.error.HTTPError as exc:
+            if exc.code in (401, 403):
+                raise PlayerPrefsSyncError(
+                    "AIOStreams rejected the saved credentials. Apply your stack password in setup first.", 409
+                ) from None
+            if exc.code == 429:
+                raise PlayerPrefsSyncError(
+                    "AIOStreams is rate-limiting requests. Wait a moment and try again.", 429
+                ) from None
+            detail = ""
+            try:
+                err_body = json.loads(exc.read().decode("utf-8", "ignore"))
+                if isinstance(err_body, dict):
+                    detail = str(err_body.get("detail") or err_body.get("message") or "").strip()
+            except Exception:
+                pass
+            if exc.code == 400 and detail:
+                raise PlayerPrefsSyncError(f"AIOStreams rejected the configuration update: {detail}", 400) from None
+            raise PlayerPrefsSyncError(
+                f"AIOStreams returned HTTP {exc.code} while syncing player preferences.", 502
+            ) from None
+        except (urllib.error.URLError, OSError, json.JSONDecodeError, ValueError) as exc:
+            last_exc = exc
+            continue
+    raise PlayerPrefsSyncError("Could not reach AIOStreams to sync player preferences.", 503) from last_exc
+
+
+def merge_player_preferences_into_config(config, prefs):
+    """Merge portal player preferences into an AIOStreams userData config dict."""
+    updated = copy.deepcopy(config)
+    user_audio = prefs.get("audioLanguage") or prefs.get("audio_language")
+    if isinstance(user_audio, str):
+        matched_audio = _AIOSTREAMS_LANG_MAP.get(user_audio.strip().lower())
+        if matched_audio:
+            updated["preferredLanguages"] = [matched_audio]
+    user_sub = prefs.get("subtitleLanguage") or prefs.get("subtitle_language")
+    if isinstance(user_sub, str):
+        matched_sub = _AIOSTREAMS_LANG_MAP.get(user_sub.strip().lower())
+        if matched_sub:
+            updated["preferredSubtitleLanguages"] = [matched_sub]
+    return updated
+
+
+def sync_player_preferences_to_aiostreams(prefs, uuid=None, password=None):
+    """Fetch AIOStreams user config (?raw=true), merge player prefs, and PUT back."""
+    if not uuid or not password:
+        return False
+    data = _aiostreams_user_request(uuid, password, "/api/v1/user?raw=true")
+    user_data = data.get("userData") if isinstance(data, dict) else None
+    if not isinstance(user_data, dict):
+        raise PlayerPrefsSyncError("AIOStreams returned no saved configuration.", 502)
+    updated = merge_player_preferences_into_config(user_data, prefs)
+    updated["accessKey"] = password
+    _aiostreams_user_request(uuid, password, "/api/v1/user", {"config": updated})
+    return True
 
 
 PEOPLE_SHORT_RE = re.compile(r"^/u/([a-z0-9][a-z0-9-]{0,31})(/.*)?$")
@@ -2768,7 +2916,8 @@ button:hover {{ background: #0369a1; }}
 
     def handle_proxy_route(self, path, query=""):
         if path.startswith("/u/"):
-            self.handle_people_short_route(path, query)
+            if not self.handle_people_short_route(path, query):
+                self.send_error(404, "Not Found")
             return
         if path in ("/service-proxy", "/service-proxy/"):
             self.send_error(404, "Specify a service: /service-proxy/<service>/")
@@ -3476,6 +3625,8 @@ button:hover {{ background: #0369a1; }}
         url_parts = urllib.parse.urlsplit(self.path)
         path = _normalize_request_path(url_parts.path)
         if path.startswith("/service-proxy") or path == "/jellyfin" or path.startswith("/jellyfin/") or path.startswith("/u/") or path.startswith("/stremio/"):
+            if not self.authorize():
+                return
             self.handle_proxy_route(path, url_parts.query)
             return
         if path.startswith("/api/") and path not in PORTAL_API_POST_PATHS:
@@ -4781,7 +4932,13 @@ button:hover {{ background: #0369a1; }}
                 self.json_response({"error": "Invalid JSON body"}, 400)
                 return
             saved = save_player_preferences(body)
-            self.json_response({"success": True, "preferences": saved})
+            uuid, _ = self._get_jellyfin_credentials()
+            env_vars = read_saved_env()
+            password = env_vars.get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD") or ""
+            synced = sync_player_preferences_to_aiostreams(saved, uuid=uuid, password=password)
+            self.json_response({"success": True, "preferences": saved, "synced": synced})
+        except PlayerPrefsSyncError as e:
+            self.json_response({"success": False, "error": str(e), "detail": str(e), "preferences": saved}, e.status)
         except ValueError as e:
             self.json_response({"error": str(e)}, 400)
         except Exception:

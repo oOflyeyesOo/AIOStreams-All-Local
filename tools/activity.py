@@ -9,6 +9,7 @@ the file self-trims to the most recent entries once it grows past ~2 MB.
 
 import json
 import os
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -42,15 +43,23 @@ def _journal_path(path=None):
 
 def _trim(path):
     """Keep only the newest _ROTATE_KEEP lines once the journal is large."""
+    tmp_path = None
     try:
         if path.stat().st_size <= _ROTATE_BYTES:
             return
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
         if len(lines) <= _ROTATE_KEEP:
             return
-        path.write_text("\n".join(lines[-_ROTATE_KEEP:]) + "\n", encoding="utf-8")
+        fd, tmp_path = tempfile.mkstemp(prefix=".activity-", suffix=".tmp", dir=path.parent)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines[-_ROTATE_KEEP:]) + "\n")
+        os.replace(tmp_path, path)
+        tmp_path = None
     except OSError:
         pass
+    finally:
+        if tmp_path:
+            Path(tmp_path).unlink(missing_ok=True)
 
 
 def record(event, detail="", path=None):

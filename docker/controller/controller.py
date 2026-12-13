@@ -265,8 +265,9 @@ def _validate_docker_args(args):
         directory = args[root_at] if root_at < len(args) else ''
         if directory not in (str(ROOT), '/workspace'):
             return False, 'Unsupported compose project directory.'
-        files = [args[i + 1] for i, a in enumerate(args) if a == '-f']
-        if not all(f.startswith(str(ROOT)) or f.startswith('/workspace') for f in files):
+        allowed_roots = (Path(ROOT).resolve(), Path('/workspace').resolve())
+        files = [args[i + 1] if i + 1 < len(args) else '' for i, a in enumerate(args) if a == '-f']
+        if not all(f and any(Path(f).resolve().is_relative_to(root) for root in allowed_roots) for f in files):
             return False, 'Unsupported compose file.'
         if args.count('ps') == 1 and '-q' in args and args[-2] == 'ps' and args[-1] in LOG_CONTAINERS:
             return True, None
