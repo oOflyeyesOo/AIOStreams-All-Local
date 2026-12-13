@@ -119,7 +119,7 @@ jobs:
           set -eo pipefail
           trap 'code=$?; echo "::error title=Failed Command::$BASH_COMMAND (exit code $code)"' ERR
           cp .env.example fixture.env
-          printf '\nADDON_PASSWORD=package-test-only-password\nPORTAL_AUTH_REQUIRED=true\nBASE_URL=http://127.0.0.1:3001\nAIOMETADATA_HOST=http://127.0.0.1:4005\n' >> fixture.env
+          printf '\nADDON_PASSWORD=package-test-only-password\nPORTAL_AUTH_REQUIRED=true\nBASE_URL=http://127.0.0.1:3001\nAIOMETADATA_HOST=http://127.0.0.1:4005\nSECRET_KEY=ci-fixture-secret-key-0123456789abcdef0123456789abcdef0123456789abcdef\nPOSTGRES_PASSWORD=ci-fixture-postgres-password\nPROWLARR_API_KEY=ci-fixture-prowlarr-key\n' >> fixture.env
           echo "Pre-fetching images for release stack..."
           for i in 1 2 3; do
             docker compose -p aio-release --env-file fixture.env -f release-bundle/compose.release.yml pull && break || sleep 5

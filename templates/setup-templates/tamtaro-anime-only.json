@@ -20,7 +20,7 @@
         "options": {
           "name": "Prowlarr Torrents",
           "prowlarrUrl": "http://prowlarr:9696",
-          "prowlarrApiKey": "prowlarr_internal_secret_key_99",
+          "prowlarrApiKey": "",
           "sources": [
             "torrent"
           ],

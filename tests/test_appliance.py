@@ -60,7 +60,7 @@ class ApplianceTests(unittest.TestCase):
             except OSError:
                 self.skipTest('Symlink creation requires OS permission')
             # Use the shipped template so fresh-install defaults are covered too.
-            (root / '.env.example').write_text((ROOT / '.env.example').read_text())
+            (root / '.env.example').write_text((ROOT / '.env.example').read_text(encoding='utf-8'), encoding='utf-8')
             default_environment = {'AIO_ANIME_REPLICAS': '', 'AIO_TUNNEL_REPLICAS': '', 'ADDON_PASSWORD': 'fixture-master-password'}
             prepare_env.prepare(root, data, default_environment)
 
@@ -283,7 +283,7 @@ class ApplianceTests(unittest.TestCase):
                 root = Path(directory) / 'app'
                 data = Path(directory) / 'data'
                 root.mkdir()
-                (root / '.env.example').write_text((ROOT / '.env.example').read_text(encoding='utf-8'))
+                (root / '.env.example').write_text((ROOT / '.env.example').read_text(encoding='utf-8'), encoding='utf-8')
                 with patch.object(Path, 'symlink_to'):
                     prepare_env.prepare(root, data, {
                         'ADDON_PASSWORD': password,
@@ -344,7 +344,7 @@ class ApplianceTests(unittest.TestCase):
             self.assertNotIn('--token', str(cloudflared['command']))
 
             init_configs = services['init-configs']
-            self.assertIn('PROWLARR_API_KEY=${PROWLARR_API_KEY:-prowlarr_internal_secret_key_99}', init_configs['environment'])
+            self.assertIn('PROWLARR_API_KEY=${PROWLARR_API_KEY:-}', init_configs['environment'])
             cmd_text = ' '.join(init_configs['command']) if isinstance(init_configs['command'], list) else str(init_configs['command'])
             self.assertNotIn('777', cmd_text)
             self.assertIn('chmod 0600 /prowlarr/config.xml', cmd_text)

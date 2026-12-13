@@ -269,22 +269,20 @@ def get_webhook_url() -> str:
     return _env_file_value(_resolve_env_file(), "DISCORD_WEBHOOK_URL")
 
 
-_DEFAULT_PROWLARR_API_KEY = "prowlarr_internal_secret_key_99"
-
-
 def get_prowlarr_api_key(env_file: Path = None) -> str:
-    """Resolve the Prowlarr API key: environment, then the project .env, then the default.
+    """Resolve the Prowlarr API key: environment, then the project .env.
 
     Installs generate a unique PROWLARR_API_KEY into .env. A host-run watchdog does
-    not have it in its process environment, and falling straight back to the
-    published default made the indexer probe fail with 401 and silently report
-    zero indexers. Mirrors how get_webhook_url() already consults .env.
+    not have it in its process environment, so the .env lookup matters; there is
+    deliberately no hardcoded fallback — a wrong published default only made
+    the indexer probe fail with 401 and silently report zero indexers. Mirrors
+    how get_webhook_url() already consults .env.
     """
     key = os.environ.get("PROWLARR_API_KEY", "").strip()
     if key:
         return key
     target_env = env_file if env_file is not None else _resolve_env_file()
-    return _env_file_value(target_env, "PROWLARR_API_KEY").strip() or _DEFAULT_PROWLARR_API_KEY
+    return _env_file_value(target_env, "PROWLARR_API_KEY").strip()
 
 
 def send_discord_alert(title: str, description: str, color: int = 0x3498DB, fields: list = None) -> bool:

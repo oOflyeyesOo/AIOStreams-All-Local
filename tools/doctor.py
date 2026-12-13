@@ -100,7 +100,6 @@ def check_postgres(env: dict) -> dict:
     in_docker = is_in_docker()
     host = "shared-postgres" if in_docker else "127.0.0.1"
     port = 5432
-    password = env.get("POSTGRES_PASSWORD", "postgres_supersecret_db_pass_2026")
 
     # First check socket / pg_isready
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
