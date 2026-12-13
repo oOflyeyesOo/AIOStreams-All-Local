@@ -347,6 +347,27 @@ test('the main status presents one clear next step and gates playback', async ()
   assert.match(env.nodes.get('startup-message').textContent, /Connection lost/);
 });
 
+test('home guide rail follows keys, apply, manifest, and test state', async () => {
+  const env = readinessUI();
+  vm.runInContext('renderPlaybackReadiness()', env.context);
+  assert.equal(env.nodes.get('home-guide-step-keys').dataset.state, 'current');
+  assert.equal(env.nodes.get('home-guide-step-connect').dataset.state, 'upcoming');
+  assert.match(env.nodes.get('home-guide-keys-state').textContent, /No access keys saved yet/);
+  vm.runInContext('savedKeys.add("PREMIUMIZE_API_KEY"); renderPlaybackReadiness()', env.context);
+  assert.equal(env.nodes.get('home-guide-step-keys').dataset.state, 'done');
+  assert.equal(env.nodes.get('home-guide-step-connect').dataset.state, 'current');
+  assert.match(env.nodes.get('home-guide-keys-state').textContent, /Premiumize/);
+  vm.runInContext('currentManifest = "https://test.invalid/manifest.json"', env.context);
+  env.context.api = async () => ({ready:true, message:'Ready to test', checks:[]});
+  await vm.runInContext('refreshPlaybackReadiness()', env.context);
+  assert.equal(env.nodes.get('home-guide-step-connect').dataset.state, 'done');
+  assert.equal(env.nodes.get('home-guide-step-player').dataset.state, 'done');
+  assert.equal(env.nodes.get('home-guide-step-test').dataset.state, 'current');
+  vm.runInContext('document.getElementById("step-playback").dataset.stepState = "pass"; renderPlaybackReadiness()', env.context);
+  assert.equal(env.nodes.get('home-guide-step-test').dataset.state, 'done');
+  assert.match(env.nodes.get('home-guide-summary').textContent, /All set/);
+});
+
 test('early playback invocation cannot make a playback request', async () => {
   const env = readinessUI();
   const calls = [];

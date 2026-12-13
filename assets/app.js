@@ -4588,6 +4588,62 @@ function renderPlaybackReadiness() {
       if (checksBadge.dataset) checksBadge.dataset.state = pendingCount ? 'waiting' : 'ready';
     }
   }
+
+  // Home guide rail: the same readiness state as the banner above,
+  // restated as the next step to take. Guarded throughout so extracted
+  // test contexts without the guide nodes simply skip it.
+  const guide = document.getElementById('home-guide');
+  if (guide) {
+    const keyLabels = {REALDEBRID_API_KEY: 'Real-Debrid', PREMIUMIZE_API_KEY: 'Premiumize', TORBOX_API_KEY: 'TorBox', ALLDEBRID_API_KEY: 'AllDebrid', DEBRIDLINK_API_KEY: 'DebridLink', USENET_PASSWORD: 'Usenet', EASYNEWS_PASSWORD: 'Easynews'};
+    const saved = (typeof savedKeys !== 'undefined' && savedKeys) ? savedKeys : null;
+    const savedNames = Object.keys(keyLabels).filter(name =>
+      (saved && saved.has(name)) ||
+      (name === 'USENET_PASSWORD' && typeof usenetPasswordSaved !== 'undefined' && usenetPasswordSaved) ||
+      (name === 'EASYNEWS_PASSWORD' && typeof easynewsPasswordSaved !== 'undefined' && easynewsPasswordSaved)
+    ).map(name => keyLabels[name]);
+    const hasKeys = savedNames.length > 0;
+    const applied = !!(currentManifest && !setupFormDirty && !failed && !running);
+    const testStepEl = document.getElementById('step-playback');
+    const testPassed = !!(testStepEl && testStepEl.dataset && testStepEl.dataset.stepState === 'pass');
+    const setStep = (id, state) => {
+      const el = document.getElementById(id);
+      if (!el || !el.dataset) return;
+      el.dataset.state = state;
+      const node = (typeof el.querySelector === 'function') ? el.querySelector('.home-guide-node') : null;
+      if (node) node.textContent = state === 'done' ? '✓' : (el.dataset.guideIndex || node.textContent);
+    };
+    setStep('home-guide-step-keys', hasKeys ? 'done' : 'current');
+    setStep('home-guide-step-connect', applied ? 'done' : (hasKeys ? 'current' : 'upcoming'));
+    setStep('home-guide-step-player', currentManifest ? 'done' : (applied ? 'current' : 'upcoming'));
+    setStep('home-guide-step-test', testPassed ? 'done' : (ready ? 'current' : 'upcoming'));
+    const setGuideText = (id, text) => { const el = document.getElementById(id); if (el && el.textContent !== text) el.textContent = text; };
+    setGuideText('home-guide-keys-state', hasKeys
+      ? 'Saved: ' + savedNames.join(', ') + '.' + (setupFormDirty ? ' Unsaved edits are waiting to connect.' : '')
+      : (setupFormDirty ? 'No keys saved yet. Keys you typed will save when you connect.' : 'No access keys saved yet.'));
+    setGuideText('home-guide-connect-state', failed
+      ? 'The last connect hit a problem. Check the setup output, then try again.'
+      : running ? 'Connecting your stack. This can take a couple of minutes.'
+      : applied ? 'Connected. Your settings are live.'
+      : setupFormDirty ? 'You have changes waiting. Connect to apply and save them.'
+      : hasKeys ? 'Not applied yet. Connecting builds your profile and starts services.'
+      : 'Available once your keys are saved.');
+    setGuideText('home-guide-player-state', currentManifest
+      ? 'Your link is ready. Copy it into your player to finish.'
+      : applied ? 'Your link appears in the Addon hub below once the profile exists.'
+      : 'Your player link appears after you connect.');
+    setGuideText('home-guide-test-state', testPassed
+      ? 'Passed. Streams play through your own stack.'
+      : ready ? 'Ready when you are. It takes about a minute.'
+      : failed ? 'Available again once setup is healthy.'
+      : 'Available once your stack is ready.');
+    setGuideText('home-guide-summary', failed
+      ? 'One step needs attention. Home keeps showing the next thing to do.'
+      : running ? 'Hang tight while your stack connects.'
+      : testPassed ? 'All set. Everything below stays available for tweaks and exports.'
+      : ready ? 'Connected. One last check, then put your link in your player.'
+      : needsSetup ? 'Start at step 1, then follow the rail.'
+      : 'Four short steps, in order. Home always shows which step you are on.');
+  }
 }
 
 document.getElementById('open-stack-password')?.addEventListener('click', event => {

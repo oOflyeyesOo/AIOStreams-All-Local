@@ -519,6 +519,121 @@ main {
   to { opacity: 1; transform: translateY(0); }
 }
 
+/* Home guide rail: the path to playing, one live step at a time.
+   A true sequence, so numbered nodes are honest; state comes from
+   renderPlaybackReadiness (keys saved / applied / link ready / tested). */
+.home-guide {
+  margin: 0 0 18px;
+  padding: 16px 20px 8px;
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(180deg, var(--panel-elevated) 0%, var(--panel) 100%);
+  box-shadow: var(--shadow-card);
+}
+.home-guide-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text-main);
+}
+.home-guide-head p {
+  margin: 3px 0 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--text-sub);
+}
+.home-guide-steps {
+  list-style: none;
+  margin: 12px 0 2px;
+  padding: 0;
+  position: relative;
+}
+.home-guide-steps::before {
+  content: "";
+  position: absolute;
+  left: 15px;
+  top: 18px;
+  bottom: 18px;
+  width: 2px;
+  background: var(--line);
+}
+.home-guide-step {
+  position: relative;
+  display: flex;
+  gap: 14px;
+  padding: 10px 8px;
+  border-radius: var(--radius-md);
+}
+.home-guide-node {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 700;
+  background: var(--panel-sunken);
+  color: var(--text-muted);
+  border: 1px solid var(--panel-border);
+  position: relative;
+  z-index: 1;
+}
+.home-guide-step[data-state="current"] {
+  background: var(--accent-cyan-bg);
+}
+.home-guide-step[data-state="current"] .home-guide-node {
+  background: var(--accent-cyan-bg);
+  border-color: var(--accent-cyan);
+  color: var(--text-main);
+}
+.home-guide-step[data-state="done"] .home-guide-node {
+  background: var(--green-bg);
+  border-color: var(--green);
+  color: var(--green);
+}
+.home-guide-body {
+  padding-top: 2px;
+  min-width: 0;
+}
+.home-guide-body h3 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--text-main);
+}
+.home-guide-step[data-state="upcoming"] h3,
+.home-guide-step[data-state="upcoming"] .home-guide-desc {
+  color: var(--text-muted);
+}
+.home-guide-desc {
+  margin: 3px 0 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-sub);
+  max-width: 62ch;
+}
+.home-guide-state {
+  margin: 6px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+.home-guide-step[data-state="done"] .home-guide-state {
+  color: var(--green);
+}
+.home-guide-body .text-button {
+  margin-top: 5px;
+}
+@media (max-width: 640px) {
+  .home-guide { padding: 14px 14px 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-guide-step { transition: none; }
+}
+
 /* Checklist Accordion inside Hero */
 .startup-checklist {
   margin-top: 10px;

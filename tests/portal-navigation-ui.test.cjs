@@ -18,7 +18,7 @@ const { createNavigation } = require('../assets/portal-navigation.js');
 // order. If a section is dropped from a page (or from index.html) this list
 // catches it. Verified against index.html and portal-navigation.js.
 const EXPECTED_PAGES = [
-  ['home', 'Home', ['startup-readiness', 'ready-actions', 'manifest', 'quick-settings-group', 'playback-test-card']],
+  ['home', 'Home', ['startup-readiness', 'home-guide', 'ready-actions', 'manifest', 'quick-settings-group', 'playback-test-card']],
   ['streaming', 'Streaming', ['step-streaming-providers']],
   ['catalog-playback', 'Catalog & playback', ['step-addon-catalogs']],
   ['extras', 'Extras', ['anime-section-card', 'live-tv-section']],
@@ -322,6 +322,8 @@ function navigationEnv() {
 
   const readiness = el(document, 'section', 'startup-readiness', 'startup-readiness waiting');
   main.appendChild(readiness);
+  const homeGuide = el(document, 'section', 'home-guide', 'home-guide');
+  main.appendChild(homeGuide);
   const title = el(document, 'h2', 'startup-title');
   title.textContent = 'Checking your stack';
   readiness.appendChild(title);
@@ -531,7 +533,7 @@ test('createNavigation builds eight pages with the expected sections', () => {
   }
   // Direct membership (ids visible as page children).
   assert.deepEqual(pages.home.children.filter(c => c.id).map(c => c.id),
-    ['startup-readiness', 'ready-actions', 'manifest', 'quick-settings-group', 'playback-test-card'],
+    ['startup-readiness', 'home-guide', 'ready-actions', 'manifest', 'quick-settings-group', 'playback-test-card'],
     'home page membership mismatch');
   assert.deepEqual(pages.extras.children.filter(c => c.id).map(c => c.id),
     ['anime-section-card', 'live-tv-section'], 'extras page membership mismatch');

@@ -64,6 +64,51 @@
     </div>
   </div>
 
+  <section id="home-guide" class="home-guide" aria-labelledby="home-guide-title">
+    <div class="home-guide-head">
+      <h2 id="home-guide-title">Your path to playing</h2>
+      <p id="home-guide-summary">Four short steps, in order. Home always shows which step you are on.</p>
+    </div>
+    <ol class="home-guide-steps">
+      <li class="home-guide-step" id="home-guide-step-keys" data-state="current" data-guide-index="1">
+        <span class="home-guide-node" aria-hidden="true">1</span>
+        <div class="home-guide-body">
+          <h3>Add your access keys</h3>
+          <p class="home-guide-desc">A debrid or Usenet account is what fetches your streams. Paste at least one key on the Streaming page; it is stored on this server only.</p>
+          <p class="home-guide-state" id="home-guide-keys-state" role="status">Checking your saved keys…</p>
+          <a class="text-button" href="#step-streaming-providers">Add your keys</a>
+        </div>
+      </li>
+      <li class="home-guide-step" id="home-guide-step-connect" data-state="upcoming" data-guide-index="2">
+        <span class="home-guide-node" aria-hidden="true">2</span>
+        <div class="home-guide-body">
+          <h3>Connect your stack</h3>
+          <p class="home-guide-desc">Applying your settings builds your player profile and starts every service. Nothing changes until you press this.</p>
+          <p class="home-guide-state" id="home-guide-connect-state" role="status">Available once your keys are saved.</p>
+          <a class="text-button" href="#quick-settings-apply">Go to Connect my stack</a>
+        </div>
+      </li>
+      <li class="home-guide-step" id="home-guide-step-player" data-state="upcoming" data-guide-index="3">
+        <span class="home-guide-node" aria-hidden="true">3</span>
+        <div class="home-guide-body">
+          <h3>Put your link in your player</h3>
+          <p class="home-guide-desc">One link works in Stremio, Nuvio, Jellyfin, and compatible players. Copy it from the Addon hub below.</p>
+          <p class="home-guide-state" id="home-guide-player-state" role="status">Your player link appears after you connect.</p>
+          <a class="text-button" href="#manifest">See my player link</a>
+        </div>
+      </li>
+      <li class="home-guide-step" id="home-guide-step-test" data-state="upcoming" data-guide-index="4">
+        <span class="home-guide-node" aria-hidden="true">4</span>
+        <div class="home-guide-body">
+          <h3>Test that it plays</h3>
+          <p class="home-guide-desc">A one-minute end-to-end check: your credentials, stream finding, and playback through your own stack.</p>
+          <p class="home-guide-state" id="home-guide-test-state" role="status">Available once your stack is ready.</p>
+          <a class="text-button" href="#btn-test-playback">Run the playback test</a>
+        </div>
+      </li>
+    </ol>
+  </section>
+
   <section class="manifest-panel addon-hub-hero" id="manifest" aria-labelledby="hub-heading">
     <div class="addon-hub-header">
       <div class="addon-hub-title-group">

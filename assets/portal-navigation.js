@@ -18,7 +18,7 @@
     // Eight pages; no dedicated Setup page and no Quick-settings hub: each
     // section lives where it belongs and Home carries status plus connect.
     const definitions = [
-      ['home', 'Home', ['startup-readiness', 'ready-actions', 'manifest', 'quick-settings-group', 'playback-test-card']],
+      ['home', 'Home', ['startup-readiness', 'home-guide', 'ready-actions', 'manifest', 'quick-settings-group', 'playback-test-card']],
       ['streaming', 'Streaming', ['step-streaming-providers']],
       ['catalog-playback', 'Catalog & playback', ['step-addon-catalogs']],
       ['extras', 'Extras', ['anime-section-card', 'live-tv-section']],
