@@ -16,7 +16,8 @@ const trackingKeys = [
   ['SIMKL_CLIENT_ID','Simkl client ID','SK'],
   ['SIMKL_CLIENT_SECRET','Simkl client secret','SK'],
   ['ANILIST_CLIENT_ID','AniList client ID','AL'],
-  ['ANILIST_CLIENT_SECRET','AniList client secret','AL']
+  ['ANILIST_CLIENT_SECRET','AniList client secret','AL'],
+  ['ANILIST_TOKEN','AniList access token','AL']
 ];
 const extras = [
   ['RPDB_API_KEY','Rating posters (RPDB)','RP'],
@@ -896,6 +897,18 @@ async function loadSettings(options) {
     ['aio-result-limit-resolution', 'value', env => env.AIO_RESULT_LIMIT_RESOLUTION || ''],
     ['aio-preferred-resolution', 'value', env => ['2160p', '1440p', '1080p', '720p'].includes(env.AIO_PREFERRED_RESOLUTION) ? env.AIO_PREFERRED_RESOLUTION : '2160p'],
     ['jellyfin-enabled', 'checked', env => env.JELLYFIN_ENABLED !== 'false'],
+    ['jellyfin-pin-sign-in', 'checked', env => env.JELLYFIN_PIN_SIGN_IN !== 'false'],
+    ['media-info-probe', 'checked', env => env.MEDIA_INFO_PROBE === 'true'],
+    ['media-info-probe-on', 'value', env => env.MEDIA_INFO_PROBE_ON || 'stremio,jellyfin,library'],
+    ['cache-warmup-on-startup', 'checked', env => env.CACHE_WARMUP_ON_STARTUP === 'true'],
+    ['stream-cache-ttl', 'value', env => env.STREAM_CACHE_TTL || '1800'],
+    ['pipeline-cache-ttl', 'value', env => env.PIPELINE_CACHE_TTL || '1800'],
+    ['pictorium-quality-source', 'value', env => env.PICTORIUM_QUALITY_SOURCE || 'justwatch'],
+    ['lumiere-suggest-enabled', 'checked', env => env.LUMIERE_SUGGEST_ENABLED === 'true'],
+    ['prowlarr-extra-indexers', 'value', env => env.PROWLARR_EXTRA_INDEXERS || ''],
+    ['flaresolverr-log-level', 'value', env => env.FLARESOLVERR_LOG_LEVEL || 'warn'],
+    ['jikan-api-base', 'value', env => env.JIKAN_API_BASE || 'https://api.tenrai.org/v4'],
+    ['bttrsubs-public-url', 'value', env => env.BTTRSUBS_PUBLIC_URL || ''],
   ];
   for (const [id, prop, get] of settingBindings) {
     const el = document.getElementById(id);
@@ -2704,6 +2717,18 @@ document.getElementById('setup-form').addEventListener('submit',async event=>{
     AIO_RESULT_LIMIT_RESOLUTION: document.getElementById('aio-result-limit-resolution')?.value?.trim() || '',
     AIO_PREFERRED_RESOLUTION: document.getElementById('aio-preferred-resolution')?.value || '2160p',
     JELLYFIN_ENABLED: document.getElementById('jellyfin-enabled')?.checked ? 'true' : 'false',
+    JELLYFIN_PIN_SIGN_IN: document.getElementById('jellyfin-pin-sign-in')?.checked ? 'true' : 'false',
+    MEDIA_INFO_PROBE: document.getElementById('media-info-probe')?.checked ? 'true' : 'false',
+    MEDIA_INFO_PROBE_ON: document.getElementById('media-info-probe-on')?.value?.trim() || 'stremio,jellyfin,library',
+    CACHE_WARMUP_ON_STARTUP: document.getElementById('cache-warmup-on-startup')?.checked ? 'true' : 'false',
+    STREAM_CACHE_TTL: document.getElementById('stream-cache-ttl')?.value?.trim() || '1800',
+    PIPELINE_CACHE_TTL: document.getElementById('pipeline-cache-ttl')?.value?.trim() || '1800',
+    PICTORIUM_QUALITY_SOURCE: document.getElementById('pictorium-quality-source')?.value?.trim() || 'justwatch',
+    LUMIERE_SUGGEST_ENABLED: document.getElementById('lumiere-suggest-enabled')?.checked ? 'true' : 'false',
+    PROWLARR_EXTRA_INDEXERS: document.getElementById('prowlarr-extra-indexers')?.value?.trim() || '',
+    FLARESOLVERR_LOG_LEVEL: document.getElementById('flaresolverr-log-level')?.value || 'warn',
+    JIKAN_API_BASE: document.getElementById('jikan-api-base')?.value || 'https://api.tenrai.org/v4',
+    BTTRSUBS_PUBLIC_URL: document.getElementById('bttrsubs-public-url')?.value?.trim() || '',
     ENABLE_ANIME_SOURCES:document.getElementById('enable-anime-sources').checked?'true':'false',
     USENET_ENABLED: document.getElementById('enable-usenet').checked ? 'true' : 'false',
     USENET_HOST: document.getElementById('usenet-host').value.trim(),

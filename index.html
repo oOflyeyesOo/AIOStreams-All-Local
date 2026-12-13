@@ -699,6 +699,7 @@
       <label for="easynews-pass"><span class="field-label"><span class="field-title">EasyNews Password <span>EASYNEWS_PASSWORD</span></span><small id="easynews-pass-saved" class="saved-indicator" hidden></small><button type="button" id="easynews-pass-remove" class="clear-key" hidden aria-label="Clear saved EasyNews password">×</button></span><input id="easynews-pass" name="EASYNEWS_PASSWORD" type="password" autocomplete="new-password" placeholder="Easynews password"></label>
     </div>
   </div>
+
   <nav class="setup-step-nav" aria-label="Streaming accounts step navigation">
     <a class="setup-step-prev" href="#step-admin-network">← Back: Access &amp; addresses</a>
     <a class="setup-step-next" href="#step-addon-catalogs">Next: Catalogs &amp; extras →</a>
@@ -740,6 +741,24 @@
     </div>
   </div>
   <div id="metadata-fields" class="field-grid"></div>
+
+  <div class="optional-setup u-mt-14" id="service-quick-settings">
+    <h3>Playback, cache &amp; service tuning · quick settings</h3>
+    <p>Common service tuning without opening each service UI. Secrets are saved-only: blank preserves the stored value.</p>
+    <div class="field-grid">
+      <label class="optional-service" for="media-info-probe"><input id="media-info-probe" type="checkbox"> Probe media info (ffprobe) on first playback (<code>MEDIA_INFO_PROBE</code>)</label>
+      <label for="media-info-probe-on"><span class="field-label">Probe on <span>MEDIA_INFO_PROBE_ON</span></span><input id="media-info-probe-on" type="text" placeholder="stremio,jellyfin,library"></label>
+      <label for="stream-cache-ttl"><span class="field-label">Stream cache TTL (seconds) <span>STREAM_CACHE_TTL</span></span><input id="stream-cache-ttl" type="number" min="1" placeholder="1800"></label>
+      <label for="pipeline-cache-ttl"><span class="field-label">Pipeline cache TTL (seconds) <span>PIPELINE_CACHE_TTL</span></span><input id="pipeline-cache-ttl" type="number" min="1" placeholder="1800"></label>
+      <label class="optional-service" for="cache-warmup-on-startup"><input id="cache-warmup-on-startup" type="checkbox"> Warm AIOMetadata cache on startup (<code>CACHE_WARMUP_ON_STARTUP</code>)</label>
+      <label for="bttrsubs-public-url"><span class="field-label">BttrSubs public URL <span>BTTRSUBS_PUBLIC_URL</span></span><input id="bttrsubs-public-url" type="url" placeholder="http://bttrsubs:7000"></label>
+      <label for="pictorium-quality-source"><span class="field-label">Pictorium quality source <span>PICTORIUM_QUALITY_SOURCE</span></span><input id="pictorium-quality-source" type="text" placeholder="justwatch"></label>
+      <label for="flaresolverr-log-level"><span class="field-label">Solver log level <span>FLARESOLVERR_LOG_LEVEL</span></span><select id="flaresolverr-log-level"><option value="error">error</option><option value="warn" selected>warn</option><option value="info">info</option><option value="debug">debug</option></select></label>
+      <label class="optional-service" for="lumiere-suggest-enabled"><input id="lumiere-suggest-enabled" type="checkbox"> Lumiere search suggestions (<code>LUMIERE_SUGGEST_ENABLED</code>)</label>
+      <label for="prowlarr-extra-indexers"><span class="field-label">Extra Prowlarr indexers <span>PROWLARR_EXTRA_INDEXERS</span></span><input id="prowlarr-extra-indexers" type="text" placeholder="comma-separated slugs"></label>
+      <label for="jikan-api-base"><span class="field-label">Jikan API source <span>JIKAN_API_BASE</span></span><select id="jikan-api-base"><option value="https://api.tenrai.org/v4">Tenrai public mirror</option><option value="http://jikan-api:8080/v4">Local Jikan (this stack)</option></select></label>
+    </div>
+  </div>
 
   <div class="optional-setup anime-section-card" id="anime-section-card" data-anime-enabled="false">
     <div class="anime-section-header">
@@ -885,6 +904,8 @@
       <p>Reorders the preferred-resolution list so the chosen resolution sorts first; the rest keep their order. Full sort-key editing stays in AIOStreams' Configure page.</p>
       <label class="optional-service" for="jellyfin-enabled"><input id="jellyfin-enabled" type="checkbox" checked> Enable embedded Jellyfin server &amp; Web Player bridge (<code>JELLYFIN_ENABLED</code>)</label>
       <p>Exposes the built-in Jellyfin-compatible server endpoint for external TV apps and the embedded Web Player.</p>
+      <label class="optional-service" for="jellyfin-pin-sign-in"><input id="jellyfin-pin-sign-in" type="checkbox" checked> PIN sign-in for shared profiles (<code>JELLYFIN_PIN_SIGN_IN</code>)</label>
+      <p>When off, profiles in the embedded player sign in without a PIN.</p>
     </div>
   </details>
   <nav class="setup-step-nav" aria-label="Catalogs and extras step navigation">

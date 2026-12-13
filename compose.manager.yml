@@ -432,6 +432,7 @@ services:
     - AIOMETADATA_URL=${AIOMETADATA_URL:-http://aiometadata:4005}
     - AIOMETADATA_HOST=${AIOMETADATA_HOST:-}
     - WEB_ROOT=/app
+    - PROWLARR_EXTRA_INDEXERS=${PROWLARR_EXTRA_INDEXERS:-}
     - PICTORIUM_URL=${PICTORIUM_URL:-http://pictorium:8080}
     - PICTORIUM_CONTAINER_URL=${PICTORIUM_CONTAINER_URL:-http://pictorium:8080}
     - ZILEAN_URL=${ZILEAN_URL:-http://zilean:8181}
@@ -665,7 +666,7 @@ services:
     - ETL_REBUILD_WINDOW=${ETL_REBUILD_WINDOW:-03:00-05:00}
     - TZ=UTC
     - CACHE_MAX_BYTES=256MB
-    - SUGGEST_ENABLED=false
+    - SUGGEST_ENABLED=${LUMIERE_SUGGEST_ENABLED:-false}
     healthcheck:
       test:
       - CMD

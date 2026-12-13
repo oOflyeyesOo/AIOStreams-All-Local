@@ -102,6 +102,9 @@ ALLOWED_SAVE_ENV_KEYS = {
     "ANILIST_CLIENT_ID", "ANILIST_CLIENT_SECRET", "ANILIST_TOKEN",
     "SUBDL_API_KEY", "SUBSOURCE_API_KEY", "WYZIE_API_KEY", "OPENSUBTITLES_API_KEY",
     "BTTRSUBS_MANIFEST_URL",
+    "MEDIA_INFO_PROBE", "MEDIA_INFO_PROBE_ON", "BTTRSUBS_PUBLIC_URL", "CACHE_WARMUP_ON_STARTUP",
+    "STREAM_CACHE_TTL", "PIPELINE_CACHE_TTL", "PICTORIUM_QUALITY_SOURCE", "LUMIERE_SUGGEST_ENABLED",
+    "PROWLARR_EXTRA_INDEXERS", "FLARESOLVERR_LOG_LEVEL", "JIKAN_API_BASE",
     "USENET_ENABLED", "USENET_HOST", "USENET_PORT", "USENET_USER", "USENET_PASS",
     "USENET_CONNECTIONS", "USENET_SSL", "USENET_PRIORITY", "USENET_PAR2_REBUILD",
     "USENET_EXTRA_SERVERS", "USENET_EXTRA_INDEXERS",
@@ -221,11 +224,13 @@ _BOOL_ENV_KEYS = (
     "JELLYFIN_ENABLED", "JELLYFIN_PIN_SIGN_IN", "AIO_PRECACHE_NEXT_EPISODE",
     "AIO_AUTO_REMOVE_DOWNLOADS", "AIO_PRELOAD_STREAMS", "AIO_ARE_YOU_STILL_THERE",
     "AIO_PRECACHE_FAILOVER", "AIO_LIVE_TV_ENABLED", "USENET_PAR2_REBUILD",
+    "MEDIA_INFO_PROBE", "CACHE_WARMUP_ON_STARTUP", "LUMIERE_SUGGEST_ENABLED",
 )
 _LIVE_TV_URL_KEYS = ("AIO_LIVE_TV_M3U_URL", "AIO_LIVE_TV_XMLTV_URL", "AIO_LIVE_TV_XTREAM_SERVER")
 _POSITIVE_INT_ENV_KEYS = (
     "AIO_AYST_EPISODES", "AIO_AYST_COOLDOWN_MINUTES",
     "AIO_RESULT_LIMIT_GLOBAL", "AIO_RESULT_LIMIT_RESOLUTION",
+    "STREAM_CACHE_TTL", "PIPELINE_CACHE_TTL",
 )
 _PORT_ENV_KEYS = ("PORT_PORTAL", "PORT_AIOSTREAMS", "PORT_AIOMETADATA", "PORT_BTTRSUBS", "USENET_PORT")
 
@@ -285,6 +290,18 @@ def validate_env_field_updates(updates, require_http_nzb=False):
         _validate_resolved_origin_ip(nzb_url.hostname or "")
     if updates.get("CLOUDFLARE_ORIGIN_URL"):
         updates["CLOUDFLARE_ORIGIN_URL"] = _validate_origin_url(updates["CLOUDFLARE_ORIGIN_URL"])
+    if updates.get("PICTORIUM_QUALITY_SOURCE") and not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", updates["PICTORIUM_QUALITY_SOURCE"]):
+        raise ValueError("Invalid PICTORIUM_QUALITY_SOURCE")
+    if updates.get("FLARESOLVERR_LOG_LEVEL") and updates["FLARESOLVERR_LOG_LEVEL"] not in ("error", "warn", "info", "debug"):
+        raise ValueError("Invalid FLARESOLVERR_LOG_LEVEL")
+    if updates.get("JIKAN_API_BASE"):
+        jikan_parts = urllib.parse.urlsplit(updates["JIKAN_API_BASE"])
+        if jikan_parts.scheme not in ("http", "https") or not jikan_parts.hostname:
+            raise ValueError("Enter a valid HTTP(S) URL for Jikan API base")
+    if updates.get("BTTRSUBS_PUBLIC_URL"):
+        bttr_parts = urllib.parse.urlsplit(updates["BTTRSUBS_PUBLIC_URL"])
+        if bttr_parts.scheme not in ("http", "https") or not bttr_parts.hostname or bttr_parts.username or bttr_parts.password:
+            raise ValueError("Enter a valid HTTP(S) URL for BttrSubs public URL")
     if updates.get("AIOMETADATA_TEMPLATE"):
         tmpl = updates["AIOMETADATA_TEMPLATE"]
         if not tmpl or tmpl.startswith(".") or ".." in tmpl or not re.fullmatch(r"[A-Za-z0-9_.-]+", tmpl):
@@ -4117,6 +4134,13 @@ button:hover {{ background: #0369a1; }}
                 "EASYNEWS_USER": env_vars.get("EASYNEWS_USER", ""),
                 "EASYNEWS_PASSWORD_SAVED": bool(env_vars.get("EASYNEWS_PASSWORD")),
                 "OPENSUBTITLES_API_KEY_SAVED": bool(env_vars.get("OPENSUBTITLES_API_KEY")),
+                "SUBDL_API_KEY_SAVED": bool(env_vars.get("SUBDL_API_KEY")),
+                "SUBSOURCE_API_KEY_SAVED": bool(env_vars.get("SUBSOURCE_API_KEY")),
+                "WYZIE_API_KEY_SAVED": bool(env_vars.get("WYZIE_API_KEY")),
+                "TRAKT_CLIENT_SECRET_SAVED": bool(env_vars.get("TRAKT_CLIENT_SECRET")),
+                "SIMKL_CLIENT_SECRET_SAVED": bool(env_vars.get("SIMKL_CLIENT_SECRET")),
+                "ANILIST_CLIENT_SECRET_SAVED": bool(env_vars.get("ANILIST_CLIENT_SECRET")),
+                "ANILIST_TOKEN_SAVED": bool(env_vars.get("ANILIST_TOKEN")),
                 "ENABLE_ANIME_SOURCES": env_vars.get("ENABLE_ANIME_SOURCES", "false"),
                 "BASE_URL": base_val,
                 "AIOMETADATA_HOST": aiom_val,
@@ -4128,6 +4152,21 @@ button:hover {{ background: #0369a1; }}
                 "CLOUDFLARE_ZONE_ID": env_vars.get("CLOUDFLARE_ZONE_ID", "") or os.environ.get("CLOUDFLARE_ZONE_ID", ""),
                 "CLOUDFLARE_API_TOKEN_SAVED": bool(env_vars.get("CLOUDFLARE_API_TOKEN") or os.environ.get("CLOUDFLARE_API_TOKEN")),
                 "CLOUDFLARE_ORIGIN_URL": env_vars.get("CLOUDFLARE_ORIGIN_URL", "") or os.environ.get("CLOUDFLARE_ORIGIN_URL", ""),
+                "JELLYFIN_PIN_SIGN_IN": env_vars.get("JELLYFIN_PIN_SIGN_IN", "true"),
+                "MEDIA_INFO_PROBE": env_vars.get("MEDIA_INFO_PROBE") or os.environ.get("MEDIA_INFO_PROBE") or "false",
+                "MEDIA_INFO_PROBE_ON": env_vars.get("MEDIA_INFO_PROBE_ON") or os.environ.get("MEDIA_INFO_PROBE_ON") or "stremio,jellyfin,library",
+                "BTTRSUBS_PUBLIC_URL": env_vars.get("BTTRSUBS_PUBLIC_URL") or os.environ.get("BTTRSUBS_PUBLIC_URL") or "",
+                "CACHE_WARMUP_ON_STARTUP": env_vars.get("CACHE_WARMUP_ON_STARTUP") or os.environ.get("CACHE_WARMUP_ON_STARTUP") or "false",
+                "STREAM_CACHE_TTL": env_vars.get("STREAM_CACHE_TTL") or os.environ.get("STREAM_CACHE_TTL") or "1800",
+                "PIPELINE_CACHE_TTL": env_vars.get("PIPELINE_CACHE_TTL") or os.environ.get("PIPELINE_CACHE_TTL") or "1800",
+                "PICTORIUM_QUALITY_SOURCE": env_vars.get("PICTORIUM_QUALITY_SOURCE") or os.environ.get("PICTORIUM_QUALITY_SOURCE") or "justwatch",
+                "LUMIERE_SUGGEST_ENABLED": env_vars.get("LUMIERE_SUGGEST_ENABLED") or os.environ.get("LUMIERE_SUGGEST_ENABLED") or "false",
+                "PROWLARR_EXTRA_INDEXERS": env_vars.get("PROWLARR_EXTRA_INDEXERS") or os.environ.get("PROWLARR_EXTRA_INDEXERS") or "",
+                "FLARESOLVERR_LOG_LEVEL": env_vars.get("FLARESOLVERR_LOG_LEVEL") or os.environ.get("FLARESOLVERR_LOG_LEVEL") or "warn",
+                "JIKAN_API_BASE": env_vars.get("JIKAN_API_BASE") or os.environ.get("JIKAN_API_BASE") or "https://api.tenrai.org/v4",
+                "TRAKT_CLIENT_ID_SAVED": bool(env_vars.get("TRAKT_CLIENT_ID")),
+                "SIMKL_CLIENT_ID_SAVED": bool(env_vars.get("SIMKL_CLIENT_ID")),
+                "ANILIST_CLIENT_ID_SAVED": bool(env_vars.get("ANILIST_CLIENT_ID")),
                 "configuredKeys": sorted(key for key, value in env_vars.items()
                                          if value and re.search(r"KEY|PASSWORD|TOKEN|SECRET|CLIENT_ID|_ID|MANIFEST_URL", key))
             }
