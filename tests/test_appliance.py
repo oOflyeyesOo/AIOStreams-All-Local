@@ -355,7 +355,11 @@ class ApplianceTests(unittest.TestCase):
             for svc_name in ('pictorium',):
                 self.assertIn('healthcheck', services[svc_name], f'{filename}:{svc_name} missing healthcheck')
             for svc_name, svc in services.items():
-                self.assertIn('no-new-privileges:true', svc.get('security_opt', []), f'{filename}:{svc_name} missing no-new-privileges')
+                # flaresolverr deliberately omits no-new-privileges: its
+                # browser sandbox needs user-namespace clone, which the
+                # flag blocks (Byparr's Camoufox died with EPERM under it).
+                if svc_name != 'flaresolverr':
+                    self.assertIn('no-new-privileges:true', svc.get('security_opt', []), f'{filename}:{svc_name} missing no-new-privileges')
                 # jikan-typesense and pictorium deliberately omit pids_limit:
                 # their worker-thread pools crash-loop under a tight PID cap.
                 if svc_name not in ('jikan-typesense', 'pictorium'):
