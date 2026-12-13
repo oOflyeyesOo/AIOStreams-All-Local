@@ -397,5 +397,36 @@ class WatchdogEnvValueTests(unittest.TestCase):
             self.assertEqual(watchdog._env_file_value(Path(tmp) / "missing.env", "B11_WD_PLAIN"), "")
 
 
+class BootstrapErrorSurfacingTests(SilentFailuresBase):
+    def test_tune_prowlarr_indexers_warns_on_put_error(self):
+        def fake_request(url, method="GET", data=None, headers=None, timeout=None):
+            if url.endswith("/api/v1/indexer") and method == "GET":
+                return [{"id": 12, "name": "Nyaa.si", "implementation": "Cardigann", "enable": False, "priority": 25}]
+            if "/api/v1/indexer/12" in url and method == "PUT":
+                return {"error": 500, "message": "fixture tune failure"}
+            return {}
+
+        with patch.object(bootstrap, "make_request", side_effect=fake_request):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                bootstrap.tune_prowlarr_indexers()
+            self.assertIn("WARNING: could not tune indexer 'Nyaa.si' (id 12)", out.getvalue())
+
+    def test_ensure_local_profile_alias_warns_on_patch_error(self):
+        def fake_request(url, method="GET", data=None, headers=None, timeout=None):
+            if url.endswith("/api/v1/profiles") and method == "GET":
+                return {"data": {"profiles": [{"uuid": "u1", "id": 9, "alias": ""}]}}
+            if url.endswith("/api/v1/profiles/9") and method == "PATCH":
+                return {"error": 409, "message": "alias conflict"}
+            return {}
+
+        with patch.object(bootstrap, "make_request", side_effect=fake_request):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                bootstrap._ensure_local_profile_alias("u1", "pw", {"X-Api-Key": "fixture"})
+            self.assertNotIn("✓ Linked alias 'local'", out.getvalue())
+            self.assertIn("WARNING: could not link alias 'local' on profile 9", out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
