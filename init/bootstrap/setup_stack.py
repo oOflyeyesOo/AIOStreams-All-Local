@@ -262,7 +262,7 @@ def get_service_fallback_url(url):
 
 PROWLARR_URL = os.environ.get("PROWLARR_URL", "http://prowlarr:9696").rstrip("/")
 ZILEAN_URL = os.environ.get("ZILEAN_URL", "http://zilean:8181").rstrip("/")
-PROWLARR_API_KEY = os.environ.get("PROWLARR_API_KEY", "prowlarr_internal_secret_key_99")
+PROWLARR_API_KEY = os.environ.get("PROWLARR_API_KEY", "")
 FLARESOLVERR_URL = os.environ.get("FLARESOLVERR_URL", "http://flaresolverr:8191").rstrip("/")
 AIOSTREAMS_URL = os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/")
 AIOMETADATA_URL = os.environ.get("AIOMETADATA_URL", "http://aiometadata:4005").rstrip("/")
@@ -316,8 +316,8 @@ def ensure_aiometadata_host():
             if not update_env_file("AIOMETADATA_HOST", derived_aiom_url):
                 print("[Setup] ERROR: could not persist AIOMETADATA_HOST to .env; the install may not remember the metadata host.", flush=True)
 
-ADDON_PASSWORD = os.environ.get("ADDON_PASSWORD") or "admin"
-SECRET_KEY = os.environ.get("SECRET_KEY", "e2c019d4536f9a039b56f8f1dfba8919634e2c8846bb1999252c79213bc01b09")
+ADDON_PASSWORD = os.environ.get("ADDON_PASSWORD") or ""
+SECRET_KEY = os.environ.get("SECRET_KEY", "")
 PREMIUMIZE_API_KEY = os.environ.get("PREMIUMIZE_API_KEY", "")
 REALDEBRID_API_KEY = os.environ.get("REALDEBRID_API_KEY", "")
 ALLDEBRID_API_KEY = os.environ.get("ALLDEBRID_API_KEY", "")
@@ -2672,7 +2672,6 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
             with open(prefs_path, "r", encoding="utf-8") as pf:
                 prefs_data = json.load(pf)
                 user_audio = prefs_data.get("audioLanguage") or prefs_data.get("audio_language")
-                user_sub = prefs_data.get("subtitleLanguage") or prefs_data.get("subtitle_language")
                 aiostreams_lang_map = {
                     "english": "English", "eng": "English", "en": "English",
                     "japanese": "Japanese", "jpn": "Japanese", "ja": "Japanese",
@@ -2728,10 +2727,9 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
                     matched_audio = aiostreams_lang_map.get(user_audio.strip().lower())
                     if matched_audio:
                         config["preferredLanguages"] = [matched_audio]
-                if user_sub and isinstance(user_sub, str):
-                    matched_sub = aiostreams_lang_map.get(user_sub.strip().lower())
-                    if matched_sub:
-                        config["preferredSubtitleLanguages"] = [matched_sub]
+                # Subtitle language intentionally not merged: AIOStreams
+                # v2.39.x userData has no such field (unknown keys are
+                # stripped on PUT); subtitle prefs stay portal-local.
         except Exception:
             pass
 
@@ -2862,8 +2860,9 @@ def auto_configure_bttrsubs(uuid, profile_password):
     try:
         jar = http.cookiejar.CookieJar()
         opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
-        if ADDON_PASSWORD:
-            login_body = urllib.parse.urlencode({"password": ADDON_PASSWORD, "next": "/configure"}).encode("utf-8")
+        addon_password = os.environ.get("ADDON_PASSWORD") or ADDON_PASSWORD
+        if addon_password:
+            login_body = urllib.parse.urlencode({"password": addon_password, "next": "/configure"}).encode("utf-8")
             login_req = urllib.request.Request(
                 f"{BTTRSUBS_URL}/login",
                 data=login_body,
@@ -2873,22 +2872,47 @@ def auto_configure_bttrsubs(uuid, profile_password):
             with opener.open(login_req, timeout=5) as resp:
                 if resp.status >= 400:
                     return None
-        payload = {
+        def _create(payload):
+            cfg_req = urllib.request.Request(
+                f"{BTTRSUBS_URL}/configure",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json", "Accept": "application/json"},
+                method="POST",
+            )
+            with opener.open(cfg_req, timeout=10) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            return (data.get("manifestUrl") or "").strip() if isinstance(data, dict) else ""
+
+        # Enriched payload mirroring the /configure wizard's own POST body
+        # (verified live against BttrSubs: field names and the "English Dub" /
+        # "English Subtitles" chip values are the server's ConfigureInput).
+        enriched = {
             "aiostreamsAddress": AIOSTREAMS_URL,
             "aiostreamsId": uuid,
             "aiostreamsPassword": profile_password,
-            "languages": ["English"],
+            "languages": ["English Dub", "English Subtitles"],
+            "subsource": (os.environ.get("SUBSOURCE_API_KEY") or "").strip(),
+            "subdl": (os.environ.get("SUBDL_API_KEY") or "").strip(),
+            "wyzie": (os.environ.get("WYZIE_API_KEY") or "").strip(),
             "opensubtitles": bool((os.environ.get("OPENSUBTITLES_API_KEY") or "").strip()),
+            "thesubtitledb": True,
+            "gestdown": True,
         }
-        cfg_req = urllib.request.Request(
-            f"{BTTRSUBS_URL}/configure",
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json", "Accept": "application/json"},
-            method="POST",
-        )
-        with opener.open(cfg_req, timeout=10) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        manifest_url = (data.get("manifestUrl") or "").strip() if isinstance(data, dict) else ""
+        try:
+            manifest_url = _create(enriched)
+        except Exception:
+            manifest_url = ""
+        if not manifest_url:
+            # Server rejected the enriched shape (e.g. a future BttrSubs
+            # version tightened validation): retry minimal before giving up
+            # to manual configuration.
+            manifest_url = _create({
+                "aiostreamsAddress": AIOSTREAMS_URL,
+                "aiostreamsId": uuid,
+                "aiostreamsPassword": profile_password,
+                "languages": ["English"],
+                "opensubtitles": enriched["opensubtitles"],
+            })
         if manifest_url:
             return manifest_url
     except Exception as e:

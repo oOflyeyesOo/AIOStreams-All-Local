@@ -4092,8 +4092,12 @@ class PortalTests(unittest.TestCase):
             self.assertEqual(merged_cfg["addonName"], "CustomAIO")
             self.assertEqual(merged_cfg["presets"], [{"instanceId": "keep-me"}])
             self.assertEqual(merged_cfg["preferredLanguages"], ["Japanese"])
-            self.assertEqual(merged_cfg["preferredSubtitleLanguages"], ["French"])
+            # AIOStreams has no subtitle-language field (stripped on PUT):
+            # subtitle prefs stay portal-local and must not be sent.
+            self.assertNotIn("preferredSubtitleLanguages", merged_cfg)
             self.assertEqual(merged_cfg["accessKey"], "test-password")
+            self.assertEqual(res["sync_detail"]["audioLanguage"], "merged")
+            self.assertEqual(res["sync_detail"]["subtitleLanguage"], "portal-local")
 
             # 401 from AIOStreams maps to 409 conflict without losing local prefs
             auth_err = portal.urllib.error.HTTPError(

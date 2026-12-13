@@ -1067,7 +1067,8 @@ class BootstrapTests(unittest.TestCase):
             with patch.dict(os.environ, {"WEB_ROOT": td}):
                 config = bootstrap.build_default_config(probe_services=False)
                 self.assertEqual(config.get("preferredLanguages"), ["Japanese"])
-                self.assertEqual(config.get("preferredSubtitleLanguages"), ["English"])
+                # No subtitle field exists in AIOStreams v2.39.x userData.
+                self.assertNotIn("preferredSubtitleLanguages", config)
 
     def test_aiometadata_local_preset_is_not_duplicated(self):
         # Regression guard: the custom-addon elif chain must append the
@@ -1376,7 +1377,9 @@ class BootstrapSecurityHardeningTests(unittest.TestCase):
                 return FakeResp(200, '{"manifestUrl":"http://bttrsubs:7000/auto123/manifest.json"}')
 
         opener = FakeOpener()
-        with patch.dict(os.environ, {"BTTRSUBS_MANIFEST_URL": "", "OPENSUBTITLES_API_KEY": "os-key-123"}), \
+        with patch.dict(os.environ, {"BTTRSUBS_MANIFEST_URL": "", "ADDON_PASSWORD": "test-addon-pw", "OPENSUBTITLES_API_KEY": "os-key-123",
+                                     "SUBSOURCE_API_KEY": "sub-key", "SUBDL_API_KEY": "dl-key",
+                                     "WYZIE_API_KEY": "wyzie-key"}), \
              patch.object(bootstrap, "is_url_reachable", return_value=True), \
              patch("urllib.request.build_opener", return_value=opener):
             url = bootstrap.auto_configure_bttrsubs("user-uuid-1", "secret-pw")
@@ -1386,7 +1389,60 @@ class BootstrapSecurityHardeningTests(unittest.TestCase):
         cfg_body = json.loads(opener.requests[1][1].decode("utf-8"))
         self.assertEqual(cfg_body["aiostreamsId"], "user-uuid-1")
         self.assertTrue(cfg_body["opensubtitles"])
+        # Enriched payload carries the wizard's exact chip values and the
+        # keyed-source API keys from env (never printed, sent only to BttrSubs).
+        self.assertEqual(cfg_body["languages"], ["English Dub", "English Subtitles"])
+        self.assertEqual(cfg_body["subsource"], "sub-key")
+        self.assertEqual(cfg_body["subdl"], "dl-key")
+        self.assertEqual(cfg_body["wyzie"], "wyzie-key")
+        self.assertTrue(cfg_body["thesubtitledb"])
+        self.assertTrue(cfg_body["gestdown"])
 
         with patch.dict(os.environ, {"BTTRSUBS_MANIFEST_URL": ""}), \
              patch.object(bootstrap, "is_url_reachable", return_value=False):
             self.assertIsNone(bootstrap.auto_configure_bttrsubs("user-uuid-1", "secret-pw"))
+
+    def test_auto_configure_bttrsubs_falls_back_to_minimal_payload(self):
+        # If BttrSubs rejects the enriched payload, auto-configure retries
+        # once with the minimal shape instead of giving up entirely.
+        import urllib.error as urlerror
+
+        class FakeResp:
+            def __init__(self, status, body):
+                self.status = status
+                self._body = body.encode("utf-8")
+
+            def read(self):
+                return self._body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        class FlakyOpener:
+            def __init__(self):
+                self.requests = []
+                self.configure_calls = 0
+
+            def open(self, req, timeout=None):
+                self.requests.append((req.full_url, req.data))
+                if req.full_url.endswith("/login"):
+                    return FakeResp(200, '{"next":"/configure"}')
+                self.configure_calls += 1
+                if self.configure_calls == 1:
+                    raise urlerror.HTTPError(req.full_url, 400, "Bad Request", {}, None)
+                return FakeResp(200, '{"manifestUrl":"http://bttrsubs:7000/minimal1/manifest.json"}')
+
+        opener = FlakyOpener()
+        with patch.dict(os.environ, {"BTTRSUBS_MANIFEST_URL": "", "ADDON_PASSWORD": "test-addon-pw"}), \
+             patch.object(bootstrap, "is_url_reachable", return_value=True), \
+             patch("urllib.request.build_opener", return_value=opener):
+            url = bootstrap.auto_configure_bttrsubs("user-uuid-1", "secret-pw")
+
+        self.assertEqual(url, "http://bttrsubs:7000/minimal1/manifest.json")
+        self.assertEqual(opener.configure_calls, 2)
+        minimal_body = json.loads(opener.requests[2][1].decode("utf-8"))
+        self.assertEqual(minimal_body["languages"], ["English"])
+        self.assertNotIn("subsource", minimal_body)

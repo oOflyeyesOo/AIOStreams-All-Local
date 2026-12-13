@@ -2402,11 +2402,10 @@ def merge_player_preferences_into_config(config, prefs):
         matched_audio = _AIOSTREAMS_LANG_MAP.get(user_audio.strip().lower())
         if matched_audio:
             updated["preferredLanguages"] = [matched_audio]
-    user_sub = prefs.get("subtitleLanguage") or prefs.get("subtitle_language")
-    if isinstance(user_sub, str):
-        matched_sub = _AIOSTREAMS_LANG_MAP.get(user_sub.strip().lower())
-        if matched_sub:
-            updated["preferredSubtitleLanguages"] = [matched_sub]
+    # NOTE: AIOStreams v2.39.x has no subtitle-language field in userData
+    # (verified live: unknown keys are stripped by its schema validator on
+    # PUT), so subtitle/font prefs deliberately stay portal-local. Only
+    # the audio language merges (preferredLanguages).
     return updated
 
 
@@ -2782,7 +2781,7 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
 
         if service == "prowlarr":
             if "x-api-key" not in [k.lower() for k in forward_headers]:
-                prowlarr_key = env_vars.get("PROWLARR_API_KEY") or os.environ.get("PROWLARR_API_KEY") or "prowlarr_internal_secret_key_99"
+                prowlarr_key = env_vars.get("PROWLARR_API_KEY") or os.environ.get("PROWLARR_API_KEY") or ""
                 forward_headers["X-Api-Key"] = prowlarr_key
 
         status_code = None
@@ -4798,7 +4797,16 @@ button:hover {{ background: #0369a1; }}
             env_vars = read_saved_env()
             password = env_vars.get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD") or ""
             synced = sync_player_preferences_to_aiostreams(saved, uuid=uuid, password=password)
-            self.json_response({"success": True, "preferences": saved, "synced": synced})
+            self.json_response({
+                "success": True,
+                "preferences": saved,
+                "synced": synced,
+                "sync_detail": {
+                    "audioLanguage": "merged" if synced else "not-configured",
+                    "subtitleLanguage": "portal-local",
+                    "note": "AIOStreams has no subtitle-language setting; subtitle/font presets stay portal-local.",
+                },
+            })
         except PlayerPrefsSyncError as e:
             self.json_response({"success": False, "error": str(e), "detail": str(e), "preferences": saved}, e.status)
         except ValueError as e:
