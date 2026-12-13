@@ -341,7 +341,8 @@ def send_discord_alert(title: str, description: str, color: int = 0x3498DB, fiel
                 return True
             return False
     except Exception as e:
-        print(f"  [!] Failed to deliver Discord webhook: {e}", file=sys.stderr)
+        err_text = str(e).replace(webhook_url, "[REDACTED]") if webhook_url else str(e)
+        print(f"  [!] Failed to deliver Discord webhook: {err_text}", file=sys.stderr)
         return False
 
 
