@@ -184,7 +184,7 @@ class ApplianceTests(unittest.TestCase):
                 self.skipTest('Symlink creation requires OS permission')
             (root / '.env.example').write_text('ADDON_PASSWORD=\nSECRET_KEY=\n')
             legacy = {
-                key: next(iter(values))
+                key: next(iter(values), 'legacy-fixture-secret')
                 for key, values in prepare_env.INTERNAL_SECRET_DEFAULTS.items()
             }
             legacy['ADDON_PASSWORD'] = 'fixture-master-password'

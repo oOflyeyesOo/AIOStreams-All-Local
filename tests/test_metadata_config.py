@@ -7,7 +7,7 @@ from tools.metadata_config import prepare_metadata_template, request_metadata, M
 
 
 class MetadataConfigTests(unittest.TestCase):
-    def test_optional_keys_and_poster_password_match_saved_settings(self):
+    def test_optional_keys_and_pictorium_pattern_match_saved_settings(self):
         raw = {"apiKeys": {"fanart": "template-secret"},
                "artProviders": {"movie": {"logo": "fanart"}, "series": "fanart"},
                "search": {"ai_enabled": True},
@@ -19,8 +19,15 @@ class MetadataConfigTests(unittest.TestCase):
         self.assertEqual(config["artProviders"]["series"], "tmdb")
         self.assertFalse(config["search"]["ai_enabled"])
         self.assertFalse(config["catalogs"][0]["enabled"])
-        self.assertIn("access_key=a%26b", config["customPosterUrl"])
-        self.assertEqual(config["customArt"]["posterUrl"], config["customPosterUrl"])
+        self.assertEqual(config["posterRatingProvider"], "custom")
+        self.assertEqual(
+            config["customPosterUrlPattern"],
+            "http://pictorium:8080/api/poster/{type}/{tmdb_id|imdb_id}?shape={shape}",
+        )
+        self.assertNotIn("customPosterUrl", config)
+        self.assertNotIn("customArt", config)
+        self.assertTrue(config["usePosterProxy"])
+        self.assertNotIn("a%26b", config["customPosterUrlPattern"])
         self.assertNotIn("sessionId", config)
         self.assertNotIn("configVersion", config)
         self.assertEqual(raw["apiKeys"]["fanart"], "template-secret")

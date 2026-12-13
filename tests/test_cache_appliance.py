@@ -36,8 +36,8 @@ class ApplianceCacheTests(unittest.TestCase):
     def test_appliance_preview_and_cleanup_preserve_databases(self):
         self.link(self.workspace / "data", self.data)
         caches = [self.cache_file(self.data, path) for path in (
-            "stremthru/hashlists/hash.txt", "stremthru/imdb/title.tsv",
-            "stremthru/cache/query.json", "prowlarr/logs/log.txt",
+            "pictorium/cache/thumb-a.jpg", "pictorium/cache/thumb-b.webp",
+            "pictorium/cache/thumb-c.png", "prowlarr/logs/log.txt",
             "pictorium/logs/log.txt", "pictorium/poster.jpg",
         )]
         database = self.cache_file(self.data, "pictorium/cache.db")
@@ -56,7 +56,7 @@ class ApplianceCacheTests(unittest.TestCase):
 
     def test_arbitrary_workspace_data_link_remains_rejected(self):
         self.link(self.workspace / "data", self.outside)
-        sentinel = self.cache_file(self.outside, "stremthru/cache/keep.txt")
+        sentinel = self.cache_file(self.outside, "prowlarr/logs/keep.txt")
         result = clean_cache.clean_stack_cache(self.workspace)
         self.assertFalse(result["success"])
         self.assertEqual(result["total_files"], 0)
