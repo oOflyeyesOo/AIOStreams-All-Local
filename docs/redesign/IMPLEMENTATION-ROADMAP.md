@@ -168,9 +168,18 @@ nav, and apply progress panel are requirements, not mockup details.
         Card fold memory DONE (each service card has a ▸/▾ toggle;
         folded state persists per browser in localStorage
         `aio-card-fold`);
-        remaining: persistent Activity journal,
-        Remote-access DNS-points-here verdict, backup retention
-        (newest 7 scheduled) with restore preflight. Roadie's fingerprint
+        Persistent Activity journal DONE (portal backup/restore/prune
+        actions appended as JSONL via `tools/activity.py` and shown
+        newest-first on the Tools page from `/api/activity`; durable
+        across restarts, self-trimming); Remote-access DNS-points-here
+        verdict DONE (reachability resolves the public domain:
+        Cloudflare-edge resolution is correct for Tunnel/proxied
+        setups, direct resolution must match this server's public IP,
+        unknown hosts stay quiet); backup retention DONE (newest 7
+        scheduled kept, labeled manual/pre-update archives are
+        prune-protected) with restore preflight (the portal refuses
+        doomed restores before overwriting anything and reports archive
+        contents). Roadie's fingerprint
         merge for non-destructive apply stays deferred unless
         apply-clobbering actually bites.
       - Dead-code inventory closed: Parts 1-6 executed, Search Broker
