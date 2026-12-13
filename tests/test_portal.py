@@ -197,6 +197,15 @@ class PortalTests(unittest.TestCase):
         self.assertNotIn("infinidysk", actual)
         self.assertNotIn("stremthru", actual)
         self.assertNotIn("subsense", actual)
+        # Mockup-9 infrastructure cards: separate card-only inventory,
+        # deliberately outside INTEGRATIONS/HEALTH_PROBES.
+        infra_hosts = {host for _, host, _, _ in portal.INFRA_SERVICES}
+        self.assertEqual(infra_hosts, {"jikan-api", "shared-postgres", "shared-redis", "jikan-mongo", "cloudflared"})
+        self.assertTrue(infra_hosts.isdisjoint(actual))
+        from init.service_inventory import HEALTH_PROBES, MANAGED_SERVICES
+        # BttrSubs / redirects 302 -> /configure; probes must hit the raw-200 path.
+        self.assertEqual(HEALTH_PROBES["bttrsubs"]["path"], "/manifest.json")
+        self.assertTrue({"shared-postgres", "shared-redis", "cloudflared"} <= set(MANAGED_SERVICES))
 
     def test_diagnostics_redacts_provider_values(self):
         with patch.object(portal, "probe_integration", return_value={

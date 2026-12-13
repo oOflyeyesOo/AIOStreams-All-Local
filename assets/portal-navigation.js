@@ -171,6 +171,70 @@
       }
       taskGroups.set(section, groups);
     }
+    // Intra-section tabs (mockup 9): split the big setup cards into
+    // one-topic panels reusing the task-panel show/hide machinery.
+    // Blocks are MOVED (never recreated) so values and listeners
+    // survive; only direct children are picked, stub-DOM safe.
+    const directSectionChild = (section, spec) => {
+      const kids = Array.from(section.children || []);
+      if (spec.startsWith('#')) return kids.find((kid) => kid.id === spec.slice(1)) || null;
+      if (spec.startsWith('details.')) {
+        const cls = spec.slice('details.'.length);
+        return kids.find((kid) => kid.tagName === 'DETAILS' && kid.classList && kid.classList.contains(cls)) || null;
+      }
+      if (spec.startsWith('.')) {
+        const cls = spec.slice(1);
+        return kids.find((kid) => kid.classList && kid.classList.contains(cls)) || null;
+      }
+      return null;
+    };
+    const sectionTabs = [
+      ['step-streaming-providers', [
+        ['debrid', 'Debrid', ['#debrid-provider-container']],
+        ['usenet', 'Usenet', ['#usenet-primary-container']],
+        ['easynews', 'EasyNews', ['#easynews-provider-container']]
+      ]],
+      ['step-addon-catalogs', [
+        ['catalogs', 'Catalogs & extras', ['#metadata-fields']],
+        ['optional', 'Optional customizations', ['details.more-options']]
+      ]],
+      ['step-admin-network', [
+        ['access', 'Addresses & password', ['.step-settings-grid', '.endpoints-grid', '#aio-anime-replicas']],
+        ['cloudflare', 'Cloudflare tunnel', ['#remote-access-guide']]
+      ]]
+    ];
+    for (const [sectionId, tabDefinitions] of sectionTabs) {
+      const section = doc.getElementById(sectionId);
+      if (!section) continue;
+      const groups = [];
+      for (const [key, title, specs] of tabDefinitions) {
+        const blocks = specs.map((spec) => directSectionChild(section, spec)).filter(Boolean);
+        if (!blocks.length) continue;
+        const panel = doc.createElement('div');
+        panel.className = 'portal-task-panel';
+        panel.id = 'portal-task-' + key;
+        panel.dataset.portalTask = key;
+        panel.setAttribute('aria-label', title);
+        for (const block of blocks) panel.appendChild(block);
+        groups.push({ panel, link: null });
+      }
+      if (!groups.length) continue;
+      const nav = doc.createElement('nav');
+      nav.className = 'portal-task-nav';
+      nav.setAttribute('aria-label', sectionId + ' sections');
+      for (const group of groups) {
+        const link = doc.createElement('a');
+        link.href = '#' + group.panel.id;
+        link.textContent = group.panel.getAttribute('aria-label');
+        nav.appendChild(link);
+        group.link = link;
+      }
+      const stepNav = Array.from(section.children || []).find((kid) => kid.classList && kid.classList.contains('setup-step-nav')) || null;
+      const header = Array.from(section.children || []).find((kid) => kid.classList && kid.classList.contains('setup-step-header'));
+      section.insertBefore(nav, header ? (header.nextSibling || section.firstChild) : section.firstChild);
+      for (const group of groups) section.insertBefore(group.panel, stepNav);
+      taskGroups.set(section, groups);
+    }
     // These shells are now empty. Dialogs, setup progress and the parked
     // #setup form shell (its footer submits the same coordinator) stay
     // outside all pages; the CSS hides the emptied shells.

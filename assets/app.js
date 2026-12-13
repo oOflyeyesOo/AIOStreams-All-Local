@@ -1919,7 +1919,15 @@ async function refreshServices() {
     const rawEmbedUrl = service.proxyUrl || service.uiUrl;
     const embedUrl = safeServiceUrl(rawEmbedUrl);
     if (embedUrl && service.enabled !== false) {
-      if (canEmbedService(embedUrl)) {
+      if (service.infra) {
+        actions.append(makeAction('a', 'service-embed-btn service-open-btn', 'API ↗', {
+          href: embedUrl,
+          target: '_blank',
+          rel: 'noopener noreferrer',
+          title: `Open ${service.name} API`,
+          ariaLabel: `Open ${service.name} API in new tab`,
+        }));
+      } else if (canEmbedService(embedUrl)) {
         card.classList?.add?.('service-card-interactive');
         card.addEventListener?.('click', (e) => {
           if (!e.target?.closest?.('a') && !e.target?.closest?.('button')) {
@@ -2057,7 +2065,9 @@ async function refreshServices() {
       }));
     }
 
-    body.append(actions);
+    const resourcesEl = makeEl('div', 'service-card-resources', { dataset: { resourcesFor: serviceKey } });
+    resourcesEl.hidden = true;
+    body.append(resourcesEl, actions);
     card.append(topRow, body);
     return card;
   };
@@ -2066,11 +2076,12 @@ async function refreshServices() {
   for (const service of integrations) {
     const serviceKey = resolveServiceKey(service);
     const statusMeta = resolveServiceStatus(service, serviceKey);
-    flowEntries.push({ service, serviceKey, statusMeta });
+    if (!service.infra) flowEntries.push({ service, serviceKey, statusMeta });
     if (statusMeta.filterBucket === 'online') onlineCount++;
     else if (statusMeta.filterBucket === 'attention') attentionCount++;
     else disabledCount++;
-    if (grid) grid.append(buildServiceCard(service, serviceKey, statusMeta));
+    const targetGrid = service.infra ? (document.getElementById('service-infra-grid') || grid) : grid;
+    if (targetGrid) targetGrid.append(buildServiceCard(service, serviceKey, statusMeta));
   }
 
   // Request-flow strip (Easy AIOStreams pattern): headline plus one
@@ -2130,6 +2141,7 @@ async function refreshServices() {
   if (countOnline) countOnline.textContent = String(onlineCount);
   if (countAttention) countAttention.textContent = String(attentionCount);
   applyServiceFilter(activeServiceFilter);
+  try { if (typeof updateServiceCardResources === 'function') updateServiceCardResources(); } catch (_) {}
 
   const topbarHealth = document.getElementById('topbar-health-text');
   const topbarDot = document.getElementById('topbar-status-dot');
@@ -2277,6 +2289,18 @@ const SERVICE_KEY_MAP = {
   lumieredb: 'lumiere-db',
   'lumiere-db': 'lumiere-db',
   cloudflared: 'cloudflared',
+  reclassified: 'flaresolverr',
+  'jikan-api': 'jikan-api',
+  jikanapi: 'jikan-api',
+  'shared-postgres': 'shared-postgres',
+  postgresql: 'shared-postgres',
+  postgres: 'shared-postgres',
+  'shared-redis': 'shared-redis',
+  redisshared: 'shared-redis',
+  redis: 'shared-redis',
+  'jikan-mongo': 'jikan-mongo',
+  jikanmongo: 'jikan-mongo',
+  cloudflaretunnel: 'cloudflared',
 };
 
 const RESTARTABLE_SERVICES = new Set([
@@ -2297,10 +2321,16 @@ const SERVICE_CATALOG = {
   'lumiere-db': { role: 'Metadata', tone: 'metadata', summary: 'Local IMDb search index' },
   bttrsubs: { role: 'Media/Subtitles', tone: 'subtitles', summary: 'Retimed subtitles synced to your file' },
   cloudflared: { role: 'Tunnel/Proxy', tone: 'proxy', summary: 'Cloudflare edge tunnel' },
+  'jikan-api': { role: 'Metadata', tone: 'metadata', summary: 'Anime database API (MAL mirror)' },
+  'shared-postgres': { role: 'Infra', tone: 'infra', summary: 'Stack database — health only, no UI' },
+  'shared-redis': { role: 'Infra', tone: 'infra', summary: 'Shared Redis cache (volatile)' },
+  'jikan-mongo': { role: 'Infra', tone: 'infra', summary: 'Jikan document store — logs only' },
 };
 
 const restartingServices = new Set();
 const serviceCardSnapshots = new WeakMap();
+let lastCardResources = null;
+let lastCardCheckedAt = '';
 let activeServiceFilter = 'all';
 
 function resolveServiceKey(service) {
@@ -6148,6 +6178,70 @@ function renderTelemetryFleetRows(tbody, containers) {
   });
 }
 
+function formatCardCheckedAt(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso).slice(11, 19);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}Z`;
+}
+
+function updateServiceCardResources(containers, checkedAt) {
+  if (Array.isArray(containers)) lastCardResources = containers;
+  if (checkedAt) lastCardCheckedAt = checkedAt;
+  if (!Array.isArray(lastCardResources) || !lastCardResources.length) return;
+  const byKey = {};
+  for (const c of lastCardResources) {
+    const rawName = String(c?.name || '').toLowerCase();
+    if (!rawName) continue;
+    byKey[rawName] = c;
+    const stripped = rawName.replace(/-\d+$/, '');
+    if (!byKey[stripped]) byKey[stripped] = c;
+  }
+  const checked = formatCardCheckedAt(lastCardCheckedAt);
+  const levelOf = (value, kind) => (typeof resourceThresholdLevel === 'function' ? resourceThresholdLevel(value, kind) : { level: 'ok' });
+  const fmtMb = (mb) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
+  const mkRow = (label, value, pct, info) => {
+    const row = document.createElement('div');
+    row.className = 'service-card-res-row';
+    const labelEl = document.createElement('span');
+    labelEl.className = 'service-card-res-label';
+    labelEl.textContent = label;
+    const valueEl = document.createElement('strong');
+    valueEl.className = 'service-card-res-value';
+    valueEl.textContent = value;
+    const bar = document.createElement('div');
+    bar.className = 'telemetry-mini-bar service-card-res-bar';
+    const fill = document.createElement('div');
+    fill.className = 'telemetry-mini-fill';
+    if (fill.dataset) fill.dataset.level = info?.level || 'ok';
+    fill.style.width = `${Math.min(Math.max(pct, 0), 100)}%`;
+    bar.appendChild(fill);
+    row.append(labelEl, valueEl, bar);
+    return row;
+  };
+  document.querySelectorAll('[data-resources-for]').forEach((host) => {
+    const key = host.dataset?.resourcesFor || '';
+    const c = byKey[key] || byKey[`${key}-1`];
+    if (!c) { host.hidden = true; return; }
+    const cpuNum = parseFloat(c.cpu_percent) || 0;
+    const memPct = parseFloat(c.mem_percent) || 0;
+    const memUsed = Number(c.mem_used_mb || 0);
+    const memLimit = Number(c.mem_limit_mb || 0);
+    host.replaceChildren(
+      mkRow('CPU', `${cpuNum.toFixed(1)}%`, cpuNum, levelOf(cpuNum, 'cpu')),
+      mkRow('MEMORY', memLimit ? `${fmtMb(memUsed)} / ${fmtMb(memLimit)}` : fmtMb(memUsed), memPct, levelOf(memPct, 'mem')),
+    );
+    if (checked) {
+      const t = document.createElement('span');
+      t.className = 'service-card-checked';
+      t.textContent = `checked ${checked}`;
+      host.appendChild(t);
+    }
+    host.hidden = false;
+  });
+}
+
 function buildDiagnosticsSummary() {
   const readText = (id, fallback = '') => {
     const el = document.getElementById(id);
@@ -6322,6 +6416,12 @@ function applyTelemetrySnapshot(data, { stream = false } = {}) {
   }
 
   updateHealthLastUpdated(data.timestamp, 'ok', stream ? 'Live' : 'Updated');
+
+  if (Array.isArray(res.containers) && res.containers.length) {
+    lastCardResources = res.containers;
+    lastCardCheckedAt = data.timestamp || '';
+    try { if (typeof updateServiceCardResources === 'function') updateServiceCardResources(); } catch (_) {}
+  }
 }
 
 async function refreshEngineStatus() {
