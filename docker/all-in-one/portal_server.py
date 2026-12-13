@@ -2061,7 +2061,7 @@ PORTAL_API_GET_PATHS = {
     "/api/config-export", "/api/export-profile", "/api/export-aiometadata",
     "/api/profile-recommendation", "/api/update-plan", "/api/proxy-config",
     "/api/status", "/api/manifest-info", "/api/env", "/api/logs",
-    "/api/templates", "/api/backup", "/api/resources", "/api/health-stats",
+    "/api/templates", "/api/backup", "/api/resources", "/api/health-stats", "/api/engine-status",
     "/api/watchdog", "/api/zilean", "/api/zilean-stats",
     "/api/lumiere/stats", "/api/backups",
     "/api/lumiere/search",
