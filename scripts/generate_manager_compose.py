@@ -11,6 +11,7 @@ PACKAGED = {
     'anime-kitsu': 'kitsu',
     'stack-bootstrap': 'bootstrap', 'stack-check': 'bootstrap',
     'jikan-api': 'jikan-api',
+    'bttrsubs': 'bttrsubs',
 }
 
 

@@ -844,7 +844,7 @@ services:
       init-configs:
         condition: service_completed_successfully
   bttrsubs:
-    image: ghcr.io/jager-gg/bttrsubs:1
+    image: ${AIO_IMAGE_PREFIX:-ghcr.io/ooflyeyesoo/aio-local}-bttrsubs:${AIO_IMAGE_TAG:-latest}
     restart: unless-stopped
     logging:
       driver: json-file
@@ -875,8 +875,7 @@ services:
       - CMD
       - node
       - -e
-      - 'require(''http'').get(''http://127.0.0.1:7000/'', r => process.exit(r.statusCode === 200 ? 0 : 1)).on(''error'',
-        () => process.exit(1))'
+      - 'fetch(''http://127.0.0.1:7000/manifest.json'').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))'
       interval: 15s
       timeout: 5s
       retries: 5

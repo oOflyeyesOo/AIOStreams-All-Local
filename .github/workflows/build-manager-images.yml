@@ -63,6 +63,7 @@ jobs:
           - {name: bootstrap, target: bootstrap, file: docker/packaged/Dockerfile}
           - {name: kitsu, target: '', file: docker/anime-kitsu/Dockerfile}
           - {name: jikan-api, target: jikan-api, file: docker/packaged/Dockerfile}
+          - {name: bttrsubs, target: bttrsubs, file: docker/packaged/Dockerfile}
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4

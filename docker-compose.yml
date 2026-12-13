@@ -856,7 +856,9 @@ services:
   # BttrSubs (Subtitle addon built for AIOStreams: synced subtitles, English-dub
   # captions, anime-first sources; per-person configs via its /configure page)
   bttrsubs:
-    image: ghcr.io/jager-gg/bttrsubs:1
+    build:
+      context: ./docker/bttrsubs
+    image: aio-bttrsubs:slim
     container_name: bttrsubs
     restart: unless-stopped
     logging: *default-logging
@@ -879,7 +881,7 @@ services:
     volumes:
       - ./data/bttrsubs:/app/cache
     healthcheck:
-      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:7000/', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:7000/manifest.json').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 15s
       timeout: 5s
       retries: 5
