@@ -1608,6 +1608,32 @@ def dashboard_origin(configured, request_host, port, default_port, public_fallba
     return f"http://{host}:{port}"
 
 
+def aiostreams_admin_url(base_url, configured_base_url, request_host, aiostreams_port):
+    """URL for the AIOStreams admin SPA.
+
+    When the configured BASE_URL host is the same host this portal was
+    reached on, BASE_URL terminates at the portal, whose /admin serves
+    the portal dashboard — so link the admin on AIOStreams' direct port
+    instead (mirrors the service viewer's direct-port link). The admin
+    SPA loads absolute asset/API paths, so embedding it under
+    /service-proxy/ is unreliable.
+    """
+    admin_url = f"{base_url}/admin"
+    configured_host = urllib.parse.urlsplit(configured_base_url or "").hostname
+    request_hostname = urllib.parse.urlsplit(f"//{request_host or ''}").hostname
+    if configured_host and request_hostname and configured_host == request_hostname:
+        try:
+            port = int(aiostreams_port)
+            if not 1 <= port <= 65535:
+                raise ValueError("Invalid port")
+        except (TypeError, ValueError):
+            port = 3001
+        scheme = urllib.parse.urlsplit(base_url).scheme or "http"
+        host = f"[{request_hostname}]" if ":" in request_hostname else request_hostname
+        admin_url = f"{scheme}://{host}:{port}/admin"
+    return admin_url
+
+
 def service_ui_url(service, request_host, env):
     path = SERVICE_UI_PATHS.get(service)
     if path is None:
@@ -1896,6 +1922,91 @@ def get_aiostreams_version(max_age=60.0):
     return version
 
 
+_ENGINE_SESSION_CACHE = {"cookie": "", "timestamp": float("-inf")}
+
+
+def _aiostreams_admin_cookie(aio_base, password, max_age=3600.0, force=False):
+    """Session cookie for AIOStreams dashboard APIs.
+
+    /api/v1/dashboard/* requires the aiostreams.session cookie minted by
+    POST /api/v1/auth/login; Authorization headers are never parsed there.
+    Cached and only re-minted on expiry or rejection — login is
+    rate-limited upstream, so never mint per request.
+    """
+    now = time.monotonic()
+    if not force and _ENGINE_SESSION_CACHE["cookie"] and (now - _ENGINE_SESSION_CACHE["timestamp"]) < max_age:
+        return _ENGINE_SESSION_CACHE["cookie"]
+    payload = json.dumps({"username": "admin", "password": password}).encode("utf-8")
+    req = urllib.request.Request(
+        f"{aio_base}/api/v1/auth/login", data=payload,
+        headers={"Content-Type": "application/json", "Accept": "application/json"}, method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        cookies = [part.split(";")[0] for part in (resp.headers.get_all("Set-Cookie") or []) if part]
+    cookie = "; ".join(cookies)
+    if cookie:
+        _ENGINE_SESSION_CACHE.update(cookie=cookie, timestamp=now)
+    return cookie
+
+
+def _fetch_engine_status(endpoint, cookie):
+    """GET the engine status payload; None means the session was rejected."""
+    req = urllib.request.Request(endpoint, headers={"Cookie": cookie, "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return json.loads(resp.read().decode("utf-8", "ignore"))
+    except urllib.error.HTTPError as exc:
+        if exc.code == 401:
+            return None
+        raise
+
+
+def _engine_status_dto(data):
+    """Reduce the engine status payload to the fields the portal card shows.
+
+    Deliberately drops route.live/host/bind details, program.pid and raw
+    error strings — they can contain proxy addresses and filesystem paths
+    that must never reach a browser.
+    """
+    def _num(value):
+        return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+    def _str(value):
+        return value if isinstance(value, str) and value.strip() else None
+
+    def _dict(value):
+        return value if isinstance(value, dict) else {}
+
+    program = _dict(data.get("program"))
+    info = _dict(program.get("info"))
+    engines_in = _dict(data.get("engines"))
+    library_in = _dict(data.get("library"))
+    disk_in = _dict(data.get("disk"))
+    disk_keys = {"usenet": ("cache", "nzbs", "rebuilt"), "torrent": ("cache", "downloads", "metadata")}
+    engines = {}
+    library = {}
+    disk = {}
+    for kind in ("usenet", "torrent"):
+        engine = _dict(engines_in.get(kind))
+        route = _dict(engine.get("route"))
+        engines[kind] = {"state": _str(engine.get("state")) or "off", "via": _str(route.get("via"))}
+        entry = _dict(library_in.get(kind))
+        library[kind] = {"total": _num(entry.get("total")), "importing": _num(entry.get("importing"))}
+        raw_disk = disk_in.get(kind)
+        disk[kind] = {key: _num(raw_disk.get(key)) for key in disk_keys[kind]} if isinstance(raw_disk, dict) else None
+    return {
+        "available": True,
+        "program": {
+            "running": bool(program.get("running")),
+            "version": _str(info.get("version")),
+            "uptimeMs": _num(info.get("uptimeMs")),
+        },
+        "engines": engines,
+        "library": library,
+        "disk": disk,
+    }
+
+
 def _version_tuple(version):
     parts = []
     for piece in str(version or "").lstrip("vV").split("."):
@@ -1950,7 +2061,7 @@ PORTAL_API_GET_PATHS = {
     "/api/config-export", "/api/export-profile", "/api/export-aiometadata",
     "/api/profile-recommendation", "/api/update-plan", "/api/proxy-config",
     "/api/status", "/api/manifest-info", "/api/env", "/api/logs",
-    "/api/templates", "/api/backup", "/api/resources", "/api/health-stats",
+    "/api/templates", "/api/backup", "/api/resources", "/api/health-stats", "/api/engine-status",
     "/api/watchdog", "/api/zilean", "/api/zilean-stats",
     "/api/lumiere/stats", "/api/backups", "/api/activity",
     "/api/lumiere/search",
@@ -2079,24 +2190,13 @@ def save_player_preferences(prefs):
     except OSError:
         pass
 
-    # Asynchronously sync language preferences to AIOStreams if running
-    def _sync_to_aiostreams():
-        try:
-            aio_url = os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/")
-            auth_bytes = f"admin:{read_saved_env().get('ADDON_PASSWORD', 'admin')}".encode("utf-8")
-            headers = {
-                "Authorization": f"Basic {base64.b64encode(auth_bytes).decode('ascii')}",
-                "Content-Type": "application/json"
-            }
-            req_data = json.dumps({
-                "preferredLanguages": [audio],
-                "preferredSubtitleLanguages": [sub_lang]
-            }).encode("utf-8")
-            req = urllib.request.Request(f"{aio_url}/api/v1/user", data=req_data, headers=headers, method="PATCH")
-            urllib.request.urlopen(req, timeout=2)
-        except Exception:
-            pass
-    threading.Thread(target=_sync_to_aiostreams, daemon=True).start()
+    # Portal-local only. The previous background sync called
+    # PATCH /api/v1/user, which upstream AIOStreams does not implement
+    # (it 404s into the catch-all and was swallowed), with a non-existent
+    # subtitle key and ISO-code values the config schema rejects. A
+    # correct sync needs a full-config GET ?raw=true + merge + PUT cycle
+    # with the install UUID credential; until that exists, saving stays
+    # local by design rather than pretending to sync.
 
     return dict(normalized)
 
@@ -3300,6 +3400,9 @@ button:hover {{ background: #0369a1; }}
         elif path == "/api/health-stats":
             self.handle_api_health_stats()
             return
+        elif path == "/api/engine-status":
+            self.handle_api_engine_status()
+            return
         elif path == "/api/watchdog":
             self.handle_api_watchdog()
             return
@@ -3835,7 +3938,12 @@ button:hover {{ background: #0369a1; }}
             aiom_val = env_vars.get("AIOMETADATA_HOST") or os.environ.get("AIOMETADATA_HOST") or derive_aiometadata_host(base_val)
             mode_val = env_vars.get("STREAMING_MODE")
             if not mode_val:
-                has_usenet = bool(env_vars.get("USENET_HOST") and (env_vars.get("USENET_USER") or env_vars.get("USENET_USER_B64")))
+                usenet_explicit_off = str(env_vars.get("USENET_ENABLED") or "").strip().lower() in ("false", "0", "no")
+                has_usenet = (not usenet_explicit_off and (
+                    str(env_vars.get("USENET_ENABLED") or "").strip().lower() in ("true", "1", "yes")
+                    or bool(env_vars.get("USENET_HOST") and (env_vars.get("USENET_USER") or env_vars.get("USENET_USER_B64")))
+                    or bool(extra_sources(env_vars, "USENET_EXTRA_SERVERS"))
+                )) or bool(env_vars.get("EASYNEWS_USER") and env_vars.get("EASYNEWS_PASSWORD"))
                 debrid_keys = ("REALDEBRID_API_KEY", "PREMIUMIZE_API_KEY", "TORBOX_API_KEY", "ALLDEBRID_API_KEY", "DEBRIDLINK_API_KEY", "EASYDEBRID_API_KEY")
                 has_debrid = any(env_vars.get(k) for k in debrid_keys)
                 if has_usenet and not has_debrid:
@@ -4151,6 +4259,12 @@ button:hover {{ background: #0369a1; }}
             jellyfin_web_player = f"{base_url}/jellyfin/{uuid}/{encrypted_password}/web/" if uuid and encrypted_password else f"{base_url}/jellyfin/web"
             jellyfin_web_player_proxy = f"/jellyfin/{uuid}/{encrypted_password}/web/" if uuid and encrypted_password else "/jellyfin/web/"
             jellyfin_server_proxy = f"/jellyfin/{uuid}/{encrypted_password}" if uuid and encrypted_password else "/jellyfin"
+            aiostreams_admin = aiostreams_admin_url(
+                base_url,
+                env_vars.get("BASE_URL") or os.environ.get("BASE_URL"),
+                request_host,
+                env_vars.get("PORT_AIOSTREAMS") or os.environ.get("PORT_AIOSTREAMS", 3001),
+            )
             resp = {
                 "success": True,
                 "uuid": uuid,
@@ -4163,7 +4277,7 @@ button:hover {{ background: #0369a1; }}
                 "directManifest": direct_manifest,
                 "aliasManifest": alias_manifest,
                 "aiostreamsConfigure": f"{base_url}/stremio/u/local/configure" if direct_manifest else f"{base_url}/configure",
-                "aiostreamsDashboard": f"{base_url}/admin",
+                "aiostreamsDashboard": aiostreams_admin,
                 "watchUrl": "/watch/",
                 "jellyfinServer": jellyfin_server,
                 "jellyfinWebPlayer": jellyfin_web_player,
@@ -4684,6 +4798,34 @@ button:hover {{ background: #0369a1; }}
             "version": "aio-bundle-v2",
             "exported_at": datetime.now(timezone.utc).isoformat()
         })
+
+    def handle_api_engine_status(self):
+        aio_url = os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/")
+        password = read_saved_env().get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD", "")
+        endpoints = [aio_url + "/api/v1/dashboard/engine/status"]
+        fallback = get_service_fallback_url(endpoints[0])
+        if fallback and fallback not in endpoints:
+            endpoints.append(fallback)
+        for endpoint in endpoints:
+            base = endpoint[: -len("/api/v1/dashboard/engine/status")]
+            try:
+                cookie = _aiostreams_admin_cookie(base, password)
+                if not cookie:
+                    continue
+                payload = _fetch_engine_status(endpoint, cookie)
+                if payload is None:
+                    # Session expired or rotated upstream — re-login once.
+                    cookie = _aiostreams_admin_cookie(base, password, force=True)
+                    if not cookie:
+                        continue
+                    payload = _fetch_engine_status(endpoint, cookie)
+                data = payload.get("data") if isinstance(payload, dict) else None
+                if isinstance(data, dict):
+                    self.json_response(_engine_status_dto(data))
+                    return
+            except Exception:
+                continue
+        self.json_response({"available": False})
 
     def handle_api_zilean_stats(self):
         try:

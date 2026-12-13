@@ -680,6 +680,71 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(portal.derive_aiometadata_host("https://stream.example.com"), "https://aiometa.stream.example.com")
         self.assertEqual(portal.derive_aiometadata_host("https://aio.example.com", "https://custom-meta.example.com"), "https://custom-meta.example.com")
 
+    def test_aiostreams_admin_url(self):
+        # BASE_URL on a different host than the request host is kept as-is
+        # (it routes to AIOStreams itself).
+        self.assertEqual(
+            portal.aiostreams_admin_url("https://aio.example.com", "https://aio.example.com", "localhost:8080", 3001),
+            "https://aio.example.com/admin",
+        )
+        # BASE_URL pointing back at this portal would serve the portal's own
+        # dashboard at /admin — link the direct AIOStreams port instead.
+        self.assertEqual(
+            portal.aiostreams_admin_url("https://aio.example.com", "https://aio.example.com", "aio.example.com", 3001),
+            "https://aio.example.com:3001/admin",
+        )
+        self.assertEqual(
+            portal.aiostreams_admin_url("https://aio.example.com", "https://AIO.Example.COM", "aio.example.com:8080", 3001),
+            "https://aio.example.com:3001/admin",
+        )
+        # No configured BASE_URL: dashboard_origin already produced the
+        # direct origin, so /admin on it is correct.
+        self.assertEqual(
+            portal.aiostreams_admin_url("http://192.168.1.5:3001", "", "192.168.1.5:8080", 3001),
+            "http://192.168.1.5:3001/admin",
+        )
+        # Invalid configured port falls back to 3001; IPv6 hosts stay bracketed.
+        self.assertEqual(
+            portal.aiostreams_admin_url("https://aio.example.com", "https://aio.example.com", "aio.example.com", "junk"),
+            "https://aio.example.com:3001/admin",
+        )
+        self.assertEqual(
+            portal.aiostreams_admin_url("https://[fd00::1]", "https://[fd00::1]", "[fd00::1]:8080", 3001),
+            "https://[fd00::1]:3001/admin",
+        )
+
+    def test_engine_status_dto(self):
+        payload = {
+            "program": {"running": True, "pid": 4242, "error": "boom at /secret/path",
+                        "info": {"version": "1.2.3", "uptimeMs": 3661000, "memory": 99}},
+            "engines": {
+                "usenet": {"state": "running", "error": "x", "route": {"via": "wireguard", "host": "proxy.internal", "live": {"bind": {"address": "10.0.0.5"}}}},
+                "torrent": {"state": "off", "route": {"via": "direct"}},
+            },
+            "library": {"usenet": {"total": 12, "importing": 1}, "torrent": {"total": 3, "importing": 0}},
+            "disk": {"usenet": {"cache": 100, "nzbs": 5, "rebuilt": 2}, "torrent": None},
+        }
+        dto = portal._engine_status_dto(payload)
+        self.assertEqual(dto, {
+            "available": True,
+            "program": {"running": True, "version": "1.2.3", "uptimeMs": 3661000},
+            "engines": {"usenet": {"state": "running", "via": "wireguard"}, "torrent": {"state": "off", "via": "direct"}},
+            "library": {"usenet": {"total": 12, "importing": 1}, "torrent": {"total": 3, "importing": 0}},
+            "disk": {"usenet": {"cache": 100, "nzbs": 5, "rebuilt": 2}, "torrent": None},
+        })
+        # Nothing sensitive leaks into the browser-facing DTO.
+        dumped = json.dumps(dto)
+        self.assertNotIn("proxy.internal", dumped)
+        self.assertNotIn("/secret/path", dumped)
+        self.assertNotIn("4242", dumped)
+        self.assertNotIn("10.0.0.5", dumped)
+        # Garbage in -> safe defaults, never an exception.
+        empty = portal._engine_status_dto({"program": None, "engines": [], "disk": {"usenet": "x"}})
+        self.assertTrue(empty["available"])
+        self.assertEqual(empty["program"], {"running": False, "version": None, "uptimeMs": None})
+        self.assertEqual(empty["engines"]["usenet"], {"state": "off", "via": None})
+        self.assertIsNone(empty["disk"]["usenet"])
+
     def test_manifest_info_includes_aiometadata_subdomain_and_manifest(self):
         portal.save_env_updates({"BASE_URL": "https://aio.example.com", "AIOMETADATA_PROFILE_UUID": "test-uuid-123", "AIOMETADATA_APPLIED_TEMPLATE": "", "JELLYFIN_ENABLED": "true"})
         status, body, _ = self.request("/api/manifest-info", auth=True)
@@ -1158,6 +1223,26 @@ class PortalTests(unittest.TestCase):
             auth=True, headers={"Content-Type": "application/json"}
         )
         self.assertEqual(status, 400)
+
+    def test_streaming_mode_inferred_hybrid_or_usenet_when_unset(self):
+        before_env = (self.root / ".env").read_bytes()
+        try:
+            with open(portal.ENV_PATH, "w", encoding="utf-8") as handle:
+                handle.write("PORTAL_AUTH_REQUIRED=false\nSTREAMING_MODE=\nPREMIUMIZE_API_KEY=pm-key-123\nUSENET_ENABLED=true\nUSENET_HOST=news.example.com\nUSENET_USER_B64=dXNlcjE=\n")
+            portal._ENV_CACHE.update({"source": None, "mtime": None, "data": {}})
+            status, body, _ = self.request("/api/env", auth=True)
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body).get("STREAMING_MODE"), "hybrid")
+
+            with open(portal.ENV_PATH, "w", encoding="utf-8") as handle:
+                handle.write("PORTAL_AUTH_REQUIRED=false\nSTREAMING_MODE=\nUSENET_ENABLED=true\nUSENET_HOST=news.example.com\nUSENET_USER_B64=dXNlcjE=\n")
+            portal._ENV_CACHE.update({"source": None, "mtime": None, "data": {}})
+            status, body, _ = self.request("/api/env", auth=True)
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body).get("STREAMING_MODE"), "usenet")
+        finally:
+            (self.root / ".env").write_bytes(before_env)
+            portal._ENV_CACHE.update({"source": None, "mtime": None, "data": {}})
 
 
     def test_custom_ports_in_status_and_env(self):

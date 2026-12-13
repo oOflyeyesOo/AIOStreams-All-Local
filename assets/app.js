@@ -6167,6 +6167,36 @@ function applyTelemetrySnapshot(data, { stream = false } = {}) {
   updateHealthLastUpdated(data.timestamp, 'ok', stream ? 'Live' : 'Updated');
 }
 
+async function refreshEngineStatus() {
+  const valEl = document.getElementById('engine-status-val');
+  const subEl = document.getElementById('engine-status-sub');
+  try {
+    const data = await api('/api/engine-status');
+    if (!valEl) return;
+    if (!data || !data.available) {
+      valEl.textContent = 'Unavailable';
+      if (subEl) subEl.textContent = 'Engine API not reachable';
+      return;
+    }
+    const program = data.program || {};
+    valEl.textContent = program.running ? 'Running' : 'Stopped';
+    valEl.className = program.running ? 'stat-val text-green' : 'stat-val text-amber';
+    const bits = [];
+    if (program.version) bits.push(`v${String(program.version).replace(/^v/, '')}`);
+    if (typeof program.uptimeMs === 'number') bits.push(`up ${Math.round(program.uptimeMs / 60000)}m`);
+    for (const kind of ['usenet', 'torrent']) {
+      const engine = data.engines?.[kind];
+      if (engine) bits.push(`${kind}: ${engine.state}${engine.via ? ` via ${engine.via}` : ''}`);
+      const lib = data.library?.[kind];
+      if (lib && typeof lib.total === 'number') bits.push(`${kind} library ${lib.total}`);
+    }
+    if (subEl) subEl.textContent = bits.join(' · ') || 'Engine idle';
+  } catch (_) {
+    if (valEl) valEl.textContent = 'Unavailable';
+    if (subEl) subEl.textContent = 'Engine API not reachable';
+  }
+}
+
 async function refreshHealthTelemetry() {
   try {
     const data = await api('/api/health-stats');
@@ -6176,6 +6206,7 @@ async function refreshHealthTelemetry() {
     }
 
     applyTelemetrySnapshot(data, { stream: false });
+    refreshEngineStatus().catch(() => {});
     await updateZileanCacheStats(data.zilean || {});
 
     const tbody = document.getElementById('telemetry-table-body');
