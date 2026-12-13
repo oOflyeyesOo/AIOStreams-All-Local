@@ -21,7 +21,7 @@ jobs:
             target: "zilean:latest"
           - source: "lscr.io/linuxserver/prowlarr:latest"
             target: "prowlarr:latest"
-          - source: "ghcr.io/unseensnick/solverr:latest"
+          - source: "ghcr.io/reclassified/flaresolverr:latest"
             target: "flaresolverr:latest"
           - source: "muniftanjim/stremthru:latest"
             target: "stremthru:latest"

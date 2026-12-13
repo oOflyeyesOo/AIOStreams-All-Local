@@ -479,7 +479,7 @@ services:
         - stack-bootstrap
         - bootstrap
   flaresolverr:
-    image: ghcr.io/unseensnick/solverr@sha256:4adbe095a9de4920b68205cd47e1b4e2fdea7cfa943c2b426696956f648bc5a9
+    image: ghcr.io/reclassified/flaresolverr@sha256:586e9790eb5b60ce22d81d433e1b5b4b7091f1036a972c10e0b4442137590b54
     shm_size: 512mb
     pids_limit: 1024
     restart: unless-stopped
@@ -503,7 +503,6 @@ services:
     environment:
     - LOG_LEVEL=${FLARESOLVERR_LOG_LEVEL:-warn}
     - CAPTCHA_SOLVER=none
-    - DEFAULT_ENGINE=stealth
     - TZ=Etc/UTC
     mem_limit: ${FLARESOLVERR_MEM_LIMIT:-2048m}
     networks:

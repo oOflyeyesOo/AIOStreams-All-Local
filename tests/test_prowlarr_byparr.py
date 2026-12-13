@@ -9,7 +9,7 @@ class ByparrRoutingTests(unittest.TestCase):
             self.assertEqual(b.setup_prowlarr_flaresolverr(), 7)
         payload = request.call_args.kwargs['data']
         self.assertEqual(payload['implementation'], 'FlareSolverr')
-        self.assertEqual(payload['name'], 'Solverr Local')
+        self.assertEqual(payload['name'], 'Reclassified Local')
         self.assertEqual(payload['tags'], [7])
         self.assertEqual(payload['fields'][0]['value'], b.FLARESOLVERR_URL)
         self.assertEqual(payload['fields'][1], {'name': 'requestTimeout', 'value': 120})
@@ -34,7 +34,7 @@ class ByparrRoutingTests(unittest.TestCase):
     def test_existing_disabled_proxy_stays_disabled(self):
         proxy = {'id': 2, 'name': 'Byparr Local', 'implementation': 'FlareSolverr', 'enable': False,
                  'tags': [7], 'fields': [{'name': 'host', 'value': b.FLARESOLVERR_URL}]}
-        # Name migrates Byparr Local -> Solverr Local, so one PUT happens;
+        # Name migrates Byparr Local -> Reclassified Local, so one PUT happens;
         # the proxy must still report disabled (None) and stay disabled.
         with patch.object(b, 'make_request', side_effect=[[proxy], [{'id': 7, 'label': 'aio-byparr'}], {'id': 2}]) as request:
             self.assertIsNone(b.setup_prowlarr_flaresolverr())
@@ -44,12 +44,26 @@ class ByparrRoutingTests(unittest.TestCase):
     def test_managed_proxy_without_enable_field_is_treated_as_enabled(self):
         # Prowlarr indexerproxy GET responses omit 'enable' entirely; an
         # unchanged managed proxy must still return its routing tag.
-        proxy = {'id': 2, 'name': 'Solverr Local', 'implementation': 'FlareSolverr',
+        proxy = {'id': 2, 'name': 'Reclassified Local', 'implementation': 'FlareSolverr',
                  'tags': [7], 'fields': [{'name': 'host', 'value': b.FLARESOLVERR_URL},
                                           {'name': 'requestTimeout', 'value': 120}]}
         with patch.object(b, 'make_request', side_effect=[[proxy], [{'id': 7, 'label': 'aio-byparr'}]]) as request:
             self.assertEqual(b.setup_prowlarr_flaresolverr(), 7)
         self.assertEqual(request.call_count, 2)
+
+    def test_solverr_proxy_is_renamed_to_reclassified(self):
+        # Live migration: the deployed proxy is named 'Solverr Local';
+        # setup must PUT it once with the Reclassified name (tags/timeout
+        # preserved) and return the routing tag.
+        proxy = {'id': 2, 'name': 'Solverr Local', 'implementation': 'FlareSolverr', 'enable': True,
+                 'tags': [7], 'fields': [{'name': 'host', 'value': b.FLARESOLVERR_URL},
+                                          {'name': 'requestTimeout', 'value': 120}]}
+        with patch.object(b, 'make_request', side_effect=[[proxy], [{'id': 7, 'label': 'aio-byparr'}], {'id': 2}]) as request:
+            self.assertEqual(b.setup_prowlarr_flaresolverr(), 7)
+            self.assertEqual(request.call_count, 3)
+            self.assertEqual(request.call_args.kwargs['method'], 'PUT')
+            self.assertEqual(request.call_args.kwargs['data']['name'], 'Reclassified Local')
+            self.assertEqual(request.call_args.kwargs['data']['tags'], [7])
 
     def test_existing_indexer_keeps_disabled_state_and_custom_tags(self):
         indexer = {'id': 3, 'definitionName': 'tokyotosho', 'name': 'Tokyo Toshokan', 'enable': False, 'tags': [4], 'priority': 44}

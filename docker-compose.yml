@@ -509,11 +509,12 @@ services:
           - stack-bootstrap
           - bootstrap
 
-  # Cloudflare solver (FlareSolverr API): Solverr dual-engine (Chromium + Camoufox
-  # fallback). Replaces Byparr, whose Camoufox crashed on this host (sandbox
-  # userns EPERM) and 500'd every solve; Solverr verified live on EZTV + 1337x.
+  # Cloudflare solver (FlareSolverr API): Reclassified FlareSolverr fork —
+  # nodriver driving real Chrome, single engine, 1.18GB image (Solverr dual-
+  # engine was 2.44GB; Byparr before it crashed here on userns EPERM).
+  # Verified live: cold solves on 1337x + EZTV and both public CF demos.
   flaresolverr:
-    image: ghcr.io/unseensnick/solverr@sha256:4adbe095a9de4920b68205cd47e1b4e2fdea7cfa943c2b426696956f648bc5a9
+    image: ghcr.io/reclassified/flaresolverr@sha256:586e9790eb5b60ce22d81d433e1b5b4b7091f1036a972c10e0b4442137590b54
     shm_size: "512mb"
     # Browsers need far more than 200 tasks (Chrome threads/processes);
     # 200 caused chromedriver exits and "can't start new thread" failures.
@@ -522,8 +523,8 @@ services:
     restart: unless-stopped
     logging: *default-logging
     # NOTE: no no-new-privileges here — it blocks the user-namespace clone()
-    # Camoufox/Firefox sandbox needs (EPERM crashes, same failure that
-    # killed Byparr in this stack). Browser sandboxing is the containment.
+    # browser sandboxes need (EPERM crashes, same failure that killed Byparr
+    # in this stack). Browser sandboxing is the containment.
     ports:
       - "${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_FLARESOLVERR:-8191}:8191"
     healthcheck:
@@ -535,8 +536,6 @@ services:
     environment:
       - LOG_LEVEL=${FLARESOLVERR_LOG_LEVEL:-warn}
       - CAPTCHA_SOLVER=none
-      # Camoufox first (solved 1337x/EZTV faster in trials); Chrome stays as fallback.
-      - DEFAULT_ENGINE=stealth
       - TZ=Etc/UTC
     mem_limit: ${FLARESOLVERR_MEM_LIMIT:-2048m}
     networks:

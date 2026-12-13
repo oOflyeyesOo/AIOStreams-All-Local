@@ -601,14 +601,14 @@ def setup_prowlarr_auth():
         print(f"[Prowlarr Setup] Note on auth bypass check: {e}", flush=True)
 
 def setup_prowlarr_flaresolverr():
-    """Solverr uses Prowlarr's FlareSolverr API and requires matching routing tags."""
+    """Reclassified FlareSolverr uses Prowlarr's FlareSolverr API and requires matching routing tags."""
     headers = {"X-Api-Key": PROWLARR_API_KEY}
     proxies = make_request(f"{PROWLARR_URL}/api/v1/indexerproxy", headers=headers)
     if not isinstance(proxies, list):
         print("[Prowlarr Setup] Could not read proxy configuration; leaving it unchanged.", flush=True)
         return None
     compatible = [p for p in proxies if isinstance(p, dict) and p.get('implementation', '').lower() == 'flaresolverr']
-    managed = next((p for p in compatible if p.get('name') in ('FlareSolverr Local', 'Byparr Local', 'Solverr Local')
+    managed = next((p for p in compatible if p.get('name') in ('FlareSolverr Local', 'Byparr Local', 'Solverr Local', 'Reclassified Local')
                     and any(f.get('name') == 'host' and str(f.get('value', '')).rstrip('/') == FLARESOLVERR_URL
                             for f in p.get('fields', []) if isinstance(f, dict))), None)
     if compatible and managed is None:
@@ -624,14 +624,14 @@ def setup_prowlarr_flaresolverr():
         return None
     tag_id = tag['id']
     payload = dict(managed) if managed else {
-        'name': 'Solverr Local', 'implementation': 'FlareSolverr',
+        'name': 'Reclassified Local', 'implementation': 'FlareSolverr',
         'configContract': 'FlareSolverrSettings', 'enable': True,
         'fields': [{'name': 'host', 'value': FLARESOLVERR_URL}, {'name': 'requestTimeout', 'value': 120}],
     }
     # Preserve existing timeout, enabled state and unrelated tags/settings.
-    # Stack-managed proxies (Byparr/Solverr Local) get a 120s floor: real
+    # Stack-managed proxies (Byparr/Solverr/Reclassified Local) get a 120s floor: real
     # Cloudflare solves routinely exceed the old 60s default.
-    if managed and managed.get('name') in ('Byparr Local', 'Solverr Local'):
+    if managed and managed.get('name') in ('Byparr Local', 'Solverr Local', 'Reclassified Local'):
         for f in payload.get('fields') or []:
             if isinstance(f, dict) and f.get('name') == 'requestTimeout':
                 try:
@@ -639,7 +639,7 @@ def setup_prowlarr_flaresolverr():
                         f['value'] = 120
                 except (TypeError, ValueError):
                     f['value'] = 120
-    payload['name'] = 'Solverr Local'
+    payload['name'] = 'Reclassified Local'
     payload['tags'] = list(dict.fromkeys([*(payload.get('tags') or []), tag_id]))
     # Prowlarr's indexerproxy objects carry no 'enable' field in API
     # responses (verified on 3.1.0.5799): an existing managed proxy is
@@ -650,9 +650,9 @@ def setup_prowlarr_flaresolverr():
     response = make_request(f"{PROWLARR_URL}/api/v1/indexerproxy{suffix}",
                             method='PUT' if managed else 'POST', data=payload, headers=headers)
     if isinstance(response, dict) and response.get('id') and payload.get('enable') is not False:
-        print("[Prowlarr Setup] Solverr proxy routing is configured.", flush=True)
+        print("[Prowlarr Setup] Reclassified proxy routing is configured.", flush=True)
         return tag_id
-    print("[Prowlarr Setup] Solverr routing was not enabled; check the proxy in Prowlarr.", flush=True)
+    print("[Prowlarr Setup] Reclassified routing was not enabled; check the proxy in Prowlarr.", flush=True)
     return None
 
 _ANIME_INDEXER_TARGETS = (
@@ -737,7 +737,7 @@ def _tag_existing_prowlarr_indexer(existing_indexers, target_lower, target_looku
         put_res = make_request(f"{PROWLARR_URL}/api/v1/indexer/{existing['id']}", method="PUT", data=updated, headers=headers, timeout=180)
         if not isinstance(put_res, dict) or put_res.get("error") or "id" not in put_res:
             label = existing.get("name") or existing.get("definitionName")
-            print(f"[Prowlarr Setup] WARNING: could not tag indexer '{label}' (id {existing['id']}) for Solverr routing: {put_res}", flush=True)
+            print(f"[Prowlarr Setup] WARNING: could not tag indexer '{label}' (id {existing['id']}) for Reclassified routing: {put_res}", flush=True)
 
 
 def _find_matching_indexer_schema(schemas, target_lower, target_lookup):
