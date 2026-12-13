@@ -1608,6 +1608,32 @@ def dashboard_origin(configured, request_host, port, default_port, public_fallba
     return f"http://{host}:{port}"
 
 
+def aiostreams_admin_url(base_url, configured_base_url, request_host, aiostreams_port):
+    """URL for the AIOStreams admin SPA.
+
+    When the configured BASE_URL host is the same host this portal was
+    reached on, BASE_URL terminates at the portal, whose /admin serves
+    the portal dashboard — so link the admin on AIOStreams' direct port
+    instead (mirrors the service viewer's direct-port link). The admin
+    SPA loads absolute asset/API paths, so embedding it under
+    /service-proxy/ is unreliable.
+    """
+    admin_url = f"{base_url}/admin"
+    configured_host = urllib.parse.urlsplit(configured_base_url or "").hostname
+    request_hostname = urllib.parse.urlsplit(f"//{request_host or ''}").hostname
+    if configured_host and request_hostname and configured_host == request_hostname:
+        try:
+            port = int(aiostreams_port)
+            if not 1 <= port <= 65535:
+                raise ValueError("Invalid port")
+        except (TypeError, ValueError):
+            port = 3001
+        scheme = urllib.parse.urlsplit(base_url).scheme or "http"
+        host = f"[{request_hostname}]" if ":" in request_hostname else request_hostname
+        admin_url = f"{scheme}://{host}:{port}/admin"
+    return admin_url
+
+
 def service_ui_url(service, request_host, env):
     path = SERVICE_UI_PATHS.get(service)
     if path is None:
@@ -4153,6 +4179,12 @@ button:hover {{ background: #0369a1; }}
             jellyfin_web_player = f"{base_url}/jellyfin/{uuid}/{encrypted_password}/web/" if uuid and encrypted_password else f"{base_url}/jellyfin/web"
             jellyfin_web_player_proxy = f"/jellyfin/{uuid}/{encrypted_password}/web/" if uuid and encrypted_password else "/jellyfin/web/"
             jellyfin_server_proxy = f"/jellyfin/{uuid}/{encrypted_password}" if uuid and encrypted_password else "/jellyfin"
+            aiostreams_admin = aiostreams_admin_url(
+                base_url,
+                env_vars.get("BASE_URL") or os.environ.get("BASE_URL"),
+                request_host,
+                env_vars.get("PORT_AIOSTREAMS") or os.environ.get("PORT_AIOSTREAMS", 3001),
+            )
             resp = {
                 "success": True,
                 "uuid": uuid,
@@ -4165,7 +4197,7 @@ button:hover {{ background: #0369a1; }}
                 "directManifest": direct_manifest,
                 "aliasManifest": alias_manifest,
                 "aiostreamsConfigure": f"{base_url}/stremio/u/local/configure" if direct_manifest else f"{base_url}/configure",
-                "aiostreamsDashboard": f"{base_url}/admin",
+                "aiostreamsDashboard": aiostreams_admin,
                 "watchUrl": "/watch/",
                 "jellyfinServer": jellyfin_server,
                 "jellyfinWebPlayer": jellyfin_web_player,

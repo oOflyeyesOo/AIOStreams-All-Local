@@ -680,6 +680,39 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(portal.derive_aiometadata_host("https://stream.example.com"), "https://aiometa.stream.example.com")
         self.assertEqual(portal.derive_aiometadata_host("https://aio.example.com", "https://custom-meta.example.com"), "https://custom-meta.example.com")
 
+    def test_aiostreams_admin_url(self):
+        # BASE_URL on a different host than the request host is kept as-is
+        # (it routes to AIOStreams itself).
+        self.assertEqual(
+            portal.aiostreams_admin_url("https://aio.example.com", "https://aio.example.com", "localhost:8080", 3001),
+            "https://aio.example.com/admin",
+        )
+        # BASE_URL pointing back at this portal would serve the portal's own
+        # dashboard at /admin — link the direct AIOStreams port instead.
+        self.assertEqual(
+            portal.aiostreams_admin_url("https://aio.example.com", "https://aio.example.com", "aio.example.com", 3001),
+            "https://aio.example.com:3001/admin",
+        )
+        self.assertEqual(
+            portal.aiostreams_admin_url("https://aio.example.com", "https://AIO.Example.COM", "aio.example.com:8080", 3001),
+            "https://aio.example.com:3001/admin",
+        )
+        # No configured BASE_URL: dashboard_origin already produced the
+        # direct origin, so /admin on it is correct.
+        self.assertEqual(
+            portal.aiostreams_admin_url("http://192.168.1.5:3001", "", "192.168.1.5:8080", 3001),
+            "http://192.168.1.5:3001/admin",
+        )
+        # Invalid configured port falls back to 3001; IPv6 hosts stay bracketed.
+        self.assertEqual(
+            portal.aiostreams_admin_url("https://aio.example.com", "https://aio.example.com", "aio.example.com", "junk"),
+            "https://aio.example.com:3001/admin",
+        )
+        self.assertEqual(
+            portal.aiostreams_admin_url("https://[fd00::1]", "https://[fd00::1]", "[fd00::1]:8080", 3001),
+            "https://[fd00::1]:3001/admin",
+        )
+
     def test_manifest_info_includes_aiometadata_subdomain_and_manifest(self):
         portal.save_env_updates({"BASE_URL": "https://aio.example.com", "AIOMETADATA_PROFILE_UUID": "test-uuid-123", "AIOMETADATA_APPLIED_TEMPLATE": "", "JELLYFIN_ENABLED": "true"})
         status, body, _ = self.request("/api/manifest-info", auth=True)
