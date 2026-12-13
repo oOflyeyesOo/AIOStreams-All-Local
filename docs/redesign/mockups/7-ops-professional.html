@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ops Terminal — Professional</title>
+<style>
+:root{--bg:#070B09;--sunken:#04070A;--panel:#0C130F;--elev:#111A15;--line:#1E2D24;--line2:#2E4638;--text:#DCE9E0;--muted:#8FA598;--small:#A8BCAE;--acc:#46F5A6;--accd:#7CFFC4;--ok:#46F5A6;--warn:#F2C14E;--bad:#FF5D6C;--mono:ui-monospace,Consolas,monospace;--sans:-apple-system,"Segoe UI",Roboto,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 var(--sans);padding-bottom:44px}
+.win{max-width:1180px;margin:22px auto 0;border:1px solid var(--line2);border-radius:14px;overflow:hidden;background:var(--panel);box-shadow:0 24px 60px rgba(0,0,0,.5)}
+.titlebar{height:42px;display:flex;align-items:center;gap:12px;padding:0 16px;background:var(--elev);border-bottom:1px solid var(--line);font-family:var(--mono);font-size:12px;color:var(--muted)}
+.titlebar .dots{display:flex;gap:7px}.titlebar .dots span{width:11px;height:11px;border:1px solid var(--line2);border-radius:3px;background:var(--sunken)}
+.titlebar b{color:var(--text);font-weight:600}.titlebar .envtag{margin-left:auto;border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:11px}
+.tabs{display:flex;gap:2px;padding:8px 14px 0;font-family:var(--mono);font-size:12px;border-bottom:1px solid var(--line)}
+.tabs a{color:var(--muted);text-decoration:none;padding:7px 12px;border:1px solid transparent;border-bottom:none;border-radius:8px 8px 0 0}
+.tabs a.on{color:var(--acc);background:var(--sunken);border-color:var(--line);box-shadow:inset 0 -2px 0 var(--acc)}
+.tabs a i{font-style:normal;color:var(--line2);margin-right:6px}
+main{padding:26px 28px 30px;background:var(--sunken)}
+h1{font:600 22px var(--mono);margin:0 0 4px;letter-spacing:-.01em}h1 .p{color:var(--acc)}
+.sub{color:var(--muted);max-width:680px;margin:0 0 20px;font-size:13.5px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin-bottom:16px}
+.card h2{font:600 13px var(--mono);margin:0 0 4px;color:var(--text)} .card h2 .lg{color:var(--acc)}
+.card .desc{color:var(--muted);font-size:12.5px;margin:0 0 14px;max-width:640px}
+.legend-l{position:relative;border:1px solid var(--line2);border-radius:10px;padding:20px 18px 16px;margin-top:8px}
+.legend-l .lg-t{position:absolute;top:-9px;left:12px;background:var(--panel);padding:0 8px;font:600 11px var(--mono);color:var(--acc)}
+.ready{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.led{width:10px;height:10px;border-radius:2px;background:var(--ok);box-shadow:0 0 8px rgba(70,245,166,.6)}
+.ready .big{font:600 18px var(--mono)}
+.pill{font:11px var(--mono);border:1px solid var(--line2);border-radius:999px;padding:3px 10px;color:var(--small)}
+.grid2{display:grid;grid-template-columns:1.2fr .8fr;gap:16px}@media(max-width:900px){.grid2{grid-template-columns:1fr}}
+.ctl{display:flex;justify-content:space-between;gap:16px;padding:12px 0;border-bottom:1px solid var(--line)}.ctl:last-child{border-bottom:none}
+.ctl b{font-size:13.5px}.ctl p{margin:2px 0 0;color:var(--muted);font-size:12.5px;max-width:430px}
+.seg{display:flex;border:1px solid var(--line2);border-radius:8px;overflow:hidden;font:12px var(--mono);height:34px}
+.seg span{padding:8px 12px;color:var(--muted)}.seg span.on{background:var(--acc);color:#04120B;font-weight:700}
+.url{font:12px var(--mono);background:var(--sunken);border:1px solid var(--line);border-radius:8px;padding:11px 12px;word-break:break-all;color:var(--small)}
+.btn{display:inline-flex;align-items:center;height:36px;padding:0 16px;border-radius:9px;border:1px solid var(--line2);background:transparent;color:var(--text);font:600 12.5px var(--sans);cursor:pointer}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#04120B}.btn:hover{border-color:var(--accd)}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}td{padding:8px 6px;border-bottom:1px solid var(--line)}
+td:last-child{text-align:right;font-family:var(--mono);font-size:12px}
+.ok{color:var(--ok)}.warn{color:var(--warn)}
+.svc{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media(max-width:900px){.svc{grid-template-columns:1fr}}
+.scard{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 20px 16px}
+.scard:hover{border-color:var(--line2)}
+.shead{display:flex;align-items:center;gap:10px}.shead h3{margin:0;font:600 15px var(--sans)}
+.badge{margin-left:auto;font:600 10.5px var(--mono);text-transform:uppercase;letter-spacing:.06em;border:1px solid;border-radius:999px;padding:3px 9px}
+.b-ok{color:var(--ok);border-color:rgba(70,245,166,.4);background:rgba(70,245,166,.07)}
+.b-warn{color:var(--warn);border-color:rgba(242,193,78,.4);background:rgba(242,193,78,.07)}
+.sdesc{color:var(--muted);font-size:12.5px;margin:8px 0 14px;min-height:38px}
+.meta{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 14px;border-top:1px solid var(--line);padding-top:12px;margin-bottom:14px}
+.meta label{display:block;font:600 10px var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+.meta .v{font:600 13px var(--mono)}
+.meter{height:4px;background:var(--sunken);border-radius:2px;margin-top:5px}.meter i{display:block;height:100%;background:var(--acc);border-radius:2px}
+.sfoot{display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:13px;align-items:center}
+.sfoot .btn{height:32px;padding:0 13px;font-size:12px}
+.checked{margin-left:auto;font:11px var(--mono);color:var(--muted)}
+.statusline{position:fixed;left:0;right:0;bottom:0;height:34px;background:var(--elev);border-top:1px solid var(--line2);display:flex;align-items:center;gap:16px;padding:0 16px;font:11.5px var(--mono);color:var(--muted);z-index:5}
+.statusline b{color:var(--acc);font-weight:600}.statusline .right{margin-left:auto}
+h2.sec{font:600 16px var(--mono);margin:26px 0 6px}h2.sec .p{color:var(--acc)}
+.note{font-size:12px;color:var(--muted);border-top:1px dashed var(--line);margin-top:20px;padding-top:12px}
+</style></head><body>
+<div class="win">
+<div class="titlebar"><span class="dots"><span></span><span></span><span></span></span><span><b>aio@local</b> — portal</span><span class="envtag">session: home</span></div>
+<nav class="tabs"><a class="on" href="#"><i>0</i>Home</a><a href="#"><i>1</i>Streaming</a><a href="#"><i>2</i>Catalog &amp; playback</a><a href="#"><i>3</i>Extras</a><a href="#"><i>4</i>Remote access</a><a href="#"><i>5</i>Services &amp; Health</a><a href="#"><i>6</i>People</a><a href="#"><i>7</i>Tools</a></nav>
+<main>
+<h1><span class="p">$</span> ~/home</h1>
+<p class="sub">Your whole streaming stack — every service, account and addon — from one calm panel. Green means healthy; anything else explains itself right here.</p>
+
+<section class="card"><h2><span class="lg">▌</span> Stack status</h2>
+<p class="desc">Live health of the containers running this stack, refreshed every 15 seconds.</p>
+<div class="ready"><span class="led"></span><span class="big">READY — 8/8 services up</span><span class="pill">42 ms</span><span class="pill">checked 18:04:33Z</span><span class="pill">all checks passing</span></div></section>
+
+<div class="grid2">
+<section class="card"><h2>Quick settings</h2><p class="desc">The three switches people touch most. Everything else lives on its own page.</p>
+<div class="ctl"><div><b>Streaming mode</b><p>Debrid-direct for instant playback, or Usenet (NZB) indexers for deeper libraries.</p></div><div class="seg"><span class="on">Debrid</span><span>Usenet</span></div></div>
+<div class="ctl"><div><b>Media sources</b><p>Torrents, Usenet and your Premiumize library, combined into one result list.</p></div><div class="seg"><span class="on">All on</span><span>Minimal</span></div></div>
+<div class="ctl"><div><b>Anime</b><p>Anime catalogs, Kitsu artwork and the local Jikan database for search.</p></div><div class="seg"><span class="on">On</span><span>Off</span></div></div>
+<div class="row"><button class="btn pri">Apply settings</button><button class="btn">Advanced setup</button></div></section>
+
+<section class="card"><h2>Connect your player</h2><p class="desc">One link installs the whole stack — every addon travels inside it. Paste it into Stremio or your player app.</p>
+<div class="url">http://localhost:13001/stremio/u/local/manifest.json</div>
+<div class="row"><button class="btn pri">Copy install link</button><button class="btn">Install in Stremio</button></div>
+<p class="desc" style="margin-top:12px">Your remote players use the same link over the tunnel address on the Remote access page.</p></section>
+</div>
+
+<section class="card"><h2>Readiness</h2><p class="desc">What has to be true before playback works, in plain order.</p>
+<table>
+<tr><td>Debrid account signed in</td><td class="ok">● ready</td></tr>
+<tr><td>Indexers reachable</td><td class="warn">▲ 1 attention — EZTV blocked by Cloudflare, others fine</td></tr>
+<tr><td>Metadata &amp; posters</td><td class="ok">● ready</td></tr>
+<tr><td>Subtitles service</td><td class="ok">● ready</td></tr>
+</table></section>
+
+<section class="card"><h2>Playback test</h2><p class="desc">Plays ten seconds of a known file through the full chain — debrid, metadata, subtitles — and reports each step.</p>
+<div class="row"><button class="btn pri">Run playback test</button><button class="btn">Open web player</button></div></section>
+
+<h2 class="sec"><span class="p">$</span> services --health</h2>
+<p class="sub" style="margin-bottom:16px">Everything running in this stack. Open a service to use it, check its logs, or restart it — descriptions say what each one does.</p>
+<div class="svc">
+<article class="scard"><div class="shead"><span class="led"></span><h3>AIOStreams</h3><span class="badge b-ok">Online</span></div>
+<p class="sdesc">The brain of the stack: merges every indexer, debrid service and addon into one sorted stream list for your players.</p>
+<div class="meta"><div><label>Version</label><span class="v">v2.39.0</span></div><div><label>Uptime</label><span class="v">3d 14h</span></div><div><label>Port</label><span class="v">13001</span></div>
+<div><label>CPU</label><span class="v">4%</span><div class="meter"><i style="width:8%"></i></div></div><div><label>Memory</label><span class="v">312 MB</span><div class="meter"><i style="width:41%"></i></div></div><div><label>Setup</label><span class="v">complete</span></div></div>
+<div class="sfoot"><button class="btn pri">Open</button><button class="btn">Logs</button><button class="btn">Restart</button><button class="btn">Settings</button><span class="checked">checked 18:04:31Z</span></div></article>
+
+<article class="scard"><div class="shead"><span class="led"></span><h3>AIOMetadata</h3><span class="badge b-ok">Online</span></div>
+<p class="sdesc">Catalogs and artwork for movies, series and anime — posters, backgrounds and details for everything you browse.</p>
+<div class="meta"><div><label>Catalogs</label><span class="v">85</span></div><div><label>Uptime</label><span class="v">3d 14h</span></div><div><label>Port</label><span class="v">4005</span></div>
+<div><label>CPU</label><span class="v">2%</span><div class="meter"><i style="width:5%"></i></div></div><div><label>Memory</label><span class="v">204 MB</span><div class="meter"><i style="width:27%"></i></div></div><div><label>Setup</label><span class="v">complete</span></div></div>
+<div class="sfoot"><button class="btn pri">Open</button><button class="btn">Logs</button><button class="btn">Restart</button><button class="btn">Settings</button><span class="checked">checked 18:04:31Z</span></div></article>
+
+<article class="scard"><div class="shead"><span class="led" style="background:var(--warn);box-shadow:0 0 8px rgba(242,193,78,.6)"></span><h3>Prowlarr</h3><span class="badge b-warn">1 attention</span></div>
+<p class="sdesc">Torrent and Usenet indexer manager — keeps the stack's search sources signed in and reporting results.</p>
+<div class="meta"><div><label>Indexers</label><span class="v">24 / 25</span></div><div><label>Uptime</label><span class="v">3d 14h</span></div><div><label>Port</label><span class="v">9696</span></div>
+<div><label>CPU</label><span class="v">1%</span><div class="meter"><i style="width:3%"></i></div></div><div><label>Memory</label><span class="v">96 MB</span><div class="meter"><i style="width:19%"></i></div></div><div><label>EZTV</label><span class="v" style="color:var(--warn)">CF-blocked</span></div></div>
+<div class="sfoot"><button class="btn pri">Open</button><button class="btn">Logs</button><button class="btn">Restart</button><button class="btn">Indexers</button><span class="checked">checked 18:04:30Z</span></div></article>
+
+<article class="scard"><div class="shead"><span class="led"></span><h3>Zilean</h3><span class="badge b-ok">Online</span></div>
+<p class="sdesc">Indexes DMM/hashlists so the stack can answer "is this file on my debrid cache?" instantly.</p>
+<div class="meta"><div><label>Index</label><span class="v">fresh</span></div><div><label>Uptime</label><span class="v">3d 14h</span></div><div><label>Port</label><span class="v">9112</span></div>
+<div><label>CPU</label><span class="v">0%</span><div class="meter"><i style="width:2%"></i></div></div><div><label>Memory</label><span class="v">78 MB</span><div class="meter"><i style="width:16%"></i></div></div><div><label>Setup</label><span class="v">complete</span></div></div>
+<div class="sfoot"><button class="btn pri">Open</button><button class="btn">Logs</button><button class="btn">Restart</button><button class="btn">Rebuild index</button><span class="checked">checked 18:04:30Z</span></div></article>
+
+<article class="scard"><div class="shead"><span class="led"></span><h3>Pictorium</h3><span class="badge b-ok">Online</span></div>
+<p class="sdesc">Generates your poster artwork — ratings, quality badges and logos burned onto TMDB art on the fly.</p>
+<div class="meta"><div><label>Cache</label><span class="v">warm</span></div><div><label>Uptime</label><span class="v">1d 02h</span></div><div><label>Port</label><span class="v">8090</span></div>
+<div><label>CPU</label><span class="v">0%</span><div class="meter"><i style="width:2%"></i></div></div><div><label>Memory</label><span class="v">252 MB</span><div class="meter"><i style="width:49%"></i></div></div><div><label>Setup</label><span class="v">complete</span></div></div>
+<div class="sfoot"><button class="btn pri">Open</button><button class="btn">Logs</button><button class="btn">Restart</button><button class="btn">Editor</button><span class="checked">checked 18:04:29Z</span></div></article>
+
+<article class="scard"><div class="shead"><span class="led"></span><h3>BttrSubs</h3><span class="badge b-ok">Online</span></div>
+<p class="sdesc">Synced subtitles timed to your exact file — including English-dub captions for anime when sites have none.</p>
+<div class="meta"><div><label>Sources</label><span class="v">9 on</span></div><div><label>Uptime</label><span class="v">1d 02h</span></div><div><label>Port</label><span class="v">7000</span></div>
+<div><label>CPU</label><span class="v">0%</span><div class="meter"><i style="width:2%"></i></div></div><div><label>Memory</label><span class="v">41 MB</span><div class="meter"><i style="width:9%"></i></div></div><div><label>Setup</label><span class="v">configured</span></div></div>
+<div class="sfoot"><button class="btn pri">Open</button><button class="btn">Logs</button><button class="btn">Restart</button><button class="btn">Configure</button><span class="checked">checked 18:04:29Z</span></div></article>
+</div>
+
+<p class="note">Direction: Ops Terminal, professional pass — phosphor terminal identity (session tabs, statusline, prompt headings) calmed down into roomy cards with descriptions, metadata and full action rows. Mockup only; nothing in the live portal uses this yet.</p>
+</main></div>
+<div class="statusline"><span><b>[aio]</b> 0:home* 1:streaming 2:catalog 5:services</span><span>? shortcuts · R refresh</span><span class="right">18:04:33Z · 8/8 up</span></div>
+</body></html>

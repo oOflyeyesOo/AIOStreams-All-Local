@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AIO Local Portal — Ops Professional, all pages (mockup 8)</title>
+<style>
+  :root{
+    --bg:#070B09; --panel:#0C130F; --elev:#111A15; --sunken:#04070A;
+    --line:#1E2D24; --line-strong:#2E4638;
+    --text:#DCE9E0; --muted:#8FA598; --small:#A8BCAE;
+    --accent:#46F5A6; --accent-hover:#7CFFC4; --accent-dim:#03110A;
+    --ok:#46F5A6; --warn:#F2C14E; --bad:#FF5D6C;
+    --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:#020403;color:var(--text);font-family:var(--sans);font-size:15px;line-height:1.55;padding:18px 14px 70px}
+  .term{max-width:1180px;margin:0 auto;border:1px solid var(--line-strong);border-radius:14px;background:var(--bg);overflow:hidden;box-shadow:0 24px 80px rgba(0,0,0,.55)}
+  .titlebar{display:flex;align-items:center;gap:10px;padding:9px 14px;background:var(--sunken);border-bottom:1px solid var(--line);font-family:var(--mono);font-size:12px;color:var(--muted)}
+  .titlebar .dots{display:flex;gap:6px}
+  .titlebar .dots i{width:11px;height:11px;border:1px solid var(--line-strong);border-radius:3px;display:block}
+  .titlebar .sess{color:var(--accent);border:1px solid var(--line-strong);border-radius:6px;padding:1px 8px}
+  .tabs{display:flex;flex-wrap:wrap;gap:2px;padding:8px 12px 0;border-bottom:1px solid var(--line);font-family:var(--mono);font-size:12px}
+  .tabs a{color:var(--muted);text-decoration:none;padding:7px 11px;border:1px solid transparent;border-bottom:none;border-radius:8px 8px 0 0}
+  .tabs a.active{color:var(--accent);border-color:var(--line-strong);border-bottom:1px solid var(--panel);background:var(--panel);box-shadow:inset 0 -2px 0 var(--accent)}
+  .body{padding:22px 26px 30px;background:var(--panel)}
+  h1.path{font-family:var(--mono);font-weight:600;font-size:22px;margin:2px 0 4px;letter-spacing:0}
+  h1.path .dollar{color:var(--accent)}
+  h1.path .dim{color:var(--muted)}
+  .lede{color:var(--muted);max-width:68ch;margin:0 0 18px;font-size:14px}
+  .pagenote{font-family:var(--mono);font-size:11px;color:var(--small);border:1px solid var(--line);border-radius:8px;padding:6px 10px;display:inline-block;margin-bottom:20px;background:var(--sunken)}
+  .grid2{display:grid;grid-template-columns:1.5fr 1fr;gap:18px}
+  .grid-svc{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:900px){.grid2,.grid-svc{grid-template-columns:1fr}.body{padding:18px 14px 24px}}
+  .card{background:var(--elev);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin-bottom:18px}
+  .card>:first-child{margin-top:0}
+  .card h2{font-family:var(--mono);font-size:14px;margin:0 0 4px;font-weight:600}
+  .card h2 .prompt{color:var(--accent)}
+  .card .desc{color:var(--muted);font-size:13.5px;margin:0 0 14px}
+  .led{display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--accent);box-shadow:0 0 8px rgba(70,245,166,.7);vertical-align:1px;margin-right:7px}
+  .led.amber{background:var(--warn);box-shadow:0 0 8px rgba(242,193,78,.7)}
+  .led.red{background:var(--bad);box-shadow:0 0 8px rgba(255,93,108,.7)}
+  .pill{font-family:var(--mono);font-size:11px;border:1px solid var(--line-strong);border-radius:999px;padding:3px 10px;color:var(--small);background:var(--sunken)}
+  .pill b{color:var(--text);font-weight:600}
+  .pillrow{display:flex;flex-wrap:wrap;gap:8px}
+  .btn{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line-strong);background:transparent;color:var(--text);border-radius:9px;padding:8px 15px;cursor:pointer;min-height:38px}
+  .btn:hover{border-color:var(--accent);color:var(--accent-hover)}
+  .btn.pri{background:var(--accent-dim);border-color:var(--accent);color:var(--accent);font-weight:700}
+  .btn.pri:hover{background:var(--accent);color:#03110A}
+  .btn.sm{padding:5px 11px;min-height:32px;font-size:12px}
+  .btn.danger:hover{border-color:var(--bad);color:var(--bad)}
+  .urlbox{font-family:var(--mono);font-size:12px;background:var(--sunken);border:1px solid var(--line);border-radius:10px;padding:11px 13px;word-break:break-all;color:var(--small);margin-bottom:12px}
+  .urlbox b{color:var(--text);font-weight:500}
+  .ctl{border-top:1px solid var(--line);padding:13px 0}
+  .ctl:first-of-type{border-top:none;padding-top:2px}
+  .ctl b{display:block;font-size:14px;margin-bottom:2px}
+  .ctl p{margin:0 0 10px;color:var(--muted);font-size:13px}
+  .state-note{font-family:var(--mono);font-size:12px;color:var(--small);background:var(--sunken);border:1px solid var(--line);border-radius:8px;padding:7px 11px;display:inline-block}
+  .state-note.amber{color:var(--warn);border-color:rgba(242,193,78,.45)}
+  table{width:100%;border-collapse:collapse;font-size:13.5px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font-family:var(--mono);font-size:11px;color:var(--muted);font-weight:600;border-bottom:1px solid var(--line-strong)}
+  tr:last-child td{border-bottom:none}
+  .dots-leader{display:flex;align-items:baseline;gap:8px}
+  .dots-leader .leader{flex:1;border-bottom:2px dotted var(--line-strong);transform:translateY(-3px)}
+  .mono{font-family:var(--mono)}
+  .mini{height:6px;background:var(--sunken);border:1px solid var(--line);border-radius:4px;overflow:hidden;margin-top:5px}
+  .mini i{display:block;height:100%;background:var(--accent)}
+  .mini i.amber{background:var(--warn)}
+  .svc-head{display:flex;align-items:flex-start;gap:12px}
+  .monogram{font-family:var(--mono);font-weight:700;font-size:13px;color:var(--accent);border:1px solid var(--line-strong);background:var(--sunken);border-radius:9px;padding:7px 8px;min-width:38px;text-align:center}
+  .svc-title{flex:1;min-width:0}
+  .svc-title h3{margin:0;font-size:16.5px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .role{font-family:var(--mono);font-size:10.5px;color:var(--accent);border:1px solid rgba(70,245,166,.4);border-radius:6px;padding:2px 7px}
+  .setupchip{font-family:var(--mono);font-size:10.5px;color:var(--small)}
+  .svc-desc{color:var(--muted);font-size:13.5px;margin:6px 0 12px}
+  .badge{font-family:var(--mono);font-size:11px;border:1px solid var(--line-strong);border-radius:8px;padding:4px 9px;color:var(--small);white-space:nowrap}
+  .badge.ok{color:var(--ok);border-color:rgba(70,245,166,.5)}
+  .badge.warn{color:var(--warn);border-color:rgba(242,193,78,.55)}
+  .badge.bad{color:var(--bad);border-color:rgba(255,93,108,.55)}
+  .badge.ver{color:var(--text)}
+  .meta{font-size:12.5px;color:var(--small);border-top:1px solid var(--line);padding-top:10px;margin-bottom:12px}
+  .meta .mono{color:var(--text)}
+  .actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .actions .spacer{flex:1}
+  .checked{font-family:var(--mono);font-size:10.5px;color:var(--muted)}
+  .flow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-family:var(--mono);font-size:12px}
+  .flow .arr{color:var(--muted)}
+  .filterbar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+  .filterbar .btn[aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:var(--accent-dim)}
+  .logline{font-family:var(--mono);font-size:12px;color:var(--small);border:1px solid var(--line);background:var(--sunken);border-radius:8px;padding:7px 10px;margin-top:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .logline b{color:var(--warn);font-weight:600}
+  .field{margin-bottom:13px}
+  .field label{display:block;font-size:13px;font-weight:600;margin-bottom:5px}
+  .field .hint{color:var(--muted);font-size:12.5px;margin-top:4px}
+  .field input,.field select{width:100%;background:var(--sunken);border:1px solid var(--line-strong);border-radius:9px;color:var(--text);font-family:var(--mono);font-size:13px;padding:10px 12px;caret-color:var(--accent)}
+  .field input:focus,.field select:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+  .optchip{font-family:var(--mono);font-size:10.5px;color:var(--warn);border:1px solid rgba(242,193,78,.5);border-radius:999px;padding:2px 8px;margin-left:8px;vertical-align:2px}
+  .subblock{border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:12px;background:var(--panel)}
+  .subblock h4{margin:0 0 4px;font-size:14px}
+  .subblock p{margin:0 0 10px;color:var(--muted);font-size:13px}
+  .rowline{display:flex;gap:10px;align-items:center;border-top:1px solid var(--line);padding:11px 2px;font-size:13.5px}
+  .rowline:first-of-type{border-top:none}
+  .rowline .grow{flex:1}
+  .rowline .sub{display:block;color:var(--muted);font-size:12.5px}
+  .steps{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-family:var(--mono);font-size:12px;margin:12px 0}
+  .steps .st{border:1px solid var(--line-strong);border-radius:8px;padding:6px 11px;color:var(--muted)}
+  .steps .st.done{color:var(--ok);border-color:rgba(70,245,166,.5)}
+  .steps .st.now{color:var(--accent);border-color:var(--accent);background:var(--accent-dim)}
+  .statusline{position:fixed;left:0;right:0;bottom:0;background:var(--sunken);border-top:1px solid var(--line-strong);font-family:var(--mono);font-size:11.5px;color:var(--muted);padding:7px 16px;display:flex;flex-wrap:wrap;gap:14px}
+  .statusline b{color:var(--accent);font-weight:600}
+  .note{border:1px dashed var(--line-strong);border-radius:12px;padding:14px 18px;color:var(--small);font-size:13px;background:var(--sunken)}
+  .note b{color:var(--text)}
+  code{font-family:var(--mono);background:var(--sunken);border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:12px;color:var(--accent-hover)}
+  .statgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}
+  @media(max-width:900px){.statgrid{grid-template-columns:1fr 1fr}}
+  .stat{background:var(--elev);border:1px solid var(--line);border-radius:12px;padding:15px 17px}
+  .stat .lab{font-family:var(--mono);font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+  .stat .val{font-family:var(--mono);font-size:21px;font-weight:700;margin:3px 0 2px}
+  .stat .sub{color:var(--muted);font-size:12px}
+  .pageblock{margin-top:8px}
+  .pageblock>h2.pagetitle{font-family:var(--mono);font-size:17px;margin:26px 0 4px}
+  .pageblock>h2.pagetitle .prompt{color:var(--accent)}
+  .fold{font-family:var(--mono);color:var(--muted);border:1px solid var(--line);background:var(--sunken);border-radius:7px;padding:3px 8px;font-size:12px}
+</style>
+</head>
+<body>
+<div class="term">
+  <div class="titlebar">
+    <span class="dots"><i></i><i></i><i></i></span>
+    <span>aio@local — portal</span>
+    <span class="sess">session: home</span>
+    <span style="margin-left:auto">□ ◇ ×</span>
+  </div>
+  <nav class="tabs" aria-label="Portal pages">
+    <a class="active">0 home*</a><a>1 streaming</a><a>2 catalog</a><a>3 extras</a><a>4 remote</a><a>5 services</a><a>6 people</a><a>7 tools</a>
+  </nav>
+  <div class="body">
+
+  <!-- ============ 0 HOME ============ -->
+  <div class="pageblock">
+    <h1 class="path"><span class="dollar">$</span> <span class="dim">~/</span>home</h1>
+    <p class="lede">Your stack at a glance: what is running, what needs attention, and the one link your players need.</p>
+    <span class="pagenote">PAGE 0 · HOME — parity-checked against current portal sections #startup-readiness, #manifest hub, #quick-settings, #progress-panel, #playback-test-card</span>
+
+    <div class="card">
+      <h2><span class="prompt">$</span> stack status</h2>
+      <p class="desc">Live checks across debrid, indexers, metadata, subtitles, and local services.</p>
+      <p style="margin:0 0 12px;font-size:16px"><span class="led"></span><strong>READY — 8/8 services up</strong></p>
+      <div class="pillrow">
+        <span class="pill"><b>42 ms</b> portal response</span>
+        <span class="pill">checked <b>18:04:33Z</b></span>
+        <span class="pill">all critical checks <b>passing</b></span>
+      </div>
+      <details style="margin-top:14px">
+        <summary class="mono" style="font-size:12.5px;color:var(--small);cursor:pointer">service checks (details)</summary>
+        <div style="margin-top:10px">
+          <div class="dots-leader"><span>Debrid account</span><span class="leader"></span><span class="mono" style="color:var(--ok)">ready</span></div>
+          <div class="dots-leader"><span>Indexers</span><span class="leader"></span><span class="mono" style="color:var(--warn)">▲ 1 attention — EZTV blocked by Cloudflare</span></div>
+          <div class="dots-leader"><span>Metadata &amp; posters</span><span class="leader"></span><span class="mono" style="color:var(--ok)">ready</span></div>
+          <div class="dots-leader"><span>Subtitles</span><span class="leader"></span><span class="mono" style="color:var(--ok)">ready</span></div>
+        </div>
+      </details>
+    </div>
+
+    <div class="grid2">
+      <div class="card">
+        <h2><span class="prompt">$</span> quick settings</h2>
+        <p class="desc">The everyday switches. Full settings live on their own pages; applying here saves and reconnects the stack.</p>
+        <div class="ctl"><b>Streaming preset</b><p>Last applied preset from the Streaming page.</p><span class="state-note" id="quick-metadata-state-example">checking last applied preset…</span></div>
+        <div class="ctl"><b>Indexer scraping</b><p>Zilean hash scraping for debrid-backed results.</p><span class="state-note">Scraping active</span></div>
+        <div class="ctl"><b>Anime</b><p>Local Jikan anime metadata and anime sources.</p><label style="font-size:13.5px"><input type="checkbox"> Enable anime</label> <span class="state-note">Off</span></div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">
+          <button class="btn pri">Connect my stack</button>
+          <button class="btn">Advanced setup</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2><span class="prompt">$</span> connect</h2>
+        <p class="desc">Your personal install link for Stremio and other players. It contains your profile — treat it like a password.</p>
+        <div class="urlbox"><b>https://your-stack.example.com/stremio/…/manifest.json</b></div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button class="btn pri">Copy install link</button>
+          <button class="btn">Install in Stremio</button>
+        </div>
+        <p style="color:var(--muted);font-size:12.5px;margin:12px 0 0">Remote players reach the stack through the tunnel on the Remote access page.</p>
+        <div class="ctl" style="margin-top:6px"><b>Addon settings &amp; exports</b><p>AIOStreams hub · AIOMetadata (optional standalone) · Media server &amp; shares</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm">Export config JSON</button><button class="btn sm">Import config JSON</button><button class="btn sm">Tracking accounts</button></div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span class="prompt">$</span> playback test</h2>
+      <p class="desc">End-to-end check: provider authentication, stream resolution, media fetch, and playback. Uses example IDs you can change.</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+        <div class="field" style="margin:0"><label>Kind</label><select style="width:auto"><option>Movie</option><option>Series</option></select></div>
+        <div class="field" style="margin:0;flex:1;min-width:180px"><label>IMDb ID</label><input value="tt1375666"></div>
+        <button class="btn pri">Run playback test</button>
+        <button class="btn">Open web player</button>
+      </div>
+      <div class="steps"><span class="st done">1 auth ✓</span><span class="arr">→</span><span class="st now">2 resolution</span><span class="arr">→</span><span class="st">3 media</span><span class="arr">→</span><span class="st">4 playback</span></div>
+      <p style="color:var(--muted);font-size:12.5px;margin:0">A video preview appears here when the test reaches the media step.</p>
+    </div>
+  </div>
+
+  <!-- ============ 1 STREAMING ============ -->
+  <div class="pageblock">
+    <h2 class="pagetitle"><span class="prompt">$</span> ~/streaming</h2>
+    <p class="lede">Accounts and providers that find your streams: debrid, Usenet, and the optional extras.</p>
+    <span class="pagenote">PAGE 1 · STREAMING — sections: Access &amp; addresses, Streaming accounts</span>
+    <div class="card">
+      <h2><span class="prompt">$</span> access &amp; addresses</h2>
+      <p class="desc">Portal password and where services publish. The password protects this portal and addon install links.</p>
+      <div class="field"><label>Portal admin password</label><input type="password" placeholder="••••••••••"><p class="hint">Minimum 12 characters. Leave unchanged to keep the saved password.</p></div>
+      <div class="field"><label>Base URL (external address)</label><input placeholder="https://your-stack.example.com"><p class="hint">Used in install links and the Jellyfin server URL shown on the AIOStreams card.</p></div>
+    </div>
+    <div class="card">
+      <h2><span class="prompt">$</span> streaming accounts</h2>
+      <p class="desc">API keys are masked after saving — a “saved” marker means a key is stored; remove it to rotate.</p>
+      <div class="subblock"><h4>Debrid / store account</h4><p>Premiumize (or your debrid provider): instant cloud library plus stream availability.</p>
+        <div class="field"><label>API key</label><input type="password" placeholder="saved ••••"><p class="hint"><span class="state-note">key saved</span> <button class="btn sm">Test saved key</button> <button class="btn sm danger">Remove</button></p></div></div>
+      <div class="subblock"><h4>Primary Usenet server <span class="optchip">optional</span></h4><p>News server host, username, and password for Usenet streaming.</p>
+        <div class="field"><label>Usenet host</label><input placeholder="news.example.invalid"></div>
+        <div class="field"><label>Username</label><input placeholder="your-username"></div>
+        <div class="field"><label>Password</label><input type="password" placeholder="saved ••••"></div></div>
+      <div class="subblock"><h4>EasyNews <span class="optchip">optional</span></h4><p>Direct EasyNews streaming credentials; the card disables itself when unset.</p>
+        <div class="field"><label>EasyNews password</label><input type="password" placeholder="not set"></div></div>
+      <div class="subblock"><h4>Live TV <span class="optchip">optional</span></h4><p>Xtream-compatible IPTV subscription for live channels.</p>
+        <div class="field"><label>Xtream server URL</label><input placeholder="http://xtream.example.invalid:8080"></div>
+        <div class="field"><label>Xtream username / password</label><input placeholder="credentials"></div></div>
+    </div>
+  </div>
+
+  <!-- ============ 2 CATALOG ============ -->
+  <div class="pageblock">
+    <h2 class="pagetitle"><span class="prompt">$</span> ~/catalog</h2>
+    <p class="lede">What appears in your players: catalogs, artwork, anime metadata, subtitles, and playback preferences.</p>
+    <span class="pagenote">PAGE 2 · CATALOG &amp; PLAYBACK — sections: Catalogs &amp; extras, Anime Support, Optional Customizations</span>
+    <div class="card">
+      <h2><span class="prompt">$</span> catalogs &amp; extras</h2>
+      <p class="desc">Catalog sources merged into your AIOStreams manifest.</p>
+      <div class="rowline"><span class="grow">Metadata profile<b class="sub">Tamtaro template with anime variant; posters served by Pictorium</b></span><span class="state-note">applied</span></div>
+      <div class="rowline"><span class="grow">Public &amp; community databases<span class="sub">TMDB, TVDB, Fanart, MDBList keys for artwork and ratings</span></span><span class="optchip">optional</span></div>
+      <div class="rowline"><span class="grow">Anime support &amp; local metadata<span class="sub">Local Jikan database, Kitsu IDs, season splitting</span></span><span class="state-note">on</span></div>
+    </div>
+    <div class="card">
+      <h2><span class="prompt">$</span> optional customizations</h2>
+      <p class="desc">Stack tuning, watch tracking (Trakt · Simkl · AniList · MAL), subtitle accounts, and playback/media-server preferences.</p>
+      <div class="rowline"><span class="grow">Stack tuning &amp; service controls<span class="sub">Timeouts, cache and per-service limits</span></span><button class="btn sm">Open group</button></div>
+      <div class="rowline"><span class="grow">Watch tracking &amp; scrobbling<span class="sub">Trakt, Simkl, AniList, MAL sign-in</span></span><button class="btn sm">Open group</button></div>
+      <div class="rowline"><span class="grow">Subtitles &amp; extra accounts<span class="sub">OpenSubtitles and friends; BttrSubs syncs them to your file</span></span><button class="btn sm">Open group</button></div>
+      <div class="rowline"><span class="grow">Playback, media server &amp; caching<span class="sub">Jellyfin shares, player preferences, cache sizes</span></span><button class="btn sm">Open group</button></div>
+    </div>
+  </div>
+
+  <!-- ============ 3 REMOTE ============ -->
+  <div class="pageblock">
+    <h2 class="pagetitle"><span class="prompt">$</span> ~/remote</h2>
+    <p class="lede">Reach your stack from outside your network through a Cloudflare Tunnel.</p>
+    <span class="pagenote">PAGE 3 · REMOTE ACCESS — section: Cloudflare Tunnel &amp; DNS</span>
+    <div class="card">
+      <h2><span class="prompt">$</span> cloudflare tunnel &amp; dns</h2>
+      <p class="desc">Create or reuse a tunnel, publish the stack hostname, and let the portal manage DNS records for you.</p>
+      <div class="field"><label>Cloudflare API token</label><input type="password" placeholder="saved ••••"><p class="hint"><span class="state-note">token saved</span> <button class="btn sm danger">Remove</button></p></div>
+      <div class="field"><label>Public hostname</label><input placeholder="your-stack.example.com"></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn pri">Save tunnel settings</button><button class="btn">Test tunnel connection</button></div>
+    </div>
+  </div>
+
+  <!-- ============ 4 SERVICES ============ -->
+  <div class="pageblock">
+    <h2 class="pagetitle"><span class="prompt">$</span> ~/services --health</h2>
+    <p class="lede">Open a service UI to customize it, inspect live logs, or restart individual services. Dashboards open through the portal; their individual ports do not need to be exposed.</p>
+    <span class="pagenote">PAGE 4 · SERVICES &amp; HEALTH — parity: captions, badges and actions mirror the current card builder exactly; example numbers only</span>
+
+    <div class="card">
+      <p style="margin:0 0 12px"><span class="led"></span><strong>8 of 9 enabled services reachable</strong> <span class="pill" style="margin-left:8px"><b>8/9</b> Online</span> <span class="checked">· 1 optional off</span></p>
+      <div class="filterbar">
+        <button class="btn sm" aria-pressed="true">All (10)</button>
+        <button class="btn sm" aria-pressed="false">Online (8)</button>
+        <button class="btn sm" aria-pressed="false">Attention / Stopped (1)</button>
+        <span style="flex:1"></span>
+        <button class="btn sm">View logs</button>
+        <button class="btn sm">Refresh status</button>
+      </div>
+      <div class="flow" aria-label="Service startup order">
+        <span><span class="led"></span>AIOStreams</span><span class="arr">→</span>
+        <span><span class="led"></span>AIOMetadata</span><span class="arr">→</span>
+        <span><span class="led"></span>Prowlarr</span><span class="arr">→</span>
+        <span><span class="led"></span>Zilean</span><span class="arr">→</span>
+        <span><span class="led"></span>LumiereDB</span><span class="arr">→</span>
+        <span><span class="led"></span>BttrSubs</span><span class="arr">→</span>
+        <span><span class="led"></span>Pictorium</span><span class="arr">→</span>
+        <span><span class="led"></span>Jikan API</span><span class="arr">→</span>
+        <span><span class="led amber"></span>Anime Kitsu</span>
+      </div>
+      <div class="logline"><b>prowlarr</b> · EZTV indexer blocked by Cloudflare — tap to open logs</div>
+      <div class="logline"><b>aiostreams</b> · config re-pushed 2 min ago</div>
+    </div>
+
+    <div class="grid-svc">
+      <div class="card" style="margin-bottom:0">
+        <div class="svc-head"><span class="monogram">AI</span>
+          <div class="svc-title"><h3>AIOStreams <span class="role">Debrid/Store</span> <span class="badge ver">v2.39.0</span></h3>
+          <div class="setupchip">● Set up</div></div>
+          <span class="badge ok">● Online</span><button class="fold" aria-label="Fold card">▾</button></div>
+        <p class="svc-desc">Core addon hub &amp; stream aggregator — merges indexers, debrid, catalogs and subtitles into one install link.</p>
+        <div class="meta"><span class="mono">3001</span> host port · config edits apply from the Streaming page</div>
+        <div class="actions"><button class="btn sm pri">Open UI ⧉</button><button class="btn sm">Logs</button><button class="btn sm">Restart ↻</button><button class="btn sm">Quick settings ↗</button><button class="btn sm">Player ↗</button><button class="btn sm">Jellyfin URL ⧉</button><button class="btn sm">Re-push config ↻</button></div>
+      </div>
+      <div class="card" style="margin-bottom:0">
+        <div class="svc-head"><span class="monogram">AM</span>
+          <div class="svc-title"><h3>AIOMetadata <span class="role">Metadata</span></h3><div class="setupchip">● Set up</div></div>
+          <span class="badge ok">● Online</span><button class="fold">▾</button></div>
+        <p class="svc-desc">Catalogs, lists &amp; metadata — 85 catalogs merged into your manifest, posters via Pictorium.</p>
+        <div class="meta"><span class="mono">4005</span> host port · profile applies from Catalog &amp; playback</div>
+        <div class="actions"><button class="btn sm pri">Open UI ⧉</button><button class="btn sm">Logs</button><button class="btn sm">Restart ↻</button><button class="btn sm">Quick settings ↗</button></div>
+      </div>
+      <div class="card" style="margin-bottom:0">
+        <div class="svc-head"><span class="monogram">PR</span>
+          <div class="svc-title"><h3>Prowlarr <span class="role">Indexer</span></h3><div class="setupchip">● Set up</div></div>
+          <span class="badge warn">▲ Attention</span><button class="fold">▾</button></div>
+        <p class="svc-desc">Torrent &amp; Usenet indexer manager — feeds torrent and Usenet indexers to AIOStreams.</p>
+        <div class="meta">EZTV blocked by Cloudflare this morning; other indexers responding</div>
+        <div class="actions"><button class="btn sm pri">Open UI ⧉</button><button class="btn sm">Logs</button><button class="btn sm">Restart ↻</button></div>
+      </div>
+      <div class="card" style="margin-bottom:0">
+        <div class="svc-head"><span class="monogram">ZI</span>
+          <div class="svc-title"><h3>Zilean <span class="role">Indexer</span></h3><div class="setupchip">● Set up</div></div>
+          <span class="badge ok">● Online</span><button class="fold">▾</button></div>
+        <p class="svc-desc">DebridMediaManager hash indexer — checks debrid availability for torrent results.</p>
+        <div class="meta">No web UI — managed from here (logs, restart, scraping toggle on Home)</div>
+        <div class="actions"><button class="btn sm">Logs</button><button class="btn sm">Restart ↻</button><button class="btn sm">Quick settings ↗</button></div>
+      </div>
+      <div class="card" style="margin-bottom:0">
+        <div class="svc-head"><span class="monogram">LD</span>
+          <div class="svc-title"><h3>LumiereDB <span class="role">Metadata</span></h3><div class="setupchip">● Set up</div></div>
+          <span class="badge ok">● Online</span><button class="fold">▾</button></div>
+        <p class="svc-desc">Local IMDb search index — snapshot dates and title lookups for the stack.</p>
+        <div class="meta"><span class="mono">Index · 12.4M titles · 890 episodes</span> (live from /api/lumiere/stats)</div>
+        <div class="actions"><button class="btn sm pri">Open UI ⧉</button><button class="btn sm">Logs</button><button class="btn sm">Restart ↻</button><button class="btn sm">Database stats ⓘ</button><button class="btn sm">Rebuild index ↻</button></div>
+      </div>
+      <div class="card" style="margin-bottom:0">
+        <div class="svc-head"><span class="monogram">BT</span>
+          <div class="svc-title"><h3>BttrSubs <span class="role">Media/Subtitles</span></h3><div class="setupchip">● Set up</div></div>
+          <span class="badge ok">● Online</span><button class="fold">▾</button></div>
+        <p class="svc-desc">Retimed subtitles synced to your file — ten sources, English-dub captions, per-language picks.</p>
+        <div class="meta">Configured via its /configure page (keys stay server-side there)</div>
+        <div class="actions"><button class="btn sm pri">Open UI ⧉</button><button class="btn sm">Logs</button><button class="btn sm">Restart ↻</button></div>
+      </div>
+      <div class="card" style="margin-bottom:0">
+        <div class="svc-head"><span class="monogram">PI</span>
+          <div class="svc-title"><h3>Pictorium <span class="role">Metadata</span></h3><div class="setupchip">● Set up</div></div>
+          <span class="badge ok">● Online</span><button class="fold">▾</button></div>
+        <p class="svc-desc">Dynamic poster &amp; rating artwork — renders ratings, badges and logos onto catalog art.</p>
+        <div class="meta"><span class="mono">8090</span> host port · style editor inside</div>
+        <div class="actions"><button class="btn sm pri">Open UI ⧉</button><button class="btn sm">Logs</button><button class="btn sm">Restart ↻</button></div>
+      </div>
+      <div class="card" style="margin-bottom:0">
+        <div class="svc-head"><span class="monogram">JK</span>
+          <div class="svc-title"><h3>Jikan API <span class="role">Metadata</span></h3><div class="setupchip">● Set up</div></div>
+          <span class="badge ok">● Online</span><button class="fold">▾</button></div>
+        <p class="svc-desc">Local MyAnimeList metadata API — powers anime catalogs, seasons and search.</p>
+        <div class="meta">API only — opens the /v4 root in the viewer</div>
+        <div class="actions"><button class="btn sm pri">Open UI ⧉</button><button class="btn sm">Logs</button><button class="btn sm">Restart ↻</button></div>
+      </div>
+      <div class="card" style="margin-bottom:0">
+        <div class="svc-head"><span class="monogram">AK</span>
+          <div class="svc-title"><h3>Anime Kitsu <span class="role">Metadata</span></h3><div class="setupchip">● Not set up</div></div>
+          <span class="badge bad">● Stopped</span><button class="fold">▾</button></div>
+        <p class="svc-desc">Anime catalog &amp; Kitsu IDs — addon root only, no settings UI.</p>
+        <div class="meta">Addon endpoint stopped; restart or enable the anime profile</div>
+        <div class="actions"><button class="btn sm">Logs</button><button class="btn sm">Restart ↻</button></div>
+      </div>
+      <div class="card" style="margin-bottom:0">
+        <div class="svc-head"><span class="monogram">FS</span>
+          <div class="svc-title"><h3>Byparr <span class="role">Indexer</span></h3><div class="setupchip">● Profile Off</div></div>
+          <span class="badge">□ Profile Off</span><button class="fold">▾</button></div>
+        <p class="svc-desc">Challenge solver for indexers (FlareSolverr-compatible) — no web UI, API only.</p>
+        <div class="meta">Disabled by the current profile; logs and restart available when enabled</div>
+        <div class="actions"><button class="btn sm">Logs</button></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:18px">
+      <h2><span class="prompt">$</span> telemetry</h2>
+      <p class="desc">Real-time resource use across containers, watchdog endpoint health, and backup rotation. Auto-refresh: Off / 5s / 10s / 30s.</p>
+      <div class="statgrid">
+        <div class="stat"><div class="lab">Active containers</div><div class="val">20</div><div class="sub">all containers monitored</div></div>
+        <div class="stat"><div class="lab">Stack memory</div><div class="val">6.2 GB</div><div class="sub">of 16 GB host (39%)</div><div class="mini"><i style="width:39%"></i></div></div>
+        <div class="stat"><div class="lab">Stack CPU</div><div class="val">18%</div><div class="sub">across 20 containers</div><div class="mini"><i style="width:18%"></i></div></div>
+        <div class="stat"><div class="lab">Watchdog &amp; backups</div><div class="val" style="font-size:16px;padding-top:4px">8 / 9 Online</div><div class="sub">3 backups (412 MB) · Zilean DMM active</div></div>
+      </div>
+      <div style="overflow-x:auto"><table>
+        <tr><th>Container</th><th>CPU %</th><th>RAM used / limit</th><th>RAM %</th><th>Net I/O</th><th>Status</th></tr>
+        <tr><td><strong>aiostreams</strong></td><td><strong>4%</strong><div class="mini"><i style="width:4%"></i></div></td><td>310 MB <span style="color:var(--muted)">/ 512 MB</span></td><td><strong>61%</strong><div class="mini"><i class="amber" style="width:61%"></i></div></td><td class="mono" style="color:var(--muted)">1.2 GB / 0.8 GB</td><td><span style="color:var(--ok)">● RUNNING</span></td></tr>
+        <tr><td><strong>prowlarr</strong></td><td><strong>2%</strong><div class="mini"><i style="width:2%"></i></div></td><td>180 MB <span style="color:var(--muted)">/ 384 MB</span></td><td><strong>47%</strong><div class="mini"><i style="width:47%"></i></div></td><td class="mono" style="color:var(--muted)">0.4 GB / 0.3 GB</td><td><span style="color:var(--ok)">● RUNNING</span></td></tr>
+        <tr><td><strong>zilean</strong></td><td><strong>9%</strong><div class="mini"><i style="width:9%"></i></div></td><td>420 MB <span style="color:var(--muted)">/ 1 GB</span></td><td><strong>41%</strong><div class="mini"><i style="width:41%"></i></div></td><td class="mono" style="color:var(--muted)">2.1 GB / 1.9 GB</td><td><span style="color:var(--ok)">● RUNNING</span></td></tr>
+        <tr><td><strong>aiometadata</strong></td><td><strong>3%</strong><div class="mini"><i style="width:3%"></i></div></td><td>512 MB <span style="color:var(--muted)">/ 1 GB</span></td><td><strong>50%</strong><div class="mini"><i style="width:50%"></i></div></td><td class="mono" style="color:var(--muted)">0.9 GB / 0.7 GB</td><td><span style="color:var(--ok)">● RUNNING</span></td></tr>
+        <tr><td><strong>anime-kitsu</strong></td><td><strong>0%</strong><div class="mini"><i style="width:0%"></i></div></td><td>0 MB <span style="color:var(--muted)">/ 256 MB</span></td><td><strong>0%</strong><div class="mini"><i style="width:0%"></i></div></td><td class="mono" style="color:var(--muted)">0 MB / 0 MB</td><td><span style="color:var(--bad)">● EXITED</span></td></tr>
+      </table></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;align-items:center">
+        <button class="btn sm pri">Download backup (keep 7)</button>
+        <button class="btn sm">Prune old backups</button>
+        <button class="btn sm">Run watchdog probe</button>
+        <span class="field" style="margin:0"><select aria-label="Backup schedule" style="width:auto"><option>Daily</option><option>Weekly</option><option>Manual only</option></select></span>
+      </div>
+      <div class="rowline" style="margin-top:10px"><span class="grow">Readiness and release<b class="sub">Stack readiness output, release &amp; backup state, updates safety net, resource use, encrypted bundle, indexes &amp; cache cleanup — grouped below in Maintenance</b></span></div>
+    </div>
+
+    <div class="card">
+      <h2><span class="prompt">$</span> maintenance</h2>
+      <div class="rowline"><span class="grow">Readiness<b class="sub">Configuration check output</b></span><span class="state-note">Checking…</span></div>
+      <div class="rowline"><span class="grow">Release and backup<b class="sub">Update plans refuse to run against partial backups</b></span><button class="btn sm">Open</button></div>
+      <div class="rowline"><span class="grow">Updates &amp; safety net<b class="sub">Pre-update backup before pulling new images</b></span><button class="btn sm">Open</button></div>
+      <div class="rowline"><span class="grow">Resource use<b class="sub">Per-container totals behind the telemetry table</b></span><button class="btn sm">Open</button></div>
+      <div class="rowline"><span class="grow">Playback &amp; language presets<b class="sub">Player preferences per profile</b></span><button class="btn sm">Open</button></div>
+      <div class="rowline"><span class="grow">Encrypted settings bundle (v2)<b class="sub">Export/import the whole stack config, encrypted</b></span><button class="btn sm">Open</button></div>
+      <div class="rowline"><span class="grow">Indexes &amp; temporary cache<b class="sub">Clear caches and rebuild local indexes</b></span><button class="btn sm">Open</button></div>
+    </div>
+  </div>
+
+  <!-- ============ 5 PEOPLE ============ -->
+  <div class="pageblock">
+    <h2 class="pagetitle"><span class="prompt">$</span> ~/people</h2>
+    <p class="lede">Separate AIOStreams profiles for other people in your home — each with its own install link and debrid account.</p>
+    <span class="pagenote">PAGE 5 · PEOPLE — sections: people configs, pairing how-to</span>
+    <div class="card">
+      <h2><span class="prompt">$</span> people with their own aiostreams</h2>
+      <p class="desc">Create a profile per person; they install it on their devices and pick their own catalogs.</p>
+      <div class="field"><label>Display name</label><input placeholder="e.g. Alex"></div>
+      <div class="field"><label>Their debrid API key</label><input type="password" placeholder="saved •••• after first save"></div>
+      <button class="btn pri">Create profile</button>
+    </div>
+    <div class="card">
+      <h2><span class="prompt">$</span> how people connect in their apps</h2>
+      <p class="desc">Send their install link, or walk them through: open their Stremio app → Addons → Add addon → paste link → Install.</p>
+      <div class="steps"><span class="st done">1 create profile</span><span class="arr">→</span><span class="st now">2 copy install link</span><span class="arr">→</span><span class="st">3 paste in their app</span><span class="arr">→</span><span class="st">4 pick stream in player</span></div>
+      <p style="color:var(--muted);font-size:13px;margin:0">Pairing codes and per-user player sign-in appear here when a profile exists.</p>
+    </div>
+  </div>
+
+  <!-- ============ 6 TOOLS ============ -->
+  <div class="pageblock">
+    <h2 class="pagetitle"><span class="prompt">$</span> ~/tools</h2>
+    <p class="lede">Diagnostics, benchmarks, and moving your setup between installs.</p>
+    <span class="pagenote">PAGE 6 · TOOLS — groups: Diagnostics and benchmarks, Configuration import and export</span>
+    <div class="card">
+      <h2><span class="prompt">$</span> troubleshooting</h2>
+      <p class="desc">One-off checks when something smells wrong. Results print below each tool.</p>
+      <div class="rowline"><span class="grow">Diagnostics suite<b class="sub">Stack-wide health snapshot you can share for support</b></span><button class="btn sm">Run</button></div>
+      <div class="rowline"><span class="grow">Service &amp; tunnel reachability<b class="sub">Can every service (and the tunnel) be reached?</b></span><button class="btn sm">Run</button></div>
+      <div class="rowline"><span class="grow">Smoke test<b class="sub">Quick end-to-end sanity pass</b></span><button class="btn sm">Run</button></div>
+      <div class="rowline"><span class="grow">Provider validation<b class="sub">Test a saved debrid/Usenet key without applying</b></span><button class="btn sm">Run</button></div>
+      <div class="rowline"><span class="grow">Byparr connection check<b class="sub">Challenge-solver handshake with indexers</b></span><button class="btn sm">Run</button></div>
+      <div class="rowline"><span class="grow">Speed &amp; latency benchmark<b class="sub">Portal and proxy timings</b></span><button class="btn sm">Run</button></div>
+      <div class="rowline"><span class="grow">Profile recommendation<b class="sub">Suggests config from your current setup</b></span><button class="btn sm">Run</button></div>
+    </div>
+    <div class="card">
+      <h2><span class="prompt">$</span> move or protect your setup</h2>
+      <p class="desc">Export profiles and bundles, or restore a stack config onto this install.</p>
+      <div class="rowline"><span class="grow">AIOStreams profile<b class="sub">Your main user config as JSON</b></span><button class="btn sm pri">Export</button></div>
+      <div class="rowline"><span class="grow">AIOMetadata profile<b class="sub">Catalogs and poster provider template</b></span><button class="btn sm">Export</button></div>
+      <div class="rowline"><span class="grow">Stack config bundle<b class="sub">.env-shaped bundle (keys included — keep private)</b></span><button class="btn sm">Export</button></div>
+      <div class="rowline"><span class="grow">Restore stack config<b class="sub">Import a bundle; fields merge over current values</b></span><button class="btn sm">Import…</button></div>
+    </div>
+  </div>
+
+  <div class="note" style="margin-top:6px">
+    <b>Mockup 8 — Ops Professional, all pages.</b> Parity rules applied: service cards show only fields the current builder renders
+    (monogram, role badge, setup chip, summary, TCP-reach status pill, fold toggle; AIOStreams version badge; LumiereDB stats line);
+    resource numbers live in the telemetry section/table as today; Open appears only where the portal actually assigns a UI/proxy URL
+    (never for Zilean, Byparr/FlareSolverr, Postgres/Redis, Jikan Mongo, Cloudflared); Restart follows the restartable allowlist.
+    Example numbers are illustrative. Known live inconsistency flagged for fixing separately: summary text says “Retaining 5” while backup controls say “Keep 7”.
+    Nothing in the live portal has changed yet — this is for your pick/mix.
+  </div>
+
+  </div>
+</div>
+<div class="statusline"><span><b>[aio]</b> 0:home* 1:streaming 2:catalog 3:extras 4:remote 5:services 6:people 7:tools</span><span>? shortcuts</span><span>R refresh</span><span style="margin-left:auto">18:04:33Z · 8/8 up</span></div>
+</body>
+</html>

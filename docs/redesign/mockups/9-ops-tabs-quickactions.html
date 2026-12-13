@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ops Terminal Professional — tabs + quick actions (mockup 9)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{
+  --bg:#070B09; --panel:#0C130F; --elev:#111A15; --sunken:#04070A;
+  --line:#1E2D24; --strong:#2E4638; --text:#DCE9E0; --muted:#8FA598; --small:#A8BCAE;
+  --accent:#46F5A6; --accent-hover:#7CFFC4; --ok:#46F5A6; --warn:#F2C14E; --bad:#FF5D6C; --cyan:#7CC7FF;
+  --sans:-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"Cascadia Mono",Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:#02040313;background-color:#020403;color:var(--text);font-family:var(--sans);font-size:15px}
+.frame{max-width:1180px;margin:14px auto 90px;border:1px solid var(--strong);border-radius:12px;overflow:hidden;background:var(--bg)}
+.titlebar{display:flex;align-items:center;gap:10px;padding:9px 14px;background:var(--panel);border-bottom:1px solid var(--line);font-family:var(--mono);font-size:12px;color:var(--small)}
+.titlebar .sq{width:11px;height:11px;border:1px solid var(--strong);display:inline-block}
+.titlebar .win{margin-left:auto;color:var(--muted)}
+.tmux{display:flex;gap:2px;padding:8px 14px 0;font-family:var(--mono);font-size:12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.tmux span{padding:6px 10px;color:var(--muted);border:1px solid transparent;border-bottom:none;border-radius:6px 6px 0 0}
+.tmux .on{color:var(--accent);border-color:var(--line);background:var(--panel);box-shadow:inset 0 -2px 0 var(--accent)}
+.wrap{padding:22px 26px 10px}
+h1{font-family:var(--mono);font-size:16px;font-weight:600;margin:4px 0 2px}
+h1 .dollar{color:var(--accent)}
+.sub{color:var(--muted);font-size:13.5px;margin:0 0 14px}
+h2{font-family:var(--mono);font-size:14px;margin:30px 0 10px}
+h2 .dollar{color:var(--accent)}
+.subtabs{display:flex;gap:8px;margin:12px 0 16px;flex-wrap:wrap}
+.subtabs span{font-family:var(--mono);font-size:12px;padding:7px 14px;border:1px solid var(--strong);border-radius:999px;color:var(--muted)}
+.subtabs .on{background:#0B1F16;color:var(--accent);border-color:var(--accent)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.card h3{margin:0;font-size:15px}
+.desc{color:var(--muted);font-size:13.5px;line-height:1.5;margin:6px 0 0}
+.summarybar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.pill{display:inline-flex;align-items:center;gap:7px;font-family:var(--mono);font-size:11px;border:1px solid var(--strong);border-radius:999px;padding:4px 11px}
+.led{width:8px;height:8px;border-radius:2px;background:var(--ok)}
+.led.warn{background:var(--warn)} .led.bad{background:var(--bad)} .led.off{background:#43544A}
+.filters{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap}
+.filters span{font-family:var(--mono);font-size:11.5px;padding:5px 12px;border:1px solid var(--strong);border-radius:999px;color:var(--small)}
+.filters .on{color:#04150C;background:var(--accent);border-color:var(--accent);font-weight:700}
+.flow{font-family:var(--mono);font-size:12px;color:var(--small);background:var(--sunken);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-bottom:14px;overflow-x:auto;white-space:nowrap}
+.flow .arr{color:var(--muted);margin:0 8px}
+.flow .new{color:var(--accent);border:1px dashed var(--accent);border-radius:6px;padding:1px 6px}
+.alerts{display:flex;gap:8px;align-items:center;background:#141007;border:1px solid #4A3A12;border-radius:10px;padding:10px 14px;font-size:13px;color:#E8D9B0;margin-bottom:16px;flex-wrap:wrap}
+.alerts .chip{font-family:var(--mono);font-size:11px;background:#2A1F08;border:1px solid #6B5316;border-radius:6px;padding:2px 8px;color:#F2C14E}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:820px){.grid{grid-template-columns:1fr}}
+.svc{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.svc.new{border-style:dashed;border-color:var(--accent)}
+.svc-head{display:flex;align-items:center;gap:10px}
+.svc-head .name{font-weight:700;font-size:16px}
+.role{font-family:var(--mono);font-size:10.5px;color:var(--small);border:1px solid var(--strong);border-radius:6px;padding:2px 8px}
+.setup{font-family:var(--mono);font-size:10.5px;color:var(--accent)}
+.setup.bad{color:var(--bad)}
+.status{margin-left:auto;font-family:var(--mono);font-size:11px;display:inline-flex;gap:7px;align-items:center;color:var(--ok)}
+.status.warn{color:var(--warn)} .status.off{color:var(--muted)}
+.ver{font-family:var(--mono);font-size:10.5px;color:var(--cyan);border:1px solid #24405A;border-radius:6px;padding:2px 7px}
+.ver.upd{color:#F2C14E;border-color:#6B5316;background:#141007}
+.meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 16px;margin:12px 0 4px;font-size:12.5px}
+.meta .k{font-family:var(--mono);font-size:10px;color:var(--muted);display:block}
+.meta .v{font-family:var(--mono);font-size:12px;color:var(--text);word-break:break-word}
+.bar{height:4px;background:#142019;border-radius:2px;margin-top:4px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent)}
+.bar i.w{background:var(--warn)}
+.note{font-size:12.5px;color:var(--small);margin:10px 0 0;line-height:1.5}
+.note .fix{border:1px solid #6B5316;color:var(--warn);border-radius:6px;padding:0 6px;font-family:var(--mono);font-size:10.5px}
+.note b{color:var(--text)}
+.actions{display:flex;gap:8px;align-items:center;margin-top:14px;padding-top:12px;border-top:1px solid var(--line);flex-wrap:wrap}
+.btn{font-family:var(--mono);font-size:11.5px;border-radius:8px;padding:7px 13px;border:1px solid var(--strong);color:var(--text);background:transparent}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:#04150C;font-weight:700}
+.btn.pri:hover{background:var(--accent-hover)}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.checked{margin-left:auto;font-family:var(--mono);font-size:10.5px;color:var(--muted)}
+.tag{font-family:var(--mono);font-size:10px;border:1px dashed var(--accent);color:var(--accent);border-radius:6px;padding:2px 7px}
+.secttl{display:flex;align-items:center;gap:10px;margin:26px 0 12px}
+.secttl .tagline{font-family:var(--mono);font-size:11px;color:var(--muted)}
+pre{font-family:var(--mono);font-size:12px;background:var(--sunken);border:1px solid var(--line);border-radius:10px;padding:12px 16px;color:var(--small);overflow-x:auto;margin:0}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left}
+th{font-family:var(--mono);font-size:10.5px;color:var(--muted);font-weight:600}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:14px 0 0;font-family:var(--mono)}
+.statusline{position:fixed;left:0;right:0;bottom:0;background:#050907;border-top:1px solid var(--strong);font-family:var(--mono);font-size:11.5px;color:var(--small);padding:7px 16px;display:flex;gap:18px;flex-wrap:wrap}
+.statusline b{color:var(--accent);font-weight:600}
+.smallnote{color:var(--muted);font-size:12.5px;line-height:1.6}
+.matrix td:first-child{font-family:var(--mono);font-size:12px;white-space:nowrap}
+.kv2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:820px){.kv2{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="frame">
+  <div class="titlebar"><span class="sq"></span><span class="sq"></span><span class="sq"></span><span>aio@local — portal</span><span class="win">session: services-health</span></div>
+  <div class="tmux"><span>0:Home</span><span>1:Streaming</span><span>2:Catalog</span><span>3:Extras</span><span>4:Remote</span><span class="on">5:Services &amp; Health*</span><span>6:People</span><span>7:Tools</span></div>
+  <div class="wrap">
+
+    <h1><span class="dollar">$</span> services --health</h1>
+    <p class="sub">Services &amp; Health page — subtabs already exist in the live portal (Services · Health · Troubleshooting); this makes them visually unmissable.</p>
+    <div class="subtabs"><span class="on">Services</span><span>Health</span><span>Troubleshooting</span></div>
+
+    <div class="summarybar">
+      <span class="pill"><span class="led"></span> 8/12 runstate:healthy</span>
+      <span class="desc" style="margin:0">8 of 9 enabled services reachable · 2 optional off</span>
+      <div class="filters"><span class="on">All (9)</span><span>Online (7)</span><span>Attention / Stopped (2)</span></div>
+    </div>
+    <div class="flow">aiostreams<span class="arr">→</span>aiometadata<span class="arr">→</span>prowlarr<span class="arr">→</span>zilean<span class="arr">→</span>lumiere-db<span class="arr">→</span>bttrsubs<span class="arr">→</span>pictorium<span class="arr">→</span><span class="new">jikan-api NEW</span><span class="arr">→</span>anime-kitsu</div>
+    <div class="alerts"><span class="chip">prowlarr</span><span>EZTV: Cloudflare challenge — disabled until 19:12 <span style="color:var(--muted)">(tap to open logs)</span></span></div>
+
+    <div class="grid">
+      <div class="svc">
+        <div class="svc-head"><span class="led"></span><span class="name">AIOStreams</span><span class="role">Debrid/Store</span><span class="ver">v2.39.0</span><span class="status">ONLINE</span></div>
+        <p class="desc"><span class="setup">● Set up</span> — Core addon hub &amp; stream aggregator.</p>
+        <div class="meta">
+          <div><span class="k">CONFIGURED KEYS (NAMES ONLY)</span><span class="v">TMDB · MDBList · Debrid · RPDB</span></div>
+          <div><span class="k">MANIFEST</span><span class="v">92 catalogs merged</span></div>
+          <div><span class="k">CPU</span><span class="v">4%</span><div class="bar"><i style="width:4%"></i></div></div>
+          <div><span class="k">MEMORY</span><span class="v">412 MB</span><div class="bar"><i style="width:41%"></i></div></div>
+        </div>
+        <div class="actions"><button class="btn pri">Open UI</button><button class="btn">Player</button><button class="btn">Jellyfin URL ⧉</button><button class="btn">Re-push config</button><button class="btn">Logs</button><button class="btn">Restart</button><span class="checked">checked 18:04:31Z</span></div>
+        <p class="note">Quick settings → repointed to the Streaming page <span class="fix">† FIX (dead link today)</span></p>
+      </div>
+
+      <div class="svc">
+        <div class="svc-head"><span class="led warn"></span><span class="name">Prowlarr</span><span class="role">Indexer</span><span class="status warn">ATTENTION</span></div>
+        <p class="desc"><span class="setup">● Set up</span> — Torrent &amp; Usenet indexer manager.</p>
+        <div class="meta">
+          <div><span class="k">INDEXERS</span><span class="v">24 / 25 healthy</span></div>
+          <div><span class="k">DEGRADED</span><span class="v">eztvx.to — till 19:12 <span class="tag">FROM API · NEW</span></span></div>
+          <div><span class="k">CPU</span><span class="v">2%</span><div class="bar"><i style="width:2%"></i></div></div>
+          <div><span class="k">MEMORY</span><span class="v">188 MB</span><div class="bar"><i style="width:19%"></i></div></div>
+        </div>
+        <div class="actions"><button class="btn pri">Open UI</button><button class="btn">Logs</button><button class="btn">Restart</button><span class="checked">checked 18:04:31Z</span></div>
+      </div>
+
+      <div class="svc">
+        <div class="svc-head"><span class="led"></span><span class="name">AIOMetadata</span><span class="role">Metadata</span><span class="status">ONLINE</span></div>
+        <p class="desc"><span class="setup">● Set up</span> — Catalogs, lists &amp; metadata.</p>
+        <div class="meta">
+          <div><span class="k">CATALOGS</span><span class="v">85 (merged profile)</span></div>
+          <div><span class="k">TEMPLATES</span><span class="v">full list from API <span class="tag">NEW</span> (today: 3 hardcoded)</span></div>
+          <div><span class="k">CPU</span><span class="v">6%</span><div class="bar"><i style="width:6%"></i></div></div>
+          <div><span class="k">MEMORY</span><span class="v">301 MB</span><div class="bar"><i style="width:30%"></i></div></div>
+        </div>
+        <div class="actions"><button class="btn pri">Open UI</button><button class="btn">Logs</button><button class="btn">Restart</button><span class="checked">checked 18:04:31Z</span></div>
+      </div>
+
+      <div class="svc">
+        <div class="svc-head"><span class="led"></span><span class="name">Zilean</span><span class="role">Indexer</span><span class="status">ONLINE</span></div>
+        <p class="desc"><span class="setup">● Set up</span> — DebridMediaManager hash indexer. No web UI — actions are logs/restart + deep link.</p>
+        <div class="note" style="margin-top:8px"><span class="fix">† FIX</span> <b>“500k+ cached hashes” was fabricated and is removed</b> — replaced with real fields returned today:</div>
+        <div class="meta">
+          <div><span class="k">STATUS / LATENCY / ENGINE</span><span class="v">200 · 42 ms · dmm</span></div>
+          <div><span class="k">LAST SYNC</span><span class="v">18:01:07Z</span></div>
+          <div><span class="k">CPU</span><span class="v">11%</span><div class="bar"><i style="width:11%"></i></div></div>
+          <div><span class="k">MEMORY</span><span class="v">96 MB</span><div class="bar"><i style="width:10%"></i></div></div>
+        </div>
+        <div class="actions"><button class="btn">Logs</button><button class="btn">Restart</button><button class="btn">API :8181 ↗ <span class="tag">NEW</span></button><span class="checked">checked 18:04:31Z</span></div>
+      </div>
+
+      <div class="svc">
+        <div class="svc-head"><span class="led"></span><span class="name">LumiereDB</span><span class="role">Metadata</span><span class="status">ONLINE</span></div>
+        <p class="desc"><span class="setup">● Set up</span> — Local IMDb search index.</p>
+        <div class="meta">
+          <div><span class="k">INDEX</span><span class="v">212k titles · 1.4M episodes</span></div>
+          <div><span class="k">NEXT POLL</span><span class="v">18:15Z <span class="tag">FROM API · NEW</span></span></div>
+          <div><span class="k">CPU</span><span class="v">1%</span><div class="bar"><i style="width:1%"></i></div></div>
+          <div><span class="k">MEMORY</span><span class="v">140 MB</span><div class="bar"><i style="width:14%"></i></div></div>
+        </div>
+        <div class="actions"><button class="btn pri">Open UI</button><button class="btn">Database stats</button><button class="btn">Rebuild index</button><button class="btn">Logs</button><button class="btn">Restart</button><span class="checked">checked 18:04:31Z</span></div>
+      </div>
+
+      <div class="svc">
+        <div class="svc-head"><span class="led"></span><span class="name">BttrSubs</span><span class="role">Media/Subtitles</span><span class="status">ONLINE</span></div>
+        <p class="desc"><span class="setup">● Set up</span> — Retimed subtitles synced to your file.</p>
+        <div class="meta">
+          <div><span class="k">CONFIGURATION</span><span class="v">configured <span class="tag">NEW CHIP</span> (today: silent skip if unset)</span></div>
+          <div><span class="k">SUBTITLE KEY</span><span class="v">saved ✓</span></div>
+          <div><span class="k">CPU</span><span class="v">0%</span><div class="bar"><i style="width:1%"></i></div></div>
+          <div><span class="k">MEMORY</span><span class="v">31 MB</span><div class="bar"><i style="width:3%"></i></div></div>
+        </div>
+        <div class="actions"><button class="btn pri">Open UI</button><button class="btn">Logs</button><button class="btn">Restart</button><span class="checked">checked 18:04:31Z</span></div>
+      </div>
+
+      <div class="svc">
+        <div class="svc-head"><span class="led"></span><span class="name">Pictorium</span><span class="role">Metadata</span><span class="status">ONLINE</span></div>
+        <p class="desc"><span class="setup">● Set up</span> — Dynamic poster &amp; rating artwork.</p>
+        <div class="meta">
+          <div><span class="k">EDITOR</span><span class="v">port 8090</span></div>
+          <div><span class="k">CACHE</span><span class="v">warm (10 ms renders)</span></div>
+          <div><span class="k">CPU</span><span class="v">0%</span><div class="bar"><i style="width:1%"></i></div></div>
+          <div><span class="k">MEMORY</span><span class="v">134 MB</span><div class="bar"><i style="width:26%"></i></div></div>
+        </div>
+        <div class="actions"><button class="btn pri">Open UI</button><button class="btn">Logs</button><button class="btn">Restart</button><span class="checked">checked 18:04:31Z</span></div>
+      </div>
+
+      <div class="svc">
+        <div class="svc-head"><span class="led"></span><span class="name">Anime Kitsu</span><span class="role">Metadata</span><span class="status">ONLINE</span></div>
+        <p class="desc"><span class="setup">● Set up</span> — Anime catalog &amp; Kitsu IDs. Addon endpoint (no management UI).</p>
+        <div class="meta">
+          <div><span class="k">MANIFEST</span><span class="v">responding</span></div>
+          <div><span class="k">ANIME SOURCES</span><span class="v">on</span></div>
+          <div><span class="k">CPU</span><span class="v">0%</span><div class="bar"><i style="width:1%"></i></div></div>
+          <div><span class="k">MEMORY</span><span class="v">52 MB</span><div class="bar"><i style="width:5%"></i></div></div>
+        </div>
+        <div class="actions"><button class="btn">Addon :7005 ↗</button><button class="btn">Logs</button><button class="btn">Restart</button><span class="checked">checked 18:04:31Z</span></div>
+      </div>
+    </div>
+
+    <div class="secttl"><h2 style="margin:0"><span class="dollar">$</span> infrastructure --more</h2><span class="tagline">existing services, first-class cards — no Open UI where none exists</span></div>
+    <div class="grid">
+      <div class="svc new">
+        <div class="svc-head"><span class="led"></span><span class="name">Byparr / FlareSolverr</span><span class="role">Indexer</span><span class="ver">v2.x <span class="tag">FROM API</span></span><span class="status">ONLINE</span></div>
+        <p class="desc">Challenge solver for indexers. No web UI — version/latency surface today only in Tools “Check Byparr”.</p>
+        <div class="actions"><button class="btn">Logs</button><button class="btn">Restart</button><button class="btn">API :8191 ↗</button><span class="checked">checked 18:04:31Z</span></div>
+      </div>
+      <div class="svc new">
+        <div class="svc-head"><span class="led"></span><span class="name">Jikan API</span><span class="role">Metadata</span><span class="status">ONLINE</span></div>
+        <p class="desc">Local anime database (MAL). Search/typesense-backed; reachable in telemetry only today.</p>
+        <pre style="margin-top:10px">GET /v4/anime?q=&lt;search&gt;  →  try it inline</pre>
+        <div class="actions"><button class="btn">Logs</button><button class="btn">Restart</button><button class="btn">API :8001 ↗</button><span class="checked">checked 18:04:31Z</span></div>
+      </div>
+      <div class="svc new">
+        <div class="svc-head"><span class="led"></span><span class="name">shared-postgres</span><span class="role">Infra</span><span class="status">ONLINE</span></div>
+        <p class="desc">Stack database. Read-only health only (connection + last backup) — never SQL or credentials here.</p>
+        <div class="actions"><button class="btn">Logs</button><button class="btn">Restart</button><span class="checked">checked 18:04:31Z</span></div>
+      </div>
+      <div class="svc new">
+        <div class="svc-head"><span class="led"></span><span class="name">shared-redis · jikan-mongo · cloudflared</span><span class="tag">NEW</span></div>
+        <p class="desc">Compacts: Redis (Logs/Restart) · Mongo (Logs only — no restart path today, gap noted) · Cloudflare tunnel (configured ✓, Start/Stop/Restart, Push DNS — controls exist on Remote page today, mirrored here).</p>
+        <div class="actions"><button class="btn">View logs</button><button class="btn">Tunnel: Start · Stop · Restart</button><span class="checked">checked 18:04:31Z</span></div>
+      </div>
+    </div>
+
+    <h2><span class="dollar">$</span> streaming --tabs</h2>
+    <p class="sub">Streaming page goes from one long scroll to four tabs (same sections, same fields — nothing dropped):</p>
+    <div class="subtabs"><span class="on">Debrid</span><span>Usenet</span><span>Live TV</span><span>EasyNews</span></div>
+    <div class="card">
+      <h3>Debrid tab — primary account</h3>
+      <p class="desc">Source profile (Debrid / Usenet / Hybrid) + confirm-repush · active provider fields (host/port/user/key with saved-indicator + test) · anime sources toggle. Usenet tab: server + extra servers (backup-only), NZB indexers multi-row, TLS/PAR2. Live TV tab: M3U preset/URL, XMLTV, Xtream credentials. EasyNews tab: credentials + saved indicator. <span class="fix" style="border:1px solid #6B5316;color:var(--warn);border-radius:6px;padding:0 6px;font-family:var(--mono);font-size:10.5px">SAME FIELDS AS TODAY — TABBED, NOT REMOVED</span></p>
+    </div>
+
+    <h2><span class="dollar">$</span> catalog --tabs · remote --tabs · tools --tabs</h2>
+    <div class="kv2">
+      <div class="card">
+        <h3>Catalog &amp; playback</h3>
+        <div class="subtabs" style="margin-top:10px"><span class="on">Catalogs &amp; extras</span><span>Anime support</span><span>Optional customizations</span></div>
+        <p class="desc">Template select/download · AIOMetadata profile sync · anime enable · subtitles/scrobbling/playback options (today’s “more-options” group, given a tab instead of a fold).</p>
+      </div>
+      <div class="card">
+        <h3>Remote access</h3>
+        <div class="subtabs" style="margin-top:10px"><span class="on">Addresses &amp; password</span><span>Cloudflare tunnel</span></div>
+        <p class="desc">Admin password (blank keeps current) · Local/Remote scope · base URL + AIOMetadata host · reverse-proxy URL — then tunnel token, DNS push, origin preset, Test connection.</p>
+      </div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h3>Tools — Maintenance · Import &amp; export · Activity</h3>
+      <p class="desc">Existing subnav kept (Maintenance | Import &amp; export) + <b>Activity</b> tab added for the journal the parallel work introduces (<span class="fix" style="border:1px solid var(--strong);color:var(--small);border-radius:6px;padding:0 6px;font-family:var(--mono);font-size:10.5px">INCOMING · NOT IN PUSHED BUILD</span>) — one place to see recent stack actions instead of digging logs per service. Troubleshooting stays under Services &amp; Health where it already lives.</p>
+    </div>
+
+    <h2><span class="dollar">$</span> parity --checklist</h2>
+    <table class="matrix">
+      <tr><th>Item</th><th>Status vs live portal</th></tr>
+      <tr><td>Quick settings ↗ links (3 services)</td><td><span class="fix" style="border:1px solid #6B5316;color:var(--warn);border-radius:6px;padding:0 6px;font-family:var(--mono);font-size:10.5px">† FIX</span> today they point at IDs that don’t exist — repointed to real sections above</td></tr>
+      <tr><td>Zilean “500k+ hashes”</td><td><span class="fix" style="border:1px solid #6B5316;color:var(--warn);border-radius:6px;padding:0 6px;font-family:var(--mono);font-size:10.5px">† FIX</span> fabricated — replaced with real status/latency/engine</td></tr>
+      <tr><td>Prowlarr degraded names + disabled_till</td><td>data exists today, only counts shown → surfaced</td></tr>
+      <tr><td>Per-card CPU/MEM mini-bars</td><td>fleet payload exists today (telemetry) → mirrored on cards</td></tr>
+      <tr><td>Version badges</td><td>AIOStreams today; Byparr version endpoint exists → generalized where data exists</td></tr>
+      <tr><td>Infra cards (jikan/byparr/postgres/redis/mongo/cloudflared)</td><td><span class="tag">PROPOSAL · NEW</span> — explicit decision needed; no Open UI buttons (deep links labeled API)</td></tr>
+      <tr><td>History-audit removals (Quick Settings hub, fake HUD, Search Broker, retired services)</td><td>stay removed — audited intentional, nothing restored</td></tr>
+      <tr><td>Tabs</td><td>Services &amp; Health + Tools subnavs exist today — made prominent; Streaming/Catalog/Remote gain tabs (same fields, sectioned)</td></tr>
+    </table>
+    <div class="legend"><span><span class="led" style="display:inline-block"></span> existing field</span><span style="color:var(--accent)">- - infrastructure card</span><span style="color:var(--warn)">† fix in current code</span></div>
+    <p class="smallnote" style="margin-top:16px">Mockup 9 — direction: Ops Terminal Professional (#8), polished with tabs and parity-audited quick actions. Information sourced from current portal code (SERVICE_CATALOG, card builder, inventory, proxy targets) and git history (removal_audit). Nothing applied to the live portal yet.</p>
+  </div>
+</div>
+<div class="statusline"><span><b>[aio]</b> 5:services-health*</span><span>18:04:33Z</span><span>8/8 up</span><span>? shortcuts · R refresh</span></div>
+</body>
+</html>

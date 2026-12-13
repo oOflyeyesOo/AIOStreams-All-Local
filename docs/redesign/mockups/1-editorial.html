@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mockup 1 — Editorial · AIO Local</title>
+<style>
+  :root{
+    --bg:#1C1917; --raised:#26221F; --sunken:#211D1A; --line:#3D352D; --line2:#4A4238;
+    --text:#EDE6DA; --muted:#A89E91; --accent:#C98A6B; --accent-tint:#E3AC8B; --accent-hover:#D69A77;
+    --ok:#9DB89A; --warn:#D9B166; --bad:#DF7A66;
+    --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+    --sans:-apple-system,"Segoe UI",system-ui,sans-serif;
+    --mono:ui-monospace,"Cascadia Mono",Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:15px/1.65 var(--sans)}
+  .wrap{max-width:1160px;margin:0 auto;padding:0 32px 72px}
+  header.topbar{display:flex;align-items:center;gap:28px;height:64px;border-bottom:1px solid var(--line);max-width:1160px;margin:0 auto;padding:0 32px}
+  .brand{font:20px var(--serif);letter-spacing:-.01em;text-decoration:none;color:var(--text)}
+  .brand em{font-style:italic;color:var(--accent-tint)}
+  nav{display:flex;gap:20px;margin-left:8px}
+  nav a{color:var(--muted);text-decoration:none;font-size:13.5px;padding:6px 2px}
+  nav a.active{color:var(--text);box-shadow:inset 0 -2px var(--accent);margin-bottom:-1px}
+  .top-right{margin-left:auto;display:flex;gap:16px;align-items:center;font-size:12.5px;color:var(--muted)}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:6px;vertical-align:1px}
+  .dot.warn{background:var(--warn)}
+  .mono{font-family:var(--mono);font-size:12px}
+  .folio{font-family:var(--mono);font-size:11px;letter-spacing:.14em;color:var(--accent-tint);text-transform:uppercase;margin:40px 0 10px}
+  h1{font:400 clamp(32px,4vw,44px)/1.12 var(--serif);letter-spacing:-.01em;margin:0 0 8px}
+  .lede{font:italic 20px/1.5 var(--serif);color:var(--text);max-width:60ch;margin:0 0 6px}
+  .statusline{font-size:13px;color:var(--muted);margin:0 0 28px}
+  hr.rule{border:0;border-top:1px solid var(--line);margin:0 0 24px}
+  .label{font-size:11px;text-transform:uppercase;letter-spacing:.14em;color:var(--muted);margin:0 0 10px}
+  .next-actions{display:flex;gap:18px;margin:0 0 30px}
+  .next-actions a{color:var(--accent-tint);text-decoration:underline;text-underline-offset:3px;font-size:14px}
+  .ledger-url{display:flex;gap:12px;align-items:stretch;margin-bottom:34px}
+  .ledger-url .url{flex:1;background:var(--sunken);border:1px solid var(--line);border-radius:6px;padding:10px 14px;font-family:var(--mono);font-size:12.5px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .btn{border-radius:6px;border:1px solid transparent;padding:0 16px;height:38px;font:600 13.5px var(--sans);cursor:pointer}
+  .btn.primary{background:var(--accent);color:#231713}
+  .btn.primary:hover{background:var(--accent-hover)}
+  .btn.secondary{background:transparent;border-color:var(--line2);color:var(--text)}
+  .quick{display:grid;grid-template-columns:1fr 1fr 1fr;border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin-bottom:30px}
+  .quick .col{padding:20px 24px 24px 0}
+  .quick .col + .col{border-left:1px solid var(--line);padding-left:24px}
+  .quick .col:last-child{padding-right:0}
+  .quick h3{font:12px var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:0 0 14px;font-weight:600}
+  .field{margin-bottom:14px}
+  .field label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+  .field .control{background:var(--sunken);border:1px solid var(--line);border-radius:6px;height:40px;padding:0 12px;display:flex;align-items:center;font-size:14px}
+  .toggle{display:flex;justify-content:space-between;align-items:center;padding:8px 0;font-size:14px}
+  .switch{width:40px;height:22px;border-radius:999px;background:var(--accent);position:relative;flex:none}
+  .switch::after{content:"";position:absolute;top:3px;right:3px;width:16px;height:16px;border-radius:50%;background:#231713}
+  .switch.off{background:var(--line2)}
+  .switch.off::after{right:auto;left:3px;background:var(--muted)}
+  .apply-row{margin-bottom:36px}
+  .apply-row .btn{width:100%;height:42px}
+  h2{font:400 24px var(--serif);margin:0 0 6px}
+  .sub{color:var(--muted);font-size:14px;margin:0 0 18px}
+  .ledger-row{display:flex;align-items:baseline;gap:10px;padding:9px 0;font-size:14.5px}
+  .ledger-row .leader{flex:1;border-bottom:1px dotted var(--line2);transform:translateY(-4px)}
+  .ledger-row .word{font-size:11px;letter-spacing:.12em;text-transform:uppercase}
+  .word.ok{color:var(--ok)} .word.warn{color:var(--warn)}
+  .services-head{display:flex;align-items:baseline;justify-content:space-between;margin-top:44px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;column-gap:48px}
+  .card{border-top:1px solid var(--line);padding:20px 4px 18px}
+  .card:hover{background:var(--raised)}
+  .card .row1{display:flex;align-items:baseline;justify-content:space-between}
+  .card .name{font:19px var(--serif)}
+  .card .status{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--ok)}
+  .card .status.warn{color:var(--warn)}
+  .card .role{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:2px 0 8px}
+  .card p{font-size:13.5px;color:var(--muted);margin:0 0 12px;max-width:52ch}
+  .card .actions{border-top:1px solid var(--line);padding-top:10px;display:flex;gap:18px}
+  .card .actions a{color:var(--accent-tint);text-decoration:none;font-size:13px}
+  .card .actions a:hover{text-decoration:underline;text-underline-offset:3px}
+  .note{margin-top:44px;border:1px solid var(--line);border-radius:8px;padding:18px 22px;color:var(--muted);font-size:13.5px;background:var(--sunken)}
+  .note strong{color:var(--text);font-weight:600}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="#">AIO <em>Local</em></a>
+  <nav>
+    <a class="active" href="#">Home</a><a href="#">Streaming</a><a href="#">Catalog &amp; playback</a><a href="#">Extras</a><a href="#">Remote access</a><a href="#">Services &amp; Health</a><a href="#">People</a><a href="#">Tools</a>
+  </nav>
+  <div class="top-right"><span><span class="dot"></span>Ready</span><span class="mono">42 ms</span><a href="#" style="color:var(--muted)">Shortcuts</a></div>
+</header>
+<div class="wrap">
+  <p class="folio">№ 01 — Home</p>
+  <h1 id="startup-title">Your stack is ready.</h1>
+  <p class="lede">Everything is connected. Open your library, or change a setting below and apply.</p>
+  <p class="statusline"><span class="dot"></span>8 of 8 services healthy · last checked just now</p>
+  <hr class="rule">
+  <p class="label">Next</p>
+  <div class="next-actions">
+    <a href="#">Open AIOStreams</a><a href="#">Add your streaming keys</a><a href="#">Set an admin password</a>
+  </div>
+  <p class="label">Connect your player</p>
+  <div class="ledger-url">
+    <div class="url">http://192.168.1.108:13001/stremio/u/local/manifest.json</div>
+    <button class="btn primary">Copy install URL</button>
+  </div>
+
+  <div class="quick">
+    <div class="col">
+      <h3>Streaming</h3>
+      <div class="field"><label>Mode</label><div class="control">Debrid + Usenet</div></div>
+      <div class="field"><label>Debrid service</label><div class="control">Premiumize</div></div>
+    </div>
+    <div class="col">
+      <h3>Sources</h3>
+      <div class="toggle"><span>Anime sources</span><span class="switch"></span></div>
+      <div class="toggle"><span>Anime catalogs (replicas)</span><span class="switch"></span></div>
+      <div class="toggle"><span>Remote access tunnel</span><span class="switch off"></span></div>
+    </div>
+    <div class="col">
+      <h3>Library</h3>
+      <div class="toggle"><span>Show Premiumize library</span><span class="switch"></span></div>
+      <div class="toggle"><span>Subtitle sync (BttrSubs)</span><span class="switch"></span></div>
+    </div>
+  </div>
+  <div class="apply-row"><button class="btn primary">Apply settings</button></div>
+
+  <h2>Readiness</h2>
+  <p class="sub">What the playback test checks before it runs.</p>
+  <div class="ledger-row"><span>AIOStreams manifest</span><span class="leader"></span><span class="word ok">Ready</span></div>
+  <div class="ledger-row"><span>Debrid key</span><span class="leader"></span><span class="word ok">Configured</span></div>
+  <div class="ledger-row"><span>Usenet login (NNTP)</span><span class="leader"></span><span class="word ok">Verified</span></div>
+  <div class="ledger-row"><span>Indexer (Prowlarr)</span><span class="leader"></span><span class="word warn">2 needs attention</span></div>
+  <div class="ledger-row"><span>Anime search (Jikan)</span><span class="leader"></span><span class="word ok">Ready</span></div>
+
+  <div class="services-head">
+    <div><p class="folio" style="margin-bottom:6px">№ 06 — Services &amp; Health</p><h2>Services</h2></div>
+    <a href="#" class="mono" style="color:var(--accent-tint)">View all in Tools →</a>
+  </div>
+  <div class="grid">
+    <section class="card"><div class="row1"><span class="name">AIOStreams</span><span class="status">● Ready</span></div><div class="role">Streaming endpoint</div><p>Your single Stremio install URL — streams, catalogs and subtitles merged here.</p><div class="actions"><a href="#">Open ↗</a><a href="#">Logs</a><a href="#">Restart</a></div></section>
+    <section class="card"><div class="row1"><span class="name">AIOMetadata</span><span class="status">● Ready</span></div><div class="role">Metadata &amp; artwork</div><p>Catalogs and poster artwork, rendered by Pictorium.</p><div class="actions"><a href="#">Open ↗</a><a href="#">Logs</a><a href="#">Restart</a></div></section>
+    <section class="card"><div class="row1"><span class="name">Prowlarr</span><span class="status warn">● Attention</span></div><div class="role">Indexers</div><p>1337x and EZTV are behind Cloudflare right now; the rest are syncing.</p><div class="actions"><a href="#">Open ↗</a><a href="#">Logs</a><a href="#">Restart</a></div></section>
+    <section class="card"><div class="row1"><span class="name">Zilean</span><span class="status warn">● Indexing</span></div><div class="role">Usenet index</div><p>Scraping the current season pack — results improve as it runs.</p><div class="actions"><a href="#">Open ↗</a><a href="#">Logs</a><a href="#">Restart</a></div></section>
+    <section class="card"><div class="row1"><span class="name">Pictorium</span><span class="status">● Ready</span></div><div class="role">Poster artwork</div><p>Dynamic poster ratings, badges and logos for your library.</p><div class="actions"><a href="#">Open ↗</a><a href="#">Logs</a><a href="#">Restart</a></div></section>
+    <section class="card"><div class="row1"><span class="name">BttrSubs</span><span class="status">● Ready</span></div><div class="role">Subtitles</div><p>Subtitles retimed to your exact file, in your languages.</p><div class="actions"><a href="#">Open ↗</a><a href="#">Logs</a><a href="#">Restart</a></div></section>
+  </div>
+  <div class="note"><strong>Direction 1 — Editorial.</strong> Warm umber paper, serif display type, hairline rules and dotted-leader ledgers. Quiet, book-like, deliberately un-techy. Status is always a dot <em>and</em> a word.</div>
+</div>
+</body>
+</html>

@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mockup 3 — Cinema · AIO Local</title>
+<style>
+  :root{
+    --bg:#0B0A09; --sunken:#080706; --panel:#131110; --raised:#1A1715; --line:#2A2521; --line2:#3A332C;
+    --text:#F5F1EA; --sub:#D9D2C6; --muted:#A39B90; --faint:#6E675E;
+    --gold:#E8B05C; --gold-hover:#F2C079; --gold-wash:rgba(232,176,92,.10);
+    --ok:#57B894; --warn:#FF7A45; --bad:#E5484D; --info:#9FB6D4;
+    --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;
+    --sans:-apple-system,"Segoe UI",system-ui,sans-serif;
+    --mono:ui-monospace,"Cascadia Mono",Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 var(--sans)}
+  body::before{content:"";position:fixed;inset:0;background:radial-gradient(60% 40% at 50% -10%, rgba(232,176,92,.10), transparent 70%);pointer-events:none}
+  .wrap{max-width:1240px;margin:0 auto;padding:0 28px 72px;position:relative}
+  header.topbar{display:flex;align-items:center;gap:26px;height:64px;background:rgba(11,10,9,.82);backdrop-filter:blur(20px) saturate(140%);border-bottom:1px solid var(--line);padding:0 28px;max-width:1240px;margin:0 auto}
+  header.topbar::after{content:"";position:absolute;left:0;right:0;top:63px;height:1px;background:linear-gradient(90deg,var(--gold) 0%,rgba(232,176,92,0) 55%)}
+  .brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--text);font-weight:600;font-size:15px}
+  .monogram{width:30px;height:30px;border-radius:8px;background:linear-gradient(145deg,#2A2118,#171310);border:1px solid var(--line2);display:flex;align-items:center;justify-content:center;color:var(--gold);font:600 14px var(--serif)}
+  nav{display:flex;gap:18px}
+  nav a{color:var(--muted);text-decoration:none;font-size:13px;padding:6px 2px}
+  nav a.active{color:var(--gold);box-shadow:inset 0 -2px var(--gold)}
+  .top-right{margin-left:auto;display:flex;gap:16px;align-items:center;font-size:12.5px;color:var(--muted)}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 2px var(--panel);margin-right:6px;vertical-align:1px}
+  .dot.warn{background:var(--warn)}
+  .mono{font-family:var(--mono);font-size:.82rem;letter-spacing:.02em}
+  .plate{margin-top:30px;border-radius:20px;padding:28px;background:radial-gradient(120% 140% at 12% -20%, rgba(232,176,92,.14), transparent 60%),linear-gradient(180deg,#1A1715,#100E0D);border:1px solid var(--line);box-shadow:0 28px 64px -24px rgba(0,0,0,.85);position:relative;overflow:hidden}
+  .plate::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(115deg,#fff 0 1px,transparent 1px 3px);opacity:.03;pointer-events:none}
+  .plate .top{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;position:relative;z-index:1}
+  .eyebrow{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);margin:0 0 8px}
+  h1{font:400 38px/1.08 var(--serif);letter-spacing:-.02em;margin:0 0 8px}
+  .lede{color:var(--sub);max-width:56ch;margin:0}
+  .pill{display:inline-flex;align-items:center;gap:8px;border-radius:999px;padding:7px 14px;font-size:12px;font-weight:600;background:rgba(87,184,148,.12);color:var(--ok);border:1px solid rgba(87,184,148,.35);white-space:nowrap}
+  .statrail{display:grid;grid-template-columns:repeat(3,1fr);margin-top:24px;border-top:1px solid var(--line);padding-top:18px;position:relative;z-index:1}
+  .statrail .cell{padding:0 18px}
+  .statrail .cell + .cell{border-left:1px solid var(--line)}
+  .statrail .cell:first-child{padding-left:0}
+  .statrail .v{font:22px var(--mono)}
+  .statrail .k{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);margin-top:2px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px 22px;box-shadow:inset 0 1px 0 rgba(255,255,255,.04),0 2px 12px rgba(0,0,0,.55)}
+  .grid2{display:grid;grid-template-columns:2fr 1fr;gap:14px;margin-top:14px}
+  .panel h3{margin:0 0 14px;font-size:13px;font-weight:600}
+  .field{margin-bottom:12px}
+  .field label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
+  .control{background:var(--sunken);border:1px solid var(--line);border-radius:6px;padding:8px 10px;display:flex;justify-content:space-between;font-size:13.5px}
+  .toggle{display:flex;justify-content:space-between;align-items:center;padding:7px 0;font-size:13.5px}
+  .switch{width:42px;height:24px;border-radius:999px;background:var(--gold);position:relative;flex:none}
+  .switch::after{content:"";position:absolute;top:3px;right:3px;width:18px;height:18px;border-radius:50%;background:#1A1206}
+  .switch.off{background:var(--line2)}
+  .switch.off::after{right:auto;left:3px;background:var(--muted)}
+  .btn{border-radius:8px;border:1px solid var(--line);padding:9px 18px;font:600 13.5px var(--sans);cursor:pointer;background:transparent;color:var(--text)}
+  .btn.primary{background:var(--gold);border-color:var(--gold);color:#1A1206;box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
+  .btn.primary:hover{background:var(--gold-hover)}
+  .btn.ghost:hover{color:var(--gold);border-color:var(--gold)}
+  .urlbox{font-family:var(--mono);font-size:12px;background:var(--sunken);border:1px solid var(--line);border-radius:6px;padding:10px 12px;word-break:break-all;margin-bottom:12px}
+  h2{font:400 26px var(--serif);letter-spacing:-.01em;margin:36px 0 4px}
+  .sub{color:var(--muted);font-size:13.5px;margin:0 0 16px}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;box-shadow:inset 0 1px 0 rgba(255,255,255,.04),0 2px 12px rgba(0,0,0,.55);position:relative}
+  .card::before{content:"";position:absolute;top:0;left:18px;right:18px;height:1px;background:linear-gradient(90deg,rgba(232,176,92,.5),transparent)}
+  .card .tile{width:36px;height:36px;border-radius:9px;background:var(--raised);border:1px solid var(--line2);display:flex;align-items:center;justify-content:center;font:600 15px var(--serif);color:var(--gold);margin-bottom:12px}
+  .card .row1{display:flex;align-items:center;gap:8px}
+  .card .name{font-weight:600;font-size:15px}
+  .card .health{font-family:var(--mono);font-size:12px;color:var(--muted);margin:4px 0 8px}
+  .card p{font-size:13px;color:var(--muted);margin:0 0 14px}
+  .card .actions{display:flex;gap:16px}
+  .card .actions a{color:var(--muted);text-decoration:none;font-size:13px}
+  .card .actions a:hover{color:var(--gold);text-decoration:underline;text-underline-offset:3px}
+  .badge{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;border-radius:4px;padding:3px 8px}
+  .badge.ok{background:rgba(87,184,148,.12);color:var(--ok)}
+  .badge.warn{background:rgba(255,122,69,.12);color:var(--warn)}
+  .note{margin-top:28px;border:1px dashed var(--line2);border-radius:12px;padding:16px 20px;color:var(--muted);font-size:13.5px}
+  .note strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="#"><span class="monogram">A</span>AIO Local</a>
+  <nav>
+    <a class="active" href="#">Home</a><a href="#">Streaming</a><a href="#">Catalog &amp; playback</a><a href="#">Extras</a><a href="#">Remote access</a><a href="#">Services &amp; Health</a><a href="#">People</a><a href="#">Tools</a>
+  </nav>
+  <div class="top-right"><span><span class="dot"></span>Ready</span><span class="mono">42 ms</span><a href="#" style="color:var(--muted)">Shortcuts</a></div>
+</header>
+<div class="wrap">
+  <section class="plate">
+    <div class="top">
+      <div>
+        <p class="eyebrow">Now showing · Home</p>
+        <h1>Your stack is ready.</h1>
+        <p class="lede">Everything is connected and verified. Press play anywhere — or tune a setting below.</p>
+      </div>
+      <span class="pill"><span class="dot" style="box-shadow:none"></span>8/8 healthy</span>
+    </div>
+    <div class="statrail">
+      <div class="cell"><div class="v">14<span style="color:var(--muted);font-size:14px">/14</span></div><div class="k">Containers up</div></div>
+      <div class="cell"><div class="v">42<span style="color:var(--muted);font-size:14px"> ms</span></div><div class="k">Local latency</div></div>
+      <div class="cell"><div class="v">13:04</div><div class="k">Last applied 2h ago</div></div>
+    </div>
+  </section>
+
+  <div class="grid2">
+    <section class="panel">
+      <h3>Quick settings</h3>
+      <div class="field"><label>Streaming mode</label><div class="control"><span>Debrid + Usenet</span><span>▾</span></div></div>
+      <div class="field"><label>Debrid service</label><div class="control"><span>Premiumize</span><span>▾</span></div></div>
+      <div class="toggle"><span>Anime sources</span><span class="switch"></span></div>
+      <div class="toggle"><span>Anime catalogs (replicas)</span><span class="switch"></span></div>
+      <div class="toggle"><span>Subtitle sync (BttrSubs)</span><span class="switch"></span></div>
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:14px">
+        <button class="btn ghost">Test playback</button><button class="btn primary">Apply settings</button>
+      </div>
+    </section>
+    <section class="panel">
+      <h3>Connect your player</h3>
+      <div class="urlbox">http://192.168.1.108:13001/stremio/u/local/manifest.json</div>
+      <button class="btn primary" style="width:100%">Copy install URL</button>
+      <p style="color:var(--muted);font-size:13px;margin:12px 0 0">One URL for Stremio, Jellyfin and every player on your network.</p>
+    </section>
+  </div>
+
+  <div class="eyebrow" style="margin-top:36px">Services &amp; Health</div>
+  <h2 style="margin-top:6px">The machines</h2>
+  <p class="sub">Fourteen containers, one compose file. Health is spelled out — never color alone.</p>
+  <div class="grid">
+    <section class="card"><div class="tile">A</div><div class="row1"><span class="name">AIOStreams</span><span class="dot"></span><span class="badge ok">Ready</span></div><div class="health">v2.39.0 · :13001 · 42ms</div><p>Your single Stremio endpoint — streams, catalogs and subtitles merged.</p><div class="actions"><a href="#">Open</a><a href="#">Logs</a><a href="#">Restart</a></div></section>
+    <section class="card"><div class="tile">M</div><div class="row1"><span class="name">AIOMetadata</span><span class="dot"></span><span class="badge ok">Ready</span></div><div class="health">85 catalogs · :14005</div><p>Metadata and artwork for every title, posters by Pictorium.</p><div class="actions"><a href="#">Open</a><a href="#">Logs</a><a href="#">Restart</a></div></section>
+    <section class="card"><div class="tile">P</div><div class="row1"><span class="name">Prowlarr</span><span class="dot warn"></span><span class="badge warn">▲ Attention</span></div><div class="health">12/14 indexers OK</div><p>1337x and EZTV are behind Cloudflare right now; the rest are syncing.</p><div class="actions"><a href="#">Open</a><a href="#">Logs</a><a href="#">Restart</a></div></section>
+    <section class="card"><div class="tile">Z</div><div class="row1"><span class="name">Zilean</span><span class="dot warn"></span><span class="badge warn">▲ Indexing</span></div><div class="health">season pack · :8181</div><p>Scraping the current season — results improve as it runs.</p><div class="actions"><a href="#">Open</a><a href="#">Logs</a><a href="#">Restart</a></div></section>
+    <section class="card"><div class="tile">P</div><div class="row1"><span class="name">Pictorium</span><span class="dot"></span><span class="badge ok">Ready</span></div><div class="health">warm ~10ms · :8090</div><p>Dynamic poster ratings, quality badges and title logos.</p><div class="actions"><a href="#">Open</a><a href="#">Logs</a><a href="#">Restart</a></div></section>
+    <section class="card"><div class="tile">B</div><div class="row1"><span class="name">BttrSubs</span><span class="dot"></span><span class="badge ok">Ready</span></div><div class="health">retimed subs · :7000</div><p>Subtitles synced to your exact file, in your languages.</p><div class="actions"><a href="#">Open</a><a href="#">Logs</a><a href="#">Restart</a></div></section>
+  </div>
+
+  <div class="note"><strong>Direction 3 — Cinema.</strong> A warm-black screening room: everything is a plate or a light source, hierarchy comes from plate size and radius, champagne-gold marquee hairline. Status always carries a word (and a glyph for warnings, since gold and orange are neighbors).</div>
+</div>
+</body>
+</html>
