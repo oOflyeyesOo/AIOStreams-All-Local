@@ -754,3 +754,25 @@ class ControllerTests(unittest.TestCase):
         self.assertFalse(payload['success'])
         self.assertEqual(payload['status'], 'failed')
         self.assertIn('token rejected', payload['error'])
+
+    def test_validate_docker_args_rejects_compose_file_prefix_bypass(self):
+        ok, err = controller._validate_docker_args([
+            'docker', 'compose', '--project-directory', '/workspace',
+            '-f', '/workspace_evil/docker-compose.yml', '-q', 'ps', 'aiostreams',
+        ])
+        self.assertFalse(ok)
+        self.assertEqual(err, 'Unsupported compose file.')
+
+        ok, err = controller._validate_docker_args([
+            'docker', 'compose', '--project-directory', '/workspace',
+            '-f', '/workspace/../etc/passwd', '-q', 'ps', 'aiostreams',
+        ])
+        self.assertFalse(ok)
+        self.assertEqual(err, 'Unsupported compose file.')
+
+        ok, err = controller._validate_docker_args([
+            'docker', 'compose', '--project-directory', '/workspace',
+            '-f', '/workspace/docker-compose.yml', '-q', 'ps', 'aiostreams',
+        ])
+        self.assertTrue(ok)
+        self.assertIsNone(err)

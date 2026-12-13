@@ -378,6 +378,27 @@ class BackupTests(unittest.TestCase):
             report = backup.preflight_restore(folder / "does-not-exist.tar.gz")
             self.assertFalse(report["ok"])
 
+    def test_backup_includes_pictorium_and_excludes_postersplus_and_duplicate_bttrsubs(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / ".env").write_text("ADDON_PASSWORD=test-only\n", encoding="utf-8")
+            (root / "data" / "aiostreams").mkdir(parents=True)
+            (root / "data" / "aiostreams" / "db.sqlite").write_bytes(b"sqlite")
+            (root / "data" / "aiostreams" / "aiostreams_install.json").write_text('{"uuid":"u"}', encoding="utf-8")
+            (root / "data" / "pictorium").mkdir(parents=True)
+            (root / "data" / "pictorium" / "poster.png").write_bytes(b"png")
+            (root / "data" / "postersplus").mkdir(parents=True)
+            (root / "data" / "postersplus" / "stale.png").write_bytes(b"old")
+            (root / "data" / "bttrsubs").mkdir(parents=True)
+            (root / "data" / "bttrsubs" / "sub.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nhi\n", encoding="utf-8")
+
+            archive = backup.create_backup(output_dir=root / "backups", root=root, include_cache=True)
+            with tarfile.open(archive, "r:gz") as tar:
+                names = tar.getnames()
+            self.assertIn("data/pictorium/poster.png", names)
+            self.assertNotIn("data/postersplus/stale.png", names)
+            self.assertEqual(names.count("data/bttrsubs/sub.srt"), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

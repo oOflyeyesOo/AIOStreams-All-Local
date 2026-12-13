@@ -2328,7 +2328,7 @@ class PortalTests(unittest.TestCase):
         prefs = json.loads(body.decode("utf-8"))
         self.assertIn("audioLanguage", prefs)
 
-        # 2. POST update preferences
+        # 2. POST update preferences (isolated from any AIOStreams UUID left in shared .env)
         new_prefs = {
             "audioLanguage": "jpn",
             "audioFallback": "eng",
@@ -2336,7 +2336,8 @@ class PortalTests(unittest.TestCase):
             "subtitleLanguage": "eng",
             "fontScale": 120
         }
-        status, body, _ = self.request("/api/player-preferences", "POST", new_prefs, auth=True, headers={"Content-Type": "application/json"})
+        with patch.object(portal.AppliancePortalHandler, "_get_jellyfin_credentials", return_value=(None, None)):
+            status, body, _ = self.request("/api/player-preferences", "POST", new_prefs, auth=True, headers={"Content-Type": "application/json"})
         self.assertEqual(status, 200)
         res = json.loads(body.decode("utf-8"))
         self.assertTrue(res.get("success"))
@@ -3991,6 +3992,136 @@ class PortalTests(unittest.TestCase):
             report = portal.generate_diagnostics_report()
         self.assertIn("AIO_ANIME_REPLICAS: 1", report)
         self.assertIn("AIO_TUNNEL_REPLICAS: 0", report)
+
+    def test_malformed_people_short_route_returns_404(self):
+        for bad_path in ("/u/", "/u/INVALID_UPPER", "/u/bad!alias"):
+            status, _, _ = self.request(bad_path, auth=True)
+            self.assertEqual(status, 404, f"Expected 404 for {bad_path}")
+
+    def test_post_proxy_route_requires_authorization(self):
+        for path in ("/service-proxy/prowlarr/", "/u/alice/web/", "/stremio/u/local/configure"):
+            status, _, _ = self.request(path, "POST", {}, auth=False)
+            self.assertEqual(status, 401, f"Expected 401 for unauthenticated POST {path}")
+
+    def test_engine_session_cache_keyed_by_base_and_password(self):
+        class _FakeResp:
+            def __init__(self, cookie_val):
+                self._cookie_val = cookie_val
+                self.headers = self
+
+            def get_all(self, name):
+                return [f"aiostreams.session={self._cookie_val}; Path=/"] if name == "Set-Cookie" else []
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        calls = []
+
+        def fake_urlopen(req, timeout=5):
+            body = json.loads(req.data.decode("utf-8"))
+            calls.append((req.full_url, body["password"]))
+            return _FakeResp(f"cookie-{body['password']}")
+
+        with patch.dict(portal._ENGINE_SESSION_CACHE, {}, clear=True), \
+             patch.object(portal.urllib.request, "urlopen", side_effect=fake_urlopen):
+            c1 = portal._aiostreams_admin_cookie("http://aio:3000", "pass1")
+            c1_cached = portal._aiostreams_admin_cookie("http://aio:3000", "pass1")
+            c2 = portal._aiostreams_admin_cookie("http://aio:3000", "pass2")
+
+        self.assertEqual(c1, "aiostreams.session=cookie-pass1")
+        self.assertEqual(c1_cached, "aiostreams.session=cookie-pass1")
+        self.assertEqual(c2, "aiostreams.session=cookie-pass2")
+        self.assertEqual(len(calls), 2)
+        self.assertNotIn(("http://aio:3000", "pass1"), portal._ENGINE_SESSION_CACHE)
+
+    def test_player_preferences_aiostreams_config_merge_and_errors(self):
+        put_payloads = []
+
+        class _FakeHTTPResp:
+            def __init__(self, payload):
+                self._payload = json.dumps(payload).encode("utf-8")
+
+            def read(self):
+                return self._payload
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def fake_urlopen(req, timeout=10):
+            if req.get_method() == "GET":
+                return _FakeHTTPResp({
+                    "success": True,
+                    "data": {
+                        "userData": {
+                            "addonName": "CustomAIO",
+                            "presets": [{"instanceId": "keep-me"}],
+                            "preferredLanguages": ["English"],
+                        }
+                    },
+                })
+            put_payloads.append(json.loads(req.data.decode("utf-8")))
+            return _FakeHTTPResp({"success": True, "data": {}})
+
+        with patch.object(portal.AppliancePortalHandler, "_get_jellyfin_credentials", return_value=("11111111-1111-1111-1111-111111111111", None)), \
+             patch.object(portal, "read_saved_env", return_value={"ADDON_PASSWORD": "test-password"}):
+            with patch.object(portal.urllib.request, "urlopen", side_effect=fake_urlopen):
+                status, body, _ = self.request(
+                    "/api/player-preferences",
+                    "POST",
+                    {
+                        "audio_language": "jpn",
+                        "subtitle_language": "fre",
+                        "subtitle_mode": "sdh",
+                        "font_scale": 120,
+                    },
+                    auth=True,
+                    headers={"Content-Type": "application/json"},
+                )
+            self.assertEqual(status, 200)
+            res = json.loads(body.decode("utf-8"))
+            self.assertTrue(res.get("success"))
+            self.assertTrue(res.get("synced"))
+            self.assertEqual(len(put_payloads), 1)
+            merged_cfg = put_payloads[0]["config"]
+            self.assertEqual(merged_cfg["addonName"], "CustomAIO")
+            self.assertEqual(merged_cfg["presets"], [{"instanceId": "keep-me"}])
+            self.assertEqual(merged_cfg["preferredLanguages"], ["Japanese"])
+            self.assertEqual(merged_cfg["preferredSubtitleLanguages"], ["French"])
+            self.assertEqual(merged_cfg["accessKey"], "test-password")
+
+            # 401 from AIOStreams maps to 409 conflict without losing local prefs
+            auth_err = portal.urllib.error.HTTPError(
+                "http://aiostreams:3000/api/v1/user?raw=true", 401, "Unauthorized", {}, None
+            )
+            with patch.object(portal.urllib.request, "urlopen", side_effect=auth_err):
+                status, body, _ = self.request(
+                    "/api/player-preferences",
+                    "POST",
+                    {"audio_language": "ger", "subtitle_language": "spa", "subtitle_mode": "always", "font_scale": 100},
+                    auth=True,
+                    headers={"Content-Type": "application/json"},
+                )
+            self.assertEqual(status, 409)
+            err_res = json.loads(body.decode("utf-8"))
+            self.assertFalse(err_res.get("success"))
+            self.assertEqual(err_res["preferences"]["audioLanguage"], "ger")
+
+            # Unreachable AIOStreams maps to 503
+            with patch.object(portal.urllib.request, "urlopen", side_effect=portal.urllib.error.URLError("down")):
+                status, body, _ = self.request(
+                    "/api/player-preferences",
+                    "POST",
+                    {"audio_language": "eng", "subtitle_language": "eng", "subtitle_mode": "forced", "font_scale": 100},
+                    auth=True,
+                    headers={"Content-Type": "application/json"},
+                )
+            self.assertEqual(status, 503)
 
 
 if __name__ == "__main__":

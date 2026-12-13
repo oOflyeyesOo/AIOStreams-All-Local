@@ -1,5 +1,7 @@
+import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from tools import activity
@@ -46,6 +48,23 @@ class ActivityJournalTests(unittest.TestCase):
             entries = activity.read_recent(path=journal)
             self.assertEqual(len(entries), 1)
             self.assertLessEqual(len(entries[0]["detail"]), 500)
+
+    def test_trim_rotates_atomically_via_os_replace(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            journal = Path(temp_dir) / "activity.jsonl"
+            lines = [json.dumps({"event": f"e-{i}", "detail": "x"}) for i in range(6)]
+            journal.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+            with patch.object(activity, "_ROTATE_BYTES", 10), \
+                 patch.object(activity, "_ROTATE_KEEP", 3), \
+                 patch.object(activity.os, "replace", wraps=activity.os.replace) as replace_mock:
+                activity._trim(journal)
+
+            self.assertEqual(replace_mock.call_count, 1)
+            kept = journal.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(kept), 3)
+            self.assertEqual([json.loads(line)["event"] for line in kept], ["e-3", "e-4", "e-5"])
+            self.assertEqual([p.name for p in Path(temp_dir).iterdir()], ["activity.jsonl"])
 
 
 if __name__ == "__main__":
