@@ -842,7 +842,7 @@
   <span>Per-container fleet metrics (CPU, RAM, Net I/O) ▾</span>
   <span class="fleet-summary-hint">Click to expand</span>
 </summary>
-<div class="fleet-controls"><h4 class="fleet-controls-title">Container Fleet Telemetry</h4><div class="fleet-actions"><button type="button" class="subtle-link" data-download-backup="true">Download Backup (Keep 5) ↓</button><label for="backup-schedule-select" class="fleet-schedule-label">Schedule:<select id="backup-schedule-select" class="subtle-select"><option value="daily" selected>Daily (Keep 5)</option><option value="weekly">Weekly (Keep 5)</option><option value="off">Manual Only</option></select></label><button type="button" id="btn-prune-backups" class="subtle-link fleet-prune-btn">Prune Old Backups ⤓</button></div></div><div class="telemetry-table-wrapper"><table class="telemetry-table"><thead><tr><th>Container</th><th>CPU %</th><th>RAM Used / Limit</th><th>RAM %</th><th>Net I/O</th><th>Status</th></tr></thead><tbody id="telemetry-table-body"><tr><td colspan="6" class="telemetry-empty-cell">Loading live container metrics…</td></tr></tbody></table></div>
+<div class="fleet-controls"><h4 class="fleet-controls-title">Container Fleet Telemetry</h4><div class="fleet-actions"><button type="button" class="subtle-link" data-download-backup="true">Download Backup (Keep 7) ↓</button><label for="backup-schedule-select" class="fleet-schedule-label">Schedule:<select id="backup-schedule-select" class="subtle-select"><option value="daily" selected>Daily (Keep 7)</option><option value="weekly">Weekly (Keep 7)</option><option value="off">Manual Only</option></select></label><button type="button" id="btn-prune-backups" class="subtle-link fleet-prune-btn">Prune Old Backups ⤓</button></div></div><div class="telemetry-table-wrapper"><table class="telemetry-table"><thead><tr><th>Container</th><th>CPU %</th><th>RAM Used / Limit</th><th>RAM %</th><th>Net I/O</th><th>Status</th></tr></thead><tbody id="telemetry-table-body"><tr><td colspan="6" class="telemetry-empty-cell">Loading live container metrics…</td></tr></tbody></table></div>
 </details></section>
 </details>
 <details class="tool-group"><summary>Backups and maintenance</summary>
@@ -919,7 +919,8 @@
           <label class="field-label" for="backup-keep-last" style="margin:0;white-space:nowrap;">Keep last</label>
           <select id="backup-keep-last" aria-label="Number of backup archives to keep">
             <option value="3">3 archives</option>
-            <option value="5" selected>5 archives</option>
+            <option value="5">5 archives</option>
+            <option value="7" selected>7 archives</option>
             <option value="10">10 archives</option>
             <option value="15">15 archives</option>
             <option value="30">30 archives</option>
@@ -938,6 +939,18 @@
         </div>
         <p class="op-danger-note">Restoring an archive overwrites current <code>.env</code> settings and databases. Download a fresh backup before restoring.</p>
         <div id="backup-archives-list" class="backup-archives-list" aria-live="polite">Loading backup archives…</div>
+      </div>
+
+      <div class="maint-subcard maint-subcard-full">
+        <div class="maint-subcard-head">
+          <div class="op-card-title-group">
+            <span class="op-badge">JOURNAL</span>
+            <h4>Activity Journal</h4>
+          </div>
+          <button type="button" class="subtle-link" id="btn-refresh-activity">Refresh ↻</button>
+        </div>
+        <p class="op-card-desc">Backups, prunes, and restores recorded by the portal, newest first. Stored on disk, so it survives restarts.</p>
+        <div id="activity-journal-list" class="backup-archives-list" aria-live="polite">Loading activity…</div>
       </div>
     </div>
     <div class="op-console">

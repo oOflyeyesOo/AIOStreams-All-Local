@@ -221,8 +221,13 @@ def restore_postgres(dump_file: Path) -> bool:
         return False
 
 
-def create_backup(output_dir: Path = None, root: Path = None, include_cache: bool = False, keep_last: int = 5) -> Path:
-    """Create a compressed .tar.gz backup archive."""
+def create_backup(output_dir: Path = None, root: Path = None, include_cache: bool = False, keep_last: int = 7, label: str = None) -> Path:
+    """Create a compressed .tar.gz backup archive.
+
+    `label` (e.g. "manual", "pre-update") is sanitized and embedded in
+    the archive name; labeled archives are protected from auto-prune so a
+    deliberate snapshot is never silently aged out.
+    """
     if root is None:
         root = get_project_root()
     if output_dir is None:
@@ -230,7 +235,12 @@ def create_backup(output_dir: Path = None, root: Path = None, include_cache: boo
 
     output_dir.mkdir(parents=True, exist_ok=True)
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    archive_path = output_dir / f"aio-backup-{timestamp}-{uuid.uuid4().hex[:12]}.tar.gz"
+    label_part = "-"
+    if label:
+        safe_label = "".join(ch if ch.isalnum() or ch == "-" else "-" for ch in str(label).lower()).strip("-")[:24]
+        if safe_label:
+            label_part = f"-{safe_label}-"
+    archive_path = output_dir / f"aio-backup{label_part}{timestamp}-{uuid.uuid4().hex[:12]}.tar.gz"
 
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
@@ -336,12 +346,18 @@ def _newest_complete_archive(archives):
     return None
 
 
-def prune_backups(output_dir: Path = None, keep_last: int = 5, root: Path = None) -> dict:
+def _is_labeled_backup(name):
+    """Labeled archives (manual / pre-update) are prune-protected."""
+    return "-manual-" in name or "-pre-update-" in name
+
+
+def prune_backups(output_dir: Path = None, keep_last: int = 7, root: Path = None) -> dict:
     """Prune older backups beyond keep_last, removing both the .tar.gz and .json metadata sidecars.
 
     The newest *complete* backup is always retained, even when newer partial
     backups (for example taken while Postgres was down) would push it past
     keep_last. Otherwise a run of partial backups could delete the last good one.
+    Labeled archives (manual / pre-update) are always retained.
     """
     if output_dir is None:
         if root is None:
@@ -357,7 +373,7 @@ def prune_backups(output_dir: Path = None, keep_last: int = 5, root: Path = None
     pruned = []
 
     for i, archive in enumerate(archives):
-        if i < keep_last or archive == protected:
+        if i < keep_last or archive == protected or _is_labeled_backup(archive.name):
             retained.append(archive.name)
         else:
             pruned.append(archive.name)
@@ -441,6 +457,76 @@ def restore_file(source, destination):
         for suffix in ('-wal', '-shm', '-journal'):
             destination.with_name(destination.name + suffix).unlink(missing_ok=True)
     return shutil.copy2(source, destination)
+
+
+def preflight_restore(archive_path: Path) -> dict:
+    """Validate a backup archive without touching the live stack.
+
+    Mirrors restore_backup's safety checks (member types, escaping paths)
+    and additionally verifies the embedded manifest and reports what the
+    archive actually contains, so the portal can refuse a doomed restore
+    with a precise reason instead of failing halfway through.
+    """
+    archive_path = Path(archive_path)
+    report = {
+        "ok": False,
+        "archive": archive_path.name,
+        "errors": [],
+        "warnings": [],
+        "members": 0,
+        "hasEnv": False,
+        "hasPostgres": False,
+        "hasProfile": False,
+    }
+    if not archive_path.is_file():
+        report["errors"].append("Backup archive not found.")
+        return report
+    try:
+        with tarfile.open(archive_path, "r:gz") as tar:
+            members = tar.getmembers()
+            report["members"] = len(members)
+            sizes = {}
+            for member in members:
+                normalized = os.path.normpath(member.name)
+                if (not (member.isfile() or member.isdir())
+                        or os.path.isabs(member.name)
+                        or normalized == ".."
+                        or normalized.startswith(".." + os.sep)):
+                    report["errors"].append(f"Unsafe archive member: {member.name}")
+                    return report
+                sizes[member.name] = member.size
+            report["hasEnv"] = sizes.get(".env", 0) > 0
+            report["hasPostgres"] = sizes.get("postgres_cluster.sql", 0) > 0
+            report["hasProfile"] = all(
+                sizes.get("data/aiostreams/" + item, 0) > 0
+                for item in ("db.sqlite", "aiostreams_install.json")
+            )
+            manifest_member = tar.extractfile("backup-manifest.json") if "backup-manifest.json" in sizes else None
+            if manifest_member is None:
+                report["errors"].append("Backup manifest missing; archive was not created by this stack.")
+                return report
+            try:
+                manifest = json.loads(manifest_member.read().decode("utf-8"))
+            except (ValueError, UnicodeDecodeError):
+                report["errors"].append("Backup manifest is unreadable.")
+                return report
+            if manifest.get("format") != "aio-backup-v1":
+                report["errors"].append("Backup manifest format is not recognized (expected aio-backup-v1).")
+                return report
+    except tarfile.TarError:
+        report["errors"].append("Backup archive is corrupt or not a .tar.gz file.")
+        return report
+    except OSError as exc:
+        report["errors"].append(f"Backup archive could not be read: {exc}")
+        return report
+    if not report["hasPostgres"]:
+        report["warnings"].append("Archive has no PostgreSQL dump; databases will not be restored.")
+    if not report["hasProfile"]:
+        report["warnings"].append("Archive has no complete AIOStreams profile (db.sqlite + install record).")
+    if not report["hasEnv"]:
+        report["warnings"].append("Archive has no .env; current configuration will be kept.")
+    report["ok"] = True
+    return report
 
 
 def restore_backup(archive_path: Path, root: Path = None) -> bool:
@@ -542,9 +628,9 @@ def main():
     group.add_argument("--dump-postgres", nargs="?", const="", metavar="SQL_FILE", help="Dump PostgreSQL databases cleanly to a standalone SQL file")
     group.add_argument("--restore-postgres", type=str, metavar="SQL_FILE", help="Restore a PostgreSQL SQL dump directly into running shared-postgres")
     group.add_argument("--list", action="store_true", help="List existing backups in backups/ folder")
-    group.add_argument("--prune", type=int, nargs="?", const=5, metavar="KEEP_N", help="Prune older backups keeping last N (default: 5)")
+    group.add_argument("--prune", type=int, nargs="?", const=7, metavar="KEEP_N", help="Prune older backups keeping last N (default: 7)")
     group.add_argument("--status", action="store_true", help="Show backup telemetry and retention status")
-    parser.add_argument("--keep-last", type=int, default=5, help="Number of backups to keep during auto-prune (default: 5, 0 to disable)")
+    parser.add_argument("--keep-last", type=int, default=7, help="Number of backups to keep during auto-prune (default: 7, 0 to disable)")
     parser.add_argument("--include-cache", action="store_true", help="Include heavy proxy scrape caches (e.g. stremthru.db)")
     parser.add_argument("--output-dir", type=str, default=None, help="Directory to save the backup")
 

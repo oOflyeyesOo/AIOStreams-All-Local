@@ -1952,7 +1952,7 @@ PORTAL_API_GET_PATHS = {
     "/api/status", "/api/manifest-info", "/api/env", "/api/logs",
     "/api/templates", "/api/backup", "/api/resources", "/api/health-stats",
     "/api/watchdog", "/api/zilean", "/api/zilean-stats",
-    "/api/lumiere/stats", "/api/backups",
+    "/api/lumiere/stats", "/api/backups", "/api/activity",
     "/api/lumiere/search",
     "/api/flaresolverr", "/api/benchmark", "/api/clean-cache",
     "/api/aniskip", "/api/health-stream", "/api/player-preferences",
@@ -3330,6 +3330,9 @@ button:hover {{ background: #0369a1; }}
         elif path == "/api/backups":
             self.handle_api_backups_list()
             return
+        elif path == "/api/activity":
+            self.handle_api_activity()
+            return
         elif path == "/api/flaresolverr":
             self.handle_api_flaresolverr()
             return
@@ -4561,9 +4564,14 @@ button:hover {{ background: #0369a1; }}
             backup_dir.mkdir(parents=True, exist_ok=True)
             sys.path.insert(0, str(WEB_ROOT))
             import tools.backup as stack_backup
-            archive = stack_backup.create_backup(backup_dir, Path(WEB_ROOT), keep_last=5)
+            archive = stack_backup.create_backup(backup_dir, Path(WEB_ROOT), keep_last=7, label="manual")
             if not archive.resolve().is_relative_to(backup_dir.resolve()):
                 raise ValueError("Unsafe backup path")
+            try:
+                import tools.activity as stack_activity
+                stack_activity.record("backup-created", archive.name)
+            except Exception:
+                pass
 
             size = archive.stat().st_size
             self.send_response(200)
@@ -4799,6 +4807,19 @@ button:hover {{ background: #0369a1; }}
         except Exception:
             self.json_response({"success": False, "error": "Internal server error occurred while searching Lumiere database."}, 500)
 
+    def handle_api_activity(self):
+        try:
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            try:
+                limit = int((query.get("limit") or ["50"])[0])
+            except (ValueError, TypeError):
+                limit = 50
+            sys.path.insert(0, str(WEB_ROOT))
+            import tools.activity as stack_activity
+            self.json_response({"entries": stack_activity.read_recent(limit)})
+        except Exception:
+            self.json_response({"success": False, "error": "Internal server error occurred while retrieving activity."}, 500)
+
     def handle_api_backups_list(self):
         try:
             sys.path.insert(0, str(WEB_ROOT))
@@ -4812,7 +4833,7 @@ button:hover {{ background: #0369a1; }}
         try:
             payload = self.read_json_body()
             try:
-                keep_last = int(payload.get("keep_last", 5))
+                keep_last = int(payload.get("keep_last", 7))
                 if keep_last < 1:
                     keep_last = 1
                 elif keep_last > 100:
@@ -4823,6 +4844,11 @@ button:hover {{ background: #0369a1; }}
             sys.path.insert(0, str(WEB_ROOT))
             import tools.backup as stack_backup
             res = stack_backup.prune_backups(Path(WEB_ROOT) / "backups", keep_last=keep_last, root=Path(WEB_ROOT))
+            try:
+                import tools.activity as stack_activity
+                stack_activity.record("backups-pruned", f"kept last {keep_last}; pruned {len(res.get('pruned', []))}")
+            except Exception:
+                pass
             self.json_response(res)
         except ValueError as e:
             self.json_response({"success": False, "error": str(e)}, 400)
@@ -4864,7 +4890,27 @@ button:hover {{ background: #0369a1; }}
                 return
             sys.path.insert(0, str(WEB_ROOT))
             import tools.backup as stack_backup
+            # Preflight: refuse doomed restores before anything is overwritten.
+            preflight = stack_backup.preflight_restore(resolved_target)
+            if not preflight.get("ok"):
+                try:
+                    import tools.activity as stack_activity
+                    stack_activity.record("backup-restore-refused", f"{filename}: {'; '.join(preflight.get('errors', []))}")
+                except Exception:
+                    pass
+                self.json_response({
+                    "success": False,
+                    "filename": filename,
+                    "error": "Backup failed preflight checks: " + "; ".join(preflight.get("errors", ["unknown error"])),
+                    "preflight": preflight,
+                }, 400)
+                return
             ok = stack_backup.restore_backup(resolved_target, Path(WEB_ROOT))
+            try:
+                import tools.activity as stack_activity
+                stack_activity.record("backup-restored" if ok else "backup-restore-failed", filename)
+            except Exception:
+                pass
             if not ok:
                 self.json_response({
                     "success": False,

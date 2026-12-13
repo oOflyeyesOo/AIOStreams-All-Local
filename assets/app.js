@@ -4847,7 +4847,36 @@ function renderBackupArchives(telemetry) {
 async function refreshBackupsList() {
   const telemetry = await api('/api/backups');
   renderBackupArchives(telemetry);
+  refreshActivityJournal().catch(() => {});
   return telemetry;
+}
+
+function renderActivityJournal(entries) {
+  const listEl = document.getElementById('activity-journal-list');
+  if (!listEl) return;
+  const items = Array.isArray(entries) ? entries : [];
+  if (!items.length) {
+    listEl.innerHTML = '<div style="font-size:12.5px;color:var(--text-muted);padding:6px 2px;">No activity recorded yet. Backup and restore actions will appear here.</div>';
+    return;
+  }
+  listEl.innerHTML = items.map(entry => {
+    const parsedDate = entry.ts ? new Date(entry.ts) : null;
+    const dateStr = parsedDate && !Number.isNaN(parsedDate.getTime()) ? escapeHtml(parsedDate.toLocaleString()) : 'Unknown time';
+    const detail = entry.detail ? `<span>•</span><span>${escapeHtml(entry.detail)}</span>` : '';
+    return `<div class="backup-archive-row">
+      <div class="backup-archive-meta">
+        <span class="backup-archive-name">${escapeHtml(entry.event || 'event')}</span>
+        <span class="backup-archive-sub"><span>${dateStr}</span>${detail}</span>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function refreshActivityJournal() {
+  const listEl = document.getElementById('activity-journal-list');
+  if (!listEl) return;
+  const data = await api('/api/activity?limit=50');
+  renderActivityJournal(data?.entries);
 }
 
 async function restoreBackupArchive(filename, button) {
@@ -5272,8 +5301,19 @@ async function runOperations() {
       setBusy(btn, false);
     }
   }],
+  ['btn-refresh-activity', 'click', async event => {
+    const btn = event?.currentTarget || document.getElementById('btn-refresh-activity');
+    setBusy(btn, true, 'Refreshing…');
+    try {
+      await refreshActivityJournal();
+    } catch (error) {
+      notify(`Could not load activity journal: ${error.message}`, true);
+    } finally {
+      setBusy(btn, false);
+    }
+  }],
   ['btn-maintenance-prune-backups', 'click', event => {
-    const keepVal = document.getElementById('backup-keep-last')?.value || 5;
+    const keepVal = document.getElementById('backup-keep-last')?.value || 7;
     if (typeof pruneBackups === 'function') pruneBackups(keepVal, event.currentTarget);
   }],
   ['btn-maint-check-updates', 'click', async event => {

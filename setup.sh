@@ -290,11 +290,11 @@ run_watchdog_daemon() {
 }
 
 prune_backups_cli() {
-    write_header "Pruning Old Stack Backups (Retaining last 5)"
+    write_header "Pruning Old Stack Backups (Retaining last 7)"
     if command -v python3 &>/dev/null; then
-        python3 tools/backup.py --prune "${1:-5}"
+        python3 tools/backup.py --prune "${1:-7}"
     else
-        docker exec aio-portal python3 /app/tools/backup.py --prune "${1:-5}"
+        docker exec aio-portal python3 /app/tools/backup.py --prune "${1:-7}"
     fi
 }
 
