@@ -5384,3 +5384,152 @@ details.op-card summary.op-card-header::-webkit-details-marker,
 .u-divider-top { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
 .u-btn-compact { padding: 0.4rem 0.8rem; font-size: 0.82rem; white-space: nowrap; }
 .u-shortcuts-grid { display: grid; grid-template-columns: auto 1fr; gap: 0.75rem 1.25rem; padding: 1.25rem; font-size: 0.9rem; }
+
+/* ==========================================================================
+   Ops Professional reskin (mockups 8+9 blend) — component layer.
+   Token-driven so every theme follows; appended last so it wins the
+   cascade at equal specificity without editing legacy rules above.
+   ========================================================================== */
+
+/* Terminal chrome */
+body { padding-bottom: 46px; }
+.topbar { background: var(--panel-sunken); border-bottom: 1px solid var(--line); }
+.topbar-session { font-family: var(--font-mono); font-size: 11.5px; color: var(--accent-cyan); border: 1px solid var(--panel-border-hover); border-radius: 6px; padding: 2px 8px; white-space: nowrap; }
+@media (max-width: 900px) { .topbar-session { display: none; } }
+.topbar-nav-link { font-family: var(--font-mono); font-size: 12px; color: var(--text-muted); border: 1px solid transparent; border-bottom: none; border-radius: 8px 8px 0 0; }
+.topbar-nav-link:hover { color: var(--text-main); }
+.topbar-nav-link[aria-current="page"] { color: var(--accent-cyan); background: var(--panel); border-color: var(--line); box-shadow: inset 0 -2px 0 var(--accent-cyan); }
+.ops-statusline { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; background: var(--panel-sunken); border-top: 1px solid var(--panel-border-hover); font-family: var(--font-mono); font-size: 11.5px; color: var(--text-muted); padding: 7px 16px; }
+.ops-statusline-brand { color: var(--accent-cyan); font-weight: 700; }
+.ops-statusline-right { margin-left: auto; display: flex; gap: 16px; }
+@media (max-width: 640px) { body { padding-bottom: 64px; } }
+
+/* Page headers: $ ~/path */
+.portal-page-header { margin: 6px 0 16px; }
+.portal-page-header h1 { font-family: var(--font-mono); font-size: 22px; font-weight: 600; letter-spacing: 0; margin: 2px 0 4px; color: var(--text-main); }
+.portal-page-header h1::before { content: "$ "; color: var(--accent-cyan); }
+.portal-page-header p { color: var(--text-muted); font-size: 14px; max-width: 68ch; margin: 0 0 6px; line-height: 1.5; }
+.portal-page-subnav a { font-family: var(--font-mono); font-size: 12px; border: 1px solid var(--panel-border-hover); border-radius: 999px; padding: 7px 14px; color: var(--text-muted); text-decoration: none; }
+.portal-page-subnav a[aria-current="page"] { background: var(--accent-cyan-bg); border-color: var(--accent-cyan); color: var(--text-main); font-weight: 700; }
+
+/* Cards and panels */
+.panel, .addon-hub-card, .service-card, .telemetry-card, .home-guide, .maint-subcard { background: var(--panel-elevated); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+.startup-readiness { background: linear-gradient(180deg, var(--panel-elevated) 0%, var(--panel) 100%); border-color: var(--line); }
+.tool-group { background: var(--panel-elevated); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+.panel h2::before, .tool-group > summary::before, .integrations-heading h2::before { content: "$ "; color: var(--accent-cyan); }
+.panel h2, .integrations-heading h2 { font-family: var(--font-mono); font-size: 15px; font-weight: 600; }
+.tool-group > summary { font-family: var(--font-mono); font-size: 13.5px; }
+.eyebrow { font-family: var(--font-mono); color: var(--text-muted); }
+
+/* Buttons: mono outline; primary = mint-dim with fill-on-hover */
+.primary-button, .btn-primary { font-family: var(--font-mono); font-size: 12.5px; font-weight: 700; background: var(--accent-cyan-bg); border: 1px solid var(--accent-cyan); color: var(--text-main); border-radius: 9px; }
+.primary-button:hover, .btn-primary:hover { background: var(--accent-cyan); color: #04150C; border-color: var(--accent-cyan); }
+.light-button, .btn-secondary, .service-embed-btn, .service-log-link, .service-restart-btn, .service-fold-btn { font-family: var(--font-mono); font-size: 12px; background: transparent; border: 1px solid var(--panel-border-hover); color: var(--text-main); border-radius: 8px; }
+.light-button:hover, .btn-secondary:hover, .service-embed-btn:hover, .service-log-link:hover, .service-restart-btn:hover { border-color: var(--accent-cyan); background: var(--accent-cyan-bg); color: var(--text-main); }
+.service-card-actions .service-open-btn { background: var(--accent-cyan-bg); border-color: var(--accent-cyan); font-weight: 700; }
+.text-button, .subtle-link { font-family: var(--font-mono); font-size: 12px; }
+.primary-button:disabled, .light-button:disabled { opacity: .45; }
+
+/* Pills, badges, square LEDs */
+.readiness-status-dot, .status-dot, .latency-dot { border-radius: 2px; }
+.status-pill, .hub-badge, .service-state, .readiness-status-pill, .checks-summary-badge, .service-role-badge, .services-online-pill { font-family: var(--font-mono); font-size: 11px; border-radius: 8px; background: var(--panel-sunken); border: 1px solid var(--panel-border-hover); }
+.service-icon { font-family: var(--font-mono); font-weight: 700; border-radius: 9px; background: var(--panel-sunken); border: 1px solid var(--panel-border-hover); color: var(--accent-cyan); }
+.service-filter-pill { font-family: var(--font-mono); border-radius: 999px; }
+.service-filter-pill.is-active { background: var(--accent-cyan); border-color: var(--accent-cyan); color: #04150C; font-weight: 700; }
+.service-status-strip { font-family: var(--font-mono); background: var(--panel-sunken); border: 1px solid var(--line); border-radius: 10px; }
+.log-alerts-card { background: var(--panel-sunken); border: 1px solid var(--panel-border-hover); border-radius: 10px; }
+
+/* Manifest / URL boxes */
+.manifest-preview { background: var(--panel-sunken); border: 1px solid var(--line); border-radius: 10px; }
+.manifest-preview code { font-family: var(--font-mono); color: var(--text-sub); }
+
+/* Telemetry */
+.telemetry-table th { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); border-bottom-color: var(--panel-border-hover); }
+.telemetry-table td { border-bottom-color: var(--line); }
+.stat-label { font-family: var(--font-mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); }
+.stat-val { font-family: var(--font-mono); }
+
+/* Form fields: sunken mono inputs */
+.field input, .field select, .setup-step-card input, .setup-step-card select, .maint-subcard input, .maint-subcard select { background: var(--panel-sunken); border: 1px solid var(--panel-border-hover); border-radius: 9px; color: var(--text-main); font-family: var(--font-mono); font-size: 13px; }
+.field input:focus, .field select:focus, .setup-step-card input:focus, .setup-step-card select:focus { outline: 2px solid var(--accent-cyan); outline-offset: 1px; border-color: var(--accent-cyan); }
+
+/* Home guide rail: square nodes, solid-mint done state */
+.home-guide-node { border-radius: 8px; }
+.home-guide-step[data-state="done"] .home-guide-node { background: var(--green); border-color: var(--green); color: #04150C; }
+
+/* Ocean theme keeps its blue accent identity under the new tokens */
+:root[data-theme="ocean"] { --accent-cyan: #38bdf8; --accent-cyan-hover: #7dd3fc; --accent-cyan-bg: rgba(56,189,248,0.12); --accent-cyan-glow: rgba(56,189,248,0.25); --green: #10b981; --green-hover: #34d399; --green-bg: rgba(16,185,129,0.12); }
+
+/* Readiness state bars use palette vars (legacy rules above are literal) */
+.startup-readiness::before { background: var(--line); }
+.startup-readiness.waiting::before { background: linear-gradient(90deg, var(--accent-cyan), transparent); }
+.startup-readiness.setup::before { background: linear-gradient(90deg, var(--accent-gold), transparent); }
+.startup-readiness.ready::before { background: linear-gradient(90deg, var(--green), transparent); }
+.startup-readiness.failed::before { background: linear-gradient(90deg, var(--red), transparent); }
+
+/* Mode pills follow the accent token, not legacy literal blue */
+.mode-pill.active, .mode-pill[aria-pressed="true"] { background: var(--accent-cyan-bg); border-color: var(--accent-cyan); }
+.mode-pill.active .mode-pill-title, .mode-pill[aria-pressed="true"] .mode-pill-title { color: var(--accent-cyan); }
+
+/* ==========================================================================
+   Terminal window frame (mockup 8) — the whole portal sits in a bordered
+   terminal window on a black void: titlebar with window dots and
+   aio@local, numbered tmux tabs, flat panels, full-width statusline.
+   ========================================================================== */
+body { background: #020403; background-image: none; }
+:root[data-theme="light"] body { background: #c3cbc4; }
+main { max-width: 1180px; padding: 0 34px 56px; background: var(--bg); border-left: 1px solid var(--panel-border-hover); border-right: 1px solid var(--panel-border-hover); border-bottom: 1px solid var(--panel-border-hover); border-radius: 0 0 12px 12px; }
+.topbar { margin: 16px -34px 22px; padding: 11px 18px 0; height: auto; flex-wrap: wrap; row-gap: 0; border: 1px solid var(--panel-border-hover); border-bottom: none; border-radius: 12px 12px 0 0; background: var(--panel-sunken); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.topbar::before { content: "○ ○ ○"; position: absolute; left: 16px; top: 16px; font-size: 9px; letter-spacing: 5px; color: var(--text-faint); pointer-events: none; }
+.brand { margin-left: 56px; font-family: var(--font-mono); font-size: 13px; font-weight: 400; letter-spacing: 0; color: var(--text-sub); }
+.brand-text { white-space: nowrap; }
+.host-badge { border-radius: 6px; box-shadow: none; font-family: var(--font-mono); font-size: 11px; font-weight: 400; }
+.topbar-nav { order: 3; flex: 1 1 100%; counter-reset: ops-tab -1; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; margin-top: 10px; padding: 0 2px; border-top: 1px solid var(--line); }
+.topbar-nav::-webkit-scrollbar { display: none; }
+.topbar-nav-link { counter-increment: ops-tab; white-space: nowrap; font-size: 12px; padding: 8px 12px 10px; border: 1px solid transparent; border-bottom: none; border-radius: 7px 7px 0 0; }
+.topbar-nav-link::before { content: counter(ops-tab) " "; color: var(--text-faint); }
+.topbar-nav-link[aria-current="page"] { background: var(--bg); border-color: var(--line); color: var(--accent-cyan); box-shadow: inset 0 -2px 0 var(--accent-cyan); }
+.topbar-nav-link[aria-current="page"]::before { color: var(--accent-cyan); }
+.topbar-nav-link[aria-current="page"]::after { content: "*"; }
+@media (max-width: 1150px) { .latency-badge { display: none; } }
+@media (max-width: 800px) {
+  main { padding: 0 14px 48px; border-radius: 0; }
+  .topbar { margin: 0 -14px 16px; border-radius: 0; border-left: none; border-right: none; }
+  .brand { margin-left: 50px; }
+}
+
+/* Flat panels: no shadows, no navy literal state gradients */
+.startup-readiness.waiting, .startup-readiness.setup, .startup-readiness.ready, .startup-readiness.failed { background: var(--panel-elevated); }
+.panel, .startup-readiness, .home-guide, .service-card, .tool-group, .addon-hub-card { box-shadow: none; }
+.startup-readiness h1 { font-family: var(--font-mono); font-size: 17px; font-weight: 600; letter-spacing: 0; }
+.text-button { border: 1px solid var(--panel-border-hover); background: transparent; border-radius: 7px; padding: 7px 12px; }
+.text-button:hover { border-color: var(--accent-cyan); background: var(--accent-cyan-bg); }
+.home-guide-step[data-state="current"] { background: var(--panel-sunken); border: 1px solid var(--line); border-radius: 8px; }
+.ops-statusline { background: #030504; }
+:root[data-theme="light"] .ops-statusline { background: var(--panel-sunken); }
+
+/* Titlebar actions row: no squeezing, session chip hugs the title */
+.topbar-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.topbar-action-btn { white-space: nowrap; flex-shrink: 0; }
+.topbar-session { margin-right: auto; }
+.theme-select { width: 112px; flex-shrink: 0; font-family: var(--font-mono); font-size: 11.5px; }
+.latency-badge { flex-shrink: 0; white-space: nowrap; }
+@media (max-width: 1400px) { .latency-badge { display: none; } }
+.readiness-status-pill[data-state="waiting"], .checks-summary-badge[data-state="waiting"] { color: var(--amber); }
+
+/* Anchor jumps must clear the two-row sticky titlebar/tab strip */
+.portal-page-header { scroll-margin-top: 132px; }
+.portal-page section[id], .portal-page [id].setup-step-card { scroll-margin-top: 132px; }
+
+/* Setup cards sit on the panel token, not legacy navy literals */
+.portal-page .setup-step-card { background: var(--panel); border-color: var(--line); box-shadow: none; }
+.streaming-mode-section .mode-pill.active, .streaming-mode-section .mode-pill[aria-pressed="true"] { background: var(--accent-cyan-bg); border-color: var(--accent-cyan); }
+.streaming-mode-section .mode-pill.active .mode-pill-title, .streaming-mode-section .mode-pill[aria-pressed="true"] .mode-pill-title { color: var(--accent-cyan); }
+.brand-small { font-family: var(--font-mono); color: var(--text-faint); }
+
+/* Tool-group summaries: the $ ::before is a flex item, so space-between
+   pushed plain-text titles to the right edge. Left-align with a gap and
+   sit on panel tokens instead of navy literals. */
+.tool-group > summary { justify-content: flex-start; gap: 8px; background: var(--panel-sunken); border-color: var(--line); }
+.tool-group > summary:hover { background: var(--panel-sunken); border-color: var(--panel-border-hover); }
+.tool-group[open] > summary { background: var(--panel-sunken); border-color: var(--panel-border-hover); }

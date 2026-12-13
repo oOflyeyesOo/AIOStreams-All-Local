@@ -7001,8 +7001,8 @@ function initOpsStatusline() {
     if (!pageEl) return;
     const active = document.querySelector('.topbar-nav-link[aria-current="page"]');
     const label = active ? active.textContent.trim() : 'home';
-    const hit = shortNames.find(([prefix]) => label.startsWith(prefix));
-    pageEl.textContent = (hit ? hit[1] : 'home') + '*';
+    const activeIdx = shortNames.findIndex(([prefix]) => label.startsWith(prefix));
+    pageEl.textContent = shortNames.map(([, name], i) => `${i}:${name}${i === activeIdx ? '*' : ''}`).join('  ');
   };
   const tick = () => {
     if (clockEl) clockEl.textContent = new Date().toISOString().slice(11, 19) + 'Z';
