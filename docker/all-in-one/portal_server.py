@@ -4657,6 +4657,14 @@ button:hover {{ background: #0369a1; }}
 
             saved_env = read_saved_env()
             data = form_updates(data, saved_env)
+            # NZB URL is masked in /api/env (apikey query stripped): an
+            # unchanged masked value must not overwrite the stored URL.
+            _stored_nzb = saved_env.get("NZB_INDEXER_URL") or ""
+            _incoming_nzb = data.get("NZB_INDEXER_URL")
+            if _stored_nzb and isinstance(_incoming_nzb, str) and _incoming_nzb.strip():
+                _stored_parts = urllib.parse.urlsplit(_stored_nzb)
+                if urllib.parse.urlunsplit(_stored_parts._replace(query="")) == _incoming_nzb.strip():
+                    data["NZB_INDEXER_URL"] = _stored_nzb
             for key, value in data.items():
                 if not re.fullmatch(r"[A-Z][A-Z0-9_]*", key):
                     raise ValueError("Invalid environment variable name")

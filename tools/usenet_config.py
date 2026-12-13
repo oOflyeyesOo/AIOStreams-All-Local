@@ -5,7 +5,7 @@ import ipaddress
 import json
 import re
 import socket
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 from uuid import uuid4
 
 try:
@@ -349,6 +349,16 @@ def backbone_warnings(values):
                              'message': f"Backup server {host} is sold by the same company as your main server, on a different backbone. Coverage may still overlap more than a fully independent backup would."})
     return warnings
 
+def _public_nzb_url(values):
+    raw = values.get('NZB_INDEXER_URL', '') or ''
+    try:
+        parts = urlsplit(raw)
+        query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
+                 if k.lower() not in ('apikey', 'api_key', 'key', 'token', 'access_token')]
+        return urlunsplit(parts._replace(query=urlencode(query)))
+    except Exception:
+        return raw.split('?', 1)[0]
+
 def public_settings(values):
     extra = {}
     for field, secret in EXTRA_SOURCES.items():
@@ -358,6 +368,6 @@ def public_settings(values):
             'USENET_PORT':values.get('USENET_PORT') or '563','USENET_USER':credential(values,'USENET_USER'),
             'USENET_SSL':values.get('USENET_SSL','true'),'USENET_CONNECTIONS':values.get('USENET_CONNECTIONS') or '10',
             'USENET_PRIORITY': str(server_priority(values.get('USENET_PRIORITY'))),
-            'USENET_PASSWORD_SAVED':bool(credential(values,'USENET_PASS')),'NZB_INDEXER_URL':values.get('NZB_INDEXER_URL',''),
+            'USENET_PASSWORD_SAVED':bool(credential(values,'USENET_PASS')),'NZB_INDEXER_URL':_public_nzb_url(values),'NZB_INDEXER_URL_SAVED':bool(values.get('NZB_INDEXER_URL')),
             'USENET_BACKBONE_WARNINGS': backbone_warnings(values)}
 

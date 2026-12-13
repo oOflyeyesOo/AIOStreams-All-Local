@@ -104,30 +104,6 @@
         }
       }
     }
-    const quickSettingLocations = [
-      {id: 'streaming-mode', selector: '.streaming-mode-section', target: 'quick-setting-streaming', title: 'Choose streaming mode in Home quick settings'},
-      {id: 'aiometadata-template', selector: '.template-selector-box', target: 'quick-setting-metadata-preset', title: 'Choose and apply a catalog preset in Home quick settings'},
-      {id: 'enable-dmm', target: 'quick-control-dmm', title: 'Manage Zilean in Home quick settings'},
-      {id: 'zilean-pause-scraping', target: 'quick-control-zilean-pause', title: 'Manage Zilean background imports in Home quick settings'},
-      {id: 'jellyfin-enabled', target: 'quick-control-jellyfin', title: 'Manage the Web Player bridge in Home quick settings'},
-      {id: 'aio-precache-next-episode', target: 'quick-control-precache', title: 'Manage episode pre-cache in Home quick settings'}
-    ];
-    for (const setting of quickSettingLocations) {
-      const control = doc.getElementById(setting.id);
-      const source = setting.selector ? control?.closest(setting.selector) : control?.closest('label');
-      const target = doc.getElementById(setting.target);
-      if (!source || !target || !source.parentElement) continue;
-      const shortcut = doc.createElement('a');
-      shortcut.className = 'quick-setting-location';
-      shortcut.href = '#quick-settings';
-      shortcut.textContent = setting.title + ' ↗';
-      source.replaceWith(shortcut);
-      source.classList.add('quick-setting-source-control');
-      if (control?.tagName === 'INPUT' || control?.tagName === 'SELECT') {
-        control.setAttribute('form', 'setup-form');
-      }
-      target.appendChild(source);
-    }
     // Task navigation moves whole cards so all controls, values and listeners survive.
     const tasks = {
       operations: [

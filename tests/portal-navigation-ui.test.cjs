@@ -35,20 +35,17 @@ const EXPECTED_STEP_PAGES = [
   ['step-addon-catalogs', 'catalog-playback'],
 ];
 
-// Controls that fold into the Home quick-settings hub move to Home, while
-// torrentio and remuxdb stay in Catalog & playback. Every one keeps
+// No quick-settings hub: every control lives on its own page and keeps
 // serializing with #setup-form through the stamped form attribute.
 const EXPECTED_CONTEXTUAL_CONTROLS = [
-  ['streaming-mode', 'home'],
-  ['source-profile', 'streaming'],
-  ['profile-anime-sources', 'streaming'],
-  ['aiometadata-template', 'home'],
+  ['streaming-mode', 'streaming'],
+  ['aiometadata-template', 'catalog-playback'],
   ['enable-torrentio', 'catalog-playback'],
-  ['enable-dmm', 'home'],
-  ['zilean-pause-scraping', 'home'],
+  ['enable-dmm', 'catalog-playback'],
+  ['zilean-pause-scraping', 'catalog-playback'],
   ['enable-remuxdb', 'catalog-playback'],
-  ['jellyfin-enabled', 'home'],
-  ['aio-precache-next-episode', 'home'],
+  ['jellyfin-enabled', 'catalog-playback'],
+  ['aio-precache-next-episode', 'catalog-playback'],
   ['enable-anime-support', 'extras'],
   ['aio-anime-replicas', 'extras'],
   ['enable-anime-sources', 'extras'],
@@ -567,26 +564,26 @@ test('createNavigation builds eight pages with the expected sections', () => {
   assert.equal(summary.hidden, true, 'status summary must be hidden on the Home page');
 });
 
-test('the quick-settings hub restores Home toggles except torrentio and remuxdb', () => {
-  for (const id of ['quick-control-torrentio', 'quick-control-remuxdb']) {
-    assert.ok(!html.includes(`id="${id}"`), `#${id} must NOT be restored`);
-  }
+test('quick-settings hub is dissolved: controls stay on their own pages', () => {
   for (const id of ['quick-setting-streaming', 'quick-setting-metadata-preset',
                     'quick-control-dmm', 'quick-control-zilean-pause',
                     'quick-control-jellyfin', 'quick-control-precache',
-                    'quick-settings-group', 'quick-settings', 'quick-settings-title',
-                    'quick-settings-state', 'quick-metadata-state', 'quick-zilean-scraping-pill',
-                    'quick-anime-pill', 'quick-enable-anime', 'quick-settings-apply']) {
-    assert.ok(html.includes(`id="${id}"`), `Missing expected quick-settings id="${id}" in index.html`);
+                    'quick-settings', 'quick-settings-title',
+                    'quick-metadata-state', 'quick-zilean-scraping-pill',
+                    'quick-anime-pill', 'quick-enable-anime']) {
+    assert.ok(!html.includes(`id="${id}"`), `#${id} must be gone with the hub`);
+  }
+  for (const id of ['quick-settings-group', 'quick-settings-state', 'quick-settings-apply']) {
+    assert.ok(html.includes(`id="${id}"`), `Missing connect card id="${id}" in index.html`);
   }
 
   const env = navigationEnv();
   createNavigation(env.document, env.window);
 
-  assert.equal(env.document.querySelectorAll('.quick-setting-location').length, 6,
-    'six restored quick settings must leave shortcut links in their source steps');
-  assert.equal(env.document.querySelectorAll('.quick-setting-source-control').length, 6,
-    'six restored quick settings must move into Home quick-settings');
+  assert.equal(env.document.querySelectorAll('.quick-setting-location').length, 0,
+    'no shortcut links: controls stay in their source steps');
+  assert.equal(env.document.querySelectorAll('.quick-setting-source-control').length, 0,
+    'no controls are moved into a hub');
 
   for (const [controlId, pageName] of EXPECTED_CONTEXTUAL_CONTROLS) {
     assert.ok(html.includes(`id="${controlId}"`), `Missing expected control id="${controlId}" in index.html`);
@@ -597,9 +594,6 @@ test('the quick-settings hub restores Home toggles except torrentio and remuxdb'
     // Everything that used to serialize with #setup-form still does.
     assert.equal(control.getAttribute('form'), 'setup-form', `#${controlId} must keep form="setup-form"`);
   }
-  // The quick anime toggle was never part of the form and is not stamped.
-  assert.equal(env.nodes.quickEnableAnime.getAttribute('form'), null,
-    '#quick-enable-anime must not be stamped into the form');
 });
 
 test('setup steps live on their own pages and cross-navigate', () => {

@@ -244,74 +244,19 @@
       </div>
     </div>
   </section>
-  <details class="tool-group" id="quick-settings-group" open><summary>Quick settings</summary>
-  <section id="quick-settings" class="quick-settings-panel panel" aria-labelledby="quick-settings-title">
+  <section class="panel quick-connect-card" id="quick-settings-group">
     <header class="quick-settings-header">
       <div>
-        <h2 id="quick-settings-title">Quick settings</h2>
-        <p>Common choices for streaming, catalogs, sources, and playback. Changes apply when you connect your stack.</p>
+        <h2>Connect my stack</h2>
+        <p>Stack status and the apply button live here; every setting has its own page.</p>
       </div>
       <span id="quick-settings-state" class="quick-settings-state" role="status" aria-live="polite">Loading saved settings…</span>
     </header>
-    <div class="quick-settings-grid">
-      <section class="quick-settings-group" aria-labelledby="quick-streaming-title">
-        <h3 id="quick-streaming-title">Streaming mode</h3>
-        <div id="quick-setting-streaming"></div>
-        <p>Provider credentials and server details stay in Streaming.</p>
-        <a href="#step-streaming-providers">Manage provider accounts ↗</a>
-      </section>
-      <section class="quick-settings-group" aria-labelledby="quick-metadata-title">
-        <h3 id="quick-metadata-title">Catalog preset</h3>
-        <div id="quick-setting-metadata-preset"></div>
-        <p id="quick-metadata-state" class="quick-settings-note" role="status">Checking the last applied preset…</p>
-      </section>
-      <section class="quick-settings-group" aria-labelledby="quick-sources-title">
-        <h3 id="quick-sources-title">Search sources</h3>
-        <div class="quick-setting-row" id="quick-setting-zilean">
-          <div>
-            <div class="quick-setting-title-row">
-              <strong>Zilean DMM</strong>
-              <span id="quick-zilean-scraping-pill" class="quick-status-pill" data-state="active">Scraping active</span>
-            </div>
-            <p>Search local results independently from background imports.</p>
-          </div>
-          <div class="quick-setting-controls"><div id="quick-control-dmm"></div><div id="quick-control-zilean-pause"></div></div>
-        </div>
-        <div class="quick-setting-row" id="quick-setting-anime">
-          <div>
-            <div class="quick-setting-title-row">
-              <strong>Anime Support</strong>
-              <span id="quick-anime-pill" class="quick-status-pill" data-state="off">Off</span>
-            </div>
-            <p>Anime catalogs, native sources, and local Kitsu/Jikan metadata.</p>
-          </div>
-          <div id="quick-control-anime">
-            <label class="optional-service" for="quick-enable-anime"><input id="quick-enable-anime" type="checkbox"> Enable Anime</label>
-          </div>
-        </div>
-        <a href="#anime-section-card">Anime catalogs &amp; sources ↗</a>
-      </section>
-      <section class="quick-settings-group" aria-labelledby="quick-playback-title">
-        <h3 id="quick-playback-title">Playback</h3>
-        <div class="quick-setting-row" id="quick-setting-jellyfin">
-          <div><strong>Web Player bridge</strong><p>Embedded Jellyfin-compatible player and external app endpoint.</p></div>
-          <div id="quick-control-jellyfin"></div>
-        </div>
-        <div class="quick-setting-row" id="quick-setting-precache">
-          <div><strong>Next episode pre-cache</strong><p>May increase background provider API requests.</p></div>
-          <div id="quick-control-precache"></div>
-        </div>
-      </section>
-    </div>
     <footer class="quick-settings-footer">
-      <p>Every setting lives on its own page — use Quick settings here or jump to full pages.</p>
-      <div>
-        <a class="light-button" href="#step-admin-network">Access &amp; addresses ↗</a>
-        <button type="button" id="quick-settings-apply" class="primary-button">Connect my stack <span>↗</span></button>
-      </div>
+      <a class="light-button" href="#step-admin-network">Access &amp; addresses ↗</a>
+      <button type="button" id="quick-settings-apply" class="primary-button">Connect my stack <span>↗</span></button>
     </footer>
   </section>
-  </details>
 <section class="progress-panel panel" id="progress-panel" hidden><div><h3 id="progress-title">Setup progress</h3><p id="progress-description">Setup output will appear here when you connect your stack.</p><div class="progress-actions u-progress-actions" id="progress-actions"><button type="button" id="btn-toggle-setup-logs" class="mini-action-btn" hidden>View setup output ▾</button><button type="button" id="btn-inspect-container-logs" class="mini-action-btn">Inspect container logs ↓</button></div></div><details id="setup-details" class="setup-details-accordion" hidden><summary>Setup details</summary><pre id="setup-logs"></pre></details></section>
 <div id="playback-test-card" class="playback-test-card u-hidden">
   <div class="op-card-header playback-test-header">
@@ -563,17 +508,6 @@
     <input type="hidden" id="streaming-mode" name="STREAMING_MODE" value="debrid">
   </div>
 
-  <div class="source-profile-section">
-    <label class="field-label" for="source-profile">Sources <span>PROFILE</span></label>
-    <select id="source-profile">
-      <option value="debrid">Debrid only</option>
-      <option value="usenet">Usenet only</option>
-      <option value="hybrid">Debrid + Usenet</option>
-    </select>
-    <p class="field-help">Switching sources reconfigures AIOStreams with the matching profile now — you will be asked to confirm first.</p>
-    <label class="optional-service" for="profile-anime-sources"><input id="profile-anime-sources" type="checkbox"> Enable anime sources</label>
-    <p class="field-help">Anime Tosho, nekoBT &amp; TsukiHime as an add-on to the sources above. Applies immediately; turn it off again to remove them.</p>
-  </div>
 
   <div class="optional-setup" id="live-tv-section">
     <h3>Live TV · optional</h3>

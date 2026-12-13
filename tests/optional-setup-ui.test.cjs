@@ -421,13 +421,6 @@ test('aiometadata template selector updates description and links on change', as
   assert.match(desc.textContent, /20\+ Anime catalogs/i);
   assert.equal(dl.download, 'tamtaro-aiometadata-with-anime.json');
 
-  sel.value = 'tamtaro-aiometadata-with-anime.json';
-  vm.runInContext("renderMetadataPresetStatus('tamtaro-aiometadata-with-anime.json')", env.context);
-  assert.match(status.textContent, /matches the last confirmed apply/);
-  vm.runInContext("renderMetadataPresetStatus('grabberhawk-aiometadata-config.json')", env.context);
-  assert.match(status.textContent, /differs from the last confirmed apply/);
-  vm.runInContext("renderMetadataPresetStatus('')", env.context);
-  assert.match(status.textContent, /No confirmed applied preset is recorded/);
 });
 
 test('bidirectional sync between base-url and proxy-url updates preview and paired field', async () => {
@@ -1903,32 +1896,14 @@ test('health polling follows visible navigation panel and pauses on other pages'
  active=false; handlers['portal:navigation'](); assert.equal(context.healthInterval,null);
 });
 
-test('Overview quick settings Zilean scraping pill reflects active, paused, and disabled states', () => {
+test('Zilean scraping status syncs the cache card indicator (hub pill dissolved)', () => {
   const env = form({});
-  env.context.cachedEnv = { ZILEAN_SCRAPE_SCHEDULE: '0 4 * * *', TZ: 'America/Chicago' };
+  let syncs = 0;
+  env.context.syncZileanCacheCardIndicator = () => { syncs += 1; };
   const fnZilean = source.slice(source.indexOf('function renderZileanScrapingStatus()'), source.indexOf('function renderQuickSettingsState()'));
   vm.runInContext(fnZilean, env.context);
-
-  const dmm = env.document.getElementById('enable-dmm');
-  const pause = env.document.getElementById('zilean-pause-scraping');
-  const pill = env.document.getElementById('quick-zilean-scraping-pill');
-
-  dmm.checked = true;
-  pause.checked = false;
   vm.runInContext('renderZileanScrapingStatus()', env.context);
-  assert.equal(pill.dataset.state, 'active');
-  assert.equal(pill.textContent, 'Scraping active');
-  assert.match(pill.title, /0 4 \* \* \* America\/Chicago/);
-
-  pause.checked = true;
-  vm.runInContext('renderZileanScrapingStatus()', env.context);
-  assert.equal(pill.dataset.state, 'paused');
-  assert.equal(pill.textContent, 'Scraping paused');
-
-  dmm.checked = false;
-  vm.runInContext('renderZileanScrapingStatus()', env.context);
-  assert.equal(pill.dataset.state, 'off');
-  assert.equal(pill.textContent, 'Search off');
+  assert.equal(syncs, 1);
 });
 
 test('Overview readiness pill and service checks badge reflect check counts and state', async () => {
@@ -1996,7 +1971,7 @@ test('Overview playback test sets step states and shows empty-preview hint when 
 
 test('Overview hub status pills and copy feedback elements exist and update cleanly in loadManifest', async () => {
   const html = fs.readFileSync('index.html', 'utf8');
-  for (const id of ['startup-status-pill', 'startup-status-label', 'startup-checks-badge', 'hub-status-aiostreams', 'hub-status-aiometadata', 'hub-status-mediaserver', 'manifest-copy-feedback', 'aiometa-copy-feedback', 'quick-zilean-scraping-pill', 'playback-preview-empty']) {
+  for (const id of ['startup-status-pill', 'startup-status-label', 'startup-checks-badge', 'hub-status-aiostreams', 'hub-status-aiometadata', 'hub-status-mediaserver', 'manifest-copy-feedback', 'aiometa-copy-feedback', 'playback-preview-empty']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
   const env = form({});
@@ -2186,7 +2161,6 @@ test('Anime Support toggle updates AIO_ANIME_REPLICAS, AIOMetadata template, nat
   const env = form({ AIO_ANIME_REPLICAS: '0', AIO_TUNNEL_REPLICAS: '1', ENABLE_ANIME_SOURCES: 'false', configuredKeys: ['PROVIDER_KEY'] });
   await vm.runInContext('loadSettings()', env.context);
   assert.equal(env.nodes.get('enable-anime-support').checked, false);
-  assert.equal(env.nodes.get('quick-enable-anime').checked, false);
   assert.equal(env.nodes.get('anime-status-pill').dataset.state, 'off');
 
   // Turning Anime Support ON sets AIO_ANIME_REPLICAS=1, switches template, and enables sources
@@ -2195,7 +2169,6 @@ test('Anime Support toggle updates AIO_ANIME_REPLICAS, AIOMetadata template, nat
   assert.equal(env.nodes.get('aiometadata-template').value, 'tamtaro-aiometadata-with-anime.json');
   assert.equal(env.nodes.get('enable-anime-sources').checked, true);
   assert.equal(env.nodes.get('enable-anime-support').checked, true);
-  assert.equal(env.nodes.get('quick-enable-anime').checked, true);
   assert.equal(env.nodes.get('anime-status-pill').dataset.state, 'ready');
   assert.equal(env.nodes.get('anime-profile-badge').dataset.state, 'on');
   assert.equal(env.nodes.get('anime-catalog-badge').dataset.state, 'on');
@@ -2207,15 +2180,12 @@ test('Anime Support toggle updates AIO_ANIME_REPLICAS, AIOMetadata template, nat
   assert.equal(env.nodes.get('aiometadata-template').value, 'tamtaro-aiometadata-without-anime.json');
   assert.equal(env.nodes.get('enable-anime-sources').checked, false);
   assert.equal(env.nodes.get('enable-anime-support').checked, false);
-  assert.equal(env.nodes.get('quick-enable-anime').checked, false);
   assert.equal(env.nodes.get('anime-status-pill').dataset.state, 'off');
 
   const html = fs.readFileSync('index.html', 'utf8');
   for (const id of [
     'anime-section-card',
     'enable-anime-support',
-    'quick-enable-anime',
-    'quick-anime-pill',
     'anime-status-pill',
     'anime-profile-badge',
     'anime-catalog-badge',

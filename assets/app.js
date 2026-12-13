@@ -777,10 +777,8 @@ function syncAnimeControlsState() {
   const templateSelect = document.getElementById('aiometadata-template');
   const sourcesToggle = document.getElementById('enable-anime-sources');
   const masterToggle = document.getElementById('enable-anime-support');
-  const quickToggle = document.getElementById('quick-enable-anime');
   const card = document.getElementById('anime-section-card');
   const statusPill = document.getElementById('anime-status-pill');
-  const quickPill = document.getElementById('quick-anime-pill');
   const profileBadge = document.getElementById('anime-profile-badge');
   const catalogBadge = document.getElementById('anime-catalog-badge');
   const sourcesBadge = document.getElementById('anime-sources-badge');
@@ -802,11 +800,6 @@ function syncAnimeControlsState() {
   const enabled = profileOn || sourcesOn;
 
   if (masterToggle) masterToggle.checked = enabled;
-  if (quickToggle) quickToggle.checked = enabled;
-  // The step-2 anime-sources checkbox is the sources flag itself (not the
-  // whole anime experience), so it follows sourcesOn, not the combined state.
-  const profileAnimeToggle = document.getElementById('profile-anime-sources');
-  if (profileAnimeToggle) profileAnimeToggle.checked = sourcesOn;
   if (card?.dataset) card.dataset.animeEnabled = enabled ? 'true' : 'false';
 
   if (statusPill) {
@@ -814,10 +807,6 @@ function syncAnimeControlsState() {
       ? (profileOn ? 'Enabled · +~800 MiB RAM' : 'Partial · Catalogs/Sources only')
       : 'Off · Saves ~800 MiB RAM';
     if (statusPill.dataset) statusPill.dataset.state = enabled ? (profileOn ? 'ready' : 'partial') : 'off';
-  }
-  if (quickPill) {
-    quickPill.textContent = enabled ? (profileOn ? 'Enabled' : 'Partial') : 'Off';
-    if (quickPill.dataset) quickPill.dataset.state = enabled ? (profileOn ? 'ready' : 'partial') : 'off';
   }
   if (profileBadge) {
     profileBadge.textContent = profileOn ? 'Active' : 'Core only';
@@ -1199,8 +1188,7 @@ let manifestLoaded = false;
 async function loadManifest() {
   const info = await api('/api/manifest-info');
   cachedManifestInfo = info;
-  renderMetadataPresetStatus(info.aiometadataAppliedTemplate, info.aiometadataTemplate);
-  manifestLoaded = true;
+    manifestLoaded = true;
   const aioPort = (cachedEnv && cachedEnv.ports && cachedEnv.ports.aiostreams) || (cachedEnv && cachedEnv.PORT_AIOSTREAMS) || 3001;
   const aioBase = info.baseUrl || `${location.protocol}//${location.hostname}:${aioPort}`;
   const serverUrl = info.jellyfinServer || `${aioBase}/jellyfin`;
@@ -3044,30 +3032,19 @@ if (setupFormEl) {
   setupFormEl.addEventListener('input', () => { if (typeof setFormDirty === 'function') setFormDirty(true); });
   setupFormEl.addEventListener('change', () => { if (typeof setFormDirty === 'function') setFormDirty(true); });
 }
-const quickSettings = document.getElementById('quick-settings');
-if (quickSettings) {
-  quickSettings.addEventListener('input', () => {
-    if (typeof setFormDirty === 'function') setFormDirty(true);
-    if (typeof renderZileanScrapingStatus === 'function') renderZileanScrapingStatus();
-  });
-  quickSettings.addEventListener('change', () => {
-    if (typeof setFormDirty === 'function') setFormDirty(true);
-    if (typeof renderZileanScrapingStatus === 'function') renderZileanScrapingStatus();
-  });
-}
 // Setup controls live on their own pages now, outside the form shell.
 // The pages host is created at runtime, so dirty tracking is delegated at
 // the document level for anything inside a portal page (or the status card);
 // no static id lookup for the runtime-created host is needed.
 document.addEventListener('input', event => {
   const target = event.target;
-  if (target && target.closest && target.closest('[data-portal-page], #quick-settings')) {
+  if (target && target.closest && target.closest('[data-portal-page]')) {
     if (typeof setFormDirty === 'function') setFormDirty(true);
   }
 });
 document.addEventListener('change', event => {
   const target = event.target;
-  if (target && target.closest && target.closest('[data-portal-page], #quick-settings')) {
+  if (target && target.closest && target.closest('[data-portal-page]')) {
     if (typeof setFormDirty === 'function') setFormDirty(true);
     if (typeof renderZileanScrapingStatus === 'function') renderZileanScrapingStatus();
   }
@@ -3142,26 +3119,8 @@ function updateTemplateDisplay() {
       ? 'Curated Grabberhawk metadata configuration with extensive movie & TV series discovery, spotlight collections, and Pictorium artwork.'
       : 'Clean standard Tamtaro configuration with TMDB & TVDB catalogs without anime collections. Fast loading with Pictorium ratings.';
   }
-  renderMetadataPresetStatus();
-}
-
-function renderMetadataPresetStatus(appliedTemplate = typeof cachedEnv !== 'undefined' ? cachedEnv.AIOMETADATA_APPLIED_TEMPLATE : '') {
-  const status = document.getElementById('quick-metadata-state');
-  const select = document.getElementById('aiometadata-template');
-  if (!status || !select) return;
-  const selectedTemplate = select.value || 'tamtaro-aiometadata-with-anime.json';
-  const selectedLabel = select.selectedOptions?.[0]?.textContent || selectedTemplate;
-  if (!appliedTemplate) {
-    status.textContent = 'No confirmed applied preset is recorded yet. Apply a preset to confirm the active catalog configuration.';
-    status.dataset.state = 'unknown';
-  } else if (selectedTemplate === appliedTemplate) {
-    status.textContent = `Selected preset matches the last confirmed apply: ${selectedLabel}.`;
-    status.dataset.state = 'applied';
-  } else {
-    status.textContent = `Selected preset differs from the last confirmed apply (${appliedTemplate}). Apply it to update AIOMetadata.`;
-    status.dataset.state = 'draft';
   }
-}
+
 
 const templateSelectEl = document.getElementById('aiometadata-template');
 if (templateSelectEl) {
@@ -3208,8 +3167,7 @@ if (syncAiomBtn) {
       });
       if (res && res.success) {
         cachedEnv.AIOMETADATA_APPLIED_TEMPLATE = res.template || val;
-        renderMetadataPresetStatus(cachedEnv.AIOMETADATA_APPLIED_TEMPLATE);
-        flashStatus(`✓ Applied ${val} to AIOMetadata!`);
+                flashStatus(`✓ Applied ${val} to AIOMetadata!`);
         const safeConfigureUrl = safeHttpUrl(res.configureUrl);
         if (safeConfigureUrl) {
           const quickLink = document.getElementById('quick-configure-aiometa');
@@ -3256,27 +3214,6 @@ function setFormDirty(dirty) {
 }
 
 function renderZileanScrapingStatus() {
-  const pill = document.getElementById('quick-zilean-scraping-pill');
-  if (!pill) return;
-  const dmmToggle = document.getElementById('enable-dmm');
-  const pauseToggle = document.getElementById('zilean-pause-scraping');
-  const dmmEnabled = dmmToggle ? Boolean(dmmToggle.checked) : true;
-  const scrapingPaused = pauseToggle ? Boolean(pauseToggle.checked) : false;
-  const schedule = (typeof cachedEnv !== 'undefined' && cachedEnv?.ZILEAN_SCRAPE_SCHEDULE) || '0 6 * * *';
-  const tz = (typeof cachedEnv !== 'undefined' && cachedEnv?.TZ) || 'UTC';
-  if (!dmmEnabled) {
-    if (pill.dataset) pill.dataset.state = 'off';
-    pill.textContent = 'Search off';
-    pill.title = 'Zilean DMM search is disabled.';
-  } else if (scrapingPaused) {
-    if (pill.dataset) pill.dataset.state = 'paused';
-    pill.textContent = 'Scraping paused';
-    pill.title = 'Local Zilean DMM search stays active; background DMM scraping is paused.';
-  } else {
-    if (pill.dataset) pill.dataset.state = 'active';
-    pill.textContent = 'Scraping active';
-    pill.title = `Background DMM scraping enabled (${schedule} ${tz}).`;
-  }
   if (typeof syncZileanCacheCardIndicator === 'function') syncZileanCacheCardIndicator();
 }
 
@@ -3307,11 +3244,6 @@ function setStreamingMode(mode) {
   const hiddenInput = document.getElementById('streaming-mode');
   if (hiddenInput) hiddenInput.value = mode;
 
-  // The Sources profile select mirrors the same mode (it is the same choice
-  // in the wizard); a programmatic set does not fire its change handler, so
-  // syncing here never triggers a confirm or a re-push.
-  const profileSelect = document.getElementById('source-profile');
-  if (profileSelect && ['debrid', 'usenet', 'hybrid'].includes(mode)) profileSelect.value = mode;
 
   const modePills = document.querySelectorAll ? document.querySelectorAll('.streaming-mode-section .mode-pill') : [];
   modePills.forEach(btn => {
@@ -3464,11 +3396,6 @@ function setAccessScope(scope) {
 // the anime presets. Hybrid is Debrid + Usenet, not a separate profile.
 const TAMTARO_ANIME_TEMPLATE = 'tamtaro-aiometadata-with-anime.json';
 const TAMTARO_NO_ANIME_TEMPLATE = 'tamtaro-aiometadata-without-anime.json';
-const SOURCE_PROFILES = {
-  debrid: { mode: 'debrid', label: 'Debrid only' },
-  usenet: { mode: 'usenet', label: 'Usenet only' },
-  hybrid: { mode: 'hybrid', label: 'Debrid + Usenet' },
-};
 
 // Whether anime sources are effectively on, mirroring the builder: the
 // flag forces them on, the template's anime variant turns them on, and
@@ -3515,11 +3442,6 @@ function isAnimeSourcesOn() {
   return !template.toLowerCase().includes('without-anime');
 }
 
-function templateForSourceProfile(modeKey) {
-  if (modeKey === 'usenet') return 'usenet-only.json';
-  return isAnimeSourcesOn() ? TAMTARO_ANIME_TEMPLATE : TAMTARO_NO_ANIME_TEMPLATE;
-}
-
 // The template select only lists the AIOMetadata catalog presets, so a
 // profile template that is not one of them (usenet-only.json) needs its
 // option added before the select can show it. The form save then writes
@@ -3538,115 +3460,6 @@ function ensureTemplateOption(value, label) {
   if (typeof updateTemplateDisplay === 'function') updateTemplateDisplay();
 }
 
-function appliedStreamingMode() {
-  const env = (typeof cachedEnv !== 'undefined' && cachedEnv) || {};
-  const mode = String(env.STREAMING_MODE || 'debrid').toLowerCase();
-  return SOURCE_PROFILES[mode] ? mode : 'debrid';
-}
-
-async function applySourceProfile(modeKey) {
-  const profile = SOURCE_PROFILES[modeKey];
-  if (!profile) return false;
-  const select = document.getElementById('source-profile');
-  const previous = appliedStreamingMode();
-  if (typeof confirm === 'function' && !confirm(`Switch to ${profile.label}? This reconfigures AIOStreams with the matching profile now.`)) {
-    if (select) select.value = previous;
-    return false;
-  }
-  // The template follows the anime choice, so switching sources preserves
-  // it (Debrid only with anime off takes the without-anime template).
-  const template = templateForSourceProfile(modeKey);
-  try {
-    const res = await api('/api/repush-config', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ STREAMING_MODE: profile.mode, AIOMETADATA_TEMPLATE: template }),
-    });
-    if (res && res.success === false) {
-      throw new Error(res.error || res.message || 'Profile switch failed.');
-    }
-  } catch (error) {
-    if (select) select.value = previous;
-    notify(`Could not switch to the ${profile.label} profile: ${error.message}`, true);
-    return false;
-  }
-  // The pair is already saved in .env by the re-push endpoint; mirror it in
-  // the form so a later Apply does not write the old values back.
-  if (typeof setStreamingMode === 'function') setStreamingMode(profile.mode);
-  ensureTemplateOption(template, `${profile.label} (base profile)`);
-  if (typeof syncAnimeControlsState === 'function') syncAnimeControlsState();
-  const env = (typeof cachedEnv !== 'undefined' && cachedEnv) || null;
-  if (env) {
-    env.STREAMING_MODE = profile.mode;
-    env.AIOMETADATA_TEMPLATE = template;
-  }
-  notify(`✓ Switched to the ${profile.label} profile.`, false);
-  return true;
-}
-
-async function applyAnimeSourcesToggle(enabled) {
-  const on = Boolean(enabled);
-  const toggle = document.getElementById('profile-anime-sources');
-  const sourcesToggle = document.getElementById('enable-anime-sources');
-  const previous = !(on);
-  // No confirm dialog here (unlike the profile switch): this is a single
-  // reversible flag, and a failed apply reverts the checkbox below.
-  // The toggle also switches the metadata template between the Tamtaro
-  // with/without-anime variants when one of them is active (mirroring
-  // applyAnimeExperienceToggle, which does the same in the form): the
-  // template is what the builder reads for the anime variant, so the flag
-  // alone cannot turn the presets off against the with-anime template.
-  // Other templates (usenet-only, grabberhawk) have no anime variant and
-  // keep the flag-only behaviour.
-  const currentTemplate = (document.getElementById('aiometadata-template')?.value
-    || (typeof cachedEnv !== 'undefined' && cachedEnv && cachedEnv.AIOMETADATA_TEMPLATE) || '');
-  let targetTemplate = null;
-  if (on && (currentTemplate === TAMTARO_NO_ANIME_TEMPLATE || currentTemplate === 'without-anime')) {
-    targetTemplate = TAMTARO_ANIME_TEMPLATE;
-  } else if (!on && (currentTemplate === TAMTARO_ANIME_TEMPLATE || currentTemplate === 'with-anime')) {
-    targetTemplate = TAMTARO_NO_ANIME_TEMPLATE;
-  }
-  const body = { ENABLE_ANIME_SOURCES: on ? 'true' : 'false' };
-  if (targetTemplate) body.AIOMETADATA_TEMPLATE = targetTemplate;
-  try {
-    const res = await api('/api/repush-config', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    if (res && res.success === false) {
-      throw new Error(res.error || res.message || 'Anime sources change failed.');
-    }
-  } catch (error) {
-    if (toggle) toggle.checked = previous;
-    if (sourcesToggle) sourcesToggle.checked = previous;
-    if (typeof syncAnimeControlsState === 'function') syncAnimeControlsState();
-    notify(`Could not ${on ? 'enable' : 'disable'} anime sources: ${error.message}`, true);
-    return false;
-  }
-  if (sourcesToggle) sourcesToggle.checked = on;
-  if (targetTemplate) ensureTemplateOption(targetTemplate, on ? 'With Anime' : 'Standard');
-  if (typeof syncAnimeControlsState === 'function') syncAnimeControlsState();
-  const env = (typeof cachedEnv !== 'undefined' && cachedEnv) || null;
-  if (env) {
-    env.ENABLE_ANIME_SOURCES = on ? 'true' : 'false';
-    if (targetTemplate) env.AIOMETADATA_TEMPLATE = targetTemplate;
-  }
-  notify(`✓ Anime sources ${on ? 'enabled' : 'disabled'}.`, false);
-  return true;
-}
-
-const sourceProfileSelectEl = document.getElementById('source-profile');
-if (sourceProfileSelectEl) {
-  sourceProfileSelectEl.addEventListener('change', () => {
-    const next = sourceProfileSelectEl.value;
-    if (next && next !== appliedStreamingMode()) applySourceProfile(next);
-  });
-}
-const profileAnimeSourcesEl = document.getElementById('profile-anime-sources');
-if (profileAnimeSourcesEl) {
-  profileAnimeSourcesEl.addEventListener('change', () => applyAnimeSourcesToggle(profileAnimeSourcesEl.checked));
-}
 const liveTvEnabledEl = document.getElementById('live-tv-enabled');
 if (liveTvEnabledEl) {
   liveTvEnabledEl.addEventListener('change', () => syncLiveTvFields());
@@ -7620,9 +7433,6 @@ document.getElementById('btn-zilean-logs')?.addEventListener('click', () => {
 });
 
 document.getElementById('enable-anime-support')?.addEventListener('change', event => {
-  applyAnimeExperienceToggle(Boolean(event.currentTarget?.checked));
-});
-document.getElementById('quick-enable-anime')?.addEventListener('change', event => {
   applyAnimeExperienceToggle(Boolean(event.currentTarget?.checked));
 });
 for (const animeDepId of ['aio-anime-replicas', 'enable-anime-sources', 'aiometadata-template']) {
