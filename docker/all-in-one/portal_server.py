@@ -3371,6 +3371,9 @@ button:hover {{ background: #0369a1; }}
                     item["proxyUrl"] = f"/service-proxy/{service}{proxy_path}"
             for item in infra:
                 item["infra"] = True
+            for item in integrations:
+                if item.get("host") == "bttrsubs":
+                    item["configured"] = bool(env.get("BTTRSUBS_MANIFEST_URL"))
             self.json_response({"integrations": integrations + infra})
         except Exception:
             self.json_response({"error": "Internal server error occurred while checking integrations."}, 500)

@@ -319,7 +319,7 @@
   <div class="step-settings-grid">
     <div class="optional-setup stack-password-setting">
       <label class="field-label" for="stack-admin-password">Stack admin password</label>
-      <input id="stack-admin-password" type="password" autocomplete="new-password" minlength="8" maxlength="64" aria-describedby="stack-admin-password-help">
+      <input id="stack-admin-password" type="password" autocomplete="new-password" minlength="12" maxlength="64" aria-describedby="stack-admin-password-help">
       <p class="field-help" id="stack-admin-password-help">Use this password for AIOStreams, its player, and AIOMetadata. Enter a new password and select <strong>Connect my stack</strong> to apply it. Leave the field blank to keep your current password.</p>
     </div>
 
@@ -1450,7 +1450,7 @@
 <details id="player-users" class="player-users-panel">
   <summary>
     <span class="player-users-summary-main">
-      <span class="player-users-title">Users</span>
+      <span class="player-users-title">People</span>
       <span class="field-help player-users-subtitle">Shared profiles · own AIOStreams profiles</span>
     </span>
     <span id="player-users-count-badge" class="player-users-count-badge" data-state="idle">Open to load</span>
@@ -1509,10 +1509,10 @@
     <div class="player-pairing-grid">
       <div class="player-pairing-card">
         <div class="player-pairing-card-head">
-          <strong>Invited Users</strong>
+          <strong>Invited people</strong>
           <span class="player-user-badge player-user-badge--type" data-kind="isolated">Web &amp; Jellyfin Apps</span>
         </div>
-        <p class="field-help">Share the user's <strong>Invite link</strong> (<code>/jellyfin/p/…/web/</code>) + <strong>8-digit PIN</strong> for browser playback, or their <strong>Server URL</strong> + <strong>PIN</strong> in Infuse, Swiftfin, Findroid, Kodi, or the AIOStreams app.</p>
+        <p class="field-help">Share the user's <strong>Invite link</strong> (<code>/jellyfin/p/…/web/</code>) + <strong>PIN</strong> for browser playback, or their <strong>Server URL</strong> + <strong>PIN</strong> in Infuse, Swiftfin, Findroid, Kodi, or the AIOStreams app.</p>
       </div>
       <div class="player-pairing-card">
         <div class="player-pairing-card-head">
@@ -1633,6 +1633,9 @@
     <div><kbd>6</kbd></div><div>Jump to Services &amp; Health (#integrations)</div>
     <div><kbd>7</kbd></div><div>Jump to People (#player-users)</div>
     <div><kbd>8</kbd></div><div>Jump to Tools (#maintenance)</div>
+    <div><kbd>P</kbd></div><div>Test playback (or open the Web Player)</div>
+    <div><kbd>E</kbd></div><div>Encrypted bundle export</div>
+    <div><kbd>Ctrl+S</kbd></div><div>Connect my stack (save &amp; apply)</div>
   </div>
 </dialog>
 </main>
