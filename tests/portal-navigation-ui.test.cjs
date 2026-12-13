@@ -25,7 +25,7 @@ const EXPECTED_PAGES = [
   ['remote-access', 'Remote access', ['step-admin-network']],
   ['services-health', 'Services & Health', ['integrations', 'telemetry', 'operations']],
   ['people', 'People', ['player-users']],
-  ['tools', 'Tools', ['maintenance', 'configuration-tools']],
+  ['tools', 'Tools', ['maintenance', 'configuration-tools', 'activity-journal']],
 ];
 
 // The old Setup wizard is dissolved: each step card lives on its own page.
@@ -472,6 +472,8 @@ function navigationEnv() {
   }
   const configTools = el(document, 'section', 'configuration-tools', 'operations-section panel');
   advancedTools.appendChild(configTools);
+  const activityJournal = el(document, 'div', 'activity-journal', 'maint-subcard maint-subcard-full');
+  advancedTools.appendChild(activityJournal);
   const playerUsers = el(document, 'details', 'player-users', 'player-users-panel');
   playerUsers.open = false;
   advancedTools.appendChild(playerUsers);
@@ -643,15 +645,15 @@ test('grouped pages get subnav panels with the right labels', () => {
   createNavigation(env.document, env.window);
   const pages = pagesByName(env);
   const groups = {
-    'services-health': { title: 'Services & Health', description: 'Watch the fleet, open a service, or investigate a problem.', links: [['#integrations', 'Services'], ['#telemetry', 'Health'], ['#operations', 'Troubleshooting']] },
-    tools: { title: 'Tools', description: 'Maintain your stack, manage updates and protect your configuration.', links: [['#maintenance', 'Maintenance'], ['#configuration-tools', 'Import & export']] },
-    people: { title: 'People', description: 'Share your player with separate profiles and watch history.', links: [['#player-users', 'Player users']] },
+    'services-health': { title: 'Services & Health', heading: '~/services --health', description: 'Watch the fleet, open a service, or investigate a problem.', links: [['#integrations', 'Services'], ['#telemetry', 'Health'], ['#operations', 'Troubleshooting']] },
+    tools: { title: 'Tools', heading: '~/tools', description: 'Maintain your stack, manage updates and protect your configuration.', links: [['#maintenance', 'Maintenance'], ['#configuration-tools', 'Import & export'], ['#activity-journal', 'Activity']] },
+    people: { title: 'People', heading: '~/people', description: 'Share your player with separate profiles and watch history.', links: [['#player-users', 'Player users']] },
   };
   for (const [name, expected] of Object.entries(groups)) {
     const page = pages[name];
     const header = page.querySelector('.portal-page-header');
     assert.ok(header, `${name} page is missing its header`);
-    assert.equal(header.querySelector('h1').textContent, expected.title);
+    assert.equal(header.querySelector('h1').textContent, expected.heading);
     assert.equal(header.querySelector('p').textContent, expected.description);
     const subnav = page.querySelector('.portal-page-subnav');
     assert.ok(subnav, `${name} page is missing its subnav`);
@@ -661,7 +663,7 @@ test('grouped pages get subnav panels with the right labels', () => {
       `${name} subnav links mismatch`);
   }
   for (const id of ['integrations', 'telemetry', 'operations', 'maintenance',
-                    'configuration-tools', 'player-users']) {
+                    'configuration-tools', 'activity-journal', 'player-users']) {
     assert.ok(html.includes(`id="${id}"`), `Missing expected section id="${id}" in index.html`);
     const group = env.document.getElementById(id);
     assert.ok(group.classList.contains('portal-page-group'), `#${id} must be marked as a page group`);

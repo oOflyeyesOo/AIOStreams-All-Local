@@ -13,6 +13,7 @@
 <main>
 <header class="topbar" role="banner">
   <a class="brand" href="/" aria-label="AIO Local home"><span class="brand-icon">a<span>i</span>o</span><span>AIO<span class="muted"> / LOCAL</span></span></a>
+  <span id="topbar-session" class="topbar-session">session: home</span>
   <nav class="topbar-nav" aria-label="Main Navigation">
     <a href="#manifest" class="topbar-nav-link">Home</a>
     <a href="#step-streaming-providers" class="topbar-nav-link">Streaming</a>
@@ -986,7 +987,7 @@
         <div id="backup-archives-list" class="backup-archives-list" aria-live="polite">Loading backup archives…</div>
       </div>
 
-      <div class="maint-subcard maint-subcard-full">
+      <div class="maint-subcard maint-subcard-full" id="activity-journal">
         <div class="maint-subcard-head">
           <div class="op-card-title-group">
             <span class="op-badge">JOURNAL</span>
@@ -1656,5 +1657,12 @@
   <a href="#maintenance" class="mobile-nav-link">Tools</a>
 </nav>
 <div id="toast-container" class="toast-container" aria-live="polite"></div>
+<div id="ops-statusline" class="ops-statusline">
+  <span class="ops-statusline-brand">[aio]</span>
+  <span id="ops-statusline-page">home*</span>
+  <span class="ops-statusline-hint">? shortcuts</span>
+  <span class="ops-statusline-hint">R refresh</span>
+  <span class="ops-statusline-right"><span id="ops-statusline-up">— up</span><span id="ops-statusline-clock">--:--:--Z</span></span>
+</div>
 </body></html>
 

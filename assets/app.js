@@ -6991,12 +6991,40 @@ function initShortcutsAndHUD() {
   }
 }
 
+function initOpsStatusline() {
+  const pageEl = document.getElementById('ops-statusline-page');
+  const clockEl = document.getElementById('ops-statusline-clock');
+  const upEl = document.getElementById('ops-statusline-up');
+  if (!pageEl && !clockEl && !upEl) return;
+  const shortNames = [['Home', 'home'], ['Streaming', 'streaming'], ['Catalog', 'catalog'], ['Extras', 'extras'], ['Remote', 'remote'], ['Services', 'services'], ['People', 'people'], ['Tools', 'tools']];
+  const updatePage = () => {
+    if (!pageEl) return;
+    const active = document.querySelector('.topbar-nav-link[aria-current="page"]');
+    const label = active ? active.textContent.trim() : 'home';
+    const hit = shortNames.find(([prefix]) => label.startsWith(prefix));
+    pageEl.textContent = (hit ? hit[1] : 'home') + '*';
+  };
+  const tick = () => {
+    if (clockEl) clockEl.textContent = new Date().toISOString().slice(11, 19) + 'Z';
+    if (upEl) {
+      const pill = document.getElementById('services-online-pill');
+      const match = pill ? pill.textContent.trim().match(/(\d+)\s*\/\s*(\d+)/) : null;
+      upEl.textContent = match ? `${match[1]}/${match[2]} up` : '— up';
+    }
+  };
+  document.addEventListener('portal:navigation', updatePage);
+  updatePage();
+  tick();
+  setInterval(tick, 1000);
+}
+
 runOperations();
 initHealthTelemetry();
 startHealthStream();
 initPlayerPreferences();
 initEncryptedBundle();
 initShortcutsAndHUD();
+initOpsStatusline();
 Promise.allSettled([loadSettings(),loadManifest().finally(refreshServices),pollSetup()]).then(results=>{
   const failed = results.find(result=>result.status==='rejected');
   if (failed) setProgress('Could not load this instance',failed.reason.message);

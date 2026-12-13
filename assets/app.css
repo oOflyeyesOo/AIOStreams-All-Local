@@ -7,15 +7,15 @@
   color-scheme: dark;
 
   /* Color Palette */
-  --bg: #090d12;
-  --bg-gradient: radial-gradient(ellipse 80% 50% at 50% -20%, #172433 0%, #090d12 100%);
-  --panel: #111720;
-  --panel-elevated: #151e2a;
-  --panel-sunken: #0b0f14;
-  --panel-border: rgba(255, 255, 255, 0.08);
-  --panel-border-hover: rgba(255, 255, 255, 0.16);
+  --bg: #070B09;
+  --bg-gradient: radial-gradient(ellipse 80% 50% at 50% -20%, #0D1B12 0%, #070B09 100%);
+  --panel: #0C130F;
+  --panel-elevated: #111A15;
+  --panel-sunken: #04070A;
+  --panel-border: #1E2D24;
+  --panel-border-hover: #2E4638;
   --line: var(--panel-border);
-  --line-subtle: rgba(255, 255, 255, 0.04);
+  --line-subtle: rgba(46, 70, 56, 0.35);
   /* Transparent on purpose: the anime rules use the variable without a
      fallback, so while it was undefined their border declaration was
      dropped and they rendered borderless; transparent keeps them that way.
@@ -24,37 +24,37 @@
   --border-subtle: transparent;
 
   /* Typography Colors */
-  --text-main: #f8fafc;
-  --text-sub: #cbd5e1;
-  --text-muted: #8493a5;
-  --text-faint: #475569;
+  --text-main: #DCE9E0;
+  --text-sub: #A8BCAE;
+  --text-muted: #8FA598;
+  --text-faint: #5F7268;
 
   /* Accent Colors */
-  --accent-gold: #f59e0b;
-  --accent-gold-hover: #fbbf24;
-  --accent-gold-bg: rgba(245, 158, 11, 0.12);
-  --accent-gold-glow: rgba(245, 158, 11, 0.25);
+  --accent-gold: #F2C14E;
+  --accent-gold-hover: #FFD97A;
+  --accent-gold-bg: rgba(242, 193, 78, 0.12);
+  --accent-gold-glow: rgba(242, 193, 78, 0.25);
 
-  --accent-cyan: #38bdf8;
-  --accent-cyan-hover: #7dd3fc;
-  --accent-cyan-bg: rgba(56, 189, 248, 0.12);
-  --accent-cyan-glow: rgba(56, 189, 248, 0.25);
+  --accent-cyan: #46F5A6;
+  --accent-cyan-hover: #7CFFC4;
+  --accent-cyan-bg: rgba(70, 245, 166, 0.12);
+  --accent-cyan-glow: rgba(70, 245, 166, 0.25);
 
-  --green: #10b981;
-  --green-hover: #34d399;
-  --green-bg: rgba(16, 185, 129, 0.12);
-  --green-glow: rgba(16, 185, 129, 0.35);
+  --green: #46F5A6;
+  --green-hover: #7CFFC4;
+  --green-bg: rgba(70, 245, 166, 0.12);
+  --green-glow: rgba(70, 245, 166, 0.3);
 
   /* Aliases of the accent-gold tokens above — one literal source. */
   --amber: var(--accent-gold);
   --amber-bg: var(--accent-gold-bg);
 
-  --red: #f43f5e;
+  --red: #FF5D6C;
   --red-bg: rgba(244, 63, 94, 0.12);
 
   /* Typography Stack */
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", system-ui, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace;
+  --font-mono: "Cascadia Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
   /* Shadows & Glass */
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -65,7 +65,7 @@
   --radius-xs: 4px;
   --radius-sm: 6px;
   --radius-md: 10px;
-  --radius-lg: 14px;
+  --radius-lg: 12px;
 
   /* Canonical Design Tokens (Roadmap §7) */
   --color-bg: var(--bg);
@@ -80,7 +80,7 @@
   --color-text-primary: var(--text-main);
   --color-text-secondary: var(--text-sub);
   --color-text-disabled: var(--text-muted);
-  --color-text-on-accent: #04131f;
+  --color-text-on-accent: #04150C;
 
   /* Semantic Status Tokens */
   --color-status-ok: var(--green);

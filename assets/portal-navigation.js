@@ -12,8 +12,22 @@
     const pageLinks = new Map();
     const groupedPages = {
       'services-health': { description: 'Watch the fleet, open a service, or investigate a problem.', labels: ['Services', 'Health', 'Troubleshooting'] },
-      tools: { description: 'Maintain your stack, manage updates and protect your configuration.', labels: ['Maintenance', 'Import & export'] },
+      tools: { description: 'Maintain your stack, manage updates and protect your configuration.', labels: ['Maintenance', 'Import & export', 'Activity'] },
       people: { description: 'Share your player with separate profiles and watch history.', labels: ['Player users'] }
+    };
+    // Ops-terminal page headers: every page opens with a `$ ~/path`
+    // mono title and a one-line lede (mockups 8/9 blend).
+    const pagePaths = {
+      home: '~/home', streaming: '~/streaming', 'catalog-playback': '~/catalog',
+      extras: '~/extras', 'remote-access': '~/remote',
+      'services-health': '~/services --health', people: '~/people', tools: '~/tools'
+    };
+    const pageLedes = {
+      home: 'Your stack at a glance: what is running, what needs attention, and the one link your players need.',
+      streaming: 'Accounts and providers that find your streams: debrid, Usenet, and the optional extras.',
+      'catalog-playback': 'What appears in your players: catalogs, artwork, anime metadata, subtitles, and playback preferences.',
+      extras: 'Anime sources and live TV — the optional catalogs that round out your players.',
+      'remote-access': 'Reach your stack from outside your network through a Cloudflare Tunnel.'
     };
     // Eight pages; no dedicated Setup page and no Quick-settings hub: each
     // section lives where it belongs and Home carries status plus connect.
@@ -25,7 +39,7 @@
       ['remote-access', 'Remote access', ['step-admin-network']],
       ['services-health', 'Services & Health', ['integrations', 'telemetry', 'operations']],
       ['people', 'People', ['player-users']],
-      ['tools', 'Tools', ['maintenance', 'configuration-tools']]
+      ['tools', 'Tools', ['maintenance', 'configuration-tools', 'activity-journal']]
     ];
     main.insertBefore(host, doc.querySelector('.workspace-grid'));
     // Setup output stays available on every page, even while Home is hidden.
@@ -49,19 +63,20 @@
       pages[name] = page;
       host.appendChild(page);
       const grouped = groupedPages[name];
+      const heading = doc.createElement('header');
+      heading.className = 'portal-page-header';
+      const titleNode = doc.createElement('h1');
+      titleNode.textContent = pagePaths[name] || '~/' + name;
+      const description = doc.createElement('p');
+      description.textContent = grouped ? grouped.description : (pageLedes[name] || '');
+      heading.append(titleNode, description);
+      page.appendChild(heading);
       let subnav;
       if (grouped) {
-        const heading = doc.createElement('header');
-        heading.className = 'portal-page-header';
-        const titleNode = doc.createElement('h1');
-        titleNode.textContent = title;
-        const description = doc.createElement('p');
-        description.textContent = grouped.description;
-        heading.append(titleNode, description);
         subnav = doc.createElement('nav');
         subnav.className = 'portal-page-subnav';
         subnav.setAttribute('aria-label', title + ' sections');
-        page.append(heading, subnav);
+        page.appendChild(subnav);
         panels.set(page, []);
         pageLinks.set(page, []);
       }
@@ -181,6 +196,8 @@
       const active = page || pages.home;
       for (const section of Object.values(pages)) section.hidden = section !== active;
       statusSummary.hidden = active === pages.home;
+      const sessionChip = doc.getElementById('topbar-session');
+      if (sessionChip) sessionChip.textContent = 'session: ' + active.dataset.portalPage;
       if (panels.has(active)) {
         const groups = panels.get(active);
         const selected = target?.closest('[data-page-panel]') || groups[0];
