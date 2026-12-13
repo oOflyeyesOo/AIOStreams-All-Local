@@ -1008,9 +1008,14 @@ def manage_local_tunnel(action: str, cwd: str = None, token: str = None) -> dict
     elif action == "status":
         cmd.extend(["ps", "cloudflared", "--format", "json"])
 
+    def _mask_token(text: str) -> str:
+        if token and text:
+            return text.replace(token, "[REDACTED]")
+        return text
+
     try:
         res = subprocess.run(cmd, cwd=cwd, env=run_env, capture_output=True, text=True, timeout=30)
-        output = (res.stdout or res.stderr or "").strip()
+        output = _mask_token((res.stdout or res.stderr or "").strip())
         if res.returncode != 0:
             return {"success": False, "action": action, "output": output, "error": output}
 
@@ -1038,7 +1043,7 @@ def manage_local_tunnel(action: str, cwd: str = None, token: str = None) -> dict
                     ["docker", "logs", "--tail", "6", container_id],
                     timeout=8
                 )
-                err_log = (logs_res.stdout or logs_res.stderr or "").strip()
+                err_log = _mask_token((logs_res.stdout or logs_res.stderr or "").strip())
                 subprocess.run(compose + ["stop", "cloudflared"], cwd=cwd, env=run_env, capture_output=True, timeout=10)
                 return {
                     "success": False,
