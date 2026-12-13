@@ -263,10 +263,10 @@ cleanup() {
     fi
   done
   if [[ -n "${TMP_WORK_DIR:-}" && -d "${TMP_WORK_DIR}" ]]; then
-    rm -rf "${TMP_WORK_DIR}"
+    rm -rf -- "${TMP_WORK_DIR}"
   fi
   if [[ -n "${AIO_INDEXERS_STAGING_FILE:-}" ]]; then
-    rm -f "${AIO_INDEXERS_STAGING_FILE}"
+    rm -f -- "${AIO_INDEXERS_STAGING_FILE}"
   fi
   if [[ -n "${CREATED_CTID:-}" && "${PROVISION_SUCCEEDED:-0}" != "1" ]]; then
     if (( CLEANUP_ON_FAILURE )); then
@@ -3758,19 +3758,20 @@ nvidia_repo_has_exact_packages() {
   local url="${base_url}/Packages${suffix}"
   local idx=""
   idx="$(fetch_packages_index "$url")" || return 2
+  HOST_TMP_PATHS+=("$idx")
   local pkg="" rc=1
   for pkg in "libnvidia-compute-${major}" "libnvidia-compute" "libcuda1"; do
     if packages_file_has_version "$idx" "$pkg" "$host_ver"; then rc=0; break; fi
   done
   if (( rc != 0 )); then
-    rm -f "$idx"
+    rm -f -- "$idx"
     return 1
   fi
   rc=1
   for pkg in "nvidia-utils-${major}" "nvidia-utils" "nvidia-smi"; do
     if packages_file_has_version "$idx" "$pkg" "$host_ver"; then rc=0; break; fi
   done
-  rm -f "$idx"
+  rm -f -- "$idx"
   return "$rc"
 }
 
@@ -4185,7 +4186,9 @@ validate_inputs() {
     if [[ -n "$DNS_ADDR" ]]; then
       [[ "$DNS_ADDR" != *,* ]] || die "Invalid --dns '${DNS_ADDR}'; separate multiple nameservers with spaces, not commas."
       local dns_tok=""
-      for dns_tok in $DNS_ADDR; do
+      local -a dns_toks=()
+      read -ra dns_toks <<< "$DNS_ADDR"
+      for dns_tok in ${dns_toks[@]+"${dns_toks[@]}"}; do
         is_valid_ipv4 "$dns_tok" || is_valid_ipv6 "$dns_tok" || die "Invalid --dns entry '${dns_tok}'"
       done
     fi
@@ -5593,7 +5596,7 @@ lxc_cleanup() {
   local f=""
   for f in ${TMP_LXC_FILES[@]+"${TMP_LXC_FILES[@]}"}; do
     if [[ -n "$f" ]] && [[ -e "$f" || -L "$f" ]]; then
-      rm -rf "$f"
+      rm -rf -- "$f"
     fi
   done
   return 0
@@ -8867,6 +8870,7 @@ lxc_aio_up() {
       lxc_merge_aio_env_file "${AIO_DIR}/.env" "$env_file"
       lxc_mktemp bootstrap_env_file /tmp/aio-bootstrap-env.XXXXXX || bootstrap_env_file=""
       if [[ -n "$bootstrap_env_file" ]]; then
+        chmod 0600 "$bootstrap_env_file"
         _lxc_filter_bootstrap_env "$env_file" "$bootstrap_env_file"
         [[ -s "$bootstrap_env_file" ]] || { rm -f "$bootstrap_env_file"; bootstrap_env_file=""; }
       fi
@@ -8899,6 +8903,7 @@ lxc_aio_up() {
     fi
     lxc_migrate_legacy_aio_env "${AIO_DIR}/.env"
     chown "$ADMIN_USER:docker" "${AIO_DIR}/.env" 2>/dev/null || true
+    chmod 0600 "${AIO_DIR}/.env" 2>/dev/null || true
   fi
   lxc_log_info "auto-start: starting the AIOStreams stack (docker compose up -d)..."
   local up_ok=0
@@ -9357,10 +9362,10 @@ run_post_provision_smoke_test() {
     SMOKE_PORTAL="SKIP (dry-run)"
     return 0
   fi
-  local timeout_prefix=""
-  command -v timeout >/dev/null 2>&1 && timeout_prefix="timeout 20"
+  local -a timeout_cmd=()
+  command -v timeout >/dev/null 2>&1 && timeout_cmd=(timeout 20)
   # Docker responds inside the LXC.
-  if $timeout_prefix pct exec "$CTID" -- docker info >/dev/null 2>&1; then
+  if "${timeout_cmd[@]}" pct exec "$CTID" -- docker info >/dev/null 2>&1; then
     SMOKE_DOCKER="PASS"
     log_info "Smoke test: docker responds inside CT ${CTID}."
   else
@@ -9372,8 +9377,8 @@ run_post_provision_smoke_test() {
     SMOKE_GPU="SKIP (--gpu none)"
   else
     local gpu_ok=1
-    if (( DO_NVIDIA )) && ! $timeout_prefix pct exec "$CTID" -- nvidia-smi -L >/dev/null 2>&1; then gpu_ok=0; fi
-    if (( DO_INTEL || DO_AMD )) && ! $timeout_prefix pct exec "$CTID" -- test -e /dev/dri/renderD128; then gpu_ok=0; fi
+    if (( DO_NVIDIA )) && ! "${timeout_cmd[@]}" pct exec "$CTID" -- nvidia-smi -L >/dev/null 2>&1; then gpu_ok=0; fi
+    if (( DO_INTEL || DO_AMD )) && ! "${timeout_cmd[@]}" pct exec "$CTID" -- test -e /dev/dri/renderD128; then gpu_ok=0; fi
     if (( gpu_ok )); then
       SMOKE_GPU="PASS (${gpu_label})"
       log_info "Smoke test: GPU device present inside CT ${CTID} (${gpu_label})."
@@ -9391,7 +9396,7 @@ run_post_provision_smoke_test() {
       host_ver="$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
     fi
     local lxc_ver=""
-    lxc_ver="$($timeout_prefix pct exec "$CTID" -- nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
+    lxc_ver="$("${timeout_cmd[@]}" pct exec "$CTID" -- nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
     if [[ -z "$host_ver" || -z "$lxc_ver" ]]; then
       SMOKE_GPU_VER="SKIP (could not read a driver version)"
     elif [[ "$host_ver" == "$lxc_ver" ]]; then
@@ -10031,11 +10036,11 @@ run_self_update_mode() {
     log_info "You are ahead of the latest release (${SCRIPT_VERSION} vs ${latest}); --self-update never downgrades."
     return 0
   fi
-  local sums_tool=""
+  local -a sums_cmd=()
   if command -v sha256sum >/dev/null 2>&1; then
-    sums_tool="sha256sum"
+    sums_cmd=(sha256sum)
   elif command -v shasum >/dev/null 2>&1; then
-    sums_tool="shasum -a 256"
+    sums_cmd=(shasum -a 256)
   else
     die "--self-update needs sha256sum or shasum to verify the download."
   fi
@@ -10044,11 +10049,11 @@ run_self_update_mode() {
   host_mktemp tmp_dir -d "${self_dir}/.self-update.XXXXXX" || die "Could not create a temporary directory next to ${self_path}."
   log_info "Downloading ${latest} (current ${SCRIPT_VERSION})..."
   if ! curl -fsSL --proto '=https' --max-time 60 -o "${tmp_dir}/proxmox-lxc.sh" "https://raw.githubusercontent.com/${UPDATE_REPO}/${latest}/scripts/proxmox-lxc.sh" 2>/dev/null; then
-    rm -rf "$tmp_dir"
+    rm -rf -- "$tmp_dir"
     die "--self-update failed to download proxmox-lxc.sh for ${latest}."
   fi
   if ! curl -fsSL --proto '=https' --max-time 30 -o "${tmp_dir}/proxmox-lxc.sh.sha256" "https://raw.githubusercontent.com/${UPDATE_REPO}/${latest}/scripts/proxmox-lxc.sh.sha256" 2>/dev/null; then
-    rm -rf "$tmp_dir"
+    rm -rf -- "$tmp_dir"
     die "--self-update failed to download proxmox-lxc.sh.sha256 for ${latest}."
   fi
   # Verify the checksum BEFORE replacing anything (same logic as
@@ -10056,18 +10061,18 @@ run_self_update_mode() {
   local expected="" actual=""
   expected="$(awk '{b=$2; sub(/^\*/, "", b); n=split(b, p, "/"); if (p[n] == "proxmox-lxc.sh") {print $1; exit}}' "${tmp_dir}/proxmox-lxc.sh.sha256" || true)"
   if [[ ! "$expected" =~ ^[[:xdigit:]]{64}$ ]]; then
-    rm -rf "$tmp_dir"
+    rm -rf -- "$tmp_dir"
     die "--self-update: no valid SHA256 checksum entry for 'proxmox-lxc.sh' in the downloaded .sha256 file."
   fi
   expected="${expected,,}"
-  actual="$($sums_tool "${tmp_dir}/proxmox-lxc.sh" | awk '{print $1}')"
+  actual="$("${sums_cmd[@]}" "${tmp_dir}/proxmox-lxc.sh" | awk '{print $1}')"
   if [[ "$actual" != "$expected" ]]; then
-    rm -rf "$tmp_dir"
+    rm -rf -- "$tmp_dir"
     die "--self-update: checksum MISMATCH for ${latest} (expected ${expected}, got ${actual}); refusing to replace the script."
   fi
-  mv -f "${tmp_dir}/proxmox-lxc.sh" "$self_path" || { rm -rf "$tmp_dir"; die "--self-update could not replace ${self_path}."; }
+  mv -f "${tmp_dir}/proxmox-lxc.sh" "$self_path" || { rm -rf -- "$tmp_dir"; die "--self-update could not replace ${self_path}."; }
   chmod +x "$self_path" || true
-  rm -rf "$tmp_dir" || true
+  rm -rf -- "$tmp_dir" || true
   local new_ver=""
   new_ver="$(grep -m1 '^SCRIPT_VERSION=' "$self_path" | sed 's/^SCRIPT_VERSION="//; s/"$//' || true)"
   log_success "Updated proxmox-lxc.sh ${SCRIPT_VERSION} -> ${new_ver:-${latest_ver}} (checksum verified)."
@@ -10076,11 +10081,11 @@ run_self_update_mode() {
 run_verify_checksum_mode() {
   [[ -f "$VERIFY_SCRIPT" ]] || die "Script file not found: $VERIFY_SCRIPT"
   [[ -f "$VERIFY_SUMS" ]] || die "Checksum file not found: $VERIFY_SUMS"
-  local sums_tool=""
+  local -a sums_cmd=()
   if command -v sha256sum >/dev/null 2>&1; then
-    sums_tool="sha256sum"
+    sums_cmd=(sha256sum)
   elif command -v shasum >/dev/null 2>&1; then
-    sums_tool="shasum -a 256"
+    sums_cmd=(shasum -a 256)
   else
     die "Neither sha256sum nor shasum is available to verify the checksum."
   fi
@@ -10091,7 +10096,7 @@ run_verify_checksum_mode() {
     die "No valid SHA256 checksum entry for '${script_base}' in ${VERIFY_SUMS}"
   fi
   expected="${expected,,}"
-  actual="$($sums_tool "$VERIFY_SCRIPT" | awk '{print $1}')"
+  actual="$("${sums_cmd[@]}" "$VERIFY_SCRIPT" | awk '{print $1}')"
   if [[ "$actual" == "$expected" ]]; then
     log_success "Checksum OK: ${VERIFY_SCRIPT} matches ${VERIFY_SUMS} (sha256 ${actual})."
     return 0

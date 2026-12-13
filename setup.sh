@@ -2,10 +2,10 @@
 # ==============================================================================
 # AIOStreams Self-Hosted Stack Management Script (Linux / Proxmox LXC)
 # ==============================================================================
-set -e
+set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd "$SCRIPT_DIR"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-.}")" && pwd)"
+cd "$SCRIPT_DIR" || exit 1
 
 GREEN='\033[0;32m'
 CYAN='\033[0;36m'
@@ -60,7 +60,8 @@ check_prerequisites() {
     fi
 
     local running_containers
-    running_containers=$(docker ps -q 2>/dev/null | wc -l)
+    running_containers=$(docker ps -q 2>/dev/null | wc -l || echo 0)
+    running_containers=${running_containers// /}
     if [ "$running_containers" -gt 0 ] && [ -f "tools/doctor.py" ]; then
         echo -e "${CYAN}[i] Active containers detected ($running_containers running). Running comprehensive stack diagnostic doctor...${NC}"
         if command -v python3 &>/dev/null; then
@@ -83,8 +84,10 @@ check_prerequisites() {
     local ports=(3001 4005 7000 7005 8001 8088 8181 8191 8090 9696)
     local conflicts=0
 
+    local ss_out
+    ss_out="$(ss -tuln 2>/dev/null || true)"
     for port in "${ports[@]}"; do
-        if ss -tuln 2>/dev/null | grep -q ":$port "; then
+        if grep -q ":$port " <<<"$ss_out"; then
             echo -e "${YELLOW}[!] Port $port is already in use by another process.${NC}"
             # NOTE: ((conflicts++)) returns status 1 when conflicts is 0, which
             # aborts the whole script under 'set -e'. Use arithmetic expansion.
@@ -120,6 +123,9 @@ initialize_environment() {
     echo -e "${CYAN}[i] Initializing .env with the setup container...${NC}"
     SETUP_UID="$(id -u)" SETUP_GID="$(id -g)" \
         docker compose -f compose.setup.yml --profile setup run --rm env-init
+    if [ -f .env ]; then
+        chmod 600 .env 2>/dev/null || true
+    fi
 }
 
 stop_stack() {
@@ -175,15 +181,15 @@ cli_wizard() {
         docker compose -f compose.setup.yml --profile setup run --rm -T env-init python3 tools/wizard_env.py
 
     mkdir -p init/postgres
-    cat <<EOF > init/postgres/01-init-dbs.sql
+    cat <<'EOF' > init/postgres/01-init-dbs.sql
 SELECT 'CREATE DATABASE zilean' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'zilean')\gexec
 SELECT 'CREATE DATABASE aiometadata' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'aiometadata')\gexec
 EOF
     echo -e "${GREEN}[✓] init/postgres/01-init-dbs.sql written.${NC}"
 
-    local start_now
+    local start_now=""
     read -r -p "Start Docker stack now? (y/n) [y]: " start_now
-    if [ "$start_now" != "n" ]; then
+    if [ "${start_now:-}" != "n" ]; then
         start_stack
     fi
 }
@@ -222,13 +228,13 @@ backup_stack() {
 
 restore_stack() {
     write_header "Restoring AIO Local Stack from Backup"
-    if [ -n "$1" ]; then
+    if [ -n "${1:-}" ]; then
         python3 tools/backup.py --restore "$1"
     else
         python3 tools/backup.py --list
-        local arch_path
+        local arch_path=""
         read -r -p "Enter path to backup archive: " arch_path
-        if [ -n "$arch_path" ]; then
+        if [ -n "${arch_path:-}" ]; then
             python3 tools/backup.py --restore "$arch_path"
         fi
     fi
@@ -298,7 +304,7 @@ prune_backups_cli() {
     fi
 }
 
-case "$1" in
+case "${1:-}" in
     wizard)      cli_wizard ;;
     check)       check_prerequisites ;;
     start)       shift; start_stack "$@" ;;
@@ -307,8 +313,8 @@ case "$1" in
     test)        run_tests ;;
     benchmark)   run_benchmarks ;;
     backup)      backup_stack ;;
-    restore)     restore_stack "$2" ;;
-    prune)       prune_backups_cli "$2" ;;
+    restore)     restore_stack "${2:-}" ;;
+    prune)       prune_backups_cli "${2:-}" ;;
     watchdog)    run_watchdog ;;
     daemon)      run_watchdog_daemon ;;
     update)      update_stack ;;
@@ -341,8 +347,9 @@ case "$1" in
             echo -e " 15) Clean Ephemeral Caches & Scraper Dumps (Recover GBs of disk)"
             echo -e " 16) Live Container Resource Monitor (Real-time RAM & CPU stats)"
             echo -e " 0) Exit"
+            local opt=""
             read -r -p "Select option [1-16, 0]: " opt
-            case "$opt" in
+            case "${opt:-}" in
                 1) cli_wizard ;;
                 2) check_prerequisites ;;
                 3) start_stack ;;
