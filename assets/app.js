@@ -2422,9 +2422,11 @@ function applyServiceFilter(filter = activeServiceFilter) {
     btn.classList?.toggle?.('is-active', isActive);
     btn.setAttribute?.('aria-pressed', isActive ? 'true' : 'false');
   }
-  const grid = document.getElementById('service-grid');
-  if (!grid) return;
-  const children = Array.from(grid.children || []);
+  const grids = ['service-grid', 'service-infra-grid']
+    .map((id) => document.getElementById(id))
+    .filter(Boolean);
+  if (!grids.length) return;
+  const children = grids.flatMap((grid) => Array.from(grid.children || []));
   let visibleCards = 0;
   let totalCards = 0;
   for (const child of children) {
@@ -2453,7 +2455,7 @@ function applyServiceFilter(filter = activeServiceFilter) {
     resetBtn.textContent = 'Show all services';
     resetBtn.addEventListener('click', () => setServiceFilter('all'));
     empty.append(msg, resetBtn);
-    grid.append(empty);
+    grids[0].append(empty);
   }
 }
 
@@ -2714,8 +2716,7 @@ document.getElementById('setup-form').addEventListener('submit',async event=>{
     BASE_URL: document.getElementById('base-url').value.trim(),
     STREAMING_MODE: document.getElementById('streaming-mode')?.value || 'debrid',
     AIOMETADATA_HOST: document.getElementById('aiometadata-host')?.value.trim() || '',
-    AIOMETADATA_TEMPLATE: document.getElementById('aiometadata-template')?.value || 'tamtaro-aiometadata-with-anime.json',
-    DISCORD_WEBHOOK_URL: document.getElementById('discord-webhook-url')?.value.trim() || ''
+    AIOMETADATA_TEMPLATE: document.getElementById('aiometadata-template')?.value || 'tamtaro-aiometadata-with-anime.json'
   };
   const animeReplicasEl = document.getElementById('aio-anime-replicas');
   if (animeReplicasEl) {
@@ -2731,6 +2732,9 @@ document.getElementById('setup-form').addEventListener('submit',async event=>{
   } else if (easynewsPasswordCleared) {
     payload.EASYNEWS_PASSWORD = '';
   }
+  // Blank webhook field preserves the saved value (masked in /api/env).
+  const discordWebhook = document.getElementById('discord-webhook-url')?.value.trim() || '';
+  if (discordWebhook) payload.DISCORD_WEBHOOK_URL = discordWebhook;
   const newPassword = document.getElementById('stack-admin-password')?.value;
   if (newPassword) payload.ADDON_PASSWORD = newPassword;
   const usenetPassword=document.getElementById('usenet-pass').value;
@@ -5877,7 +5881,7 @@ async function runOperations() {
   }],
   ['btn-probe-flaresolverr', 'op', 'flaresolverr-state-pill', 'Checking…', async () => {
     const out = output('flaresolverr-output');
-    if (out) out.textContent = 'Checking Byparr connection…';
+    if (out) out.textContent = 'Checking Reclassified (FlareSolverr) connection...';
     try {
       const res = await api('/api/flaresolverr');
       const status = String(res.status || '').toLowerCase();
@@ -6190,14 +6194,21 @@ function updateServiceCardResources(containers, checkedAt) {
   if (Array.isArray(containers)) lastCardResources = containers;
   if (checkedAt) lastCardCheckedAt = checkedAt;
   if (!Array.isArray(lastCardResources) || !lastCardResources.length) return;
-  const byKey = {};
-  for (const c of lastCardResources) {
-    const rawName = String(c?.name || '').toLowerCase();
-    if (!rawName) continue;
-    byKey[rawName] = c;
-    const stripped = rawName.replace(/-\d+$/, '');
-    if (!byKey[stripped]) byKey[stripped] = c;
-  }
+  // Manager-compose containers are named <project>-<service>-<n> and
+  // cloudflared ships as aio-tunnel, so match by service suffix.
+  const findContainer = (key) => {
+    if (!key) return null;
+    const wanted = [key, `${key}-1`];
+    const found = lastCardResources.find((c) => {
+      const n = String(c?.name || '').toLowerCase();
+      return wanted.includes(n) || wanted.some((w) => n.endsWith(`-${w}`));
+    });
+    if (found) return found;
+    if (key === 'cloudflared') {
+      return lastCardResources.find((c) => String(c?.name || '').toLowerCase() === 'aio-tunnel') || null;
+    }
+    return null;
+  };
   const checked = formatCardCheckedAt(lastCardCheckedAt);
   const levelOf = (value, kind) => (typeof resourceThresholdLevel === 'function' ? resourceThresholdLevel(value, kind) : { level: 'ok' });
   const fmtMb = (mb) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
@@ -6222,7 +6233,7 @@ function updateServiceCardResources(containers, checkedAt) {
   };
   document.querySelectorAll('[data-resources-for]').forEach((host) => {
     const key = host.dataset?.resourcesFor || '';
-    const c = byKey[key] || byKey[`${key}-1`];
+    const c = findContainer(key);
     if (!c) { host.hidden = true; return; }
     const cpuNum = parseFloat(c.cpu_percent) || 0;
     const memPct = parseFloat(c.mem_percent) || 0;
@@ -7226,7 +7237,7 @@ function initShortcutsAndHUD() {
     hudSet('hud-stat-buffer', ahead === null ? '—' : `${ahead.toFixed(1)} s ahead`);
 
     const src = video.currentSrc || video.src || '';
-    hudSet('hud-stat-delivery', src.includes('.m3u8') ? 'HLS adaptive' : (src ? 'Direct file' : '—'));
+    hudSet('hud-stat-delivery', src.startsWith('blob:') ? 'MSE / Adaptive' : (src.includes('.m3u8') ? 'HLS adaptive' : (src ? 'Direct file' : '-')));
 
     hudManifestCodecs(src).then(({video: vcodec, audio: acodec}) => {
       if (statsHud.style.display === 'none') return;

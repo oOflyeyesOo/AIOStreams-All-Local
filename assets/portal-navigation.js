@@ -215,7 +215,10 @@
         panel.id = 'portal-task-' + key;
         panel.dataset.portalTask = key;
         panel.setAttribute('aria-label', title);
-        for (const block of blocks) panel.appendChild(block);
+        for (const block of blocks) {
+          panel.appendChild(block);
+          if (block.tagName === 'DETAILS') block.open = true;
+        }
         groups.push({ panel, link: null });
       }
       if (!groups.length) continue;
@@ -307,6 +310,20 @@
           panel.hidden = panel !== selected;
           if (panel === selected) link.setAttribute('aria-current', 'page');
           else link.removeAttribute('aria-current');
+        }
+        // Legacy mode/scope toggles hide these blocks independently of
+        // the tab panels; unhide the selected panel's block so a tab
+        // never renders blank (mode itself is left untouched).
+        const legacyShow = (id) => {
+          const el = doc.getElementById(id);
+          if (el?.style) el.style.display = 'block';
+          if (el && 'hidden' in el) el.hidden = false;
+        };
+        if (section.id === 'step-streaming-providers') {
+          if (selected?.dataset?.portalTask === 'debrid') legacyShow('debrid-provider-container');
+          if (selected?.dataset?.portalTask === 'usenet') legacyShow('usenet-primary-container');
+        } else if (section.id === 'step-admin-network' && selected?.dataset?.portalTask === 'cloudflare') {
+          legacyShow('remote-access-guide');
         }
       }
       let ancestor = target;

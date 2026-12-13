@@ -16,7 +16,7 @@ def get(url,headers=None,timeout=40,limit=8*1024*1024):
  with urllib.request.urlopen(urllib.request.Request(url,headers=headers or {}),timeout=timeout) as response:
   ttfb=time.monotonic()-start;body=response.read(limit)
   return response.status,body,round(ttfb,3),round(time.monotonic()-start,3),response.headers.get('Content-Type','')
-for password in dict.fromkeys((os.environ.get('ADDON_PASSWORD') or 'admin', 'admin_local_secret')):
+for password in dict.fromkeys(filter(None, (os.environ.get('ADDON_PASSWORD'),))):
  auth=base64.b64encode(f"{install['uuid']}:{password}".encode()).decode()
  try:
   _,body,_,_,_=get('http://aiostreams:3000/api/v1/user',{'Authorization':'Basic '+auth})

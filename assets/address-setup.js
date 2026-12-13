@@ -15,7 +15,7 @@
       const url = new URL(value);
       if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) issue = 'Enter an HTTP or HTTPS server address without credentials.';
       else if (localHost(url.hostname)) issue = 'Localhost only works on the server itself. TVs and other devices need the server’s LAN address.';
-      else if (['aiostreams', 'aiometadata', 'portal', 'stremthru'].includes(url.hostname) || url.hostname.endsWith('.yourdomain.com')) issue = 'This address is a Docker service name or example. Use your server’s LAN address or public domain.';
+      else if (['aiostreams', 'aiometadata', 'portal'].includes(url.hostname) || url.hostname.endsWith('.yourdomain.com')) issue = 'This address is a Docker service name or example. Use your server’s LAN address or public domain.';
     } catch (_) { issue = 'Enter your server’s LAN address or public domain.'; }
     // A public portal domain does not imply that the streaming port has TLS or is exposed.
     if (lanHost(browser.hostname) && !localHost(browser.hostname)) {

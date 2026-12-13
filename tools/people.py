@@ -413,7 +413,6 @@ def delete_person(main_uuid, password, base_url, person_id, registry_path=None):
                       if isinstance(e, dict) and e.get('id') == person_id), None)
         if entry is None:
             raise PeopleError('That person is not in the portal registry.', 404)
-        _delete_alias(entry.get('profileId'), password)
         status = _delete_child(entry.get('uuid', ''), password)
         alive = _manifest_ok(entry.get('uuid', ''), entry.get('encryptedPassword', ''))
         if alive:
@@ -422,6 +421,9 @@ def delete_person(main_uuid, password, base_url, person_id, registry_path=None):
                 'If you rotated the stack password, re-apply setup first.', 409)
         if status not in (200, 400, 404):
             raise PeopleError('AIOStreams did not confirm removal. The entry was kept; refresh and try again.', 502)
+        # Only drop the AIOStreams alias once removal is confirmed, so a
+        # kept entry never strands a still-live profile (BUG-2).
+        _delete_alias(entry.get('profileId'), password)
         registry['people'] = [e for e in registry['people'] if e is not entry]
         _save_registry(path, registry)
     return {

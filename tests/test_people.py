@@ -145,11 +145,13 @@ class PeopleTests(unittest.TestCase):
     def test_delete_person_keeps_entry_while_manifest_alive(self):
         self._create("Alex")
         with patch.object(people, "_delete_child", return_value=400), \
-                patch.object(people, "_manifest_ok", return_value=True):
+                patch.object(people, "_manifest_ok", return_value=True), \
+                patch.object(people, "_delete_alias") as delete_alias:
             with self.assertRaises(people.PeopleError) as ctx:
                 people.delete_person(MAIN_UUID, MAIN_PW, BASE, "alex",
                                      registry_path=self.registry)
         self.assertEqual(ctx.exception.status, 409)
+        delete_alias.assert_not_called()
         self.assertEqual(len(people.list_people(BASE, registry_path=self.registry)), 1)
 
     def test_delete_unknown_person_is_404(self):

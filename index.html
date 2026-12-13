@@ -1093,7 +1093,7 @@
       </div>
       <span class="op-status-dot"></span>
     </div>
-    <p class="op-card-desc">Default audio, subtitle language, and rendering presets auto-applied in the embedded player.</p>
+    <p class="op-card-desc">Default audio language syncs into your AIOStreams addons; subtitle and rendering presets stay portal-local.</p>
     <div class="op-card-inputs">
       <div class="op-input-group">
         <label class="field-label" for="player-pref-audio-lang">Preferred Audio</label>
@@ -1361,16 +1361,16 @@
     <div class="op-card-header">
       <div class="op-card-title-group">
         <span class="op-badge">BYPASS</span>
-        <h3>Byparr connection check</h3>
+        <h3>Reclassified (FlareSolverr) connection check</h3>
       </div>
       <div class="op-card-status">
         <span id="flaresolverr-state-pill" class="op-state-pill" data-state="idle">Idle</span>
         <span class="op-status-dot"></span>
       </div>
     </div>
-    <p class="op-card-desc">Checks Byparr through its FlareSolverr-compatible API. Individual indexers can still reject requests.</p>
+    <p class="op-card-desc">Checks Reclassified through its FlareSolverr-compatible API. Individual indexers can still reject requests.</p>
     <div class="op-card-actions">
-      <button type="button" id="btn-probe-flaresolverr" class="light-button">Check Byparr</button>
+      <button type="button" id="btn-probe-flaresolverr" class="light-button">Check Reclassified</button>
     </div>
     <div class="op-console">
       <div class="op-console-header"><span>flaresolverr · session</span><span class="code-dot">● ● ●</span></div>
@@ -1592,7 +1592,7 @@
   </div>
   <div class="log-dialog-toolbar">
     <label for="logs-container-select">Service</label>
-    <select id="logs-container-select" aria-label="Select container service to inspect"><option value="aiostreams" selected>AIOStreams (Aggregator)</option><option value="prowlarr">Prowlarr (Indexers)</option><option value="flaresolverr">Byparr (Indexer support)</option><option value="zilean">Zilean (DMM Indexer)</option><option value="aiometadata">AIOMetadata (Metadata)</option><option value="anime-kitsu">Anime Kitsu (Metadata)</option><option value="jikan-api">Jikan API (MAL Metadata)</option><option value="pictorium">Pictorium (Metadata)</option><option value="bttrsubs">BttrSubs (Subtitles)</option><option value="lumiere-db">LumiereDB (IMDb Search)</option><option value="shared-postgres">Shared PostgreSQL (Database)</option><option value="shared-redis">Shared Redis (Cache)</option><option value="portal">Portal Server</option><option value="controller">Controller &amp; Watchdog</option><option value="setup">Stack Setup (Provisioner)</option></select>
+    <select id="logs-container-select" aria-label="Select container service to inspect"><option value="aiostreams" selected>AIOStreams (Aggregator)</option><option value="prowlarr">Prowlarr (Indexers)</option><option value="flaresolverr">Reclassified (FlareSolverr)</option><option value="zilean">Zilean (DMM Indexer)</option><option value="aiometadata">AIOMetadata (Metadata)</option><option value="anime-kitsu">Anime Kitsu (Metadata)</option><option value="jikan-api">Jikan API (MAL Metadata)</option><option value="jikan-typesense">Jikan Typesense (Search)</option><option value="pictorium">Pictorium (Metadata)</option><option value="bttrsubs">BttrSubs (Subtitles)</option><option value="lumiere-db">LumiereDB (IMDb Search)</option><option value="shared-postgres">Shared PostgreSQL (Database)</option><option value="shared-redis">Shared Redis (Cache)</option><option value="portal">Portal Server</option><option value="controller">Controller &amp; Watchdog</option><option value="setup">Stack Setup (Provisioner)</option></select>
     <button type="button" id="btn-fetch-logs" class="text-button">Refresh</button>
     <button type="button" id="copy-service-logs" class="text-button" disabled>Copy logs</button>
   </div>

@@ -18,7 +18,6 @@ mkdir -p /data/aiostreams \
          /data/redis \
          /data/postgres \
          /data/aiometadata \
-         /data/postersplus \
          /data/lumiere-db \
          /var/log \
          /etc/docker \

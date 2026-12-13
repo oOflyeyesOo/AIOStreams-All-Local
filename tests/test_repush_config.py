@@ -203,6 +203,7 @@ class RepushConfigTests(unittest.TestCase):
                 json.dumps({"uuid": "u-1", "encrypted_password": "enc-1"}), encoding="utf-8"
             )
             with patch.dict(os.environ, {"AIOMETADATA_PROFILE_UUID": ""}, clear=False), \
+                    patch.object(bootstrap, "ADDON_PASSWORD", "test-password"), \
                     patch.object(bootstrap, "DATA_AIOSTREAMS", tmp), \
                     self._isolated_makedirs_patch(), \
                     patch.object(bootstrap, "make_request", side_effect=fake_request), \
@@ -247,6 +248,7 @@ class RepushConfigTests(unittest.TestCase):
                         "AIOMETADATA_PROFILE_UUID": "uuid-from-env",
                         "AIOMETADATA_URL": "http://aiometadata:4005",
                     }, clear=False), \
+                    patch.object(bootstrap, "ADDON_PASSWORD", "test-password"), \
                     patch.object(bootstrap, "DATA_AIOSTREAMS", tmp), \
                     self._isolated_makedirs_patch(), \
                     patch.object(bootstrap, "make_request", side_effect=fake_request), \
@@ -265,7 +267,7 @@ class RepushConfigTests(unittest.TestCase):
         )
 
     def test_push_config_only_omits_aiometadata_when_offline_or_unconfigured(self):
-        with patch.dict(os.environ, {"AIOMETADATA_PROFILE_UUID": "uuid-offline"}, clear=False), \
+        with patch.dict(os.environ, {"AIOMETADATA_PROFILE_UUID": "uuid-offline", "AIO_AIOMETADATA_PROBE_ATTEMPTS": "1"}, clear=False), \
                 patch.object(bootstrap, "is_url_reachable",
                              side_effect=lambda url, timeout=1.0: "aiometadata" not in url), \
                 contextlib.redirect_stdout(io.StringIO()):

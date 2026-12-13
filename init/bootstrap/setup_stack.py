@@ -2311,12 +2311,16 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
                 # on first hit and can take well over a second; a single-shot
                 # probe dropped the preset (and all 85 catalogs) on every
                 # fresh apply. Retry with a sustained-outage window instead.
+                try:
+                    aiom_probe_attempts = max(1, min(60, int(os.environ.get("AIO_AIOMETADATA_PROBE_ATTEMPTS") or 30)))
+                except (TypeError, ValueError):
+                    aiom_probe_attempts = 30
                 aiom_reachable = False
-                for attempt in range(1, 31):
+                for attempt in range(1, aiom_probe_attempts + 1):
                     if reachable(effective_aiom_manifest, timeout=2.0):
                         aiom_reachable = True
                         break
-                    if attempt < 30:
+                    if attempt < aiom_probe_attempts:
                         time.sleep(2)
                 if aiom_reachable:
                     p["enabled"] = True
@@ -2786,7 +2790,7 @@ def aiostreams_profile_headers(uuid, password):
 def unlock_aiostreams_profile(uuid, encrypted_password):
     endpoint = f"{AIOSTREAMS_URL}/api/v1/user"
     previous = os.environ.get("AIO_PASSWORD_PREVIOUS")
-    candidates = dict.fromkeys(filter(None, (ADDON_PASSWORD, previous, "admin_local_secret")))
+    candidates = dict.fromkeys(filter(None, (ADDON_PASSWORD, previous)))
     for password in candidates:
         headers = aiostreams_profile_headers(uuid, password)
         response = make_request(endpoint, headers=headers)

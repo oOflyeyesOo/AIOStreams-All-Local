@@ -206,7 +206,7 @@ def _is_public_url(url_str: str) -> bool:
     try:
         infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
     except OSError:
-        return True
+        return False
     for info in infos:
         sockaddr = info[4]
         if not sockaddr:
@@ -329,8 +329,6 @@ def _check_internal_service(service: str, env_vars: dict, timeout: float, inside
     internal_port, _ = _service_ports(service, env_vars)
     path = spec["path"]
     hosts = [service]
-    if service == "subsense":
-        hosts.append("stremio-subsense")
 
     last_detail = ""
     last_exc = None

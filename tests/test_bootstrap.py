@@ -412,7 +412,7 @@ class BootstrapTests(unittest.TestCase):
             bootstrap.preserve_player_users({}, {})
 
     def test_legacy_aiostreams_profile_rotation_returns_updated_link(self):
-        replies = [{"error": 401}, {"error": 401}, {"success": True},
+        replies = [{"error": 401}, {"success": True},
                    {"success": True, "data": {"encryptedPassword": "new-link-token"}}]
         with patch.dict(bootstrap.os.environ, {"AIO_PASSWORD_PREVIOUS": "before-password"}), \
              patch.object(bootstrap, "ADDON_PASSWORD", "after-password"), \

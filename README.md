@@ -10,7 +10,7 @@ Self-hosting a fast, private streaming setup normally means deploying a dozen se
 
 | Pain Point | How AIOStreams All-Local Solves It |
 |---|---|
-| **Scattered microservice configuration** | Enter your keys once in the Setup Portal and click **Connect my stack** — PostgreSQL, Redis, AIOStreams, AIOMetadata, Posters+, Prowlarr, Byparr, Zilean, SubSense, StremThru, and LumiereDB are provisioned and linked automatically. |
+| **Scattered microservice configuration** | Enter your keys once in the Setup Portal and click **Connect my stack** — PostgreSQL, Redis, AIOStreams, AIOMetadata, Pictorium, Prowlarr, Reclassified, Zilean, BttrSubs, and LumiereDB are provisioned and linked automatically. |
 | **Playback stutters during background indexing** | Zilean DMM ingestion uses workstation GC, benchmarked batch sizing, off-peak scheduling, and an independent **Pause background updates; keep searches available** switch so your streams stay fast. |
 | **Missing optional metadata keys causing errors** | Works out of the box with just a **TMDB key** — automatically falling back series/anime/artwork providers to TMDB/MAL when optional keys (TVDB, Fanart, MDBList, Gemini) aren't provided. |
 | **Remote domain & TLS setup headaches** | Built-in **Cloudflare Tunnel** control, one-click DNS record sync pointing to AIOStreams (`:3001`) and AIOMetadata (`:4005`), and auto-generated Caddy / Nginx / Traefik proxy snippets. |
@@ -24,9 +24,9 @@ Self-hosting a fast, private streaming setup normally means deploying a dozen se
   Combines Debrid (Real-Debrid, TorBox, Premiumize, AllDebrid, Debrid-Link, EasyDebrid), Usenet (NNTP/NZB indexers + Easynews), local Zilean DMM cache, and Prowlarr torrent indexers—then deduplicates, filters, scores, and ranks streams cleanly. Works in **Stremio**, **Nuvio**, **WebDAV**, or the built-in Web Player (`/watch`).
 - **Rich Catalogs & Dynamic Posters (`AIOMetadata` · port `4005` + `Posters+` + `LumiereDB`)**
   Serves streaming-platform, trending, and seasonal catalogs with 4K/HDR/Atmos badges and IMDb/RT rating poster overlays, backed by fast local LumiereDB search and shared Redis caching.
-- **Private Local Cache & Indexers (`Zilean` + `Prowlarr` + `Byparr` + `StremThru`)**
-  Local Debrid Media Manager (DMM) hash matching in milliseconds, Prowlarr torrent search with Byparr Cloudflare bypass, and StremThru debrid store/proxy integration—without relying on overloaded public scrapers.
-- **Local Subtitles (`SubSense`)**
+- **Private Local Cache & Indexers (`Zilean` + `Prowlarr` + `Reclassified`)**
+  Local Debrid Media Manager (DMM) hash matching in milliseconds, Prowlarr torrent search with Reclassified Cloudflare bypass — without relying on overloaded public scrapers.
+- **Local Subtitles (`BttrSubs`)**
   Aggregates OpenSubtitles, SubDL, SubSource, and YIFY subtitles through a local Redis-backed service.
 - **Optional Self-Hosted Anime (`AIO_ANIME_REPLICAS=1`)**
   Enable the Anime toggle in the Setup Portal (or set `AIO_ANIME_REPLICAS=1` and `ENABLE_ANIME_SOURCES=true` in `.env`) to run **Anime Kitsu** + **Jikan REST API** + MongoDB, or leave it off (`0`) to save ~800 MiB of RAM on lightweight VMs.
@@ -44,7 +44,7 @@ flowchart LR
   player["Stremio / Nuvio / Web Player"]
   metadata["AIOMetadata (:4005)<br/>Catalogs · Posters+ · LumiereDB"]
   aio["AIOStreams (:3001)<br/>Deduplication · Filtering · Ranking"]
-  sources["Local & Debrid Sources<br/>Zilean · Prowlarr + Byparr · StremThru · SubSense · Debrid/Usenet"]
+  sources["Local & Debrid Sources<br/>Zilean · Prowlarr + Reclassified · BttrSubs · Debrid/Usenet"]
   portal["Setup Portal (:8088)<br/>Provisioning · Telemetry · Backups · Tunnel"]
 
   player -->|"browse catalogs"| metadata

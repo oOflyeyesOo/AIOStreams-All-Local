@@ -191,7 +191,7 @@ def check_debrid(env: dict) -> list:
                 "provider": label,
                 "configured": True,
                 "valid_format": valid_format,
-                "token_masked": val[:4] + "..." + val[-4:] if len(val) >= 8 else "***"
+                "token_masked": "***",
             })
     return results
 

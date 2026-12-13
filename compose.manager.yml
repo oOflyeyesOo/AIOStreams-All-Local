@@ -95,9 +95,9 @@ services:
     - aiometadata-data:/app/data/aiometadata
     - pictorium-data:/app/data/pictorium
     - lumiere-db-data:/app/data/lumiere-db
+    - bttrsubs-data:/app/data/bttrsubs
     - jikan-mongo-data:/app/data/jikan-mongo
     - jikan-typesense-data:/app/data/jikan-typesense
-    - bttrsubs-data:/app/data/bttrsubs
     - redis-data:/app/data/redis
     - postgres-data:/app/data/postgres
     working_dir: /app
@@ -332,16 +332,18 @@ services:
     - pictorium-data:/pictorium
     - aiostreams-data:/aiostreams
     - lumiere-db-data:/lumiere-db
+    - bttrsubs-data:/bttrsubs
     command:
     - sh
     - -ec
-    - "umask 077\nmkdir -p /prowlarr /aiometadata /pictorium /aiostreams /lumiere-db\nif grep -q '\"uuid\": *null' /aiostreams/aiostreams_install.json\
-      \ 2>/dev/null; then\n  rm -f /aiostreams/aiostreams_install.json\nfi\nif [ ! -f /prowlarr/config.xml ]; then\n  awk\
-      \ '\n    function xml_escape(s, out, i, c) {\n      out = \"\"\n      for (i = 1; i <= length(s); i++) {\n        c\
-      \ = substr(s, i, 1)\n        if (c == \"&\") out = out \"&amp;\"\n        else if (c == \"<\") out = out \"&lt;\"\n\
-      \        else if (c == \">\") out = out \"&gt;\"\n        else if (c == \"\\\"\") out = out \"&quot;\"\n        else\
-      \ if (c == \"\\047\") out = out \"&apos;\"\n        else out = out c\n      }\n      return out\n    }\n    BEGIN {\n\
-      \      k = xml_escape(ENVIRON[\"PROWLARR_API_KEY\"])\n      printf \"<Config><Port>9696</Port><UrlBase></UrlBase><BindAddress>*</BindAddress><ApiKey>%s</ApiKey><AuthenticationMethod>External</AuthenticationMethod><AuthenticationRequired>DisabledForLocalAddresses</AuthenticationRequired><LogLevel>info</LogLevel><Branch>master</Branch><LaunchBrowser>False</LaunchBrowser><UpdateMechanism>BuiltIn</UpdateMechanism></Config>\\\
+    - "umask 077\nmkdir -p /prowlarr /aiometadata /pictorium /aiostreams /lumiere-db /bttrsubs\nchown -R 1000:1000 /bttrsubs\n\
+      if grep -q '\"uuid\": *null' /aiostreams/aiostreams_install.json 2>/dev/null; then\n  rm -f /aiostreams/aiostreams_install.json\n\
+      fi\nif [ ! -f /prowlarr/config.xml ]; then\n  awk '\n    function xml_escape(s, out, i, c) {\n      out = \"\"\n   \
+      \   for (i = 1; i <= length(s); i++) {\n        c = substr(s, i, 1)\n        if (c == \"&\") out = out \"&amp;\"\n \
+      \       else if (c == \"<\") out = out \"&lt;\"\n        else if (c == \">\") out = out \"&gt;\"\n        else if (c\
+      \ == \"\\\"\") out = out \"&quot;\"\n        else if (c == \"\\047\") out = out \"&apos;\"\n        else out = out c\n\
+      \      }\n      return out\n    }\n    BEGIN {\n      k = xml_escape(ENVIRON[\"PROWLARR_API_KEY\"])\n      printf \"\
+      <Config><Port>9696</Port><UrlBase></UrlBase><BindAddress>*</BindAddress><ApiKey>%s</ApiKey><AuthenticationMethod>External</AuthenticationMethod><AuthenticationRequired>DisabledForLocalAddresses</AuthenticationRequired><LogLevel>info</LogLevel><Branch>master</Branch><LaunchBrowser>False</LaunchBrowser><UpdateMechanism>BuiltIn</UpdateMechanism></Config>\\\
       n\", k\n    }\n  ' > /prowlarr/config.xml\nelse\n  awk '\n    function xml_escape(s, out, i, c) {\n      out = \"\"\n\
       \      for (i = 1; i <= length(s); i++) {\n        c = substr(s, i, 1)\n        if (c == \"&\") out = out \"&amp;\"\n\
       \        else if (c == \"<\") out = out \"&lt;\"\n        else if (c == \">\") out = out \"&gt;\"\n        else if (c\
@@ -429,6 +431,7 @@ services:
     - AIOSTREAMS_URL=${AIOSTREAMS_URL:-http://aiostreams:3000}
     - AIOMETADATA_URL=${AIOMETADATA_URL:-http://aiometadata:4005}
     - AIOMETADATA_HOST=${AIOMETADATA_HOST:-}
+    - WEB_ROOT=/app
     - PICTORIUM_URL=${PICTORIUM_URL:-http://pictorium:8080}
     - PICTORIUM_CONTAINER_URL=${PICTORIUM_CONTAINER_URL:-http://pictorium:8080}
     - ZILEAN_URL=${ZILEAN_URL:-http://zilean:8181}
@@ -444,6 +447,9 @@ services:
     - SEEDR_API_KEY=${SEEDR_API_KEY:-}
     - EASYNEWS_USER=${EASYNEWS_USER:-}
     - EASYNEWS_PASSWORD=${EASYNEWS_PASSWORD:-}
+    - SUBSOURCE_API_KEY=${SUBSOURCE_API_KEY:-}
+    - SUBDL_API_KEY=${SUBDL_API_KEY:-}
+    - WYZIE_API_KEY=${WYZIE_API_KEY:-}
     - USENET_ENABLED=${USENET_ENABLED:-false}
     - USENET_HOST=${USENET_HOST:-}
     - USENET_PORT=${USENET_PORT:-563}
@@ -765,7 +771,7 @@ services:
       shared-redis:
         condition: service_healthy
       jikan-typesense:
-        condition: service_started
+        condition: service_healthy
     volumes: []
   jikan-typesense:
     image: typesense/typesense:0.24.1
@@ -970,8 +976,8 @@ volumes:
   aiometadata-data: {}
   pictorium-data: {}
   lumiere-db-data: {}
+  bttrsubs-data: {}
   jikan-mongo-data: {}
   jikan-typesense-data: {}
-  bttrsubs-data: {}
   redis-data: {}
   postgres-data: {}

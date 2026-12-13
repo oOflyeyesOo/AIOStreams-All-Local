@@ -306,12 +306,14 @@ services:
       - ./data/pictorium:/pictorium
       - ./data/aiostreams:/aiostreams
       - ./data/lumiere-db:/lumiere-db
+      - ./data/bttrsubs:/bttrsubs
     command:
       - sh
       - -ec
       - |
         umask 077
-        mkdir -p /prowlarr /aiometadata /pictorium /aiostreams /lumiere-db
+        mkdir -p /prowlarr /aiometadata /pictorium /aiostreams /lumiere-db /bttrsubs
+        chown -R 1000:1000 /bttrsubs
         if grep -q '"uuid": *null' /aiostreams/aiostreams_install.json 2>/dev/null; then
           rm -f /aiostreams/aiostreams_install.json
         fi
@@ -460,6 +462,7 @@ services:
       - AIOSTREAMS_URL=${AIOSTREAMS_URL:-http://aiostreams:3000}
       - AIOMETADATA_URL=${AIOMETADATA_URL:-http://aiometadata:4005}
       - AIOMETADATA_HOST=${AIOMETADATA_HOST:-}
+      - WEB_ROOT=/app
       - PICTORIUM_URL=${PICTORIUM_URL:-http://pictorium:8080}
       - PICTORIUM_CONTAINER_URL=${PICTORIUM_CONTAINER_URL:-http://pictorium:8080}
       - ZILEAN_URL=${ZILEAN_URL:-http://zilean:8181}
@@ -475,6 +478,9 @@ services:
       - SEEDR_API_KEY=${SEEDR_API_KEY:-}
       - EASYNEWS_USER=${EASYNEWS_USER:-}
       - EASYNEWS_PASSWORD=${EASYNEWS_PASSWORD:-}
+      - SUBSOURCE_API_KEY=${SUBSOURCE_API_KEY:-}
+      - SUBDL_API_KEY=${SUBDL_API_KEY:-}
+      - WYZIE_API_KEY=${WYZIE_API_KEY:-}
       - USENET_ENABLED=${USENET_ENABLED:-false}
       - USENET_HOST=${USENET_HOST:-}
       - USENET_PORT=${USENET_PORT:-563}
@@ -777,7 +783,7 @@ services:
       shared-redis:
         condition: service_healthy
       jikan-typesense:
-        condition: service_started
+        condition: service_healthy
     # Upstream worker-leak patch: fresh query builder per request (see file).
     # Baked into the image via docker/jikan/Dockerfile (and the packaged
     # jikan-api stage), so packaged installs run the patched code too.

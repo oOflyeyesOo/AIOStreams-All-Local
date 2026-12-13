@@ -32,7 +32,7 @@ COPY docker/aiostreams/wait-for-prowlarr.js /wait-for-prowlarr.js
 COPY templates/builtin /app/resources/templates
 
 FROM python:3.15-alpine AS bootstrap
-ENV PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1
+ENV PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1 WEB_ROOT=/app
 COPY init/bootstrap /init
 COPY tools/usenet_config.py /init/tools/usenet_config.py
 COPY tools/usenet_backbones.py /init/tools/usenet_backbones.py

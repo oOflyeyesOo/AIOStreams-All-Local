@@ -142,11 +142,23 @@ def redact_log_text(output):
     if not isinstance(output, str):
         output = str(output)
     values = {**os.environ, **read_saved_env()}
-    private = {value for key, value in values.items() if value and re.search(r'KEY|PASS|TOKEN|SECRET|ENCRYPTED|MANIFEST_URL', key)}
+    private = {value for key, value in values.items() if value and re.search(r'KEY|PASS|TOKEN|SECRET|ENCRYPTED|MANIFEST_URL|WEBHOOK', key)}
     try:
         private.add(credential(values, 'USENET_USER'))
         private.add(credential(values, 'USENET_PASS'))
         private.add(credential(values, 'AIO_LIVE_TV_XTREAM_USERNAME'))
+        private.add(credential(values, 'DISCORD_WEBHOOK_URL'))
+        private.add(credential(values, 'TORRENTIO_URL'))
+        private.add(credential(values, 'AIO_LIVE_TV_XTREAM_PASSWORD'))
+        private.add(credential(values, 'AIO_LIVE_TV_XTREAM_URL'))
+        private.add(credential(values, 'NZB_INDEXER_URL'))
+        # Decoded *_B64 payloads (e.g. usenet passwords) also leak raw.
+        for _key, _value in values.items():
+            if _value and _key.endswith('_B64'):
+                try:
+                    private.add(base64.b64decode(_value).decode('utf-8', 'replace'))
+                except Exception:
+                    pass
         for field, secret in EXTRA_SOURCES.items():
             private.update(row.get(secret, '') for row in extra_sources(values, field))
     except ValueError:
@@ -215,7 +227,7 @@ _POSITIVE_INT_ENV_KEYS = (
     "AIO_AYST_EPISODES", "AIO_AYST_COOLDOWN_MINUTES",
     "AIO_RESULT_LIMIT_GLOBAL", "AIO_RESULT_LIMIT_RESOLUTION",
 )
-_PORT_ENV_KEYS = ("PORT_PORTAL", "PORT_AIOSTREAMS", "PORT_AIOMETADATA", "PORT_SUBSENSE", "USENET_PORT")
+_PORT_ENV_KEYS = ("PORT_PORTAL", "PORT_AIOSTREAMS", "PORT_AIOMETADATA", "PORT_BTTRSUBS", "USENET_PORT")
 
 
 def validate_env_field_updates(updates, require_http_nzb=False):
@@ -559,7 +571,7 @@ def diagnostics_snapshot():
         "detail": f"{reachable}/{sum(item.get('enabled',True) for item in integrations)} enabled application services reachable",
     })
     setup = redact_setup_snapshot(setup_snapshot())
-    # Setup warnings (e.g. the controller's "SubSense could not start"
+    # Setup warnings (e.g. the controller's "service could not start"
     # warning) lived only in the setup job logs, which the Diagnostics tab
     # never rendered; surface them explicitly in the diagnostics output.
     warnings = [line for line in setup.get("logs", []) if "warning:" in str(line).lower()]
@@ -928,7 +940,7 @@ def playback_readiness():
         elif item.get("reachable"):
             status = "ready"
         else:
-            status = "optional" if item.get("name") == "SubSense" else "waiting"
+            status = "optional" if item.get("name") == "BttrSubs" else "waiting"
         checks.append({"name": item.get("name", "Unknown"), "status": status})
     # Port acceptance alone does not mean the selected application path is usable.
     env = read_saved_env()
@@ -1109,7 +1121,11 @@ def run_playback_test(mode=None, content_id=None, kind=None):
         if streams:
             candidates = [s for s in streams if s.get("url")]
             if candidates:
-                resolved_candidate = candidates[0]
+                def _is_avc(candidate):
+                    haystack = f"{candidate.get('title', '')} {candidate.get('name', '')} {candidate.get('filenameHint', '')}"
+                    return bool(re.search(r'\b(avc|h264|x264)\b', haystack, re.IGNORECASE))
+
+                resolved_candidate = next((c for c in candidates if _is_avc(c)), candidates[0])
                 stream_title = resolved_candidate.get("title") or resolved_candidate.get("name") or "Movie Stream"
                 stream_title = stream_title.split("\n")[0][:45]
                 stream_step.update(status="pass", detail=f"Resolved {len(streams)} streams. Candidate: {stream_title}.")
@@ -1159,8 +1175,8 @@ def run_playback_test(mode=None, content_id=None, kind=None):
                     media_step.update(status="fail", detail="The origin returned a text or error response instead of media.")
                     troubleshoot = "Check whether the provider or proxy is returning a login or error page."
                     overall_success = False
-                elif resp.status in (200, 206) and block:
-                    container = "Matroska/WebM header" if is_matroska else ("MP4 header" if is_mp4 else "media response")
+                elif resp.status in (200, 206) and len(block) >= 1024 and (is_matroska or is_mp4 or block[:1] == b"\x47"):
+                    container = "Matroska/WebM header" if is_matroska else ("MP4 header" if is_mp4 else "MPEG-TS sync")
                     media_step.update(
                         status="pass",
                         detail=f"Received {len(block)} bytes in {elapsed}s (HTTP {resp.status}, {container})."
@@ -1307,7 +1323,7 @@ def optimized_profile_export():
 
     saved_env = read_saved_env()
     if install_uuid:
-        for pw in (saved_env.get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD") or "admin", "admin_local_secret"):
+        for pw in dict.fromkeys(filter(None, (saved_env.get("ADDON_PASSWORD"), os.environ.get("ADDON_PASSWORD")))):
             if live_config:
                 break
             for cur_aio in aio_candidates:
@@ -1494,7 +1510,7 @@ def save_env_updates(updates):
         saved = read_saved_env()
         updates = _normalize_replica_updates(updates, saved=saved)
         if "ADDON_PASSWORD" in updates:
-            prior = saved.get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD") or "admin"
+            prior = saved.get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD") or ""
             if prior != updates["ADDON_PASSWORD"] or saved.get("AIO_PORTAL_MANAGED_PASSWORD") != "true":
                 if saved.get("AIO_PASSWORD_PREVIOUS") and prior != updates["ADDON_PASSWORD"] and SETUP_JOB.get("status") == "running":
                     raise ValueError("Finish applying the previous password change before entering another password")
@@ -1878,8 +1894,8 @@ def _validate_resolved_origin_ip(host):
         return
     try:
         infos = socket.getaddrinfo(lower, None, type=socket.SOCK_STREAM)
-    except OSError:
-        return
+    except OSError as exc:
+        raise ValueError("Origin service URL host cannot be resolved.") from exc
     for info in infos:
         sockaddr = info[4]
         if not sockaddr:
@@ -2751,10 +2767,6 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
         for c in (f"http://{container}:{internal_port}", f"http://127.0.0.1:{host_port}"):
             if c not in candidates:
                 candidates.append(c)
-        if service == "subsense":
-            alt = f"http://stremio-subsense:{internal_port}"
-            if alt not in candidates:
-                candidates.insert(1, alt)
 
         normalized_subpath = "/" + subpath.lstrip("/") if subpath else "/"
         query_str = f"?{query}" if query else ""
@@ -3370,7 +3382,7 @@ button:hover {{ background: #0369a1; }}
             aiom_base = os.environ.get("AIOMETADATA_URL", "http://aiometadata:4005").rstrip("/")
             env_vars = read_saved_env()
             profile_uuid = env_vars.get("AIOMETADATA_PROFILE_UUID")
-            addon_pw = env_vars.get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD") or "admin"
+            addon_pw = env_vars.get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD") or ""
             config_data = None
             if profile_uuid:
                 for target_url in self._service_candidate_urls(f"{aiom_base}/api/config/load/{profile_uuid}"):
@@ -3656,7 +3668,7 @@ button:hover {{ background: #0369a1; }}
                 tmpl_cfg = raw.get("config", raw)
 
             env_vars = read_saved_env()
-            addon_pw = env_vars.get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD") or "admin"
+            addon_pw = env_vars.get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD") or ""
             existing_profile = env_vars.get("AIOMETADATA_PROFILE_UUID") or os.environ.get("AIOMETADATA_PROFILE_UUID")
             aiom_base = os.environ.get("AIOMETADATA_URL", "http://aiometadata:4005").rstrip("/")
 
@@ -4070,6 +4082,7 @@ button:hover {{ background: #0369a1; }}
                 "STREAMING_MODE": mode_val,
                 "ENABLE_TORRENTIO": env_vars.get("ENABLE_TORRENTIO", "true"),
                 "TORRENTIO_URL_SAVED": bool(env_vars.get("TORRENTIO_URL")),
+                "DISCORD_WEBHOOK_URL_SAVED": bool(env_vars.get("DISCORD_WEBHOOK_URL")),
                 "ENABLE_DMM": env_vars.get("ENABLE_DMM", "true"),
                 "ZILEAN_ENABLE_SCRAPING": 'false' if str(env_vars.get('ZILEAN_ENABLE_SCRAPING') or env_vars.get('ENABLE_DMM') or 'true').lower() in ('false', '0') else 'true',
                 "ZILEAN_SCRAPE_SCHEDULE": env_vars.get("ZILEAN_SCRAPE_SCHEDULE") or "0 6 * * *",
@@ -4212,8 +4225,10 @@ button:hover {{ background: #0369a1; }}
         # from before .env was edited, so overlay fresh saved .env values
         # first and apply the just-saved request updates on top.
         child_env = dict(os.environ)
-        child_env.update(read_saved_env())
-        child_env.update(updates)
+        for source in (read_saved_env(), updates):
+            for key, value in source.items():
+                if not _is_protected_process_env(key):
+                    child_env[key] = value
         try:
             result = subprocess.run(
                 [sys.executable, "-u", script, "--push-config-only"],
@@ -4409,7 +4424,7 @@ button:hover {{ background: #0369a1; }}
             "prowlarr", "zilean", "shared-postgres", "shared-redis",
             "pictorium", "anime-kitsu", "bttrsubs",
             "aiometadata", "lumiere-db", "setup",
-            "jikan-api", "jikan-mongo", "cloudflared"
+            "jikan-api", "jikan-mongo", "jikan-typesense", "cloudflared"
         }
 
         if container:
@@ -4825,7 +4840,16 @@ button:hover {{ background: #0369a1; }}
     def handle_api_config_bundle_raw(self):
         if not self.authorize():
             return
-        env_vars = read_saved_env()
+        # Host-generated infrastructure secrets are regenerated by
+        # env-init on the target install; never export them in a bundle
+        # (the UI encrypts the download client-side, but the endpoint
+        # itself should not hand out keys no restore needs).
+        bundle_exclude = {
+            "SECRET_KEY", "POSTGRES_PASSWORD", "PROWLARR_API_KEY",
+            "PICTORIUM_ADMIN_TOKEN", "BTTRSUBS_CONFIG_SECRET",
+            "JIKAN_TYPESENSE_API_KEY",
+        }
+        env_vars = {k: v for k, v in read_saved_env().items() if k not in bundle_exclude}
         prefs = get_player_preferences()
         self.json_response({
             "env": env_vars,
