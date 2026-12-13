@@ -55,8 +55,10 @@ Keep this LXC's own values. In particular:
 - Provider keys (TMDB, MDBList, debrid, Usenet/indexers) as before.
 
 New generated secrets are created automatically on first apply when
-missing (`JIKAN_REDIS_PASSWORD`, `JIKAN_TYPESENSE_API_KEY`,
-`BTTRSUBS_CONFIG_SECRET`) and preserved once set.
+missing (`JIKAN_TYPESENSE_API_KEY`, `BTTRSUBS_CONFIG_SECRET`) and
+preserved once set. (The Jikan response cache now lives on the shared
+Redis, DB 0 — hardcoded upstream, so no separate Jikan Redis or
+password.)
 
 ## 4. Configure BttrSubs (once)
 
@@ -86,9 +88,10 @@ docker compose up -d
 
 Notes:
 
-- `jikan-redis` and `jikan-typesense` start with the anime profile and
-  create their own `data/` volumes. Do not add a `pids_limit` to
-  `jikan-typesense`: version 0.24.1 crash-loops under a PID cap.
+- `jikan-typesense` starts with the anime profile and creates its own
+  `data/` volume (the Jikan cache uses the shared Redis, DB 0). Do not
+  add a `pids_limit` to `jikan-typesense`: version 0.24.1 crash-loops
+  under a PID cap.
 - `pictorium` replaces the old `postersplus` service (host port
   `PORT_PICTORIUM`, default 8090). If 8090 is already taken on this
   host, set `PORT_PICTORIUM` in `.env` before `docker compose up`.

@@ -96,7 +96,6 @@ services:
     - pictorium-data:/app/data/pictorium
     - lumiere-db-data:/app/data/lumiere-db
     - jikan-mongo-data:/app/data/jikan-mongo
-    - jikan-redis-data:/app/data/jikan-redis
     - jikan-typesense-data:/app/data/jikan-typesense
     - bttrsubs-data:/app/data/bttrsubs
     - redis-data:/app/data/redis
@@ -745,9 +744,8 @@ services:
     - APP_ENV=production
     - APP_URL=http://127.0.0.1:8080
     - CACHE_DRIVER=redis
-    - REDIS_HOST=jikan-redis
+    - REDIS_HOST=shared-redis
     - REDIS_PORT=6379
-    - REDIS_PASSWORD=${JIKAN_REDIS_PASSWORD:-}
     - SCOUT_DRIVER=typesense
     - SCOUT_QUEUE=false
     - TYPESENSE_HOST=jikan-typesense
@@ -764,49 +762,11 @@ services:
     depends_on:
       jikan-mongo:
         condition: service_healthy
-      jikan-redis:
+      shared-redis:
         condition: service_healthy
       jikan-typesense:
         condition: service_started
     volumes: []
-  jikan-redis:
-    image: redis:7-alpine
-    deploy:
-      replicas: ${AIO_ANIME_REPLICAS:-0}
-    restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: 10m
-        max-file: '3'
-        compress: 'true'
-    mem_limit: ${JIKAN_REDIS_MEM_LIMIT:-128m}
-    pids_limit: 128
-    security_opt:
-    - no-new-privileges:true
-    command:
-    - redis-server
-    - --requirepass
-    - ${JIKAN_REDIS_PASSWORD:-}
-    - --appendonly
-    - 'yes'
-    environment:
-    - REDISCLI_AUTH=${JIKAN_REDIS_PASSWORD:-}
-    healthcheck:
-      test:
-      - CMD
-      - redis-cli
-      - ping
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
-    volumes:
-    - jikan-redis-data:/data
-    networks:
-      stremio-net:
-        aliases:
-        - jikan-redis
   jikan-typesense:
     image: typesense/typesense:0.24.1
     deploy:
@@ -819,7 +779,6 @@ services:
         max-file: '3'
         compress: 'true'
     mem_limit: ${JIKAN_TYPESENSE_MEM_LIMIT:-1024m}
-    pids_limit: 256
     security_opt:
     - no-new-privileges:true
     entrypoint:
@@ -1013,7 +972,6 @@ volumes:
   pictorium-data: {}
   lumiere-db-data: {}
   jikan-mongo-data: {}
-  jikan-redis-data: {}
   jikan-typesense-data: {}
   bttrsubs-data: {}
   redis-data: {}

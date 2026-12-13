@@ -42,7 +42,6 @@ OPTIONAL_SERVICE_REPLICAS = {
     "anime-kitsu": "AIO_ANIME_REPLICAS",
     "jikan-api": "AIO_ANIME_REPLICAS",
     "jikan-mongo": "AIO_ANIME_REPLICAS",
-    "jikan-redis": "AIO_ANIME_REPLICAS",
     "jikan-typesense": "AIO_ANIME_REPLICAS",
     "cloudflared": "AIO_TUNNEL_REPLICAS",
 }
@@ -59,7 +58,6 @@ MANAGED_SERVICES = frozenset({
     "lumiere-db",
     "jikan-api",
     "jikan-mongo",
-    "jikan-redis",
     "jikan-typesense",
 })
 

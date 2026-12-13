@@ -756,9 +756,8 @@ services:
       - APP_ENV=production
       - APP_URL=http://127.0.0.1:8080
       - CACHE_DRIVER=redis
-      - REDIS_HOST=jikan-redis
+      - REDIS_HOST=shared-redis
       - REDIS_PORT=6379
-      - REDIS_PASSWORD=${JIKAN_REDIS_PASSWORD:-}
       - SCOUT_DRIVER=typesense
       - SCOUT_QUEUE=false
       - TYPESENSE_HOST=jikan-typesense
@@ -775,7 +774,7 @@ services:
     depends_on:
       jikan-mongo:
         condition: service_healthy
-      jikan-redis:
+      shared-redis:
         condition: service_healthy
       jikan-typesense:
         condition: service_started
@@ -783,37 +782,11 @@ services:
     # Baked into the image via docker/jikan/Dockerfile (and the packaged
     # jikan-api stage), so packaged installs run the patched code too.
 
-  # Jikan search sidecars: Redis backs the response cache, Typesense backs
-  # Laravel Scout full-text search (/v4/anime?q=...). Without them search
-  # falls back to a dead default driver and returns HTTP 500, while direct
+  # Jikan search sidecar: Typesense backs Laravel Scout full-text search
+  # (/v4/anime?q=...). The response cache lives on shared-redis DB 0
+  # (upstream hardcodes DB 0; volatile, no persistence needed — it
+  # regenerates). Without Typesense search returns HTTP 500, while direct
   # lookups (Mongo-backed) keep working. Internal network only, no ports.
-  jikan-redis:
-    image: redis:7-alpine
-    container_name: jikan-redis
-    deploy:
-      replicas: ${AIO_ANIME_REPLICAS:-0}
-    restart: unless-stopped
-    logging: *default-logging
-    mem_limit: ${JIKAN_REDIS_MEM_LIMIT:-128m}
-    pids_limit: 128
-    security_opt:
-      - no-new-privileges:true
-    command: ["redis-server", "--requirepass", "${JIKAN_REDIS_PASSWORD:-}", "--appendonly", "yes"]
-    environment:
-      - REDISCLI_AUTH=${JIKAN_REDIS_PASSWORD:-}
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
-    volumes:
-      - ./data/jikan-redis:/data
-    networks:
-      stremio-net:
-        aliases:
-          - jikan-redis
-
   jikan-typesense:
     image: typesense/typesense:0.24.1
     container_name: jikan-typesense
@@ -822,7 +795,8 @@ services:
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${JIKAN_TYPESENSE_MEM_LIMIT:-1024m}
-    pids_limit: 256
+    # No pids_limit: Typesense 0.24.1 abort()s creating its thread pool
+    # under a PID cap (same failure mode as pictorium).
     security_opt:
       - no-new-privileges:true
     entrypoint: ["/bin/sh", "-c", "set -- --data-dir=/data; if [ -n \"$JIKAN_TYPESENSE_API_KEY\" ]; then set -- \"$@\" \"--api-key=$JIKAN_TYPESENSE_API_KEY\"; fi; exec /opt/typesense-server \"$@\""]

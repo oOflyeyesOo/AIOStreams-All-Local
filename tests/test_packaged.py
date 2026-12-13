@@ -45,7 +45,7 @@ class PackagedPortalTests(unittest.TestCase):
                     self.assertEqual(service.get('profiles'), ['test'], label)
                 else:
                     self.assertNotIn('profiles', service, f'{label}:{name} should not define profiles')
-            for gated_anime in ('anime-kitsu', 'jikan-api', 'jikan-mongo', 'jikan-redis', 'jikan-typesense'):
+            for gated_anime in ('anime-kitsu', 'jikan-api', 'jikan-mongo', 'jikan-typesense'):
                 self.assertEqual(config['services'][gated_anime]['deploy']['replicas'], '${AIO_ANIME_REPLICAS:-0}')
             self.assertEqual(config['services']['cloudflared']['deploy']['replicas'], '${AIO_TUNNEL_REPLICAS:-0}')
         self.assertIn('AIO_ANIME_REPLICAS=${AIO_ANIME_REPLICAS:-0}', manager['services']['portal']['environment'])
@@ -55,7 +55,7 @@ class PackagedPortalTests(unittest.TestCase):
             avail = subprocess.run(['docker', 'compose', 'version'], capture_output=True)
             if avail.returncode == 0:
                 gated = {'anime-kitsu': 'AIO_ANIME_REPLICAS', 'jikan-api': 'AIO_ANIME_REPLICAS',
-                         'jikan-mongo': 'AIO_ANIME_REPLICAS', 'jikan-redis': 'AIO_ANIME_REPLICAS',
+                         'jikan-mongo': 'AIO_ANIME_REPLICAS',
                          'jikan-typesense': 'AIO_ANIME_REPLICAS', 'cloudflared': 'AIO_TUNNEL_REPLICAS'}
                 for flags, expected_replicas in (
                     ({'AIO_ANIME_REPLICAS': '0', 'AIO_TUNNEL_REPLICAS': '0'}, 0),
