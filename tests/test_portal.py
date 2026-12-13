@@ -713,6 +713,38 @@ class PortalTests(unittest.TestCase):
             "https://[fd00::1]:3001/admin",
         )
 
+    def test_engine_status_dto(self):
+        payload = {
+            "program": {"running": True, "pid": 4242, "error": "boom at /secret/path",
+                        "info": {"version": "1.2.3", "uptimeMs": 3661000, "memory": 99}},
+            "engines": {
+                "usenet": {"state": "running", "error": "x", "route": {"via": "wireguard", "host": "proxy.internal", "live": {"bind": {"address": "10.0.0.5"}}}},
+                "torrent": {"state": "off", "route": {"via": "direct"}},
+            },
+            "library": {"usenet": {"total": 12, "importing": 1}, "torrent": {"total": 3, "importing": 0}},
+            "disk": {"usenet": {"cache": 100, "nzbs": 5, "rebuilt": 2}, "torrent": None},
+        }
+        dto = portal._engine_status_dto(payload)
+        self.assertEqual(dto, {
+            "available": True,
+            "program": {"running": True, "version": "1.2.3", "uptimeMs": 3661000},
+            "engines": {"usenet": {"state": "running", "via": "wireguard"}, "torrent": {"state": "off", "via": "direct"}},
+            "library": {"usenet": {"total": 12, "importing": 1}, "torrent": {"total": 3, "importing": 0}},
+            "disk": {"usenet": {"cache": 100, "nzbs": 5, "rebuilt": 2}, "torrent": None},
+        })
+        # Nothing sensitive leaks into the browser-facing DTO.
+        dumped = json.dumps(dto)
+        self.assertNotIn("proxy.internal", dumped)
+        self.assertNotIn("/secret/path", dumped)
+        self.assertNotIn("4242", dumped)
+        self.assertNotIn("10.0.0.5", dumped)
+        # Garbage in -> safe defaults, never an exception.
+        empty = portal._engine_status_dto({"program": None, "engines": [], "disk": {"usenet": "x"}})
+        self.assertTrue(empty["available"])
+        self.assertEqual(empty["program"], {"running": False, "version": None, "uptimeMs": None})
+        self.assertEqual(empty["engines"]["usenet"], {"state": "off", "via": None})
+        self.assertIsNone(empty["disk"]["usenet"])
+
     def test_manifest_info_includes_aiometadata_subdomain_and_manifest(self):
         portal.save_env_updates({"BASE_URL": "https://aio.example.com", "AIOMETADATA_PROFILE_UUID": "test-uuid-123", "AIOMETADATA_APPLIED_TEMPLATE": "", "JELLYFIN_ENABLED": "true"})
         status, body, _ = self.request("/api/manifest-info", auth=True)

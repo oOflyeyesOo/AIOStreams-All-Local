@@ -1922,6 +1922,91 @@ def get_aiostreams_version(max_age=60.0):
     return version
 
 
+_ENGINE_SESSION_CACHE = {"cookie": "", "timestamp": float("-inf")}
+
+
+def _aiostreams_admin_cookie(aio_base, password, max_age=3600.0, force=False):
+    """Session cookie for AIOStreams dashboard APIs.
+
+    /api/v1/dashboard/* requires the aiostreams.session cookie minted by
+    POST /api/v1/auth/login; Authorization headers are never parsed there.
+    Cached and only re-minted on expiry or rejection — login is
+    rate-limited upstream, so never mint per request.
+    """
+    now = time.monotonic()
+    if not force and _ENGINE_SESSION_CACHE["cookie"] and (now - _ENGINE_SESSION_CACHE["timestamp"]) < max_age:
+        return _ENGINE_SESSION_CACHE["cookie"]
+    payload = json.dumps({"username": "admin", "password": password}).encode("utf-8")
+    req = urllib.request.Request(
+        f"{aio_base}/api/v1/auth/login", data=payload,
+        headers={"Content-Type": "application/json", "Accept": "application/json"}, method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        cookies = [part.split(";")[0] for part in (resp.headers.get_all("Set-Cookie") or []) if part]
+    cookie = "; ".join(cookies)
+    if cookie:
+        _ENGINE_SESSION_CACHE.update(cookie=cookie, timestamp=now)
+    return cookie
+
+
+def _fetch_engine_status(endpoint, cookie):
+    """GET the engine status payload; None means the session was rejected."""
+    req = urllib.request.Request(endpoint, headers={"Cookie": cookie, "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return json.loads(resp.read().decode("utf-8", "ignore"))
+    except urllib.error.HTTPError as exc:
+        if exc.code == 401:
+            return None
+        raise
+
+
+def _engine_status_dto(data):
+    """Reduce the engine status payload to the fields the portal card shows.
+
+    Deliberately drops route.live/host/bind details, program.pid and raw
+    error strings — they can contain proxy addresses and filesystem paths
+    that must never reach a browser.
+    """
+    def _num(value):
+        return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+    def _str(value):
+        return value if isinstance(value, str) and value.strip() else None
+
+    def _dict(value):
+        return value if isinstance(value, dict) else {}
+
+    program = _dict(data.get("program"))
+    info = _dict(program.get("info"))
+    engines_in = _dict(data.get("engines"))
+    library_in = _dict(data.get("library"))
+    disk_in = _dict(data.get("disk"))
+    disk_keys = {"usenet": ("cache", "nzbs", "rebuilt"), "torrent": ("cache", "downloads", "metadata")}
+    engines = {}
+    library = {}
+    disk = {}
+    for kind in ("usenet", "torrent"):
+        engine = _dict(engines_in.get(kind))
+        route = _dict(engine.get("route"))
+        engines[kind] = {"state": _str(engine.get("state")) or "off", "via": _str(route.get("via"))}
+        entry = _dict(library_in.get(kind))
+        library[kind] = {"total": _num(entry.get("total")), "importing": _num(entry.get("importing"))}
+        raw_disk = disk_in.get(kind)
+        disk[kind] = {key: _num(raw_disk.get(key)) for key in disk_keys[kind]} if isinstance(raw_disk, dict) else None
+    return {
+        "available": True,
+        "program": {
+            "running": bool(program.get("running")),
+            "version": _str(info.get("version")),
+            "uptimeMs": _num(info.get("uptimeMs")),
+        },
+        "engines": engines,
+        "library": library,
+        "disk": disk,
+    }
+
+
 def _version_tuple(version):
     parts = []
     for piece in str(version or "").lstrip("vV").split("."):
@@ -2105,24 +2190,13 @@ def save_player_preferences(prefs):
     except OSError:
         pass
 
-    # Asynchronously sync language preferences to AIOStreams if running
-    def _sync_to_aiostreams():
-        try:
-            aio_url = os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/")
-            auth_bytes = f"admin:{read_saved_env().get('ADDON_PASSWORD', 'admin')}".encode("utf-8")
-            headers = {
-                "Authorization": f"Basic {base64.b64encode(auth_bytes).decode('ascii')}",
-                "Content-Type": "application/json"
-            }
-            req_data = json.dumps({
-                "preferredLanguages": [audio],
-                "preferredSubtitleLanguages": [sub_lang]
-            }).encode("utf-8")
-            req = urllib.request.Request(f"{aio_url}/api/v1/user", data=req_data, headers=headers, method="PATCH")
-            urllib.request.urlopen(req, timeout=2)
-        except Exception:
-            pass
-    threading.Thread(target=_sync_to_aiostreams, daemon=True).start()
+    # Portal-local only. The previous background sync called
+    # PATCH /api/v1/user, which upstream AIOStreams does not implement
+    # (it 404s into the catch-all and was swallowed), with a non-existent
+    # subtitle key and ISO-code values the config schema rejects. A
+    # correct sync needs a full-config GET ?raw=true + merge + PUT cycle
+    # with the install UUID credential; until that exists, saving stays
+    # local by design rather than pretending to sync.
 
     return dict(normalized)
 
@@ -3325,6 +3399,9 @@ button:hover {{ background: #0369a1; }}
             return
         elif path == "/api/health-stats":
             self.handle_api_health_stats()
+            return
+        elif path == "/api/engine-status":
+            self.handle_api_engine_status()
             return
         elif path == "/api/watchdog":
             self.handle_api_watchdog()
@@ -4713,6 +4790,34 @@ button:hover {{ background: #0369a1; }}
             "version": "aio-bundle-v2",
             "exported_at": datetime.now(timezone.utc).isoformat()
         })
+
+    def handle_api_engine_status(self):
+        aio_url = os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/")
+        password = read_saved_env().get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD", "")
+        endpoints = [aio_url + "/api/v1/dashboard/engine/status"]
+        fallback = get_service_fallback_url(endpoints[0])
+        if fallback and fallback not in endpoints:
+            endpoints.append(fallback)
+        for endpoint in endpoints:
+            base = endpoint[: -len("/api/v1/dashboard/engine/status")]
+            try:
+                cookie = _aiostreams_admin_cookie(base, password)
+                if not cookie:
+                    continue
+                payload = _fetch_engine_status(endpoint, cookie)
+                if payload is None:
+                    # Session expired or rotated upstream — re-login once.
+                    cookie = _aiostreams_admin_cookie(base, password, force=True)
+                    if not cookie:
+                        continue
+                    payload = _fetch_engine_status(endpoint, cookie)
+                data = payload.get("data") if isinstance(payload, dict) else None
+                if isinstance(data, dict):
+                    self.json_response(_engine_status_dto(data))
+                    return
+            except Exception:
+                continue
+        self.json_response({"available": False})
 
     def handle_api_zilean_stats(self):
         try:
