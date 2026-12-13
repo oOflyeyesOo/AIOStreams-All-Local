@@ -9,9 +9,10 @@ LABEL virtual.port="8088"
 ENV PORT=8088
 ENV VIRTUAL_PORT=8088
 ENV DOCKER_TLS_CERTDIR=""
+ENV PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1
 
 # Install runtime dependencies and compatibility drivers
-RUN apk add --no-cache bash curl git jq python3 iptables && \
+RUN apk add --no-cache bash curl python3 && \
     (apk add --no-cache fuse-overlayfs || true)
 
 WORKDIR /app

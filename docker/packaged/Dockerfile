@@ -1,6 +1,6 @@
 # Images used by compose.manager.yml. No checkout or host-side build is needed.
-FROM docker:29-cli AS portal
-RUN apk add --no-cache python3
+FROM python:3.15-alpine AS portal
+ENV PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1
 WORKDIR /app
 COPY index.html dashboard.html .env.example compose.manager.yml /opt/aio/
 COPY assets /opt/aio/assets
@@ -11,8 +11,12 @@ COPY docker/all-in-one/portal_server.py /usr/local/lib/aio/portal_server.py
 COPY docker/packaged/portal_entrypoint.py /usr/local/lib/aio/entrypoint.py
 ENTRYPOINT ["python3", "-u", "/usr/local/lib/aio/entrypoint.py"]
 
-FROM docker:29-cli AS controller
-RUN apk add --no-cache python3
+FROM docker:29-cli AS docker-cli
+FROM python:3.15-alpine AS controller
+ENV PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1
+RUN apk add --no-cache ca-certificates
+COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins/docker-compose /usr/local/libexec/docker/cli-plugins/docker-compose
 COPY docker/controller/controller.py /controller.py
 COPY tools/release_manager.py /tools/release_manager.py
 COPY tools/docker_transport.py /tools/docker_transport.py
@@ -28,6 +32,7 @@ COPY docker/aiostreams/wait-for-prowlarr.js /wait-for-prowlarr.js
 COPY templates/builtin /app/resources/templates
 
 FROM python:3.15-alpine AS bootstrap
+ENV PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1
 COPY init/bootstrap /init
 COPY tools/usenet_config.py /init/tools/usenet_config.py
 COPY tools/usenet_backbones.py /init/tools/usenet_backbones.py
