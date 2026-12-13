@@ -35,20 +35,20 @@ const EXPECTED_STEP_PAGES = [
   ['step-addon-catalogs', 'catalog-playback'],
 ];
 
-// Controls that used to fold into the Overview quick-settings hub now stay
-// in their contextual steps, which are pages of their own. Every one keeps
+// Controls that fold into the Home quick-settings hub move to Home, while
+// torrentio and remuxdb stay in Catalog & playback. Every one keeps
 // serializing with #setup-form through the stamped form attribute.
 const EXPECTED_CONTEXTUAL_CONTROLS = [
-  ['streaming-mode', 'streaming'],
+  ['streaming-mode', 'home'],
   ['source-profile', 'streaming'],
   ['profile-anime-sources', 'streaming'],
-  ['aiometadata-template', 'catalog-playback'],
+  ['aiometadata-template', 'home'],
   ['enable-torrentio', 'catalog-playback'],
-  ['enable-dmm', 'catalog-playback'],
-  ['zilean-pause-scraping', 'catalog-playback'],
+  ['enable-dmm', 'home'],
+  ['zilean-pause-scraping', 'home'],
   ['enable-remuxdb', 'catalog-playback'],
-  ['jellyfin-enabled', 'catalog-playback'],
-  ['aio-precache-next-episode', 'catalog-playback'],
+  ['jellyfin-enabled', 'home'],
+  ['aio-precache-next-episode', 'home'],
   ['enable-anime-support', 'extras'],
   ['aio-anime-replicas', 'extras'],
   ['enable-anime-sources', 'extras'],
@@ -201,7 +201,7 @@ class MockElement {
     if (!this.parentElement) return;
     const idx = this.parentElement.children.indexOf(this);
     if (node.parentElement) node.parentElement.removeChild(node);
-    this.parentElement.children.splice(idx, 0, node);
+    this.parentElement.children.splice(idx, 1, node);
     node.parentElement = this.parentElement;
     this.parentElement = null;
   }
@@ -350,6 +350,11 @@ function navigationEnv() {
   readiness.appendChild(quickSettingsGroup);
   const quickSettings = el(document, 'section', 'quick-settings', 'quick-settings-panel panel');
   quickSettingsGroup.appendChild(quickSettings);
+  for (const mountId of ['quick-setting-streaming', 'quick-setting-metadata-preset',
+                         'quick-control-dmm', 'quick-control-zilean-pause',
+                         'quick-control-jellyfin', 'quick-control-precache']) {
+    quickSettings.appendChild(el(document, 'div', mountId));
+  }
   const quickState = el(document, 'span', 'quick-settings-state', 'quick-settings-state');
   quickSettings.appendChild(quickState);
   const quickMetadataState = el(document, 'p', 'quick-metadata-state', 'quick-settings-note');
@@ -562,28 +567,26 @@ test('createNavigation builds eight pages with the expected sections', () => {
   assert.equal(summary.hidden, true, 'status summary must be hidden on the Home page');
 });
 
-test('the quick-settings hub is a status card; controls stay on their pages', () => {
-  // Every quick-control mount is gone from the markup; the status ids and
-  // the connect button remain on Home.
-  for (const id of ['quick-setting-streaming', 'quick-setting-metadata-preset',
-                    'quick-control-torrentio', 'quick-control-dmm', 'quick-control-zilean-pause',
-                    'quick-control-remuxdb', 'quick-control-jellyfin', 'quick-control-precache']) {
-    assert.ok(!html.includes(`id="${id}"`), `#${id} mount must be gone (no quick-settings hub)`);
+test('the quick-settings hub restores Home toggles except torrentio and remuxdb', () => {
+  for (const id of ['quick-control-torrentio', 'quick-control-remuxdb']) {
+    assert.ok(!html.includes(`id="${id}"`), `#${id} must NOT be restored`);
   }
-  for (const id of ['quick-settings-group', 'quick-settings', 'quick-settings-title',
+  for (const id of ['quick-setting-streaming', 'quick-setting-metadata-preset',
+                    'quick-control-dmm', 'quick-control-zilean-pause',
+                    'quick-control-jellyfin', 'quick-control-precache',
+                    'quick-settings-group', 'quick-settings', 'quick-settings-title',
                     'quick-settings-state', 'quick-metadata-state', 'quick-zilean-scraping-pill',
                     'quick-anime-pill', 'quick-enable-anime', 'quick-settings-apply']) {
-    assert.ok(html.includes(`id="${id}"`), `Missing expected status id="${id}" in index.html`);
+    assert.ok(html.includes(`id="${id}"`), `Missing expected quick-settings id="${id}" in index.html`);
   }
 
   const env = navigationEnv();
   createNavigation(env.document, env.window);
 
-  // No fold happens at build time.
-  assert.equal(env.document.querySelectorAll('.quick-setting-location').length, 0,
-    'no fold shortcut links expected');
-  assert.equal(env.document.querySelectorAll('.quick-setting-source-control').length, 0,
-    'no moved-source marks expected');
+  assert.equal(env.document.querySelectorAll('.quick-setting-location').length, 6,
+    'six restored quick settings must leave shortcut links in their source steps');
+  assert.equal(env.document.querySelectorAll('.quick-setting-source-control').length, 6,
+    'six restored quick settings must move into Home quick-settings');
 
   for (const [controlId, pageName] of EXPECTED_CONTEXTUAL_CONTROLS) {
     assert.ok(html.includes(`id="${controlId}"`), `Missing expected control id="${controlId}" in index.html`);

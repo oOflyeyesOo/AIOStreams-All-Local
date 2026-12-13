@@ -124,6 +124,14 @@
   --text-sub: #334155;
   --text-muted: #64748b;
   --text-faint: #94a3b8;
+  --accent-cyan: #0f665f;
+  --accent-cyan-hover: #0b534d;
+  --accent-cyan-bg: rgba(15, 102, 95, 0.10);
+  --accent-cyan-glow: rgba(15, 102, 95, 0.22);
+  --green: #046c4e;
+  --green-hover: #065f46;
+  --green-bg: rgba(4, 108, 78, 0.10);
+  --green-glow: rgba(4, 108, 78, 0.22);
   --color-text-on-accent: #ffffff;
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.08);
   --shadow-card: 0 4px 20px -2px rgba(15, 23, 42, 0.12), 0 0 0 1px rgba(15, 23, 42, 0.04);
@@ -4249,14 +4257,14 @@ a.disabled, button.disabled {
 /* Floating Sticky Save Bar (Roadmap §2 & §9) */
 .sticky-save-bar {
   position: fixed;
-  bottom: 24px;
+  bottom: 48px;
   left: 50%;
   transform: translateX(-50%);
-  background: rgba(17, 23, 32, 0.95);
+  background: var(--panel-elevated);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--accent-cyan);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.65), 0 0 24px var(--accent-cyan-bg);
+  box-shadow: var(--shadow-elevated), 0 0 24px var(--accent-cyan-bg);
   border-radius: var(--radius-md);
   padding: 10px 22px;
   z-index: 999;
@@ -4527,6 +4535,61 @@ a.disabled, button.disabled {
   font-weight: 600;
   color: #38bdf8;
   box-shadow: 0 2px 0 #0f172a;
+}
+
+/* Player Stats HUD */
+.player-stats-hud {
+  position: absolute;
+  top: 55px;
+  right: 18px;
+  z-index: 120;
+  background: var(--panel-elevated);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--panel-border-hover);
+  border-radius: 8px;
+  padding: 12px 14px;
+  color: var(--text-main);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  box-shadow: var(--shadow-elevated);
+  min-width: 280px;
+}
+.stats-hud-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+  font-weight: 600;
+  color: var(--accent-cyan);
+  font-size: 0.8rem;
+  border-bottom: 1px solid var(--line-subtle);
+  padding-bottom: 4px;
+}
+.stats-hud-close {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 1rem;
+  line-height: 1;
+  padding: 0 4px;
+}
+.stats-hud-close:hover {
+  color: var(--text-main);
+}
+.stats-hud-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 5px;
+}
+.stats-hud-grid div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.stats-hud-grid strong {
+  color: var(--green);
+  font-weight: 600;
 }
 
 /* Quick-win controls: Playback test target inputs & Backup Browser */
@@ -4855,12 +4918,25 @@ a.disabled, button.disabled {
 .quick-settings-group { min-width:0; padding:16px 18px; border:1px solid rgba(255,255,255,0.08); border-radius:var(--radius-md); background:rgba(15,22,32,0.58); }
 .quick-settings-group h3 { margin:0 0 12px; padding-bottom:8px; border-bottom:1px solid var(--line-subtle); color:var(--text-main); font-size:15.5px; line-height:1.35; }
 .quick-settings-group > p { margin:10px 0 0; color:var(--text-muted); font-size:13px; }
-.quick-settings-group > a { display:inline-block; margin-top:8px; color:#a9ddf6; font-size:13px; }
-.quick-status-pill { display:inline-flex; align-items:center; gap:5px; padding:2px 8px; border-radius:9999px; font-size:11px; font-weight:600; border:1px solid rgba(16,185,129,0.35); background:rgba(16,185,129,0.12); color:#34d399; white-space:nowrap; }
-.quick-status-pill[data-state="paused"] { border-color:rgba(245,158,11,0.35); background:rgba(245,158,11,0.12); color:#fbbf24; }
+.quick-settings-group > a { display:inline-block; margin-top:8px; color:var(--accent-cyan); font-size:13px; }
+.quick-setting-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:14px; padding:11px 0; border-top:1px solid var(--line-subtle); }
+.quick-setting-row:first-of-type { border-top:0; padding-top:4px; }
+.quick-setting-row strong { display:block; font-size:14px; line-height:1.4; }
+.quick-setting-row p { margin:3px 0 0; color:var(--text-muted); font-size:12px; line-height:1.45; }
+.quick-setting-title-row { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.quick-status-pill { display:inline-flex; align-items:center; gap:5px; padding:2px 8px; border-radius:9999px; font-size:11px; font-weight:600; border:1px solid rgba(16,185,129,0.35); background:rgba(16,185,129,0.12); color:var(--green); white-space:nowrap; }
+.quick-status-pill[data-state="paused"] { border-color:rgba(245,158,11,0.35); background:rgba(245,158,11,0.12); color:var(--amber); }
 .quick-status-pill[data-state="off"] { border-color:rgba(148,163,184,0.25); background:rgba(148,163,184,0.1); color:var(--text-muted); }
+.quick-setting-controls { display:grid; justify-items:start; gap:8px; }
 .quick-settings-panel .optional-service { font-size:13px; white-space:nowrap; }
 .quick-settings-panel .optional-service input[type=checkbox] { flex:none; }
+.quick-settings-panel .streaming-mode-section > .field-label { margin-bottom:8px; }
+.quick-settings-panel .mode-selector-pills { gap:6px; }
+.quick-settings-panel .mode-pill { padding:9px 11px; min-height:0; }
+.quick-settings-panel .mode-pill-desc, .quick-settings-panel .mode-pill-icon { display:none; }
+.quick-settings-panel .mode-pill-title { font-size:13px; }
+.quick-settings-panel .template-selector-box { margin:0; padding:12px; }
+.quick-settings-panel .template-profile-pill { flex-wrap:wrap; gap:8px; }
 #install-aiostreams-web[hidden],
 .portal-navigation-enabled .portal-page-group > summary,
 .portal-page .mode-pill-icon,
@@ -4869,9 +4945,13 @@ a.disabled, button.disabled {
 .quick-settings-footer { display:flex; justify-content:space-between; align-items:center; gap:16px; padding-top:16px; margin-top:4px; }
 .quick-settings-footer p { margin:0; color:var(--text-muted); font-size:13px; }
 .quick-settings-footer > div { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:8px; }
-.quick-settings-footer .primary-button, .quick-settings-footer .light-button{ margin:0; }
+.quick-setting-source-control,
+.quick-settings-panel .streaming-mode-section,
+.quick-settings-footer .primary-button, .quick-settings-footer .light-button { margin:0; }
 #quick-settings-apply[data-dirty="true"] { box-shadow:0 0 0 1px rgba(245,158,11,0.5), 0 4px 14px rgba(245,158,11,0.22); }
-.quick-settings-group > a:hover { color:#e4f6ff; text-decoration:underline; }
+.quick-setting-location { display:inline-block; margin:8px 0; color:var(--accent-cyan); font-size:13px; }
+.quick-settings-group > a:hover,
+.quick-setting-location:hover { color:var(--accent-cyan-hover); text-decoration:underline; }
 @media(max-width:760px) {
  .quick-settings-header, .quick-settings-footer { flex-direction:column; align-items:stretch; }
  .quick-settings-footer > div { justify-content:flex-start; }
@@ -4881,7 +4961,11 @@ a.disabled, button.disabled {
 @media(max-width:480px) {
  .quick-settings-panel.panel { padding:16px; }
  .quick-settings-group { padding:14px; }
+ .quick-setting-row { grid-template-columns:minmax(0,1fr); align-items:start; gap:8px; }
+ .quick-setting-controls { display:flex; flex-wrap:wrap; }
  .quick-settings-panel .optional-service { white-space:normal; }
+ .quick-settings-panel .mode-selector-pills { flex-direction:column; }
+ .quick-settings-panel .mode-pill { width:100%; justify-content:flex-start; }
 }
 /* Remote access uses the same quiet form layout as local access. */
 #remote-access-guide { margin: 24px 0 0; padding: 24px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; overflow: visible; }
@@ -5423,7 +5507,7 @@ body { padding-bottom: 46px; }
 
 /* Buttons: mono outline; primary = mint-dim with fill-on-hover */
 .primary-button, .btn-primary { font-family: var(--font-mono); font-size: 12.5px; font-weight: 700; background: var(--accent-cyan-bg); border: 1px solid var(--accent-cyan); color: var(--text-main); border-radius: 9px; }
-.primary-button:hover, .btn-primary:hover { background: var(--accent-cyan); color: #04150C; border-color: var(--accent-cyan); }
+.primary-button:hover, .btn-primary:hover { background: var(--accent-cyan); color: var(--color-text-on-accent); border-color: var(--accent-cyan); }
 .light-button, .btn-secondary, .service-embed-btn, .service-log-link, .service-restart-btn, .service-fold-btn { font-family: var(--font-mono); font-size: 12px; background: transparent; border: 1px solid var(--panel-border-hover); color: var(--text-main); border-radius: 8px; }
 .light-button:hover, .btn-secondary:hover, .service-embed-btn:hover, .service-log-link:hover, .service-restart-btn:hover { border-color: var(--accent-cyan); background: var(--accent-cyan-bg); color: var(--text-main); }
 .service-card-actions .service-open-btn { background: var(--accent-cyan-bg); border-color: var(--accent-cyan); font-weight: 700; }
@@ -5435,7 +5519,7 @@ body { padding-bottom: 46px; }
 .status-pill, .hub-badge, .service-state, .readiness-status-pill, .checks-summary-badge, .service-role-badge, .services-online-pill { font-family: var(--font-mono); font-size: 11px; border-radius: 8px; background: var(--panel-sunken); border: 1px solid var(--panel-border-hover); }
 .service-icon { font-family: var(--font-mono); font-weight: 700; border-radius: 9px; background: var(--panel-sunken); border: 1px solid var(--panel-border-hover); color: var(--accent-cyan); }
 .service-filter-pill { font-family: var(--font-mono); border-radius: 999px; }
-.service-filter-pill.is-active { background: var(--accent-cyan); border-color: var(--accent-cyan); color: #04150C; font-weight: 700; }
+.service-filter-pill.is-active { background: var(--accent-cyan); border-color: var(--accent-cyan); color: var(--color-text-on-accent); font-weight: 700; }
 .service-status-strip { font-family: var(--font-mono); background: var(--panel-sunken); border: 1px solid var(--line); border-radius: 10px; }
 .log-alerts-card { background: var(--panel-sunken); border: 1px solid var(--panel-border-hover); border-radius: 10px; }
 
@@ -5455,7 +5539,7 @@ body { padding-bottom: 46px; }
 
 /* Home guide rail: square nodes, solid-mint done state */
 .home-guide-node { border-radius: 8px; }
-.home-guide-step[data-state="done"] .home-guide-node { background: var(--green); border-color: var(--green); color: #04150C; }
+.home-guide-step[data-state="done"] .home-guide-node { background: var(--green); border-color: var(--green); color: var(--color-text-on-accent); }
 
 /* Ocean theme keeps its blue accent identity under the new tokens */
 :root[data-theme="ocean"] { --accent-cyan: #38bdf8; --accent-cyan-hover: #7dd3fc; --accent-cyan-bg: rgba(56,189,248,0.12); --accent-cyan-glow: rgba(56,189,248,0.25); --green: #10b981; --green-hover: #34d399; --green-bg: rgba(16,185,129,0.12); }

@@ -258,7 +258,7 @@
       const manage = node('a', 'Manage catalogs and service accounts', 'text-button player-user-btn player-user-btn--link');
       manage.href = '#integrations';
       const configure = node('a', 'Configure player', 'text-button player-user-btn player-user-btn--link');
-      configure.href = '#quick-setting-jellyfin';
+      configure.href = '#jellyfin-enabled';
       access.append(manage, configure);
 
       row.append(meta, rowFeedback, actions, access);

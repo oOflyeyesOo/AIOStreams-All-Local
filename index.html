@@ -244,37 +244,67 @@
       </div>
     </div>
   </section>
-  <details class="tool-group" id="quick-settings-group" open><summary>Stack status &amp; connect</summary>
+  <details class="tool-group" id="quick-settings-group" open><summary>Quick settings</summary>
   <section id="quick-settings" class="quick-settings-panel panel" aria-labelledby="quick-settings-title">
     <header class="quick-settings-header">
       <div>
-        <h2 id="quick-settings-title">Stack status &amp; connect</h2>
-        <p>Apply your saved settings, or jump straight to the page where each setting now lives.</p>
+        <h2 id="quick-settings-title">Quick settings</h2>
+        <p>Common choices for streaming, catalogs, sources, and playback. Changes apply when you connect your stack.</p>
       </div>
       <span id="quick-settings-state" class="quick-settings-state" role="status" aria-live="polite">Loading saved settings…</span>
     </header>
     <div class="quick-settings-grid">
       <section class="quick-settings-group" aria-labelledby="quick-streaming-title">
-        <h3 id="quick-streaming-title">Streaming</h3>
+        <h3 id="quick-streaming-title">Streaming mode</h3>
+        <div id="quick-setting-streaming"></div>
+        <p>Provider credentials and server details stay in Streaming.</p>
+        <a href="#step-streaming-providers">Manage provider accounts ↗</a>
+      </section>
+      <section class="quick-settings-group" aria-labelledby="quick-metadata-title">
+        <h3 id="quick-metadata-title">Catalog preset</h3>
+        <div id="quick-setting-metadata-preset"></div>
         <p id="quick-metadata-state" class="quick-settings-note" role="status">Checking the last applied preset…</p>
-        <a href="#step-streaming-providers">Mode, provider accounts &amp; Usenet ↗</a>
       </section>
       <section class="quick-settings-group" aria-labelledby="quick-sources-title">
-        <h3 id="quick-sources-title">Sources &amp; imports</h3>
-        <p><span id="quick-zilean-scraping-pill" class="quick-status-pill" data-state="active">Scraping active</span></p>
-        <a href="#step-addon-catalogs">Catalogs, sources &amp; playback ↗</a>
-      </section>
-      <section class="quick-settings-group" aria-labelledby="quick-anime-title">
-        <h3 id="quick-anime-title">Anime</h3>
-        <p><span id="quick-anime-pill" class="quick-status-pill" data-state="off">Off</span></p>
-        <div id="quick-control-anime">
-          <label class="optional-service"><input id="quick-enable-anime" type="checkbox"> Enable Anime</label>
+        <h3 id="quick-sources-title">Search sources</h3>
+        <div class="quick-setting-row" id="quick-setting-zilean">
+          <div>
+            <div class="quick-setting-title-row">
+              <strong>Zilean DMM</strong>
+              <span id="quick-zilean-scraping-pill" class="quick-status-pill" data-state="active">Scraping active</span>
+            </div>
+            <p>Search local results independently from background imports.</p>
+          </div>
+          <div class="quick-setting-controls"><div id="quick-control-dmm"></div><div id="quick-control-zilean-pause"></div></div>
+        </div>
+        <div class="quick-setting-row" id="quick-setting-anime">
+          <div>
+            <div class="quick-setting-title-row">
+              <strong>Anime Support</strong>
+              <span id="quick-anime-pill" class="quick-status-pill" data-state="off">Off</span>
+            </div>
+            <p>Anime catalogs, native sources, and local Kitsu/Jikan metadata.</p>
+          </div>
+          <div id="quick-control-anime">
+            <label class="optional-service"><input id="quick-enable-anime" type="checkbox"> Enable Anime</label>
+          </div>
         </div>
         <a href="#anime-section-card">Anime catalogs &amp; sources ↗</a>
       </section>
+      <section class="quick-settings-group" aria-labelledby="quick-playback-title">
+        <h3 id="quick-playback-title">Playback</h3>
+        <div class="quick-setting-row" id="quick-setting-jellyfin">
+          <div><strong>Web Player bridge</strong><p>Embedded Jellyfin-compatible player and external app endpoint.</p></div>
+          <div id="quick-control-jellyfin"></div>
+        </div>
+        <div class="quick-setting-row" id="quick-setting-precache">
+          <div><strong>Next episode pre-cache</strong><p>May increase background provider API requests.</p></div>
+          <div id="quick-control-precache"></div>
+        </div>
+      </section>
     </div>
     <footer class="quick-settings-footer">
-      <p>Every setting lives on its own page — there is no separate setup wizard.</p>
+      <p>Every setting lives on its own page — use Quick settings here or jump to full pages.</p>
       <div>
         <a class="light-button" href="#step-admin-network">Access &amp; addresses ↗</a>
         <button type="button" id="quick-settings-apply" class="primary-button">Connect my stack <span>↗</span></button>
@@ -335,7 +365,6 @@
 <details class="tool-group" open><summary>Access &amp; addresses</summary>
 <div class="setup-step-card" id="step-admin-network">
   <div class="setup-step-header">
-    <div class="setup-step-badge"><span class="step-num">1</span></div>
     <div class="setup-step-title-group">
       <h3 class="setup-step-title">Access &amp; addresses</h3>
       <p class="setup-step-subtitle">Set your admin password and choose how your devices connect.</p>
@@ -518,7 +547,6 @@
 <details class="tool-group" open><summary>Streaming accounts</summary>
 <div class="setup-step-card" id="step-streaming-providers">
   <div class="setup-step-header">
-    <div class="setup-step-badge"><span class="step-num">2</span></div>
     <div class="setup-step-title-group">
       <h3 class="setup-step-title">Streaming accounts</h3>
       <p class="setup-step-subtitle">Add your debrid accounts, Usenet servers, or both.</p>
@@ -682,7 +710,6 @@
 <details class="tool-group" open><summary>Catalogs, sources &amp; playback</summary>
 <div class="setup-step-card" id="step-addon-catalogs">
   <div class="setup-step-header">
-    <div class="setup-step-badge"><span class="step-num">3</span></div>
     <div class="setup-step-title-group">
       <h3 class="setup-step-title">Catalogs &amp; extras</h3>
       <p class="setup-step-subtitle">Metadata catalogs, anime auto-skip, watch tracking, and subtitle providers.</p>
@@ -1573,6 +1600,7 @@
       <h2 id="service-frame-title">Service Viewer</h2>
     </div>
     <div class="service-frame-actions">
+      <button type="button" id="btn-toggle-stats-hud" class="text-button" title="Toggle Stats for Geeks (G)" aria-label="Toggle Stats for Geeks">📊 Stats HUD</button>
       <button type="button" id="service-frame-reload" class="text-button" title="Reload frame" aria-label="Reload frame">↻ Reload</button>
       <a id="service-frame-direct" class="text-button" href="#" target="_blank" rel="noopener noreferrer" title="Open directly on host port (full WebSocket support)" aria-label="Open directly on host port" style="display:none;">↗ Direct Port</a>
       <a id="service-frame-external" class="text-button" href="#" target="_blank" rel="noopener noreferrer" title="Open in new tab" aria-label="Open in new tab">↗ Pop Out</a>
@@ -1586,6 +1614,17 @@
     <span class="player-helper-cred">Use your applied profile password. The portal username “admin” is not a player ID.</span>
   </div>
   <div class="service-frame-body">
+    <div id="player-stats-hud" class="player-stats-hud" style="display:none;">
+      <div class="stats-hud-header"><span>📊 Playback Diagnostics (Stats for Geeks)</span><button type="button" id="btn-close-stats-hud" class="stats-hud-close" aria-label="Close Stats HUD">✕</button></div>
+      <div class="stats-hud-grid">
+        <div>Resolution: <strong id="hud-stat-resolution">Auto (Direct Play)</strong></div>
+        <div>FPS / Codec: <strong id="hud-stat-codec">HEVC / Main 10</strong></div>
+        <div>Audio: <strong id="hud-stat-audio">TrueHD Atmos (Direct)</strong></div>
+        <div>Debrid CDN Latency: <strong id="hud-stat-latency">-- ms</strong></div>
+        <div>Buffer Health: <strong id="hud-stat-buffer">-- s</strong></div>
+        <div>Delivery Mode: <strong id="hud-stat-delivery">Zero-Transcode Passthrough</strong></div>
+      </div>
+    </div>
     <iframe id="service-frame-iframe" class="service-frame-iframe" src="about:blank" title="Embedded Service Viewer" referrerpolicy="same-origin" allow="fullscreen; clipboard-read; clipboard-write"></iframe>
   </div>
 </dialog>
@@ -1622,6 +1661,7 @@
     <div><kbd>?</kbd></div><div>Show / hide this shortcuts cheat-sheet</div>
     <div><kbd>Esc</kbd></div><div>Close active viewer, log modal or overlay</div>
     <div><kbd>F</kbd></div><div>Toggle fullscreen on active viewer</div>
+    <div><kbd>G</kbd></div><div>Toggle "Stats for Geeks" diagnostics HUD</div>
     <div><kbd>R</kbd></div><div>Refresh stack health and watchdog telemetry</div>
     <div><kbd>1</kbd></div><div>Jump to Home (#manifest)</div>
     <div><kbd>2</kbd></div><div>Jump to Streaming (#step-streaming-providers)</div>
