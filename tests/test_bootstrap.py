@@ -1,4 +1,5 @@
 import contextlib
+import base64
 import io
 import os
 import json
@@ -15,6 +16,13 @@ spec = importlib.util.spec_from_file_location(
     "bootstrap", Path(__file__).resolve().parents[1] / "init/bootstrap/setup_stack.py")
 bootstrap = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bootstrap)
+
+
+def _basic_auth_uuid(headers):
+    auth = (headers or {}).get("Authorization", "")
+    if auth.startswith("Basic "):
+        return base64.b64decode(auth[6:]).decode("utf-8", "replace").split(":", 1)[0]
+    return ""
 
 
 class BootstrapTests(unittest.TestCase):
@@ -439,6 +447,8 @@ class BootstrapTests(unittest.TestCase):
             def fake_request(url, **kwargs):
                 calls.append((url, kwargs))
                 if url.endswith("/api/v1/user?raw=true"):
+                    if _basic_auth_uuid(kwargs.get("headers")) == "main-1":
+                        return {"success": True, "data": {"userData": {"presets": []}}}
                     return {"success": True, "data": {"userData": dict(child_config)}}
                 if url.endswith("/api/v1/user/password"):
                     return {"success": True, "data": {"encryptedPassword": "new-enc"}}
@@ -450,6 +460,7 @@ class BootstrapTests(unittest.TestCase):
 
             with patch.object(bootstrap, "_people_registry_path", return_value=str(path)), \
                  patch.object(bootstrap, "ADDON_PASSWORD", "after-password"), \
+                 patch.dict(bootstrap.os.environ, {"DEFAULT_AIO_UUID": "main-1"}), \
                  patch.object(bootstrap, "make_request", side_effect=fake_request), \
                  patch.object(bootstrap.time, "sleep", lambda *_: None):
                 bootstrap._repair_people_after_rotation("before-password")
@@ -457,19 +468,28 @@ class BootstrapTests(unittest.TestCase):
             saved = json.loads(path.read_text())
             self.assertEqual(saved["people"][0]["encryptedPassword"], "new-enc")
             puts = [c for c in calls if c[0].endswith("/api/v1/user") and c[1].get("method") == "PUT"]
-            self.assertEqual(len(puts), 1)
-            self.assertEqual(puts[0][1]["data"]["config"]["parentConfig"]["password"],
+            # The main profile is re-PUT with the new accessKey first (the
+            # merged child validation inherits the parent's stored
+            # accessKey); the child PUT follows.
+            self.assertEqual(len(puts), 2)
+            self.assertEqual(_basic_auth_uuid(puts[0][1].get("headers")), "main-1")
+            self.assertEqual(puts[0][1]["data"]["config"]["accessKey"], "after-password")
+            self.assertEqual(_basic_auth_uuid(puts[1][1].get("headers")), "child-1")
+            self.assertEqual(puts[1][1]["data"]["config"]["parentConfig"]["password"],
                              "after-password")
-            self.assertEqual(puts[0][1]["data"]["config"]["accessKey"], "before-password")
-            self.assertNotIn("password", puts[0][1]["data"])
+            self.assertEqual(puts[1][1]["data"]["config"]["accessKey"], "before-password")
+            self.assertNotIn("password", puts[1][1]["data"])
             resets = [c for c in calls if "reset-password" in c[0]]
             self.assertEqual(len(resets), 1)
             self.assertEqual(resets[0][1]["data"], {"newPassword": "after-password"})
 
     def test_password_rotation_repair_put_falls_back_to_new_accesskey(self):
-        # Stored child configs are keyed to the password they were written
-        # under; if the previous-password accessKey is rejected, the repair
-        # retries once with the new password before giving up.
+        # Where the server-side config access key is still the previous
+        # password (aiostreams not recreated), the main-profile refresh
+        # PUT is rejected and the child's previous-password accessKey is
+        # what lands; where it already migrated, the child falls back to
+        # the new password. Either way the first rejected candidate must
+        # not end the repair.
         registry = {"people": [{"id": "alex", "uuid": "child-1", "encryptedPassword": "old-enc",
                                 "aiometadataProfileUuid": "aiom-1"}]}
         with tempfile.TemporaryDirectory() as tmp:
@@ -479,26 +499,35 @@ class BootstrapTests(unittest.TestCase):
                             "presets": []}
             calls = []
             put_attempts = []
+            main_puts = []
 
             def fake_request(url, **kwargs):
                 calls.append((url, kwargs))
+                uuid = _basic_auth_uuid(kwargs.get("headers"))
                 if url.endswith("/api/v1/user?raw=true"):
+                    if uuid == "main-1":
+                        return {"success": True, "data": {"userData": {"presets": []}}}
                     return {"success": True, "data": {"userData": dict(child_config)}}
                 if url.endswith("/api/v1/user/password"):
                     return {"success": True, "data": {"encryptedPassword": "new-enc"}}
                 if "reset-password" in url:
                     return {"success": True}
                 if url.endswith("/api/v1/user"):
+                    if uuid == "main-1":
+                        main_puts.append(kwargs["data"]["config"]["accessKey"])
+                        return {"success": True}
                     put_attempts.append(kwargs["data"]["config"]["accessKey"])
                     return {"success": len(put_attempts) > 1}
                 return {"error": 404}
 
             with patch.object(bootstrap, "_people_registry_path", return_value=str(path)), \
                  patch.object(bootstrap, "ADDON_PASSWORD", "after-password"), \
+                 patch.dict(bootstrap.os.environ, {"DEFAULT_AIO_UUID": "main-1"}), \
                  patch.object(bootstrap, "make_request", side_effect=fake_request), \
                  patch.object(bootstrap.time, "sleep", lambda *_: None):
                 bootstrap._repair_people_after_rotation("before-password")
 
+            self.assertEqual(main_puts, ["after-password"])
             self.assertEqual(put_attempts, ["before-password", "after-password"])
             saved = json.loads(path.read_text())
             self.assertEqual(saved["people"][0]["encryptedPassword"], "new-enc")
@@ -518,19 +547,25 @@ class BootstrapTests(unittest.TestCase):
             sleeps = []
 
             def fake_request(url, **kwargs):
+                uuid = _basic_auth_uuid(kwargs.get("headers"))
                 if url.endswith("/api/v1/user?raw=true"):
+                    if uuid == "main-1":
+                        return {"success": True, "data": {"userData": {"presets": []}}}
                     return {"success": True, "data": {"userData": dict(child_config)}}
                 if url.endswith("/api/v1/user/password"):
                     return {"success": True, "data": {"encryptedPassword": "new-enc"}}
                 if "reset-password" in url:
                     return {"success": True}
                 if url.endswith("/api/v1/user"):
+                    if uuid == "main-1":
+                        return {"success": True}
                     put_attempts.append(kwargs["data"]["config"]["accessKey"])
                     return {"success": len(put_attempts) > 3, "error": 429 if len(put_attempts) <= 3 else None}
                 return {"error": 404}
 
             with patch.object(bootstrap, "_people_registry_path", return_value=str(path)), \
                  patch.object(bootstrap, "ADDON_PASSWORD", "after-password"), \
+                 patch.dict(bootstrap.os.environ, {"DEFAULT_AIO_UUID": "main-1"}), \
                  patch.object(bootstrap, "make_request", side_effect=fake_request), \
                  patch.object(bootstrap.time, "sleep", sleeps.append):
                 bootstrap._repair_people_after_rotation("before-password")

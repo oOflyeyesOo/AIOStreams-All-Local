@@ -2977,6 +2977,36 @@ def _repair_people_after_rotation(previous_password):
     people = [e for e in registry.get("people", []) if isinstance(e, dict) and e.get("uuid")]
     if not people:
         return
+    # AIOStreams gates every config write on config.accessKey matching the
+    # server-side config access key, which migrates to the current
+    # ADDON_PASSWORD when the controller recreates aiostreams ahead of this
+    # bootstrap — before the main profile's stored config is rewritten
+    # (that happens later in setup_aiostreams_default_user). Child PUTs are
+    # also validated against the MERGED config, whose accessKey is inherited
+    # from the parent's stored config, so both gates fail until the main
+    # config carries the new accessKey. Re-PUT it here (best-effort: where
+    # aiostreams was not recreated the server key is still the previous
+    # password, this PUT is rejected, and the per-child previous-password
+    # attempts below still apply).
+    main_uuid = os.environ.get("DEFAULT_AIO_UUID")
+    if main_uuid:
+        try:
+            main_headers = aiostreams_profile_headers(main_uuid, ADDON_PASSWORD)
+            fetched_main = make_request(f"{AIOSTREAMS_URL}/api/v1/user?raw=true", headers=main_headers)
+            main_data = fetched_main.get("data") if isinstance(fetched_main, dict) else None
+            main_config = main_data.get("userData") if isinstance(main_data, dict) else None
+            if main_config is None and isinstance(fetched_main, dict):
+                main_config = fetched_main.get("userData")
+            if isinstance(main_config, dict):
+                main_config["accessKey"] = ADDON_PASSWORD
+                main_updated = make_request(f"{AIOSTREAMS_URL}/api/v1/user", method="PUT",
+                                            headers=main_headers, data={"config": main_config})
+                if not (isinstance(main_updated, dict) and main_updated.get("success")):
+                    print("[AIOStreams Setup] WARNING: could not refresh main profile accessKey for child password repair; continuing.", flush=True)
+            else:
+                print("[AIOStreams Setup] WARNING: could not load main profile for child password repair; continuing.", flush=True)
+        except Exception as exc:
+            print(f"[AIOStreams Setup] WARNING: main profile accessKey refresh failed: {exc}; continuing.", flush=True)
     changed = False
     for entry in people:
         child_uuid = entry["uuid"]
@@ -3000,14 +3030,13 @@ def _repair_people_after_rotation(previous_password):
             parent = config.get("parentConfig")
             if isinstance(parent, dict):
                 parent["password"] = ADDON_PASSWORD
-            # AIOStreams gates config writes on config.accessKey being the
-            # password the stored config was written under: after rotating
-            # the child's password, a PUT carrying the new accessKey is
-            # rejected (401) even though Basic auth with the new password
-            # works (proven live). Raw GETs omit accessKey, so set it
-            # explicitly; retry once with the new password in case the
-            # stored config is keyed to it (rotate-back after a repair
-            # that already landed, or a repair that previously failed).
+            # config.accessKey must match AIOStreams' server-side config
+            # access key (refreshed onto the main profile above, since the
+            # merged-config validation inherits the parent's stored
+            # accessKey); the previous-password candidate covers runs where
+            # aiostreams was not recreated and the server key is still the
+            # previous password. Raw GETs omit accessKey, so set it
+            # explicitly.
             new_headers = aiostreams_profile_headers(child_uuid, ADDON_PASSWORD)
             updated = {}
             for round_no in range(2):
