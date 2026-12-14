@@ -756,6 +756,205 @@ let easynewsPasswordCleared = false;
 let cfTunnelTokenCleared = false;
 let liveTvXtreamPasswordSaved = false;
 
+const STACK_TUNING_FIELD_DEFS = [
+  { id: 'zilean-batch-size', key: 'ZILEAN_BATCH_SIZE', default: '5000' },
+  { id: 'zilean-threads', key: 'ZILEAN_THREADS', default: '2' },
+  { id: 'zilean-gc-server', key: 'ZILEAN_GC_SERVER', type: 'select', default: '0', readEnv: env => (env.ZILEAN_GC_SERVER === '1' ? '1' : '0') },
+  { id: 'zilean-scrape-schedule', key: 'ZILEAN_SCRAPE_SCHEDULE', default: '0 6 * * *' },
+  { id: 'stack-tz', key: 'TZ', default: 'UTC' },
+  { id: 'scraper-timeout-ms', key: 'SCRAPER_TIMEOUT_MS', default: '3000' },
+  { id: 'builtin-default-zilean-timeout', key: 'BUILTIN_DEFAULT_ZILEAN_TIMEOUT', default: '5000' },
+  { id: 'lumiere-search-result-limit', key: 'LUMIERE_SEARCH_RESULT_LIMIT', default: '12' },
+  { id: 'lumiere-search-timeout-ms', key: 'LUMIERE_SEARCH_TIMEOUT_MS', default: '5000' },
+  { id: 'lumiere-search-ttl-seconds', key: 'LUMIERE_SEARCH_TTL_SECONDS', default: '86400' },
+  { id: 'etl-poll-interval', key: 'ETL_POLL_INTERVAL', default: '12h' },
+  { id: 'etl-rebuild-window', key: 'ETL_REBUILD_WINDOW', default: '03:00-05:00' },
+];
+
+const MEM_LIMIT_FIELD_DEFS = [
+  { id: 'zilean-mem-limit', key: 'ZILEAN_MEM_LIMIT', type: 'select', default: '3072m' },
+  { id: 'flaresolverr-mem-limit', key: 'FLARESOLVERR_MEM_LIMIT', type: 'select', default: '2048m' },
+  { id: 'aiometadata-mem-limit', key: 'AIOMETADATA_MEM_LIMIT', type: 'select', default: '512m' },
+  { id: 'aiostreams-mem-limit', key: 'AIOSTREAMS_MEM_LIMIT', type: 'select', default: '1024m' },
+  { id: 'postgres-mem-limit', key: 'POSTGRES_MEM_LIMIT', type: 'select', default: '1024m' },
+  { id: 'pictorium-mem-limit', key: 'PICTORIUM_MEM_LIMIT', type: 'select', default: '512m' },
+];
+
+const MEM_LIMIT_PRESETS = {
+  auto: {
+    ZILEAN_MEM_LIMIT: '3072m',
+    FLARESOLVERR_MEM_LIMIT: '2048m',
+    AIOMETADATA_MEM_LIMIT: '512m',
+    AIOSTREAMS_MEM_LIMIT: '1024m',
+    POSTGRES_MEM_LIMIT: '1024m',
+    PICTORIUM_MEM_LIMIT: '512m',
+  },
+  '4gb': {
+    ZILEAN_MEM_LIMIT: '1024m',
+    FLARESOLVERR_MEM_LIMIT: '768m',
+    AIOMETADATA_MEM_LIMIT: '256m',
+    AIOSTREAMS_MEM_LIMIT: '512m',
+    POSTGRES_MEM_LIMIT: '512m',
+    PICTORIUM_MEM_LIMIT: '256m',
+  },
+  '8gb': {
+    ZILEAN_MEM_LIMIT: '2048m',
+    FLARESOLVERR_MEM_LIMIT: '1536m',
+    AIOMETADATA_MEM_LIMIT: '512m',
+    AIOSTREAMS_MEM_LIMIT: '1024m',
+    POSTGRES_MEM_LIMIT: '768m',
+    PICTORIUM_MEM_LIMIT: '384m',
+  },
+  '16gb': {
+    ZILEAN_MEM_LIMIT: '4096m',
+    FLARESOLVERR_MEM_LIMIT: '2048m',
+    AIOMETADATA_MEM_LIMIT: '1024m',
+    AIOSTREAMS_MEM_LIMIT: '1536m',
+    POSTGRES_MEM_LIMIT: '1536m',
+    PICTORIUM_MEM_LIMIT: '768m',
+  },
+};
+
+const SETUP_ENV_FIELD_DEFS = [
+  { id: 'enable-torrentio', key: 'ENABLE_TORRENTIO', type: 'bool', default: 'true' },
+  {
+    id: 'enable-dmm',
+    key: 'ENABLE_DMM',
+    type: 'bool',
+    default: 'true',
+    readEnv: env => !['false', '0'].includes(String(env.ENABLE_DMM ?? 'true').toLowerCase()),
+  },
+  {
+    id: 'zilean-pause-scraping',
+    key: 'ZILEAN_ENABLE_SCRAPING',
+    type: 'inv-bool',
+    default: 'true',
+    readEnv: env => ['false', '0'].includes(String(env.ZILEAN_ENABLE_SCRAPING || env.ENABLE_DMM || 'true').toLowerCase()),
+  },
+  { id: 'enable-remuxdb', key: 'ENABLE_REMUXDB', type: 'bool', default: 'true' },
+  { id: 'aio-precache-next-episode', key: 'AIO_PRECACHE_NEXT_EPISODE', type: 'bool', default: 'false' },
+  { id: 'aio-precache-failover', key: 'AIO_PRECACHE_FAILOVER', type: 'bool', default: 'false' },
+  { id: 'live-tv-enabled', key: 'AIO_LIVE_TV_ENABLED', type: 'bool', default: 'false' },
+  { id: 'usenet-par2-rebuild', key: 'USENET_PAR2_REBUILD', type: 'bool', default: 'false' },
+  { id: 'aio-auto-remove-downloads', key: 'AIO_AUTO_REMOVE_DOWNLOADS', type: 'bool', default: 'false' },
+  { id: 'aio-preload-streams', key: 'AIO_PRELOAD_STREAMS', type: 'bool', default: 'false' },
+  { id: 'aio-autoplay-method', key: 'AIO_AUTOPLAY_METHOD', type: 'select', default: 'matchingFile', allowed: ['off', 'matchingFile', 'matchingIndex', 'firstFile'] },
+  { id: 'aio-are-you-still-there', key: 'AIO_ARE_YOU_STILL_THERE', type: 'bool', default: 'false' },
+  { id: 'aio-ayst-episodes', key: 'AIO_AYST_EPISODES', default: '3' },
+  { id: 'aio-ayst-cooldown-minutes', key: 'AIO_AYST_COOLDOWN_MINUTES', default: '60' },
+  { id: 'aio-result-limit-global', key: 'AIO_RESULT_LIMIT_GLOBAL', default: '' },
+  { id: 'aio-result-limit-resolution', key: 'AIO_RESULT_LIMIT_RESOLUTION', default: '' },
+  { id: 'aio-preferred-resolution', key: 'AIO_PREFERRED_RESOLUTION', type: 'select', default: '2160p', allowed: ['2160p', '1440p', '1080p', '720p'] },
+  { id: 'jellyfin-enabled', key: 'JELLYFIN_ENABLED', type: 'bool', default: 'true' },
+  { id: 'jellyfin-pin-sign-in', key: 'JELLYFIN_PIN_SIGN_IN', type: 'bool', default: 'true' },
+  { id: 'media-info-probe', key: 'MEDIA_INFO_PROBE', type: 'bool', default: 'false' },
+  { id: 'media-info-probe-on', key: 'MEDIA_INFO_PROBE_ON', default: 'stremio,jellyfin,library' },
+  { id: 'cache-warmup-on-startup', key: 'CACHE_WARMUP_ON_STARTUP', type: 'bool', default: 'false' },
+  { id: 'stream-cache-ttl', key: 'STREAM_CACHE_TTL', default: '1800' },
+  { id: 'pipeline-cache-ttl', key: 'PIPELINE_CACHE_TTL', default: '1800' },
+  { id: 'pictorium-quality-source', key: 'PICTORIUM_QUALITY_SOURCE', default: 'justwatch' },
+  { id: 'lumiere-suggest-enabled', key: 'LUMIERE_SUGGEST_ENABLED', type: 'bool', default: 'false' },
+  { id: 'prowlarr-extra-indexers', key: 'PROWLARR_EXTRA_INDEXERS', default: '' },
+  { id: 'flaresolverr-log-level', key: 'FLARESOLVERR_LOG_LEVEL', type: 'select', default: 'warn' },
+  { id: 'jikan-api-base', key: 'JIKAN_API_BASE', type: 'select', default: 'https://api.tenrai.org/v4' },
+  { id: 'bttrsubs-public-url', key: 'BTTRSUBS_PUBLIC_URL', default: '' },
+  { id: 'port-pictorium', key: 'PORT_PICTORIUM', default: '8090' },
+  { id: 'aio-root-redirect-to-player', key: 'AIO_ROOT_REDIRECT_TO_PLAYER', type: 'bool', default: 'true' },
+  { id: 'jikan-rate-limit-requests', key: 'JIKAN_RATE_LIMIT_REQUESTS', default: '60' },
+  { id: 'jikan-rate-limit-duration', key: 'JIKAN_RATE_LIMIT_DURATION', default: '1' },
+  { id: 'jikan-micro-caching-enabled', key: 'JIKAN_MICRO_CACHING_ENABLED', type: 'bool', default: 'true' },
+  { id: 'jikan-micro-caching-duration', key: 'JIKAN_MICRO_CACHING_DURATION', default: '10' },
+  ...STACK_TUNING_FIELD_DEFS,
+];
+
+function isValidMemLimit(value) {
+  return /^\d+[mgMG]$/.test(String(value || '').trim());
+}
+
+function ensureSelectOption(selectEl, value) {
+  if (!selectEl || !value || !selectEl.options) return;
+  const exists = Array.from(selectEl.options).some(opt => opt.value === value);
+  if (exists || typeof document?.createElement !== 'function') return;
+  const opt = document.createElement('option');
+  opt.value = value;
+  opt.textContent = value;
+  selectEl.appendChild(opt);
+}
+
+function normalizeEnvFieldValue(def, env) {
+  const source = env || {};
+  if (typeof def.readEnv === 'function') return def.readEnv(source);
+  if (def.type === 'bool') {
+    return def.default === 'true' ? source[def.key] !== 'false' : source[def.key] === 'true';
+  }
+  const raw = source[def.key];
+  if (def.allowed) {
+    return def.allowed.includes(raw) ? raw : def.default;
+  }
+  return raw || def.default;
+}
+
+function applyEnvFieldDefs(defs, env) {
+  for (const def of defs) {
+    const el = document.getElementById(def.id);
+    if (!el) continue;
+    const val = normalizeEnvFieldValue(def, env);
+    if (def.type === 'bool' || def.type === 'inv-bool') {
+      el.checked = Boolean(val);
+    } else {
+      const strVal = String(val);
+      if (def.type === 'select') ensureSelectOption(el, strVal);
+      el.value = strVal;
+    }
+  }
+}
+
+function collectEnvFieldDefs(defs) {
+  const out = {};
+  for (const def of defs) {
+    const el = document.getElementById(def.id);
+    if (def.type === 'bool') {
+      out[def.key] = el?.checked ? 'true' : 'false';
+    } else if (def.type === 'inv-bool') {
+      out[def.key] = el?.checked ? 'false' : 'true';
+    } else if (def.type === 'select') {
+      out[def.key] = el?.value || def.default;
+    } else {
+      out[def.key] = el?.value?.trim() || def.default;
+    }
+  }
+  return out;
+}
+
+function areEnvFieldDefsDirty(defs, env) {
+  const current = collectEnvFieldDefs(defs);
+  const source = env || {};
+  return defs.some(def => {
+    const expected = def.type === 'select' && typeof def.readEnv === 'function'
+      ? def.readEnv(source)
+      : String(source[def.key] || def.default);
+    return current[def.key] !== expected;
+  });
+}
+
+function applyMemLimitPreset(presetName) {
+  const preset = MEM_LIMIT_PRESETS[presetName];
+  if (!preset) return null;
+  applyEnvFieldDefs(MEM_LIMIT_FIELD_DEFS, preset);
+  for (const btn of (document.querySelectorAll ? document.querySelectorAll('.mem-preset-btn[data-mem-preset]') : [])) {
+    const active = btn.dataset?.memPreset === presetName;
+    btn.classList?.toggle?.('is-active', active);
+    if (typeof btn.setAttribute === 'function') btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+  const statusEl = document.getElementById('mem-limits-status');
+  if (statusEl) statusEl.textContent = `Applied ${presetName.toUpperCase()} preset — click Save memory limits to persist.`;
+  return { ...preset };
+}
+
+function getMemLimitsPayload() {
+  return collectEnvFieldDefs(MEM_LIMIT_FIELD_DEFS);
+}
+
 function migrateLegacyComposeProfilesValue(raw) {
   const parts = String(raw || '')
     .split('#', 1)[0]
@@ -863,76 +1062,25 @@ async function loadSettings(options) {
   const schedSelect = document.getElementById('backup-schedule-select');
   if (schedSelect && env.BACKUP_SCHEDULE) schedSelect.value = env.BACKUP_SCHEDULE;
   if (typeof renderUsenetBackboneWarnings === 'function') renderUsenetBackboneWarnings(env);
-  // Simple settings: [element id, property, value from env]. One loop
-  // replaces the repeated getElementById + null-guard + assign blocks.
-  // The table lives inside loadSettings so the vm suites that extract
-  // this function carry it along.
-  const settingBindings = [
-    ['enable-torrentio', 'checked', env => env.ENABLE_TORRENTIO !== 'false'],
-    ['enable-dmm', 'checked', env => !['false', '0'].includes(String(env.ENABLE_DMM ?? 'true').toLowerCase())],
-    ['zilean-pause-scraping', 'checked', env => ['false', '0'].includes(String(env.ZILEAN_ENABLE_SCRAPING || env.ENABLE_DMM || 'true').toLowerCase())],
-    ['zilean-batch-size', 'value', env => env.ZILEAN_BATCH_SIZE || '5000'],
-    ['zilean-threads', 'value', env => env.ZILEAN_THREADS || '2'],
-    ['zilean-gc-server', 'value', env => env.ZILEAN_GC_SERVER === '1' ? '1' : '0'],
-    ['zilean-scrape-schedule', 'value', env => env.ZILEAN_SCRAPE_SCHEDULE || '0 6 * * *'],
-    ['stack-tz', 'value', env => env.TZ || 'UTC'],
-    ['enable-remuxdb', 'checked', env => env.ENABLE_REMUXDB !== 'false'],
-    ['aio-precache-next-episode', 'checked', env => env.AIO_PRECACHE_NEXT_EPISODE === 'true'],
-    ['aio-precache-failover', 'checked', env => env.AIO_PRECACHE_FAILOVER === 'true'],
-    ['live-tv-enabled', 'checked', env => env.AIO_LIVE_TV_ENABLED === 'true'],
-    ['usenet-par2-rebuild', 'checked', env => env.USENET_PAR2_REBUILD === 'true'],
-    ['aio-auto-remove-downloads', 'checked', env => env.AIO_AUTO_REMOVE_DOWNLOADS === 'true'],
-    ['aio-preload-streams', 'checked', env => env.AIO_PRELOAD_STREAMS === 'true'],
-    ['aio-autoplay-method', 'value', env => ['off', 'matchingFile', 'matchingIndex', 'firstFile'].includes(env.AIO_AUTOPLAY_METHOD) ? env.AIO_AUTOPLAY_METHOD : 'matchingFile'],
-    ['aio-are-you-still-there', 'checked', env => env.AIO_ARE_YOU_STILL_THERE === 'true'],
-    ['aio-ayst-episodes', 'value', env => env.AIO_AYST_EPISODES || '3'],
-    ['aio-ayst-cooldown-minutes', 'value', env => env.AIO_AYST_COOLDOWN_MINUTES || '60'],
-    ['aio-result-limit-global', 'value', env => env.AIO_RESULT_LIMIT_GLOBAL || ''],
-    ['aio-result-limit-resolution', 'value', env => env.AIO_RESULT_LIMIT_RESOLUTION || ''],
-    ['aio-preferred-resolution', 'value', env => ['2160p', '1440p', '1080p', '720p'].includes(env.AIO_PREFERRED_RESOLUTION) ? env.AIO_PREFERRED_RESOLUTION : '2160p'],
-    ['jellyfin-enabled', 'checked', env => env.JELLYFIN_ENABLED !== 'false'],
-    ['jellyfin-pin-sign-in', 'checked', env => env.JELLYFIN_PIN_SIGN_IN !== 'false'],
-    ['media-info-probe', 'checked', env => env.MEDIA_INFO_PROBE === 'true'],
-    ['media-info-probe-on', 'value', env => env.MEDIA_INFO_PROBE_ON || 'stremio,jellyfin,library'],
-    ['cache-warmup-on-startup', 'checked', env => env.CACHE_WARMUP_ON_STARTUP === 'true'],
-    ['stream-cache-ttl', 'value', env => env.STREAM_CACHE_TTL || '1800'],
-    ['pipeline-cache-ttl', 'value', env => env.PIPELINE_CACHE_TTL || '1800'],
-    ['pictorium-quality-source', 'value', env => env.PICTORIUM_QUALITY_SOURCE || 'justwatch'],
-    ['lumiere-suggest-enabled', 'checked', env => env.LUMIERE_SUGGEST_ENABLED === 'true'],
-    ['prowlarr-extra-indexers', 'value', env => env.PROWLARR_EXTRA_INDEXERS || ''],
-    ['flaresolverr-log-level', 'value', env => env.FLARESOLVERR_LOG_LEVEL || 'warn'],
-    ['jikan-api-base', 'value', env => env.JIKAN_API_BASE || 'https://api.tenrai.org/v4'],
-    ['bttrsubs-public-url', 'value', env => env.BTTRSUBS_PUBLIC_URL || ''],
-    ['port-pictorium', 'value', env => env.PORT_PICTORIUM || '8090'],
-    ['scraper-timeout-ms', 'value', env => env.SCRAPER_TIMEOUT_MS || '3000'],
-    ['builtin-default-zilean-timeout', 'value', env => env.BUILTIN_DEFAULT_ZILEAN_TIMEOUT || '5000'],
-    ['lumiere-search-result-limit', 'value', env => env.LUMIERE_SEARCH_RESULT_LIMIT || '12'],
-    ['lumiere-search-timeout-ms', 'value', env => env.LUMIERE_SEARCH_TIMEOUT_MS || '5000'],
-    ['lumiere-search-ttl-seconds', 'value', env => env.LUMIERE_SEARCH_TTL_SECONDS || '86400'],
-    ['etl-poll-interval', 'value', env => env.ETL_POLL_INTERVAL || '12h'],
-    ['etl-rebuild-window', 'value', env => env.ETL_REBUILD_WINDOW || '03:00-05:00'],
-    ['aio-root-redirect-to-player', 'checked', env => env.AIO_ROOT_REDIRECT_TO_PLAYER !== 'false'],
-    ['jikan-rate-limit-requests', 'value', env => env.JIKAN_RATE_LIMIT_REQUESTS || '60'],
-    ['jikan-rate-limit-duration', 'value', env => env.JIKAN_RATE_LIMIT_DURATION || '1'],
-    ['jikan-micro-caching-enabled', 'checked', env => env.JIKAN_MICRO_CACHING_ENABLED !== 'false'],
-    ['jikan-micro-caching-duration', 'value', env => env.JIKAN_MICRO_CACHING_DURATION || '10'],
-  ];
-  for (const [id, prop, get] of settingBindings) {
+  // Populate simple settings & per-service memory limits from shared tables.
+  applyEnvFieldDefs(SETUP_ENV_FIELD_DEFS, env);
+  applyEnvFieldDefs(MEM_LIMIT_FIELD_DEFS, env);
+  // Secret-bearing URLs and Xtream username never travel back to the page:
+  // a SAVED flag keeps the field blank until the user enters a replacement.
+  for (const [id, savedKey, placeholder] of [
+    ['torrentio-url', 'TORRENTIO_URL_SAVED', 'Saved · paste to replace'],
+    ['live-tv-m3u-url', 'AIO_LIVE_TV_M3U_URL_SAVED', 'Saved · paste to replace'],
+    ['live-tv-xmltv-url', 'AIO_LIVE_TV_XMLTV_URL_SAVED', 'Saved · paste to replace'],
+    ['live-tv-xtream-username', 'AIO_LIVE_TV_XTREAM_USERNAME_SAVED', 'Saved · enter to replace'],
+  ]) {
     const el = document.getElementById(id);
-    if (el) el[prop] = get(env);
-  }
-  // Secret-bearing URLs never travel back to the page: the Torrentio
-  // address embeds the debrid key in its path. A SAVED flag keeps the
-  // field blank until the user pastes a replacement; blank preserves the
-  // saved value on submit.
-  const torrentioUrlEl = document.getElementById('torrentio-url');
-  if (torrentioUrlEl) {
-    torrentioUrlEl.value = '';
-    if (env.TORRENTIO_URL_SAVED) {
-      torrentioUrlEl.placeholder = 'Saved · paste to replace';
-      if (torrentioUrlEl.dataset) torrentioUrlEl.dataset.saved = 'true';
-    } else if (torrentioUrlEl.dataset) {
-      delete torrentioUrlEl.dataset.saved;
+    if (!el) continue;
+    el.value = '';
+    if (env[savedKey]) {
+      el.placeholder = placeholder;
+      if (el.dataset) el.dataset.saved = 'true';
+    } else if (el.dataset) {
+      delete el.dataset.saved;
     }
   }
   const animeReplicasEl = document.getElementById('aio-anime-replicas');
@@ -943,42 +1091,8 @@ async function loadSettings(options) {
       : (env[legacyKey] ? migrateLegacyComposeProfilesValue(env[legacyKey]).AIO_ANIME_REPLICAS : '0');
     animeReplicasEl.value = isAnimeReplicasActive(rawAnime) ? '1' : '0';
   }
-  // Live TV (optional): playlist address, guide address and Xtream login.
-  // These carry credentials in the URL or the login itself, so they are
-  // never filled back from the server: SAVED markers decide whether a
-  // blank field preserves each saved value on submit.
-  const liveTvM3uEl = document.getElementById('live-tv-m3u-url');
-  if (liveTvM3uEl) {
-    liveTvM3uEl.value = '';
-    if (env.AIO_LIVE_TV_M3U_URL_SAVED) {
-      liveTvM3uEl.placeholder = 'Saved · paste to replace';
-      if (liveTvM3uEl.dataset) liveTvM3uEl.dataset.saved = 'true';
-    } else if (liveTvM3uEl.dataset) {
-      delete liveTvM3uEl.dataset.saved;
-    }
-  }
-  const liveTvXmltvEl = document.getElementById('live-tv-xmltv-url');
-  if (liveTvXmltvEl) {
-    liveTvXmltvEl.value = '';
-    if (env.AIO_LIVE_TV_XMLTV_URL_SAVED) {
-      liveTvXmltvEl.placeholder = 'Saved · paste to replace';
-      if (liveTvXmltvEl.dataset) liveTvXmltvEl.dataset.saved = 'true';
-    } else if (liveTvXmltvEl.dataset) {
-      delete liveTvXmltvEl.dataset.saved;
-    }
-  }
   const liveTvXtreamServerEl = document.getElementById('live-tv-xtream-server');
   if (liveTvXtreamServerEl) liveTvXtreamServerEl.value = env.AIO_LIVE_TV_XTREAM_SERVER || '';
-  const liveTvXtreamUserEl = document.getElementById('live-tv-xtream-username');
-  if (liveTvXtreamUserEl) {
-    liveTvXtreamUserEl.value = '';
-    if (env.AIO_LIVE_TV_XTREAM_USERNAME_SAVED) {
-      liveTvXtreamUserEl.placeholder = 'Saved · enter to replace';
-      if (liveTvXtreamUserEl.dataset) liveTvXtreamUserEl.dataset.saved = 'true';
-    } else if (liveTvXtreamUserEl.dataset) {
-      delete liveTvXtreamUserEl.dataset.saved;
-    }
-  }
   liveTvXtreamPasswordSaved = !!env.AIO_LIVE_TV_XTREAM_PASSWORD_SAVED;
   const liveTvXtreamPassEl = document.getElementById('live-tv-xtream-password');
   if (liveTvXtreamPassEl) {
@@ -2700,55 +2814,8 @@ document.getElementById('setup-form').addEventListener('submit',async event=>{
   event.preventDefault();
   if (setupSaveInFlight) return;
   const payload = {
-    ENABLE_TORRENTIO: document.getElementById('enable-torrentio')?.checked ? 'true' : 'false',
-    ENABLE_DMM: document.getElementById('enable-dmm')?.checked ? 'true' : 'false',
-    ZILEAN_ENABLE_SCRAPING: document.getElementById('zilean-pause-scraping')?.checked ? 'false' : 'true',
-    ZILEAN_BATCH_SIZE: document.getElementById('zilean-batch-size')?.value?.trim() || '5000',
-    ZILEAN_THREADS: document.getElementById('zilean-threads')?.value?.trim() || '2',
-    ZILEAN_GC_SERVER: document.getElementById('zilean-gc-server')?.value || '0',
-    ZILEAN_SCRAPE_SCHEDULE: document.getElementById('zilean-scrape-schedule')?.value?.trim() || '0 6 * * *',
-    TZ: document.getElementById('stack-tz')?.value?.trim() || 'UTC',
-    ENABLE_REMUXDB: document.getElementById('enable-remuxdb')?.checked ? 'true' : 'false',
-    AIO_PRECACHE_NEXT_EPISODE: document.getElementById('aio-precache-next-episode')?.checked ? 'true' : 'false',
-    AIO_PRECACHE_FAILOVER: document.getElementById('aio-precache-failover')?.checked ? 'true' : 'false',
-    AIO_LIVE_TV_ENABLED: document.getElementById('live-tv-enabled')?.checked ? 'true' : 'false',
+    ...collectEnvFieldDefs(SETUP_ENV_FIELD_DEFS),
     AIO_LIVE_TV_XTREAM_SERVER: document.getElementById('live-tv-xtream-server')?.value.trim() || '',
-    USENET_PAR2_REBUILD: document.getElementById('usenet-par2-rebuild')?.checked ? 'true' : 'false',
-    AIO_AUTO_REMOVE_DOWNLOADS: document.getElementById('aio-auto-remove-downloads')?.checked ? 'true' : 'false',
-    AIO_PRELOAD_STREAMS: document.getElementById('aio-preload-streams')?.checked ? 'true' : 'false',
-    AIO_AUTOPLAY_METHOD: document.getElementById('aio-autoplay-method')?.value || 'matchingFile',
-    AIO_ARE_YOU_STILL_THERE: document.getElementById('aio-are-you-still-there')?.checked ? 'true' : 'false',
-    AIO_AYST_EPISODES: document.getElementById('aio-ayst-episodes')?.value?.trim() || '3',
-    AIO_AYST_COOLDOWN_MINUTES: document.getElementById('aio-ayst-cooldown-minutes')?.value?.trim() || '60',
-    AIO_RESULT_LIMIT_GLOBAL: document.getElementById('aio-result-limit-global')?.value?.trim() || '',
-    AIO_RESULT_LIMIT_RESOLUTION: document.getElementById('aio-result-limit-resolution')?.value?.trim() || '',
-    AIO_PREFERRED_RESOLUTION: document.getElementById('aio-preferred-resolution')?.value || '2160p',
-    JELLYFIN_ENABLED: document.getElementById('jellyfin-enabled')?.checked ? 'true' : 'false',
-    JELLYFIN_PIN_SIGN_IN: document.getElementById('jellyfin-pin-sign-in')?.checked ? 'true' : 'false',
-    MEDIA_INFO_PROBE: document.getElementById('media-info-probe')?.checked ? 'true' : 'false',
-    MEDIA_INFO_PROBE_ON: document.getElementById('media-info-probe-on')?.value?.trim() || 'stremio,jellyfin,library',
-    CACHE_WARMUP_ON_STARTUP: document.getElementById('cache-warmup-on-startup')?.checked ? 'true' : 'false',
-    STREAM_CACHE_TTL: document.getElementById('stream-cache-ttl')?.value?.trim() || '1800',
-    PIPELINE_CACHE_TTL: document.getElementById('pipeline-cache-ttl')?.value?.trim() || '1800',
-    PICTORIUM_QUALITY_SOURCE: document.getElementById('pictorium-quality-source')?.value?.trim() || 'justwatch',
-    LUMIERE_SUGGEST_ENABLED: document.getElementById('lumiere-suggest-enabled')?.checked ? 'true' : 'false',
-    PROWLARR_EXTRA_INDEXERS: document.getElementById('prowlarr-extra-indexers')?.value?.trim() || '',
-    FLARESOLVERR_LOG_LEVEL: document.getElementById('flaresolverr-log-level')?.value || 'warn',
-    JIKAN_API_BASE: document.getElementById('jikan-api-base')?.value || 'https://api.tenrai.org/v4',
-    BTTRSUBS_PUBLIC_URL: document.getElementById('bttrsubs-public-url')?.value?.trim() || '',
-    PORT_PICTORIUM: document.getElementById('port-pictorium')?.value?.trim() || '8090',
-    SCRAPER_TIMEOUT_MS: document.getElementById('scraper-timeout-ms')?.value?.trim() || '3000',
-    BUILTIN_DEFAULT_ZILEAN_TIMEOUT: document.getElementById('builtin-default-zilean-timeout')?.value?.trim() || '5000',
-    LUMIERE_SEARCH_RESULT_LIMIT: document.getElementById('lumiere-search-result-limit')?.value?.trim() || '12',
-    LUMIERE_SEARCH_TIMEOUT_MS: document.getElementById('lumiere-search-timeout-ms')?.value?.trim() || '5000',
-    LUMIERE_SEARCH_TTL_SECONDS: document.getElementById('lumiere-search-ttl-seconds')?.value?.trim() || '86400',
-    ETL_POLL_INTERVAL: document.getElementById('etl-poll-interval')?.value?.trim() || '12h',
-    ETL_REBUILD_WINDOW: document.getElementById('etl-rebuild-window')?.value?.trim() || '03:00-05:00',
-    AIO_ROOT_REDIRECT_TO_PLAYER: document.getElementById('aio-root-redirect-to-player')?.checked ? 'true' : 'false',
-    JIKAN_RATE_LIMIT_REQUESTS: document.getElementById('jikan-rate-limit-requests')?.value?.trim() || '60',
-    JIKAN_RATE_LIMIT_DURATION: document.getElementById('jikan-rate-limit-duration')?.value?.trim() || '1',
-    JIKAN_MICRO_CACHING_ENABLED: document.getElementById('jikan-micro-caching-enabled')?.checked ? 'true' : 'false',
-    JIKAN_MICRO_CACHING_DURATION: document.getElementById('jikan-micro-caching-duration')?.value?.trim() || '10',
     ENABLE_ANIME_SOURCES:document.getElementById('enable-anime-sources').checked?'true':'false',
     USENET_ENABLED: document.getElementById('enable-usenet').checked ? 'true' : 'false',
     USENET_HOST: document.getElementById('usenet-host').value.trim(),
@@ -6709,6 +6776,8 @@ const BUNDLE_IMPORT_ALLOWED_KEYS = new Set([
   'STREAM_CACHE_TTL', 'PIPELINE_CACHE_TTL', 'PICTORIUM_QUALITY_SOURCE', 'LUMIERE_SUGGEST_ENABLED',
   'PROWLARR_EXTRA_INDEXERS', 'FLARESOLVERR_LOG_LEVEL', 'JIKAN_API_BASE',
   'JIKAN_RATE_LIMIT_REQUESTS', 'JIKAN_RATE_LIMIT_DURATION', 'JIKAN_MICRO_CACHING_ENABLED', 'JIKAN_MICRO_CACHING_DURATION',
+  'ZILEAN_MEM_LIMIT', 'FLARESOLVERR_MEM_LIMIT', 'AIOMETADATA_MEM_LIMIT',
+  'AIOSTREAMS_MEM_LIMIT', 'POSTGRES_MEM_LIMIT', 'PICTORIUM_MEM_LIMIT',
   'USENET_ENABLED', 'USENET_HOST', 'USENET_PORT', 'USENET_USER', 'USENET_PASS',
   'USENET_CONNECTIONS', 'USENET_SSL', 'USENET_PRIORITY', 'USENET_PAR2_REBUILD',
   'USENET_EXTRA_SERVERS', 'USENET_EXTRA_INDEXERS',
@@ -7314,40 +7383,60 @@ renderPlaybackReadiness();
 pollPlaybackReadiness();
 
 function getStackTuningPayload() {
-  return {
-    ZILEAN_BATCH_SIZE: document.getElementById('zilean-batch-size')?.value?.trim() || '5000',
-    ZILEAN_THREADS: document.getElementById('zilean-threads')?.value?.trim() || '2',
-    ZILEAN_GC_SERVER: document.getElementById('zilean-gc-server')?.value || '0',
-    ZILEAN_SCRAPE_SCHEDULE: document.getElementById('zilean-scrape-schedule')?.value?.trim() || '0 6 * * *',
-    TZ: document.getElementById('stack-tz')?.value?.trim() || 'UTC',
-    SCRAPER_TIMEOUT_MS: document.getElementById('scraper-timeout-ms')?.value?.trim() || '3000',
-    BUILTIN_DEFAULT_ZILEAN_TIMEOUT: document.getElementById('builtin-default-zilean-timeout')?.value?.trim() || '5000',
-    LUMIERE_SEARCH_RESULT_LIMIT: document.getElementById('lumiere-search-result-limit')?.value?.trim() || '12',
-    LUMIERE_SEARCH_TIMEOUT_MS: document.getElementById('lumiere-search-timeout-ms')?.value?.trim() || '5000',
-    LUMIERE_SEARCH_TTL_SECONDS: document.getElementById('lumiere-search-ttl-seconds')?.value?.trim() || '86400',
-    ETL_POLL_INTERVAL: document.getElementById('etl-poll-interval')?.value?.trim() || '12h',
-    ETL_REBUILD_WINDOW: document.getElementById('etl-rebuild-window')?.value?.trim() || '03:00-05:00',
-  };
+  return collectEnvFieldDefs(STACK_TUNING_FIELD_DEFS);
 }
 
 function hasUnsavedStackTuning() {
-  const current = getStackTuningPayload();
   const env = typeof cachedEnv !== 'undefined' && cachedEnv ? cachedEnv : {};
-  return (
-    current.ZILEAN_BATCH_SIZE !== String(env.ZILEAN_BATCH_SIZE || '5000') ||
-    current.ZILEAN_THREADS !== String(env.ZILEAN_THREADS || '2') ||
-    current.ZILEAN_GC_SERVER !== (env.ZILEAN_GC_SERVER === '1' ? '1' : '0') ||
-    current.ZILEAN_SCRAPE_SCHEDULE !== String(env.ZILEAN_SCRAPE_SCHEDULE || '0 6 * * *') ||
-    current.TZ !== String(env.TZ || 'UTC') ||
-    current.SCRAPER_TIMEOUT_MS !== String(env.SCRAPER_TIMEOUT_MS || '3000') ||
-    current.BUILTIN_DEFAULT_ZILEAN_TIMEOUT !== String(env.BUILTIN_DEFAULT_ZILEAN_TIMEOUT || '5000') ||
-    current.LUMIERE_SEARCH_RESULT_LIMIT !== String(env.LUMIERE_SEARCH_RESULT_LIMIT || '12') ||
-    current.LUMIERE_SEARCH_TIMEOUT_MS !== String(env.LUMIERE_SEARCH_TIMEOUT_MS || '5000') ||
-    current.LUMIERE_SEARCH_TTL_SECONDS !== String(env.LUMIERE_SEARCH_TTL_SECONDS || '86400') ||
-    current.ETL_POLL_INTERVAL !== String(env.ETL_POLL_INTERVAL || '12h') ||
-    current.ETL_REBUILD_WINDOW !== String(env.ETL_REBUILD_WINDOW || '03:00-05:00')
-  );
+  return areEnvFieldDefsDirty(STACK_TUNING_FIELD_DEFS, env);
 }
+
+async function saveMemLimits() {
+  const btn = document.getElementById('save-mem-limits');
+  const statusEl = document.getElementById('mem-limits-status');
+  const memPayload = getMemLimitsPayload();
+  for (const [key, val] of Object.entries(memPayload)) {
+    if (!isValidMemLimit(val)) {
+      const msg = `Invalid memory limit for ${key}: ${val}`;
+      if (statusEl) statusEl.textContent = msg;
+      notify(msg, true);
+      return false;
+    }
+  }
+  setBusy(btn, true, 'Saving…');
+  setPill('resources-status-pill', 'Saving…', 'busy');
+  try {
+    const res = await api('/api/save-env', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(memPayload),
+    });
+    if (res?.success === false) throw new Error(res.error || res.message || 'Could not save memory limits.');
+    if (typeof cachedEnv !== 'undefined' && cachedEnv) {
+      Object.assign(cachedEnv, memPayload);
+    }
+    setPill('resources-status-pill', 'Limits saved', 'ok');
+    if (statusEl) statusEl.textContent = 'Saved to .env — restart services to apply new container limits.';
+    notify('Per-service memory limits saved. Restart services to apply.', false);
+    return true;
+  } catch (err) {
+    setPill('resources-status-pill', 'Save failed', 'error');
+    if (statusEl) statusEl.textContent = err.message || 'Could not save memory limits.';
+    notify(err.message || 'Could not save memory limits.', true);
+    return false;
+  } finally {
+    setBusy(btn, false);
+  }
+}
+
+for (const presetBtn of (document.querySelectorAll ? document.querySelectorAll('.mem-preset-btn[data-mem-preset]') : [])) {
+  presetBtn.addEventListener('click', () => {
+    applyMemLimitPreset(presetBtn.dataset?.memPreset);
+  });
+}
+document.getElementById('save-mem-limits')?.addEventListener('click', () => {
+  saveMemLimits();
+});
 
 document.getElementById('btn-restart-service')?.addEventListener('click', async () => {
   const btn = document.getElementById('btn-restart-service');
