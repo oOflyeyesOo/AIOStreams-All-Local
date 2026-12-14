@@ -77,6 +77,11 @@ services:
     pids_limit: 128
     security_opt:
       - no-new-privileges:true
+    read_only: true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp
     ports:
       - "${PORTAL_BIND_IP:-127.0.0.1}:${PORT_PORTAL:-8088}:8088"
     volumes:

@@ -274,3 +274,8 @@ class PackagedPortalTests(unittest.TestCase):
         dockerfile = (ROOT / 'docker/anime-kitsu/Dockerfile').read_text(encoding='utf-8')
         self.assertRegex(dockerfile, r'(?m)^USER\s+node\s*$')
         self.assertIn('--chown=node:node', dockerfile)
+
+    def test_packaged_portal_runs_as_uid_1000(self):
+        dockerfile = (ROOT / 'docker/packaged/Dockerfile').read_text(encoding='utf-8')
+        self.assertRegex(dockerfile, r'(?m)^USER aioportal:aioportal\s*$')
+        self.assertIn('adduser -S -u 1000 -G aioportal aioportal', dockerfile)

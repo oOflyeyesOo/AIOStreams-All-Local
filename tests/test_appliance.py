@@ -214,6 +214,15 @@ class ApplianceTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, 'unique ADDON_PASSWORD'):
                         prepare_env.prepare(root, data, {})
 
+    def test_portal_service_is_readonly_and_cap_dropped_in_both_composes(self):
+        import yaml
+        for name in ('docker-compose.yml', 'compose.manager.yml'):
+            config = yaml.safe_load((ROOT / name).read_text(encoding='utf-8'))
+            portal = config['services']['portal']
+            self.assertIs(portal.get('read_only'), True, name)
+            self.assertEqual(portal.get('cap_drop'), ['ALL'], name)
+            self.assertIn('/tmp', portal.get('tmpfs') or [], name)
+
     def test_entrypoint_uses_networked_portal_and_single_controller_setup(self):
         script = (ROOT / 'docker/all-in-one/entrypoint.sh').read_text()
         self.assertNotIn('--scale portal=0', script)

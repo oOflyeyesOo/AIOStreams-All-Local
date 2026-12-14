@@ -748,5 +748,12 @@ if __name__ == '__main__':
     Path('/runtime').mkdir(parents=True, exist_ok=True)
     Path(SOCKET).unlink(missing_ok=True)
     with Server(SOCKET, Handler) as server:
-        os.chmod(SOCKET, 0o600)
+        # The packaged portal runs as uid 1000; the socket volume is
+        # portal+controller only, so group-writable access confined to
+        # that group is safe and lets the non-root portal connect.
+        try:
+            os.chown(SOCKET, 0, 1000)
+        except OSError:
+            pass
+        os.chmod(SOCKET, 0o660)
         server.serve_forever()

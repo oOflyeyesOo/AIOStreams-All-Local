@@ -6996,7 +6996,7 @@ function initEncryptedBundle() {
 }
 
 // Per-browser theme picker: preference lives in localStorage, resolved
-// onto <html data-theme>. The inline head script does the same thing
+// onto <html data-theme>. The head theme.js script does the same thing
 // before first paint; this wires the select and live system changes.
 function initThemePicker() {
   const valid = ['system', 'dark', 'light', 'ocean', 'ember'];

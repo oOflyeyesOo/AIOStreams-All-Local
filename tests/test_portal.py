@@ -793,7 +793,11 @@ class PortalTests(unittest.TestCase):
         self.assertNotIn("jellyfinPassword", data)
         self.assertEqual(data["jellyfinServer"], "https://aio.example.com/jellyfin/test-user-uuid/enc-pass-123")
         self.assertEqual(data["jellyfinWebPlayer"], "https://aio.example.com/jellyfin/test-user-uuid/enc-pass-123/web/")
-        self.assertIn("frame-src 'self' http: https: data: blob:;", headers.get("Content-Security-Policy", ""))
+        csp = headers.get("Content-Security-Policy", "")
+        self.assertIn("script-src 'self';", csp)
+        self.assertIn("frame-src 'self' http: https: about:;", csp)
+        self.assertNotIn("'unsafe-eval'", csp)
+        self.assertNotIn("default-src 'self' 'unsafe-inline'", csp)
 
     def test_admin_password_saved_as_write_only_setting(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -2358,6 +2362,15 @@ class PortalTests(unittest.TestCase):
         updated = json.loads(body.decode("utf-8"))
         self.assertEqual(updated.get("audioLanguage"), "jpn")
         self.assertEqual(updated.get("fontScale"), 120)
+
+    def test_cookie_secure_only_over_https(self):
+        # Plain loopback http: no Secure (browsers would drop the cookie).
+        _, _, headers = self.request("/", auth=True)
+        self.assertNotIn("Secure", headers.get("Set-Cookie", ""))
+        # Trusted (loopback) proxy asserting https: Secure on the clearing cookie.
+        _, _, headers = self.request(
+            "/", auth=True, headers={"X-Forwarded-Proto": "https"})
+        self.assertIn("Secure", headers.get("Set-Cookie", ""))
 
     def test_static_asset_cookie_isolation(self):
         # 1. Root page and dashboard clear the active_service_proxy cookie

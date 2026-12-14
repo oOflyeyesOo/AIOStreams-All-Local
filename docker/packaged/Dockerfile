@@ -9,6 +9,9 @@ COPY init /opt/aio/init
 COPY tools /opt/aio/tools
 COPY docker/all-in-one/portal_server.py /usr/local/lib/aio/portal_server.py
 COPY docker/packaged/portal_entrypoint.py /usr/local/lib/aio/entrypoint.py
+RUN addgroup -S aioportal -g 1000 && adduser -S -u 1000 -G aioportal aioportal \
+    && mkdir -p /app && chown -R aioportal:aioportal /opt/aio /app
+USER aioportal:aioportal
 ENTRYPOINT ["python3", "-u", "/usr/local/lib/aio/entrypoint.py"]
 
 FROM docker:29-cli AS docker-cli

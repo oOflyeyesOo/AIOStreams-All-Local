@@ -2530,7 +2530,7 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
         raw_path = urllib.parse.urlsplit(self.path).path if hasattr(self, "path") else ""
         norm_path = _normalize_request_path(raw_path) if raw_path else ""
         if norm_path in ("/", "/index.html", "/dashboard", "/admin", "/dashboard.html"):
-            self.send_header("Set-Cookie", "active_service_proxy=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; HttpOnly; SameSite=Lax")
+            self.send_header("Set-Cookie", f"active_service_proxy=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; HttpOnly; SameSite=Lax{self._cookie_secure_suffix()}")
         if norm_path.startswith("/assets/") or "/assets/" in norm_path:
             self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
         else:
@@ -2538,7 +2538,7 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "same-origin")
-        self.send_header("Content-Security-Policy", "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: http: https:; frame-src 'self' http: https: data: blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'self';")
+        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: http: https:; connect-src 'self'; frame-src 'self' http: https: about:; worker-src 'none'; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'")
         super().end_headers()
 
     def read_json_body(self, max_size=65536):
@@ -2596,6 +2596,29 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
             except ValueError:
                 continue
         return False
+
+    def _cookie_secure_suffix(self):
+        """'; Secure' when this portal is reached over HTTPS, else ''.
+
+        Fires when a trusted proxy asserts X-Forwarded-Proto: https, or
+        when the saved BASE_URL is https and names this very host — the
+        host match keeps a public https BASE_URL from forcing Secure
+        onto a loopback http request, whose cookie browsers would then
+        refuse to send back over plain http.
+        """
+        if self._is_trusted_proxy():
+            proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+            if proto == "https":
+                return "; Secure"
+        base_url = (os.environ.get("BASE_URL") or read_saved_env().get("BASE_URL", "") or "").strip()
+        if base_url.lower().startswith("https://"):
+            try:
+                base_host = urllib.parse.urlsplit(base_url).hostname
+            except ValueError:
+                base_host = None
+            if base_host and base_host.lower() == self._safe_request_host().strip("[]").lower():
+                return "; Secure"
+        return ""
 
     def _auth_client_key(self):
         peer = self.client_address[0]
@@ -2971,21 +2994,26 @@ button:hover {{ background: #0369a1; }}
                     if parts:
                         kept = [parts[0]]
                         has_samesite = False
+                        has_secure = False
                         for attr in parts[1:]:
                             attr_l = attr.lower()
                             if attr_l.startswith("path=") or attr_l.startswith("domain="):
                                 continue
                             if attr_l.startswith("samesite="):
                                 has_samesite = True
+                            if attr_l == "secure":
+                                has_secure = True
                             kept.append(attr)
                         kept.append(f"Path={scope_path}")
                         if not has_samesite:
                             kept.append("SameSite=Lax")
+                        if not has_secure and self._cookie_secure_suffix():
+                            kept.append("Secure")
                         self.send_header("Set-Cookie", "; ".join(kept))
                     continue
                 self.send_header(k, v)
 
-            self.send_header("Set-Cookie", f"active_service_proxy={service}; Path=/service-proxy/; HttpOnly; SameSite=Lax")
+            self.send_header("Set-Cookie", f"active_service_proxy={service}; Path=/service-proxy/; HttpOnly; SameSite=Lax{self._cookie_secure_suffix()}")
 
             if "x-frame-options" not in [k.lower() for k in resp_headers.keys()]:
                 self.send_header("X-Frame-Options", "SAMEORIGIN")
