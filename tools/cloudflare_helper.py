@@ -219,8 +219,8 @@ def fetch_cloudflare_tunnel_token(api_token: str, account_id: str, tunnel_id: st
         except Exception:
             pass
         return {"success": False, "error": err_msg}
-    except Exception as e:
-        return {"success": False, "error": f"Failed to connect to Cloudflare API: {str(e)}"}
+    except Exception:
+        return {"success": False, "error": "Failed to connect to Cloudflare API. Check network connectivity and try again."}
 
 
 def _parse_port(value, default: int) -> int:
@@ -347,8 +347,8 @@ def check_cloudflare_containers() -> dict:
         )
         if res.returncode != 0:
             return {"available": False, "error": res.stderr.strip() or "Docker ps command failed", "containers": []}
-    except Exception as e:
-        return {"available": False, "error": str(e), "containers": []}
+    except Exception:
+        return {"available": False, "error": "Unable to inspect Docker containers.", "containers": []}
 
     local_tunnel = None
     external_connectors = []
@@ -744,8 +744,8 @@ def push_cloudflare_dns(
             except Exception:
                 pass
             return {"success": False, "error": f"Cloudflare API Error ({e.code}): {err_msg}"}
-        except Exception as e:
-            return {"success": False, "error": f"Failed to connect to Cloudflare API: {str(e)}"}
+        except Exception:
+            return {"success": False, "error": "Failed to connect to Cloudflare API. Check network connectivity and try again."}
 
         if not data.get("success"):
             errors = data.get("errors", [])
@@ -786,8 +786,8 @@ def push_cloudflare_dns(
         req = urllib.request.Request(query_url, headers=headers, method="GET")
         with urllib.request.urlopen(req, timeout=12) as resp:
             rec_data = json.loads(resp.read().decode("utf-8"))
-    except Exception as e:
-        return {"success": False, "error": f"Failed to query existing DNS records in zone '{zone_name}': {str(e)}"}
+    except Exception:
+        return {"success": False, "error": f"Failed to query existing DNS records in zone '{zone_name}'."}
 
     existing_record = None
     if rec_data.get("success") and rec_data.get("result"):
@@ -831,8 +831,8 @@ def push_cloudflare_dns(
         except Exception:
             pass
         return {"success": False, "error": err_msg}
-    except Exception as e:
-        return {"success": False, "error": f"Failed to save DNS record: {str(e)}"}
+    except Exception:
+        return {"success": False, "error": "Failed to save DNS record."}
 
     if not save_result.get("success"):
         errors = save_result.get("errors", [])
@@ -902,9 +902,9 @@ def push_cloudflare_dns(
         except urllib.error.HTTPError as he:
             ingress_action = "failed"
             ingress_error = f"HTTP {he.code}"
-        except Exception as ex:
+        except Exception:
             ingress_action = "failed"
-            ingress_error = str(ex)
+            ingress_error = "unexpected error"
 
     msg = f"✓ Successfully {action} Cloudflare CNAME: {clean_host} ➜ {clean_target} (Proxied: ON) in zone '{zone_name}'."
     if ingress_configured:
@@ -1083,5 +1083,5 @@ def manage_local_tunnel(action: str, cwd: str = None, token: str = None) -> dict
                     pass
             result["status"] = tunnel_status
         return result
-    except Exception as e:
-        return {"success": False, "action": action, "error": str(e)}
+    except Exception:
+        return {"success": False, "action": action, "error": "Tunnel management command failed."}
