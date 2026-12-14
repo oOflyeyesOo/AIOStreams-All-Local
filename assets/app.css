@@ -3820,7 +3820,6 @@ main { max-width: 1600px; }
 /* Startup readiness grid layout */
 #startup-readiness { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 18px; }
 #startup-readiness .stack-status p { margin: 4px 0 0; font-size: 13.5px; }
-#startup-readiness #ready-actions,
 #startup-readiness #manifest,
 #startup-readiness > #quick-settings-group,
 #startup-readiness > .startup-checklist,
@@ -3831,6 +3830,7 @@ main { max-width: 1600px; }
   border-top: 1px solid var(--line);
   padding-top: 10px;
   margin-top: 2px;
+  margin-bottom: 18px;
 }
 .playback-actions { justify-content: flex-start; align-items: center; gap: 10px; margin: 0; }
 .playback-actions > #deployment-players { display: contents; }
@@ -4866,8 +4866,8 @@ a.disabled, button.disabled {
 .player-helper-cred strong { overflow-wrap: anywhere; min-width: 0; }
 
 .player-users-panel { margin: 24px 0; padding: 20px; border: 1px solid var(--line); border-radius: 12px; scroll-margin-top: 90px; }
-.player-users-panel > summary { cursor: pointer; font-size: 18px; font-weight: 600; }
-.player-users-panel > summary span { display: inline-block; margin-left: 12px; font-weight: 400; }
+.player-users-panel .player-users-header { font-size: 18px; font-weight: 600; }
+.player-users-panel .player-users-header span { display: inline-block; margin-left: 12px; font-weight: 400; }
 .player-users-form, .player-user-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 .player-users-form input { max-width: 300px; flex: 1; min-width: 120px; }
 .player-user-row { padding: 14px 0; border-bottom: 1px solid var(--line); display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }

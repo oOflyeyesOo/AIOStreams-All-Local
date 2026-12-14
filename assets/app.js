@@ -25,6 +25,7 @@ const extras = [
   ['SUBDL_API_KEY','SubDL subtitles','S'],
   ['SUBSOURCE_API_KEY','SubSource subtitles','SS'],
   ['WYZIE_API_KEY','Wyzie subtitles','W'],
+  ['BTTRSUBS_MANIFEST_URL','BttrSubs manifest URL','BS'],
   ['OFFCLOUD_API_KEY','Offcloud','O'],
   ['SEEDR_API_KEY','Seedr','S']
 ];
@@ -902,6 +903,19 @@ async function loadSettings(options) {
     ['flaresolverr-log-level', 'value', env => env.FLARESOLVERR_LOG_LEVEL || 'warn'],
     ['jikan-api-base', 'value', env => env.JIKAN_API_BASE || 'https://api.tenrai.org/v4'],
     ['bttrsubs-public-url', 'value', env => env.BTTRSUBS_PUBLIC_URL || ''],
+    ['port-pictorium', 'value', env => env.PORT_PICTORIUM || '8090'],
+    ['scraper-timeout-ms', 'value', env => env.SCRAPER_TIMEOUT_MS || '3000'],
+    ['builtin-default-zilean-timeout', 'value', env => env.BUILTIN_DEFAULT_ZILEAN_TIMEOUT || '5000'],
+    ['lumiere-search-result-limit', 'value', env => env.LUMIERE_SEARCH_RESULT_LIMIT || '12'],
+    ['lumiere-search-timeout-ms', 'value', env => env.LUMIERE_SEARCH_TIMEOUT_MS || '5000'],
+    ['lumiere-search-ttl-seconds', 'value', env => env.LUMIERE_SEARCH_TTL_SECONDS || '86400'],
+    ['etl-poll-interval', 'value', env => env.ETL_POLL_INTERVAL || '12h'],
+    ['etl-rebuild-window', 'value', env => env.ETL_REBUILD_WINDOW || '03:00-05:00'],
+    ['aio-root-redirect-to-player', 'checked', env => env.AIO_ROOT_REDIRECT_TO_PLAYER !== 'false'],
+    ['jikan-rate-limit-requests', 'value', env => env.JIKAN_RATE_LIMIT_REQUESTS || '60'],
+    ['jikan-rate-limit-duration', 'value', env => env.JIKAN_RATE_LIMIT_DURATION || '1'],
+    ['jikan-micro-caching-enabled', 'checked', env => env.JIKAN_MICRO_CACHING_ENABLED !== 'false'],
+    ['jikan-micro-caching-duration', 'value', env => env.JIKAN_MICRO_CACHING_DURATION || '10'],
   ];
   for (const [id, prop, get] of settingBindings) {
     const el = document.getElementById(id);
@@ -1009,6 +1023,7 @@ async function loadSettings(options) {
   savedKeys.clear();
   for (const key of env.configuredKeys || []) savedKeys.add(key);
   if (env.OPENSUBTITLES_API_KEY_SAVED) savedKeys.add('OPENSUBTITLES_API_KEY');
+  if (env.BTTRSUBS_MANIFEST_URL_SAVED) savedKeys.add('BTTRSUBS_MANIFEST_URL');
   const easynewsUserEl = document.getElementById('easynews-user');
   if (easynewsUserEl) easynewsUserEl.value = env.EASYNEWS_USER || '';
   easynewsPasswordSaved = Boolean(env.EASYNEWS_PASSWORD_SAVED || savedKeys.has('EASYNEWS_PASSWORD'));
@@ -2721,6 +2736,19 @@ document.getElementById('setup-form').addEventListener('submit',async event=>{
     FLARESOLVERR_LOG_LEVEL: document.getElementById('flaresolverr-log-level')?.value || 'warn',
     JIKAN_API_BASE: document.getElementById('jikan-api-base')?.value || 'https://api.tenrai.org/v4',
     BTTRSUBS_PUBLIC_URL: document.getElementById('bttrsubs-public-url')?.value?.trim() || '',
+    PORT_PICTORIUM: document.getElementById('port-pictorium')?.value?.trim() || '8090',
+    SCRAPER_TIMEOUT_MS: document.getElementById('scraper-timeout-ms')?.value?.trim() || '3000',
+    BUILTIN_DEFAULT_ZILEAN_TIMEOUT: document.getElementById('builtin-default-zilean-timeout')?.value?.trim() || '5000',
+    LUMIERE_SEARCH_RESULT_LIMIT: document.getElementById('lumiere-search-result-limit')?.value?.trim() || '12',
+    LUMIERE_SEARCH_TIMEOUT_MS: document.getElementById('lumiere-search-timeout-ms')?.value?.trim() || '5000',
+    LUMIERE_SEARCH_TTL_SECONDS: document.getElementById('lumiere-search-ttl-seconds')?.value?.trim() || '86400',
+    ETL_POLL_INTERVAL: document.getElementById('etl-poll-interval')?.value?.trim() || '12h',
+    ETL_REBUILD_WINDOW: document.getElementById('etl-rebuild-window')?.value?.trim() || '03:00-05:00',
+    AIO_ROOT_REDIRECT_TO_PLAYER: document.getElementById('aio-root-redirect-to-player')?.checked ? 'true' : 'false',
+    JIKAN_RATE_LIMIT_REQUESTS: document.getElementById('jikan-rate-limit-requests')?.value?.trim() || '60',
+    JIKAN_RATE_LIMIT_DURATION: document.getElementById('jikan-rate-limit-duration')?.value?.trim() || '1',
+    JIKAN_MICRO_CACHING_ENABLED: document.getElementById('jikan-micro-caching-enabled')?.checked ? 'true' : 'false',
+    JIKAN_MICRO_CACHING_DURATION: document.getElementById('jikan-micro-caching-duration')?.value?.trim() || '10',
     ENABLE_ANIME_SOURCES:document.getElementById('enable-anime-sources').checked?'true':'false',
     USENET_ENABLED: document.getElementById('enable-usenet').checked ? 'true' : 'false',
     USENET_HOST: document.getElementById('usenet-host').value.trim(),
@@ -6653,11 +6681,14 @@ async function deriveAesGcmKey(passphrase, saltBytes, iterations = 600000) {
 
 const BUNDLE_IMPORT_ALLOWED_KEYS = new Set([
   'BASE_URL', 'AIOMETADATA_HOST', 'AIOMETADATA_TEMPLATE', 'AIO_ANIME_REPLICAS', 'AIO_TUNNEL_REPLICAS',
-  'PORT_PORTAL', 'PORT_AIOSTREAMS', 'PORT_AIOMETADATA', 'PORT_BTTRSUBS',
+  'PORT_PORTAL', 'PORT_AIOSTREAMS', 'PORT_AIOMETADATA', 'PORT_BTTRSUBS', 'PORT_PICTORIUM',
   'STREAMING_MODE', 'BACKUP_SCHEDULE', 'ADDON_PASSWORD', 'TZ',
   'ENABLE_ANIME_SOURCES', 'ENABLE_TORRENTIO', 'TORRENTIO_URL', 'ENABLE_DMM',
   'ZILEAN_ENABLE_SCRAPING', 'ZILEAN_SCRAPE_SCHEDULE', 'ZILEAN_BATCH_SIZE', 'ZILEAN_THREADS', 'ZILEAN_GC_SERVER',
-  'ENABLE_REMUXDB', 'JELLYFIN_ENABLED', 'JELLYFIN_PIN_SIGN_IN',
+  'SCRAPER_TIMEOUT_MS', 'BUILTIN_DEFAULT_ZILEAN_TIMEOUT',
+  'LUMIERE_SEARCH_RESULT_LIMIT', 'LUMIERE_SEARCH_TIMEOUT_MS', 'LUMIERE_SEARCH_TTL_SECONDS',
+  'ETL_POLL_INTERVAL', 'ETL_REBUILD_WINDOW',
+  'ENABLE_REMUXDB', 'JELLYFIN_ENABLED', 'JELLYFIN_PIN_SIGN_IN', 'AIO_ROOT_REDIRECT_TO_PLAYER',
   'AIO_PRECACHE_NEXT_EPISODE', 'AIO_PRECACHE_FAILOVER',
   'AIO_AUTO_REMOVE_DOWNLOADS', 'AIO_PRELOAD_STREAMS', 'AIO_AUTOPLAY_METHOD',
   'AIO_ARE_YOU_STILL_THERE', 'AIO_AYST_EPISODES', 'AIO_AYST_COOLDOWN_MINUTES',
@@ -6673,6 +6704,11 @@ const BUNDLE_IMPORT_ALLOWED_KEYS = new Set([
   'TRAKT_CLIENT_ID', 'TRAKT_CLIENT_SECRET', 'SIMKL_CLIENT_ID', 'SIMKL_CLIENT_SECRET',
   'ANILIST_CLIENT_ID', 'ANILIST_CLIENT_SECRET', 'ANILIST_TOKEN',
   'SUBDL_API_KEY', 'SUBSOURCE_API_KEY', 'WYZIE_API_KEY', 'OPENSUBTITLES_API_KEY',
+  'BTTRSUBS_MANIFEST_URL',
+  'MEDIA_INFO_PROBE', 'MEDIA_INFO_PROBE_ON', 'BTTRSUBS_PUBLIC_URL', 'CACHE_WARMUP_ON_STARTUP',
+  'STREAM_CACHE_TTL', 'PIPELINE_CACHE_TTL', 'PICTORIUM_QUALITY_SOURCE', 'LUMIERE_SUGGEST_ENABLED',
+  'PROWLARR_EXTRA_INDEXERS', 'FLARESOLVERR_LOG_LEVEL', 'JIKAN_API_BASE',
+  'JIKAN_RATE_LIMIT_REQUESTS', 'JIKAN_RATE_LIMIT_DURATION', 'JIKAN_MICRO_CACHING_ENABLED', 'JIKAN_MICRO_CACHING_DURATION',
   'USENET_ENABLED', 'USENET_HOST', 'USENET_PORT', 'USENET_USER', 'USENET_PASS',
   'USENET_CONNECTIONS', 'USENET_SSL', 'USENET_PRIORITY', 'USENET_PAR2_REBUILD',
   'USENET_EXTRA_SERVERS', 'USENET_EXTRA_INDEXERS',
@@ -7284,6 +7320,13 @@ function getStackTuningPayload() {
     ZILEAN_GC_SERVER: document.getElementById('zilean-gc-server')?.value || '0',
     ZILEAN_SCRAPE_SCHEDULE: document.getElementById('zilean-scrape-schedule')?.value?.trim() || '0 6 * * *',
     TZ: document.getElementById('stack-tz')?.value?.trim() || 'UTC',
+    SCRAPER_TIMEOUT_MS: document.getElementById('scraper-timeout-ms')?.value?.trim() || '3000',
+    BUILTIN_DEFAULT_ZILEAN_TIMEOUT: document.getElementById('builtin-default-zilean-timeout')?.value?.trim() || '5000',
+    LUMIERE_SEARCH_RESULT_LIMIT: document.getElementById('lumiere-search-result-limit')?.value?.trim() || '12',
+    LUMIERE_SEARCH_TIMEOUT_MS: document.getElementById('lumiere-search-timeout-ms')?.value?.trim() || '5000',
+    LUMIERE_SEARCH_TTL_SECONDS: document.getElementById('lumiere-search-ttl-seconds')?.value?.trim() || '86400',
+    ETL_POLL_INTERVAL: document.getElementById('etl-poll-interval')?.value?.trim() || '12h',
+    ETL_REBUILD_WINDOW: document.getElementById('etl-rebuild-window')?.value?.trim() || '03:00-05:00',
   };
 }
 
@@ -7295,7 +7338,14 @@ function hasUnsavedStackTuning() {
     current.ZILEAN_THREADS !== String(env.ZILEAN_THREADS || '2') ||
     current.ZILEAN_GC_SERVER !== (env.ZILEAN_GC_SERVER === '1' ? '1' : '0') ||
     current.ZILEAN_SCRAPE_SCHEDULE !== String(env.ZILEAN_SCRAPE_SCHEDULE || '0 6 * * *') ||
-    current.TZ !== String(env.TZ || 'UTC')
+    current.TZ !== String(env.TZ || 'UTC') ||
+    current.SCRAPER_TIMEOUT_MS !== String(env.SCRAPER_TIMEOUT_MS || '3000') ||
+    current.BUILTIN_DEFAULT_ZILEAN_TIMEOUT !== String(env.BUILTIN_DEFAULT_ZILEAN_TIMEOUT || '5000') ||
+    current.LUMIERE_SEARCH_RESULT_LIMIT !== String(env.LUMIERE_SEARCH_RESULT_LIMIT || '12') ||
+    current.LUMIERE_SEARCH_TIMEOUT_MS !== String(env.LUMIERE_SEARCH_TIMEOUT_MS || '5000') ||
+    current.LUMIERE_SEARCH_TTL_SECONDS !== String(env.LUMIERE_SEARCH_TTL_SECONDS || '86400') ||
+    current.ETL_POLL_INTERVAL !== String(env.ETL_POLL_INTERVAL || '12h') ||
+    current.ETL_REBUILD_WINDOW !== String(env.ETL_REBUILD_WINDOW || '03:00-05:00')
   );
 }
 

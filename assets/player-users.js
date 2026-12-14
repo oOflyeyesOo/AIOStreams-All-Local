@@ -64,6 +64,14 @@
     if (searchInput) searchInput.disabled = value || currentUsers.length === 0;
     if (searchClear) searchClear.disabled = value || !searchQuery;
   };
+  const isSectionVisible = () => {
+    if (section.hidden) return false;
+    const page = section.closest?.('[data-portal-page]');
+    if (page && page.hidden) return false;
+    const panel = section.closest?.('[data-page-panel]');
+    if (panel && panel.hidden) return false;
+    return true;
+  };
   const clearStatus = () => {
     status.replaceChildren();
     setData(status, 'state', null);
@@ -317,7 +325,7 @@
       statusFeedback.setAttribute('role', 'status');
       statusFeedback.setAttribute('aria-live', 'polite');
       const invite = safeInvite(res.inviteUrl);
-      if (section.open && typeof res.pin === 'string' && /^\d{6,12}$/.test(res.pin)) {
+      if (isSectionVisible() && typeof res.pin === 'string' && /^\d{6,12}$/.test(res.pin)) {
         setStatusState('pin');
         status.append(node('span', 'PIN — copy it now: '), node('strong', res.pin, 'player-users-pin-value'));
         status.append(button('Copy PIN', e => copyValue(res.pin, 'Player PIN copied.', 'PIN copied ✓', e, statusFeedback), 'player-user-btn--primary'));
@@ -327,7 +335,7 @@
       } else {
         setStatusState('success');
         status.textContent = payload.action === 'remove' ? 'Player access removed. Existing sessions may take up to 30 seconds to stop working.' : 'Player access updated.';
-        if (section.open && invite) {
+        if (isSectionVisible() && invite) {
           status.append(button('Copy invite link', e => copyValue(invite, 'Player invite link copied.', 'Invite link copied ✓', e, statusFeedback), 'player-user-btn--primary'));
           status.append(statusFeedback);
         }
@@ -481,12 +489,20 @@
     });
   }
 
+  const syncVisibility = () => {
+    if (isSectionVisible()) {
+      if (!loaded) return loadUsers();
+    } else {
+      clearStatus();
+    }
+  };
   refresh.addEventListener('click', loadUsers);
-  section.addEventListener('toggle', () => {
-    if (!section.open) clearStatus();
-    else if (!loaded) return loadUsers();
+  document.addEventListener?.('portal:navigation', syncVisibility);
+  document.getElementById('open-player-users')?.addEventListener('click', () => {
+    if (!loaded) loadUsers();
   });
-  document.getElementById('open-player-users')?.addEventListener('click', () => { section.open = true; });
   setBusy(false);
-  if (section.open) loadUsers();
+  if (document.documentElement?.classList?.contains('portal-navigation-enabled') && isSectionVisible()) {
+    loadUsers();
+  }
 })();
