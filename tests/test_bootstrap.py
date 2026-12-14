@@ -460,7 +460,8 @@ class BootstrapTests(unittest.TestCase):
             self.assertEqual(len(puts), 1)
             self.assertEqual(puts[0][1]["data"]["config"]["parentConfig"]["password"],
                              "after-password")
-            self.assertEqual(puts[0][1]["data"]["password"], "after-password")
+            self.assertEqual(puts[0][1]["data"]["config"]["accessKey"], "after-password")
+            self.assertNotIn("password", puts[0][1]["data"])
             resets = [c for c in calls if "reset-password" in c[0]]
             self.assertEqual(len(resets), 1)
             self.assertEqual(resets[0][1]["data"], {"newPassword": "after-password"})

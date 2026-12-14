@@ -3000,9 +3000,12 @@ def _repair_people_after_rotation(previous_password):
             parent = config.get("parentConfig")
             if isinstance(parent, dict):
                 parent["password"] = ADDON_PASSWORD
+            # AIOStreams gates config writes on the stack password carried
+            # as config.accessKey; raw GETs omit it, so set it explicitly.
+            config["accessKey"] = ADDON_PASSWORD
             new_headers = aiostreams_profile_headers(child_uuid, ADDON_PASSWORD)
             updated = make_request(f"{AIOSTREAMS_URL}/api/v1/user", method="PUT",
-                                   headers=new_headers, data={"config": config, "password": ADDON_PASSWORD})
+                                   headers=new_headers, data={"config": config})
             if not isinstance(updated, dict) or not updated.get("success"):
                 print(f"[AIOStreams Setup] WARNING: could not update person {entry.get('id')} parent password; skipping.", flush=True)
                 continue
