@@ -110,6 +110,8 @@ ALLOWED_SAVE_ENV_KEYS = {
     "JIKAN_RATE_LIMIT_REQUESTS", "JIKAN_RATE_LIMIT_DURATION",
     "JIKAN_MICRO_CACHING_ENABLED", "JIKAN_MICRO_CACHING_DURATION",
     "PROWLARR_EXTRA_INDEXERS", "FLARESOLVERR_LOG_LEVEL", "JIKAN_API_BASE",
+    "ZILEAN_MEM_LIMIT", "FLARESOLVERR_MEM_LIMIT", "AIOMETADATA_MEM_LIMIT",
+    "AIOSTREAMS_MEM_LIMIT", "POSTGRES_MEM_LIMIT", "PICTORIUM_MEM_LIMIT",
     "USENET_ENABLED", "USENET_HOST", "USENET_PORT", "USENET_USER", "USENET_PASS",
     "USENET_CONNECTIONS", "USENET_SSL", "USENET_PRIORITY", "USENET_PAR2_REBUILD",
     "USENET_EXTRA_SERVERS", "USENET_EXTRA_INDEXERS",
@@ -266,6 +268,10 @@ _POSITIVE_INT_ENV_KEYS = (
     "JIKAN_MICRO_CACHING_DURATION",
 )
 _PORT_ENV_KEYS = ("PORT_PORTAL", "PORT_AIOSTREAMS", "PORT_AIOMETADATA", "PORT_BTTRSUBS", "PORT_PICTORIUM", "USENET_PORT")
+_MEM_LIMIT_ENV_KEYS = (
+    "ZILEAN_MEM_LIMIT", "FLARESOLVERR_MEM_LIMIT", "AIOMETADATA_MEM_LIMIT",
+    "AIOSTREAMS_MEM_LIMIT", "POSTGRES_MEM_LIMIT", "PICTORIUM_MEM_LIMIT",
+)
 
 
 def validate_env_field_updates(updates, require_http_nzb=False):
@@ -352,6 +358,12 @@ def validate_env_field_updates(updates, require_http_nzb=False):
         if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d-(?:[01]\d|2[0-3]):[0-5]\d", win_val):
             raise ValueError("ETL_REBUILD_WINDOW must be a 24-hour HH:MM-HH:MM window")
         updates["ETL_REBUILD_WINDOW"] = win_val
+    for mkey in _MEM_LIMIT_ENV_KEYS:
+        if mkey in updates:
+            mval = str(updates[mkey]).strip()
+            if mval and not re.fullmatch(r"\d+[mgMG]", mval):
+                raise ValueError(f"{mkey} must be a memory limit like 512m or 2g, or empty")
+            updates[mkey] = mval
 
 
 def control_request(method, path):
@@ -3892,6 +3904,8 @@ button:hover {{ background: #0369a1; }}
             "JIKAN_RATE_LIMIT_REQUESTS", "JIKAN_RATE_LIMIT_DURATION",
             "JIKAN_MICRO_CACHING_ENABLED", "JIKAN_MICRO_CACHING_DURATION",
             "PROWLARR_EXTRA_INDEXERS", "FLARESOLVERR_LOG_LEVEL", "JIKAN_API_BASE",
+            "ZILEAN_MEM_LIMIT", "FLARESOLVERR_MEM_LIMIT", "AIOMETADATA_MEM_LIMIT",
+            "AIOSTREAMS_MEM_LIMIT", "POSTGRES_MEM_LIMIT", "PICTORIUM_MEM_LIMIT",
             "USENET_ENABLED", "USENET_HOST", "USENET_PORT", "USENET_USER",
             "USENET_CONNECTIONS", "USENET_SSL", "USENET_PRIORITY", "NZB_INDEXER_URL", "NZB_INDEXER_API_KEY",
         }
@@ -4269,6 +4283,12 @@ button:hover {{ background: #0369a1; }}
                 "PROWLARR_EXTRA_INDEXERS": env_vars.get("PROWLARR_EXTRA_INDEXERS") or os.environ.get("PROWLARR_EXTRA_INDEXERS") or "",
                 "FLARESOLVERR_LOG_LEVEL": env_vars.get("FLARESOLVERR_LOG_LEVEL") or os.environ.get("FLARESOLVERR_LOG_LEVEL") or "warn",
                 "JIKAN_API_BASE": env_vars.get("JIKAN_API_BASE") or os.environ.get("JIKAN_API_BASE") or "https://api.tenrai.org/v4",
+                "ZILEAN_MEM_LIMIT": env_vars.get("ZILEAN_MEM_LIMIT") or os.environ.get("ZILEAN_MEM_LIMIT") or "",
+                "FLARESOLVERR_MEM_LIMIT": env_vars.get("FLARESOLVERR_MEM_LIMIT") or os.environ.get("FLARESOLVERR_MEM_LIMIT") or "",
+                "AIOMETADATA_MEM_LIMIT": env_vars.get("AIOMETADATA_MEM_LIMIT") or os.environ.get("AIOMETADATA_MEM_LIMIT") or "",
+                "AIOSTREAMS_MEM_LIMIT": env_vars.get("AIOSTREAMS_MEM_LIMIT") or os.environ.get("AIOSTREAMS_MEM_LIMIT") or "",
+                "POSTGRES_MEM_LIMIT": env_vars.get("POSTGRES_MEM_LIMIT") or os.environ.get("POSTGRES_MEM_LIMIT") or "",
+                "PICTORIUM_MEM_LIMIT": env_vars.get("PICTORIUM_MEM_LIMIT") or os.environ.get("PICTORIUM_MEM_LIMIT") or "",
                 "TRAKT_CLIENT_ID_SAVED": bool(env_vars.get("TRAKT_CLIENT_ID")),
                 "SIMKL_CLIENT_ID_SAVED": bool(env_vars.get("SIMKL_CLIENT_ID")),
                 "ANILIST_CLIENT_ID_SAVED": bool(env_vars.get("ANILIST_CLIENT_ID")),

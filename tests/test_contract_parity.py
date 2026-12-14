@@ -2,6 +2,7 @@ import ast
 import inspect
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -48,6 +49,15 @@ SERVICE_OPTION_KEYS = {
     "JIKAN_MICRO_CACHING_DURATION",
 }
 
+MEM_LIMIT_KEYS = {
+    "ZILEAN_MEM_LIMIT",
+    "FLARESOLVERR_MEM_LIMIT",
+    "AIOMETADATA_MEM_LIMIT",
+    "AIOSTREAMS_MEM_LIMIT",
+    "POSTGRES_MEM_LIMIT",
+    "PICTORIUM_MEM_LIMIT",
+}
+
 INTENTIONAL_NON_IMPORT_KEYS = {
     "ADDON_PASSWORD",
     "PORT_PORTAL",
@@ -65,6 +75,40 @@ INTENTIONAL_NON_IMPORT_KEYS = {
     "USENET_EXTRA_INDEXERS",
 }
 
+# Intentional exclusions between frontend BUNDLE_IMPORT_ALLOWED_KEYS and backend ALLOWED_SAVE_ENV_KEYS
+INTENTIONAL_BACKEND_ONLY_BUNDLE_KEYS = {
+    "COMPOSE_PROFILES",  # Legacy key migrated in filterImportedBundleEnv() to AIO_ANIME_REPLICAS / AIO_TUNNEL_REPLICAS
+}
+INTENTIONAL_FRONTEND_ONLY_BUNDLE_KEYS = {
+    "BUILTIN_DEFAULT_ZILEAN_TIMEOUT",  # Legacy frontend bundle import key retained for backward compatibility
+}
+PUBLIC_GET_ROUTES = {
+    "/manifest.json",  # Public Stremio manifest redirect
+}
+
+
+def _extract_bundle_import_allowed():
+    js_text = (ROOT / "assets" / "app.js").read_text(encoding="utf-8")
+    m = re.search(r"const\s+BUNDLE_IMPORT_ALLOWED_KEYS\s*=\s*new\s+Set\(\[(.*?)\]\);", js_text, re.DOTALL)
+    if not m:
+        raise AssertionError("Could not extract BUNDLE_IMPORT_ALLOWED_KEYS from assets/app.js")
+    return set(re.findall(r"'([^']+)'", m.group(1)))
+
+
+def _extract_handler_route_dict(method_obj, dict_name):
+    src = inspect.getsource(method_obj)
+    tree = ast.parse(src.lstrip())
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id == dict_name and isinstance(node.value, ast.Dict):
+                    routes = []
+                    for k in node.value.keys:
+                        if isinstance(k, ast.Constant) and isinstance(k.value, str):
+                            routes.append(k.value)
+                    return routes
+    raise AssertionError(f"Could not extract '{dict_name}' from {method_obj.__name__}")
+
 
 class ContractParityTests(unittest.TestCase):
     def test_allowed_save_env_keys_and_config_import_parity(self):
@@ -72,10 +116,19 @@ class ContractParityTests(unittest.TestCase):
         self.assertTrue(import_allowed.issubset(portal.ALLOWED_SAVE_ENV_KEYS))
         diff = portal.ALLOWED_SAVE_ENV_KEYS - import_allowed
         self.assertEqual(diff, INTENTIONAL_NON_IMPORT_KEYS)
-        for key in SERVICE_OPTION_KEYS:
+        for key in SERVICE_OPTION_KEYS | MEM_LIMIT_KEYS:
             self.assertIn(key, portal.ALLOWED_SAVE_ENV_KEYS)
             self.assertIn(key, import_allowed)
         self.assertIn("USENET_PRIORITY", import_allowed)
+
+    def test_bundle_import_allowed_keys_parity(self):
+        bundle_keys = _extract_bundle_import_allowed()
+        backend_only = portal.ALLOWED_SAVE_ENV_KEYS - bundle_keys
+        frontend_only = bundle_keys - portal.ALLOWED_SAVE_ENV_KEYS
+        self.assertEqual(frontend_only, INTENTIONAL_FRONTEND_ONLY_BUNDLE_KEYS)
+        self.assertTrue(INTENTIONAL_BACKEND_ONLY_BUNDLE_KEYS.issubset(backend_only))
+        unexpected_backend_only = backend_only - INTENTIONAL_BACKEND_ONLY_BUNDLE_KEYS - MEM_LIMIT_KEYS
+        self.assertEqual(unexpected_backend_only, set())
 
     def test_config_import_accepts_new_service_options_and_usenet_priority(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -108,6 +161,12 @@ class ContractParityTests(unittest.TestCase):
                             "JIKAN_MICRO_CACHING_ENABLED": "false",
                             "JIKAN_MICRO_CACHING_DURATION": "20",
                             "USENET_PRIORITY": "1",
+                            "ZILEAN_MEM_LIMIT": "3072m",
+                            "FLARESOLVERR_MEM_LIMIT": "2G",
+                            "AIOMETADATA_MEM_LIMIT": "512m",
+                            "AIOSTREAMS_MEM_LIMIT": "1024M",
+                            "POSTGRES_MEM_LIMIT": "1g",
+                            "PICTORIUM_MEM_LIMIT": "",
                         },
                     }
                     conn.request("POST", "/api/config-import", json.dumps(payload), {"Authorization": auth_hdr})
@@ -116,6 +175,17 @@ class ContractParityTests(unittest.TestCase):
                     conn.close()
                     self.assertEqual(resp.status, 200, body)
                     self.assertTrue(body.get("success"))
+
+                    bad_payload = {
+                        "format": "aio-local-config-v1",
+                        "values": {"ZILEAN_MEM_LIMIT": "3072mb"},
+                    }
+                    conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+                    conn.request("POST", "/api/config-import", json.dumps(bad_payload), {"Authorization": auth_hdr})
+                    bad_resp = conn.getresponse()
+                    bad_resp.read()
+                    conn.close()
+                    self.assertEqual(bad_resp.status, 400)
                 finally:
                     server.shutdown()
                     server.server_close()
@@ -134,12 +204,23 @@ class ContractParityTests(unittest.TestCase):
                 t.start()
                 try:
                     auth_hdr = "Basic " + base64.b64encode(b"admin:test-password").decode()
-                    for path in ("/api/env", "/api/status", "/api/logs"):
+                    get_routes = _extract_handler_route_dict(portal.AppliancePortalHandler.do_GET, "get_routes")
+                    post_routes = _extract_handler_route_dict(portal.AppliancePortalHandler.do_POST, "post_routes")
+                    self.assertGreater(len(get_routes), 10)
+                    self.assertGreater(len(post_routes), 10)
+
+                    for path in get_routes:
+                        if path in PUBLIC_GET_ROUTES:
+                            continue
+                        with portal.AUTH_LOCK:
+                            portal.AUTH_FAILURES.clear()
                         conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
                         conn.request("GET", path)
                         self.assertEqual(conn.getresponse().status, 401, path)
                         conn.close()
-                    for path in ("/api/save-env", "/api/config-import", "/api/repush-config", "/api/restart"):
+                    for path in post_routes:
+                        with portal.AUTH_LOCK:
+                            portal.AUTH_FAILURES.clear()
                         conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
                         conn.request("POST", path, "{}")
                         self.assertEqual(conn.getresponse().status, 401, path)
