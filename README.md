@@ -22,7 +22,7 @@ Self-hosting a fast, private streaming setup normally means deploying a dozen se
 
 - **Unified Stream Orchestration (`AIOStreams` · port `3001`)**
   Combines Debrid (Real-Debrid, TorBox, Premiumize, AllDebrid, Debrid-Link, EasyDebrid), Usenet (NNTP/NZB indexers + Easynews), local Zilean DMM cache, and Prowlarr torrent indexers—then deduplicates, filters, scores, and ranks streams cleanly. Works in **Stremio**, **Nuvio**, **WebDAV**, or the built-in Web Player (`/watch`).
-- **Rich Catalogs & Dynamic Posters (`AIOMetadata` · port `4005` + `Posters+` + `LumiereDB`)**
+- **Rich Catalogs & Dynamic Posters (`AIOMetadata` · port `4005` + `Pictorium` + `LumiereDB`)**
   Serves streaming-platform, trending, and seasonal catalogs with 4K/HDR/Atmos badges and IMDb/RT rating poster overlays, backed by fast local LumiereDB search and shared Redis caching.
 - **Private Local Cache & Indexers (`Zilean` + `Prowlarr` + `Reclassified`)**
   Local Debrid Media Manager (DMM) hash matching in milliseconds, Prowlarr torrent search with Reclassified Cloudflare bypass — without relying on overloaded public scrapers.
@@ -42,7 +42,7 @@ Self-hosting a fast, private streaming setup normally means deploying a dozen se
 ```mermaid
 flowchart LR
   player["Stremio / Nuvio / Web Player"]
-  metadata["AIOMetadata (:4005)<br/>Catalogs · Posters+ · LumiereDB"]
+  metadata["AIOMetadata (:4005)<br/>Catalogs · Pictorium · LumiereDB"]
   aio["AIOStreams (:3001)<br/>Deduplication · Filtering · Ranking"]
   sources["Local & Debrid Sources<br/>Zilean · Prowlarr + Reclassified · BttrSubs · Debrid/Usenet"]
   portal["Setup Portal (:8088)<br/>Provisioning · Telemetry · Backups · Tunnel"]
@@ -77,7 +77,7 @@ On Windows PowerShell:
 1. Both scripts initialize a private `.env` with freshly generated internal secrets and start the always-on core services (with anime and Cloudflare Tunnel off by default until enabled).
 2. Open **http://localhost:8088** in your browser.
 3. Add your Debrid/Usenet provider key and **TMDB API key** (plus optional domain/Cloudflare settings), then click **Connect my stack**.
-4. Copy your **AIOStreams** (and optional **AIOMetadata**) manifest URLs from **Overview** into Stremio or Nuvio.
+4. Copy your **AIOStreams** (and optional **AIOMetadata**) manifest URLs from **Home** into Stremio or Nuvio.
 
 For manual Compose startup without the helper script:
 
@@ -126,7 +126,7 @@ Run without `--non-interactive` for the [guided installer](docs/LXC-GUIDED-SETUP
 | **`8088`** | **Setup Portal (`aio-portal`)** | **LAN / VPN / localhost only** — never expose publicly without authentication and firewalling. |
 | **`3001`** | **AIOStreams** | Expose via Cloudflare Tunnel or reverse proxy (`BASE_URL`) for remote Stremio / Nuvio playback. |
 | **`4005`** | **AIOMetadata** | Expose via Cloudflare Tunnel or reverse proxy (`AIOMETADATA_HOST`) for remote catalog browsing. |
-| Internal (`9696`, `8181`, `8191`, `8080`, `3100`, `9039`, `8001`, `7005`) | Supporting Services | Bound to `127.0.0.1` (`INTERNAL_BIND_IP`) by default; accessible safely inside the Portal's Service Viewer. |
+| Internal (`9696`, `8181`, `8191`, `8090`, `7000`, `9039`, `8001`, `7005`) | Supporting Services | Bound to `127.0.0.1` (`INTERNAL_BIND_IP`) by default; accessible safely inside the Portal's Service Viewer. |
 
 ---
 

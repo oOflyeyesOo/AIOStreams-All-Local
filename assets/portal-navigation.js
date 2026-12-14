@@ -208,10 +208,9 @@
         nav.appendChild(link);
         group.link = link;
       }
-      const stepNav = Array.from(section.children || []).find((kid) => kid.classList && kid.classList.contains('setup-step-nav')) || null;
       const header = Array.from(section.children || []).find((kid) => kid.classList && kid.classList.contains('setup-step-header'));
       section.insertBefore(nav, header ? (header.nextSibling || section.firstChild) : section.firstChild);
-      for (const group of groups) section.insertBefore(group.panel, stepNav);
+      for (const group of groups) section.appendChild(group.panel);
       taskGroups.set(section, groups);
     }
     // These shells are now empty. Dialogs, setup progress and the parked
