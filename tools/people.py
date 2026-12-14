@@ -349,7 +349,7 @@ def _aiometadata_base():
     return os.environ.get('AIOMETADATA_URL', 'http://aiometadata:4005').rstrip('/')
 
 
-def _clone_aiometadata_profile(password):
+def _clone_aiometadata_profile(password, shared_uuid=None):
     """Clone the shared AIOMetadata profile for one person (best-effort).
 
     Loads the shared profile's config and saves it as a new profile under
@@ -357,8 +357,13 @@ def _clone_aiometadata_profile(password):
     child's aiometadata preset can point at their own profile. Any
     failure returns (None, None): person creation then falls back to the
     shared manifest, exactly as before per-person profiles existed.
+
+    ``shared_uuid`` comes from the caller's saved env: bootstrap persists
+    AIOMETADATA_PROFILE_UUID to .env, which the long-running portal
+    process never sees in its own environment. Falls back to the process
+    environment when not supplied (tests, direct CLI use).
     """
-    shared_uuid = (os.environ.get('AIOMETADATA_PROFILE_UUID') or '').strip()
+    shared_uuid = (shared_uuid or os.environ.get('AIOMETADATA_PROFILE_UUID') or '').strip()
     if not shared_uuid:
         return None, None
     base = _aiometadata_base()
@@ -425,7 +430,8 @@ def build_child_config(main_config, main_uuid, password, tier, fields=None,
     return child
 
 
-def create_person(main_uuid, password, base_url, name, tier='locked', fields=None, registry_path=None):
+def create_person(main_uuid, password, base_url, name, tier='locked', fields=None, registry_path=None,
+                  aiometadata_profile_uuid=None):
     if not main_uuid or not password:
         raise PeopleError('Complete stack setup before adding people.', 409)
     name = _validate_name(name)
@@ -441,7 +447,8 @@ def create_person(main_uuid, password, base_url, name, tier='locked', fields=Non
                for e in registry['people'] if isinstance(e, dict)):
             raise PeopleError('A person with that name already exists.')
         main_config = _fetch_main_config(main_uuid, password)
-        aiometadata_uuid, aiometadata_manifest = _clone_aiometadata_profile(password)
+        aiometadata_uuid, aiometadata_manifest = _clone_aiometadata_profile(
+            password, aiometadata_profile_uuid)
         child = build_child_config(main_config, main_uuid, password, tier, fields,
                                    aiometadata_manifest_url=aiometadata_manifest)
         created = _create_child(child, password)

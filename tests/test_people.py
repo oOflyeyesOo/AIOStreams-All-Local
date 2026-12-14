@@ -1,4 +1,5 @@
 import copy
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -176,14 +177,23 @@ class PeopleTests(unittest.TestCase):
             return {"uuid": "child-uuid", "encryptedPassword": "child-enc"}
 
         clone_url = "http://aiometadata:4005/stremio/aiom-uuid/manifest.json"
-        with patch.object(people, "_fetch_main_config", return_value=self._main_config_with_aiometadata()), \
-                patch.object(people, "_clone_aiometadata_profile",
-                             return_value=("aiom-uuid", clone_url)), \
+        clone_seen = {}
+
+        def fake_clone(password, shared_uuid=None):
+            clone_seen["password"] = password
+            clone_seen["shared_uuid"] = shared_uuid
+            return "aiom-uuid", clone_url
+
+        with patch.dict(people.os.environ, {"AIOMETADATA_PROFILE_UUID": ""}), \
+                patch.object(people, "_fetch_main_config", return_value=self._main_config_with_aiometadata()), \
+                patch.object(people, "_clone_aiometadata_profile", side_effect=fake_clone), \
                 patch.object(people, "_create_child", side_effect=fake_create_child), \
                 patch.object(people, "_create_alias", return_value=("profile-1", "alex")), \
                 patch.object(people, "_manifest_ok", return_value=True):
             result = people.create_person(
-                MAIN_UUID, MAIN_PW, BASE, "Alex", registry_path=self.registry)
+                MAIN_UUID, MAIN_PW, BASE, "Alex", registry_path=self.registry,
+                aiometadata_profile_uuid="shared-uuid")
+        self.assertEqual(clone_seen["shared_uuid"], "shared-uuid")
 
         preset = seen["config"]["presets"][0]
         self.assertEqual(preset["options"]["manifestUrl"], clone_url)
@@ -193,6 +203,41 @@ class PeopleTests(unittest.TestCase):
         person = result["person"]
         self.assertEqual(person["aiometadataProfileUuid"], "aiom-uuid")
         self.assertNotIn("aiometadataManifestUrl", person)
+
+    def test_clone_aiometadata_profile_prefers_explicit_uuid_over_environ(self):
+        import io as _io
+        calls = []
+
+        class _Resp:
+            def __init__(self, body):
+                self._body = body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self, *args):
+                return self._body
+
+        def fake_urlopen(req, timeout=None):
+            calls.append(req.full_url)
+            if "/load/" in req.full_url:
+                body = json.dumps({"config": {"services": []}}).encode()
+            else:
+                body = json.dumps({"success": True, "userUUID": "new-uuid"}).encode()
+            return _Resp(body)
+
+        with patch.dict(people.os.environ, {"AIOMETADATA_PROFILE_UUID": "env-uuid"}), \
+                patch.object(people, "_pace", lambda: None), \
+                patch.object(people.urllib.request, "urlopen", side_effect=fake_urlopen):
+            uuid, url = people._clone_aiometadata_profile("pw", "explicit-uuid")
+            self.assertEqual(uuid, "new-uuid")
+            self.assertIn("/load/explicit-uuid", calls[0])
+            calls.clear()
+            uuid, url = people._clone_aiometadata_profile("pw")
+            self.assertIn("/load/env-uuid", calls[0])
 
     def test_create_person_falls_back_to_shared_aiometadata_when_clone_fails(self):
         seen = {}

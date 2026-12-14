@@ -4367,7 +4367,8 @@ button:hover {{ background: #0369a1; }}
                 action = payload.get('action')
                 if action == 'create':
                     result = create_person(uuid, password, base, payload.get('name'),
-                                           payload.get('tier') or 'locked', payload.get('fields'))
+                                           payload.get('tier') or 'locked', payload.get('fields'),
+                                           aiometadata_profile_uuid=env.get('AIOMETADATA_PROFILE_UUID'))
                 elif action == 'delete':
                     result = delete_person(uuid, password, base, payload.get('id'))
                 else:
