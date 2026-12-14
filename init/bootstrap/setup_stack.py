@@ -449,6 +449,25 @@ def _follow_redirect(url, exc, method, data, headers, timeout, max_redirects, al
 
 
 def make_request(url, method="GET", data=None, headers=None, timeout=12, max_redirects=5, allow_fallback=True):
+    """make_request with bounded backoff on HTTP 429.
+
+    AIOStreams rate-limits bursts of /api/v1/user calls (observed
+    during password rotation: unlock + repair + fetch exceed the
+    burst budget), so a brief retry is the difference between a
+    clean rotation and a wedged profile.
+    """
+    response = None
+    for attempt in range(4):
+        response = _make_request_once(url, method=method, data=data, headers=headers,
+                                      timeout=timeout, max_redirects=max_redirects,
+                                      allow_fallback=allow_fallback)
+        if not (isinstance(response, dict) and response.get("error") == 429) or attempt == 3:
+            return response
+        time.sleep(2 * (2 ** attempt))
+    return response
+
+
+def _make_request_once(url, method="GET", data=None, headers=None, timeout=12, max_redirects=5, allow_fallback=True):
     default_headers = {
         "Content-Type": "application/json",
         "Accept": "application/json"
@@ -2983,7 +3002,7 @@ def _repair_people_after_rotation(previous_password):
                 parent["password"] = ADDON_PASSWORD
             new_headers = aiostreams_profile_headers(child_uuid, ADDON_PASSWORD)
             updated = make_request(f"{AIOSTREAMS_URL}/api/v1/user", method="PUT",
-                                   headers=new_headers, data={"config": config})
+                                   headers=new_headers, data={"config": config, "password": ADDON_PASSWORD})
             if not isinstance(updated, dict) or not updated.get("success"):
                 print(f"[AIOStreams Setup] WARNING: could not update person {entry.get('id')} parent password; skipping.", flush=True)
                 continue

@@ -47,6 +47,7 @@ class BootstrapTests(unittest.TestCase):
         self.addCleanup(probe.stop)
         requests = patch.object(bootstrap, "make_request", return_value={})
         requests.start()
+        self._make_request_patch = requests
         self.addCleanup(requests.stop)
 
     def test_core_startup_failure_does_not_modify_profiles_or_indexers(self):
@@ -459,9 +460,32 @@ class BootstrapTests(unittest.TestCase):
             self.assertEqual(len(puts), 1)
             self.assertEqual(puts[0][1]["data"]["config"]["parentConfig"]["password"],
                              "after-password")
+            self.assertEqual(puts[0][1]["data"]["password"], "after-password")
             resets = [c for c in calls if "reset-password" in c[0]]
             self.assertEqual(len(resets), 1)
             self.assertEqual(resets[0][1]["data"], {"newPassword": "after-password"})
+
+    def test_make_request_retries_429_with_backoff(self):
+        # setUp stubs make_request module-wide; restore the real
+        # wrapper for this test (cleanup order re-applies then stops
+        # the stub, leaving the suite state unchanged).
+        self._make_request_patch.stop()
+        self.addCleanup(self._make_request_patch.start)
+        sleeps = []
+        with patch.object(bootstrap, "_make_request_once",
+                          side_effect=[{"error": 429}, {"error": 429}, {"success": True}]) as once, \
+             patch.object(bootstrap.time, "sleep", sleeps.append):
+            self.assertEqual(bootstrap.make_request("http://service/api/v1/user"), {"success": True})
+        self.assertEqual(once.call_count, 3)
+        self.assertEqual(sleeps, [2, 4])
+
+        sleeps.clear()
+        with patch.object(bootstrap, "_make_request_once",
+                          side_effect=[{"error": 429}] * 4) as once, \
+             patch.object(bootstrap.time, "sleep", sleeps.append):
+            self.assertEqual(bootstrap.make_request("http://service/api/v1/user"), {"error": 429})
+        self.assertEqual(once.call_count, 4)
+        self.assertEqual(sleeps, [2, 4, 8])
 
     def _tune_indexers_fixture(self):
         return [
