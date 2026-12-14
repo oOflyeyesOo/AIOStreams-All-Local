@@ -9,9 +9,10 @@ function harness(reply, opts={}){
  const copyFn=opts.copyFn||((v)=>{copied.push(v);return true;});
  const win={confirm:()=>true};
  if(opts.copyPlayerCred)win.copyPlayerCred=opts.copyPlayerCred;
- const ctx={document:{getElementById:id=>nodes.get(id),createElement:()=>new Node()},URL,window:win,api:async(...args)=>{calls.push(args);return reply(...args)},copyToClipboard:copyFn};
+ const docHandlers={};
+ const ctx={document:{getElementById:id=>nodes.get(id),createElement:()=>new Node(),addEventListener:(k,h)=>{docHandlers[k]=h;}},URL,window:win,api:async(...args)=>{calls.push(args);return reply(...args)},copyToClipboard:copyFn};
  vm.runInNewContext(fs.readFileSync('assets/player-users.js','utf8'),ctx);
- return{nodes,calls,copied,async load(){nodes.get('player-users').open=true;await nodes.get('player-users').handlers.toggle()},async submit(name){nodes.get('player-user-name').value=name;return nodes.get('player-users-form').handlers.submit({preventDefault(){}})}};
+ return{nodes,calls,copied,async load(){nodes.get('player-users').hidden=false;await docHandlers['portal:navigation']()},async navigate(){await docHandlers['portal:navigation']()},async submit(name){nodes.get('player-user-name').value=name;return nodes.get('player-users-form').handlers.submit({preventDefault(){}})}};
 }
 const response={success:true,enabled:true,pinSignInEnabled:true,revision:'rev1',users:[]};
 test('users load only on demand; creates include revision and display PIN only once',async()=>{
@@ -19,7 +20,7 @@ test('users load only on demand; creates include revision and display PIN only o
  assert.equal(h.calls.length,0);await h.load();await h.submit('Alex');
  assert.deepEqual(JSON.parse(h.calls[1][1].body),{action:'create',name:'Alex',expectedRevision:'rev1'});
  assert.ok(h.nodes.get('player-users-status').children.some(x=>x.textContent==='12345678'));
- h.nodes.get('player-users').open=false;await h.nodes.get('player-users').handlers.toggle();assert.equal(h.nodes.get('player-users-status').children.length,0);
+ h.nodes.get('player-users').hidden=true;await h.navigate();assert.equal(h.nodes.get('player-users-status').children.length,0);
 });
 test('failed writes require refresh and never automatically retry',async()=>{
  const h=harness(async(p,o)=>{if(o)throw Error('Configuration changed');return response});await h.load();await h.submit('Alex');await h.submit('Alex');
@@ -147,15 +148,15 @@ test('search filter narrows profiles, renders clearable empty match state, and o
  assert.equal(ownerCopies[0].which,'user');
 });
 
-test('index.html keeps single outer details tag for player-users and renders pairing callout',()=>{
+test('index.html renders player-users as a normal section without details and renders pairing callout',()=>{
  const html=fs.readFileSync('index.html','utf8');
- const start=html.indexOf('<details id="player-users"');
- const firstClose=html.indexOf('</details>',start);
+ const start=html.indexOf('<section id="player-users"');
+ const firstClose=html.indexOf('</section>',start);
  assert.ok(start!==-1 && firstClose!==-1);
  const block=html.slice(start,firstClose+10);
  assert.match(block,/player-users-count-badge/);
  assert.match(block,/player-users-pairing-callout/);
  assert.match(block,/UUID or alias/);
  assert.match(block,/manifest\.json/);
- assert.equal(block.includes('<details',1),false,'#player-users must not nest <details> in index.html');
+ assert.equal(block.includes('<details'),false,'#player-users must not use or nest <details> in index.html');
 });

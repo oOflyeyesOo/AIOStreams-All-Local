@@ -2177,6 +2177,13 @@ test('Stack tuning Save & Restart, Restart hint, Zilean search test, and Zilean 
     ZILEAN_GC_SERVER: '1',
     ZILEAN_SCRAPE_SCHEDULE: '30 5 * * *',
     TZ: 'America/New_York',
+    SCRAPER_TIMEOUT_MS: '3000',
+    BUILTIN_DEFAULT_ZILEAN_TIMEOUT: '5000',
+    LUMIERE_SEARCH_RESULT_LIMIT: '12',
+    LUMIERE_SEARCH_TIMEOUT_MS: '5000',
+    LUMIERE_SEARCH_TTL_SECONDS: '86400',
+    ETL_POLL_INTERVAL: '12h',
+    ETL_REBUILD_WINDOW: '03:00-05:00',
   });
   assert.deepEqual(restartCall.payload, { service: 'zilean', apply: true });
   assert.equal(notices.at(-1).isError, false);
@@ -2507,4 +2514,63 @@ test('readExtraUsenetSources preserves saved API key when promoted extra NZB ind
   assert.equal(payload.USENET_EXTRA_INDEXERS.length, 1);
   assert.equal(payload.USENET_EXTRA_INDEXERS[0].id, 'idx-extra-2');
   assert.equal(payload.USENET_EXTRA_INDEXERS[0].url, 'https://nzb.example/api');
+});
+
+test('Service options, expanded restart select, and BUNDLE_IMPORT_ALLOWED_KEYS parity', async () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  for (const svc of ['flaresolverr', 'pictorium', 'lumiere-db', 'anime-kitsu', 'jikan-api', 'jikan-mongo', 'jikan-typesense']) {
+    assert.ok(html.includes(`<option value="${svc}">${svc}</option>`), `Missing ${svc} in #restart-service-select`);
+  }
+  for (const id of [
+    'port-pictorium', 'scraper-timeout-ms', 'builtin-default-zilean-timeout',
+    'lumiere-search-result-limit', 'lumiere-search-timeout-ms', 'lumiere-search-ttl-seconds',
+    'etl-poll-interval', 'etl-rebuild-window', 'aio-root-redirect-to-player',
+    'jikan-rate-limit-requests', 'jikan-rate-limit-duration',
+    'jikan-micro-caching-enabled', 'jikan-micro-caching-duration',
+  ]) {
+    assert.ok(html.includes(`id="${id}"`), `Missing #${id} in index.html`);
+  }
+
+  const bundleStart = source.indexOf('const BUNDLE_IMPORT_ALLOWED_KEYS = new Set([');
+  const bundleEnd = source.indexOf(']);', bundleStart) + 3;
+  const ctx = vm.createContext({ Set });
+  vm.runInContext(source.slice(bundleStart, bundleEnd).replace('const BUNDLE_IMPORT_ALLOWED_KEYS', 'globalThis.BUNDLE_IMPORT_ALLOWED_KEYS'), ctx);
+  const allowed = ctx.BUNDLE_IMPORT_ALLOWED_KEYS;
+  const expectedKeys = [
+    'MEDIA_INFO_PROBE', 'MEDIA_INFO_PROBE_ON', 'BTTRSUBS_PUBLIC_URL', 'CACHE_WARMUP_ON_STARTUP',
+    'STREAM_CACHE_TTL', 'PIPELINE_CACHE_TTL', 'PICTORIUM_QUALITY_SOURCE', 'LUMIERE_SUGGEST_ENABLED',
+    'PROWLARR_EXTRA_INDEXERS', 'FLARESOLVERR_LOG_LEVEL', 'JIKAN_API_BASE',
+    'BTTRSUBS_MANIFEST_URL', 'USENET_PRIORITY', 'PORT_PICTORIUM',
+    'SCRAPER_TIMEOUT_MS', 'BUILTIN_DEFAULT_ZILEAN_TIMEOUT',
+    'LUMIERE_SEARCH_RESULT_LIMIT', 'LUMIERE_SEARCH_TIMEOUT_MS', 'LUMIERE_SEARCH_TTL_SECONDS',
+    'ETL_POLL_INTERVAL', 'ETL_REBUILD_WINDOW', 'AIO_ROOT_REDIRECT_TO_PLAYER',
+    'JIKAN_RATE_LIMIT_REQUESTS', 'JIKAN_RATE_LIMIT_DURATION',
+    'JIKAN_MICRO_CACHING_ENABLED', 'JIKAN_MICRO_CACHING_DURATION',
+  ];
+  for (const key of expectedKeys) {
+    assert.ok(allowed.has(key), `BUNDLE_IMPORT_ALLOWED_KEYS missing ${key}`);
+  }
+
+  const env = form({
+    PORT_PICTORIUM: '8095',
+    SCRAPER_TIMEOUT_MS: '4500',
+    BUILTIN_DEFAULT_ZILEAN_TIMEOUT: '6000',
+    LUMIERE_SEARCH_RESULT_LIMIT: '20',
+    LUMIERE_SEARCH_TIMEOUT_MS: '7000',
+    LUMIERE_SEARCH_TTL_SECONDS: '3600',
+    ETL_POLL_INTERVAL: '6h',
+    ETL_REBUILD_WINDOW: '02:00-04:00',
+    AIO_ROOT_REDIRECT_TO_PLAYER: 'false',
+    JIKAN_RATE_LIMIT_REQUESTS: '30',
+    JIKAN_RATE_LIMIT_DURATION: '2',
+    JIKAN_MICRO_CACHING_ENABLED: 'false',
+    JIKAN_MICRO_CACHING_DURATION: '30',
+    configuredKeys: ['PROVIDER_KEY', 'BTTRSUBS_MANIFEST_URL'],
+  });
+  await vm.runInContext('loadSettings()', env.context);
+  assert.equal(env.document.getElementById('port-pictorium').value, '8095');
+  assert.equal(env.document.getElementById('scraper-timeout-ms').value, '4500');
+  assert.equal(env.document.getElementById('aio-root-redirect-to-player').checked, false);
+  assert.equal(env.document.getElementById('jikan-micro-caching-enabled').checked, false);
+  assert.equal(env.document.getElementById('jikan-rate-limit-requests').value, '30');
 });

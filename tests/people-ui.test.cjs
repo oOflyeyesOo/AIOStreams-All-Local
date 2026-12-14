@@ -5,9 +5,10 @@ function harness(reply){
  const nodes=new Map(ids.map(id=>[id,new Node()]));
  nodes.get('player-users').children=[nodes.get('player-users-form'),nodes.get('player-users-list'),nodes.get('player-users-status'),nodes.get('player-users-refresh')];
  const calls=[],copied=[];
- const ctx={document:{getElementById:id=>nodes.get(id),createElement:()=>new Node()},URL,window:{confirm:()=>true},api:async(...args)=>{calls.push(args);return reply(...args)},copyToClipboard:(v)=>{copied.push(v);return true;}};
+ const docHandlers={};
+ const ctx={document:{getElementById:id=>nodes.get(id),createElement:()=>new Node(),addEventListener:(k,h)=>{docHandlers[k]=h;}},URL,window:{confirm:()=>true},api:async(...args)=>{calls.push(args);return reply(...args)},copyToClipboard:(v)=>{copied.push(v);return true;}};
  vm.runInNewContext(fs.readFileSync('assets/player-users.js','utf8'),ctx);
- return{nodes,calls,copied,async load(){nodes.get('player-users').open=true;await nodes.get('player-users').handlers.toggle();},rowActions(i=0){return nodes.get('people-list').children[i].children.find(x=>x.className==='player-user-actions');}};
+ return{nodes,calls,copied,async load(){nodes.get('player-users').hidden=false;await docHandlers['portal:navigation']();},rowActions(i=0){return nodes.get('people-list').children[i].children.find(x=>x.className==='player-user-actions');}};
 }
 const alex={id:'alex',name:'Alex',tier:'locked',uuid:'u1',alias:'alex',aliasWebPlayerUrl:'https://watch.example/jellyfin/u/alex/web/',aliasManifestUrl:'https://watch.example/stremio/u/alex/manifest.json',aliasConfigureUrl:'https://watch.example/stremio/u/alex/configure',webPlayerUrl:'https://watch.example/jellyfin/u1/enc/web/',manifestUrl:'https://watch.example/stremio/u1/enc/manifest.json'};
 const base={success:true,enabled:true,pinSignInEnabled:true,revision:'rev1',users:[],people:[alex]};

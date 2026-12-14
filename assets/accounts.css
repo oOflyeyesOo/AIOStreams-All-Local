@@ -19,16 +19,14 @@
   padding: 22px 24px;
   min-width: 0;
 }
-.player-users-panel > summary {
+.player-users-panel .player-users-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  cursor: pointer;
-  list-style: none;
 }
-.player-users-panel > summary span {
+.player-users-panel .player-users-header span {
   margin-left: 0;
 }
 .player-users-summary-main {

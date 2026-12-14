@@ -12,7 +12,7 @@
     const pageLinks = new Map();
     const groupedPages = {
       'services-health': { description: 'Watch the fleet, open a service, or investigate a problem.', labels: ['Services', 'Health', 'Troubleshooting'] },
-      tools: { description: 'Maintain your stack, manage updates and protect your configuration.', labels: ['Maintenance', 'Import & export', 'Activity'] },
+      tools: { description: 'Maintain your stack, manage updates and protect your configuration.', labels: ['Maintenance', 'Import & export', 'Activity', 'Stack tuning'] },
       people: { description: 'Share your player with separate profiles and watch history.', labels: ['Player users'] }
     };
     // Ops-terminal page headers: every page opens with a `$ ~/path`
@@ -36,10 +36,10 @@
       ['streaming', 'Streaming', ['step-streaming-providers']],
       ['catalog-playback', 'Catalog & playback', ['step-addon-catalogs']],
       ['extras', 'Extras', ['anime-section-card', 'live-tv-section']],
-      ['remote-access', 'Remote access', ['step-admin-network']],
+      ['remote-access', 'Access & Network', ['step-admin-network']],
       ['services-health', 'Services & Health', ['integrations', 'telemetry', 'operations']],
       ['people', 'People', ['player-users']],
-      ['tools', 'Tools', ['maintenance', 'configuration-tools', 'activity-journal']]
+      ['tools', 'Tools', ['maintenance', 'configuration-tools', 'activity-journal', 'stack-tuning-panel']]
     ];
     main.insertBefore(host, doc.querySelector('.workspace-grid'));
     // Setup output stays available on every page, even while Home is hidden.
@@ -116,8 +116,7 @@
         ['readiness', 'Readiness', ['readiness-output']],
         ['backups', 'Backups', ['btn-refresh-backups', 'btn-export-encrypted-bundle']],
         ['updates', 'Updates', ['show-update-plan']],
-        ['storage', 'Storage', ['refresh-resources', 'clean-cache']],
-        ['player', 'Player', ['btn-save-player-prefs']]
+        ['storage', 'Storage', ['refresh-resources', 'clean-cache']]
       ]
     };
     for (const [id, taskDefinitions] of Object.entries(tasks)) {
@@ -171,8 +170,9 @@
         ['easynews', 'EasyNews', ['#easynews-provider-container']]
       ]],
       ['step-addon-catalogs', [
-        ['catalogs', 'Catalogs & extras', ['#metadata-fields']],
-        ['optional', 'Optional customizations', ['#service-quick-settings', 'details.more-options']]
+        ['catalogs', 'Catalogs & metadata', ['.section-divider', '.template-selector-box', '#metadata-fields', '#public-databases-panel', '#service-quick-settings']],
+        ['subtitles-tracking', 'Subtitles & tracking', ['#subtitles-extras-panel', '#tracking-scrobbling-panel']],
+        ['playback-jellyfin', 'Playback & Jellyfin', ['#playback-caching-panel', '#player-prefs-card']]
       ]],
       ['step-admin-network', [
         ['access', 'Addresses & password', ['.step-settings-grid', '.endpoints-grid', '#aio-anime-replicas']],
