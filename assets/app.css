@@ -4984,7 +4984,6 @@ a.disabled, button.disabled {
  .tuning-service-row .light-button { flex:1 1 auto; justify-content:center; }
 }
 
-.quick-settings-panel.panel { padding:22px 24px; }
 .quick-settings-header { display:flex; justify-content:space-between; align-items:flex-start; gap:20px; padding-bottom:16px; border-bottom:1px solid var(--workspace-border); }
 .quick-settings-header h2 { margin:0; font-size:21px; line-height:1.25; }
 .quick-settings-header p { max-width:68ch; margin:6px 0 0; color:var(--text-muted); font-size:13.5px; }
@@ -4992,58 +4991,22 @@ a.disabled, button.disabled {
 .quick-settings-state[data-state="draft"], .quick-settings-state[data-state="running"] { color:#ffe0a6; border-color:#6b542d; background:#2b2110; }
 .quick-settings-state[data-state="failed"] { color:#ffc0ca; border-color:#703441; background:#2b141b; }
 .quick-settings-state[data-state="applied"] { color:#b4f1d9; border-color:#285a4a; background:#10251f; }
-.quick-settings-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin-top:16px; }
-.quick-settings-group { min-width:0; padding:16px 18px; border:1px solid rgba(255,255,255,0.08); border-radius:var(--radius-md); background:rgba(15,22,32,0.58); }
-.quick-settings-group h3 { margin:0 0 12px; padding-bottom:8px; border-bottom:1px solid var(--line-subtle); color:var(--text-main); font-size:15.5px; line-height:1.35; }
-.quick-settings-group > p { margin:10px 0 0; color:var(--text-muted); font-size:13px; }
-.quick-settings-group > a { display:inline-block; margin-top:8px; color:var(--accent-cyan); font-size:13px; }
-.quick-setting-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:14px; padding:11px 0; border-top:1px solid var(--line-subtle); }
-.quick-setting-row:first-of-type { border-top:0; padding-top:4px; }
-.quick-setting-row strong { display:block; font-size:14px; line-height:1.4; }
-.quick-setting-row p { margin:3px 0 0; color:var(--text-muted); font-size:12px; line-height:1.45; }
-.quick-setting-title-row { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
 .quick-status-pill { display:inline-flex; align-items:center; gap:5px; padding:2px 8px; border-radius:9999px; font-size:11px; font-weight:600; border:1px solid rgba(16,185,129,0.35); background:rgba(16,185,129,0.12); color:var(--green); white-space:nowrap; }
 .quick-status-pill[data-state="paused"] { border-color:rgba(245,158,11,0.35); background:rgba(245,158,11,0.12); color:var(--amber); }
 .quick-status-pill[data-state="off"] { border-color:rgba(148,163,184,0.25); background:rgba(148,163,184,0.1); color:var(--text-muted); }
-.quick-setting-controls { display:grid; justify-items:start; gap:8px; }
-.quick-settings-panel .optional-service { font-size:13px; white-space:nowrap; }
-.quick-settings-panel .optional-service input[type=checkbox] { flex:none; }
-.quick-settings-panel .streaming-mode-section > .field-label { margin-bottom:8px; }
-.quick-settings-panel .mode-selector-pills { gap:6px; }
-.quick-settings-panel .mode-pill { padding:9px 11px; min-height:0; }
-.quick-settings-panel .mode-pill-desc, .quick-settings-panel .mode-pill-icon { display:none; }
-.quick-settings-panel .mode-pill-title { font-size:13px; }
-.quick-settings-panel .template-selector-box { margin:0; padding:12px; }
-.quick-settings-panel .template-profile-pill { flex-wrap:wrap; gap:8px; }
 #install-aiostreams-web[hidden],
 .portal-navigation-enabled .portal-page-group > summary,
 .portal-page .mode-pill-icon,
 .portal-page .op-card .op-status-dot, .portal-page .code-dot { display:none; }
-.quick-settings-note { min-height:2.8em; padding:8px 10px; border-radius:6px; background:#0d141d; border:1px solid rgba(255,255,255,0.06); }
 .quick-settings-footer { display:flex; justify-content:space-between; align-items:center; gap:16px; padding-top:16px; margin-top:4px; }
 .quick-settings-footer p { margin:0; color:var(--text-muted); font-size:13px; }
 .quick-settings-footer > div { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:8px; }
-.quick-setting-source-control,
-.quick-settings-panel .streaming-mode-section,
 .quick-settings-footer .primary-button, .quick-settings-footer .light-button { margin:0; }
 #quick-settings-apply[data-dirty="true"] { box-shadow:0 0 0 1px rgba(245,158,11,0.5), 0 4px 14px rgba(245,158,11,0.22); }
-.quick-setting-location { display:inline-block; margin:8px 0; color:var(--accent-cyan); font-size:13px; }
-.quick-settings-group > a:hover,
-.quick-setting-location:hover { color:var(--accent-cyan-hover); text-decoration:underline; }
 @media(max-width:760px) {
  .quick-settings-header, .quick-settings-footer { flex-direction:column; align-items:stretch; }
  .quick-settings-footer > div { justify-content:flex-start; }
- .quick-settings-grid { grid-template-columns:minmax(0,1fr); }
  .quick-settings-state { align-self:flex-start; }
-}
-@media(max-width:480px) {
- .quick-settings-panel.panel { padding:16px; }
- .quick-settings-group { padding:14px; }
- .quick-setting-row { grid-template-columns:minmax(0,1fr); align-items:start; gap:8px; }
- .quick-setting-controls { display:flex; flex-wrap:wrap; }
- .quick-settings-panel .optional-service { white-space:normal; }
- .quick-settings-panel .mode-selector-pills { flex-direction:column; }
- .quick-settings-panel .mode-pill { width:100%; justify-content:flex-start; }
 }
 /* Remote access uses the same quiet form layout as local access. */
 #remote-access-guide { margin: 24px 0 0; padding: 24px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; overflow: visible; }

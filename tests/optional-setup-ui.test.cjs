@@ -750,6 +750,69 @@ test('loadExtraUsenetSources and readExtraUsenetSources unify NZB indexers and p
   assert.equal(savedKeys.has('NZB_INDEXER_API_KEY'), false);
 });
 
+test('loadExtraUsenetSources recognizes NZB_INDEXER_URL_SAVED so row 0 Test uses saved key', async () => {
+  const nzbLogic = source.slice(
+    source.indexOf('const extraUsenetSources = ['),
+    source.indexOf('async function loadSettings(options) {')
+  );
+
+  let capturedApiCall = null;
+  let notifiedErr = false;
+  const mockUrlInput = { dataset: { sourceField: 'url' }, value: '', addEventListener() {}, focus() {} };
+  const mockKeyInput = { dataset: { sourceField: 'apiKey' }, value: '', placeholder: '', required: true, focus() {} };
+  const mockTestBtn = { disabled: false, textContent: 'Test', handlers: {}, addEventListener(evt, fn) { this.handlers[evt] = fn; } };
+  const mockRow = {
+    dataset: {},
+    querySelectorAll: (sel) => sel === '[data-source-field]' ? [mockUrlInput, mockKeyInput] : [],
+    querySelector: (sel) => {
+      if (sel === '[data-source-field="url"]') return mockUrlInput;
+      if (sel === '[data-source-field="apiKey"]') return mockKeyInput;
+      if (sel === '[data-test-indexer]') return mockTestBtn;
+      if (sel === '[data-remove-source]') return { addEventListener() {} };
+      return null;
+    },
+    classList: { toggle() {} }
+  };
+
+  const list = { children: [], append(r) { this.children.push(r); }, replaceChildren() { this.children = []; } };
+  const dom = {
+    'extra-nzb-indexers': list,
+    'add-nzb-indexer': { disabled: false, addEventListener() {} },
+    'nzb-indexer-row': { content: { firstElementChild: { cloneNode: () => mockRow } } },
+    'nzb-indexer-url': { value: '' },
+    'NZB_INDEXER_API_KEY': { value: '' }
+  };
+
+  const context = vm.createContext({
+    URL,
+    document: { getElementById: (id) => dom[id] || null },
+    notify: (_msg, isErr) => { notifiedErr = !!isErr; },
+    api: async (path, opts) => {
+      capturedApiCall = { path, body: JSON.parse(opts.body) };
+      return { status: 'valid', detail: 'Verified' };
+    },
+    setFormDirty: () => {},
+    savedKeys: new Set()
+  });
+
+  vm.runInContext(nzbLogic, context);
+
+  context.loadExtraUsenetSources({
+    NZB_INDEXER_URL: 'https://drunkenslug.com/api',
+    NZB_INDEXER_URL_SAVED: true,
+    configuredKeys: []
+  });
+
+  assert.equal(list.children.length, 1);
+  assert.equal(mockRow.dataset.secretSaved, 'true');
+  await mockTestBtn.handlers.click({ preventDefault() {} });
+  assert.equal(notifiedErr, false);
+  assert.equal(capturedApiCall.path, '/api/test-provider');
+  assert.equal(capturedApiCall.body.provider, 'nzb');
+  assert.equal(capturedApiCall.body.url, 'https://drunkenslug.com/api');
+  assert.equal(capturedApiCall.body.key, 'saved');
+});
+
 test('extra NNTP form serialization preserves exact credentials while trimming server fields', () => {
   const logic = source.slice(source.indexOf('const extraUsenetSources = ['), source.indexOf('async function loadSettings(options) {'));
   const inputs = [

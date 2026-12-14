@@ -421,6 +421,10 @@ function navigationEnv() {
   const templateSelect = el(document, 'select', 'aiometadata-template');
   templateBox.appendChild(templateSelect);
   step3.appendChild(templateBox);
+  const serviceQuickSettings = el(document, 'div', 'service-quick-settings', 'optional-setup');
+  step3.appendChild(serviceQuickSettings);
+  const moreOptions = el(document, 'details', '', 'more-options');
+  step3.appendChild(moreOptions);
   for (const id of ['enable-torrentio', 'enable-dmm', 'zilean-pause-scraping',
                     'enable-remuxdb', 'aio-precache-next-episode', 'jellyfin-enabled']) {
     const label = el(document, 'label', '', 'optional-service');
@@ -625,6 +629,9 @@ test('setup steps live on their own pages and cross-navigate', () => {
   assert.equal(nav.showTarget('#step-addon-catalogs'), true);
   assert.equal(pages['catalog-playback'].hidden, false);
   assert.equal(pages.streaming.hidden, true);
+  const quickSettings = env.document.getElementById('service-quick-settings');
+  assert.equal(quickSettings.closest('.portal-task-panel')?.id, 'portal-task-optional',
+    '#service-quick-settings must live inside the Optional customizations tab panel');
   assert.equal(nav.showTarget('#step-admin-network'), true);
   assert.equal(pages['remote-access'].hidden, false);
   assert.equal(pages['catalog-playback'].hidden, true);
