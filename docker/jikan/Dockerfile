@@ -32,7 +32,9 @@ COPY --from=php-ext-installer /usr/bin/install-php-extensions /usr/local/bin/
 ARG TARGETARCH
 RUN install-php-extensions intl mbstring mongodb-1.17.1 redis opcache sockets pcntl \
     && apk add --no-cache bash curl ca-certificates \
-    && curl -fsSL "https://github.com/aptible/supercronic/releases/download/v0.1.12/supercronic-linux-${TARGETARCH}" \
+    && ARCH="${TARGETARCH:-$(uname -m)}" \
+    && case "$ARCH" in x86_64) ARCH=amd64 ;; aarch64|arm64) ARCH=arm64 ;; esac \
+    && curl -fsSL "https://github.com/aptible/supercronic/releases/download/v0.1.12/supercronic-linux-${ARCH}" \
         -o /usr/bin/supercronic \
     && chmod +x /usr/bin/supercronic \
     && mkdir /etc/supercronic \
