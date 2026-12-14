@@ -17,6 +17,9 @@ class TestResources(unittest.TestCase):
         self.assertEqual(parse_bytes("1.5GiB"), 1536.0)
         self.assertEqual(parse_bytes("1024KiB"), 1.0)
         self.assertEqual(parse_bytes("invalid"), 0.0)
+        self.assertEqual(parse_bytes("1.2.3MiB"), 0.0)
+        self.assertEqual(parse_bytes("..MiB"), 0.0)
+        self.assertEqual(parse_bytes(None), 0.0)
 
     @patch("subprocess.run")
     def test_project_filter_uses_container_ids_and_real_host_memory(self, run):

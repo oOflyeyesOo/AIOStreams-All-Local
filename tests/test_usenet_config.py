@@ -241,3 +241,28 @@ class UsenetConfigTests(unittest.TestCase):
             for net in nets:
                 self.assertIn(net, NETWORKS, f'provider {pid} references unknown network {net}')
             self.assertIsInstance(host, str)
+
+    def test_backbone_warnings_owner_overlap_and_edge_cases(self):
+        from tools.usenet_config import _host_networks
+        # Same owning company (eweka), different backbone (omicron vs ewekais) -> owner warning
+        owner_values = self._backbone_values('news.eweka.nl', 'news.usenetserver.com')
+        self.assertEqual([w['level'] for w in backbone_warnings(owner_values)], ['owner'])
+
+        # Multi-backbone primary (newshosting: omicron + baseip) covers tweaknews (baseip) -> network warning
+        subset_values = self._backbone_values('news.newshosting.com', 'news.tweaknews.eu')
+        self.assertEqual([w['level'] for w in backbone_warnings(subset_values)], ['network'])
+
+        # Host normalization (uppercase, whitespace, trailing dot, brackets) and unknown host
+        nets, name = _host_networks('  [NEWS.EWEKA.NL.]  ')
+        self.assertEqual(nets, frozenset({'ewekais'}))
+        self.assertEqual(name, 'Eweka')
+        self.assertEqual(_host_networks(''), (frozenset(), ''))
+        self.assertEqual(_host_networks('news.unknown-provider.invalid'), (frozenset(), ''))
+
+        # Defensive handling for non-mapping, missing primary, or corrupt extra servers
+        self.assertEqual(backbone_warnings(None), [])
+        self.assertEqual(backbone_warnings({'USENET_HOST': ''}), [])
+        self.assertEqual(
+            backbone_warnings({'USENET_HOST': 'news.eweka.nl', 'USENET_EXTRA_SERVERS_B64': 'not-valid-b64!'}),
+            [],
+        )
