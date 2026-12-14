@@ -1012,7 +1012,7 @@
     </div>
   </div>
 
-  <div class="op-card">
+  <div class="op-card" id="card-resource-use">
     <div class="op-card-header">
       <div class="op-card-title-group">
         <span class="op-badge">MEMORY</span>
@@ -1023,13 +1023,108 @@
         <span class="op-status-dot"></span>
       </div>
     </div>
-    <p class="op-card-desc">Inspects memory consumption and active threads across container processes.</p>
+    <p class="op-card-desc">Inspects memory consumption across containers and sets bounded per-service RAM limits.</p>
     <div class="op-card-actions">
       <button type="button" id="refresh-resources" class="light-button">Check resource use 📊</button>
     </div>
     <div class="op-console">
       <div class="op-console-header"><span>resources · monitor</span><span class="code-dot">● ● ●</span></div>
       <pre id="resources-output" aria-live="polite">Not checked yet.</pre>
+    </div>
+    <div class="mem-limits-section" id="mem-limits-section">
+      <div class="mem-limits-head">
+        <div>
+          <h4>Per-service memory limits</h4>
+          <p class="mem-limits-hint">Quick host-RAM presets fill safe limits; save and restart services to apply.</p>
+        </div>
+        <div class="mem-preset-bar" role="group" aria-label="Host RAM presets">
+          <button type="button" class="light-button mem-preset-btn" data-mem-preset="auto">Auto</button>
+          <button type="button" class="light-button mem-preset-btn" data-mem-preset="4gb">4GB</button>
+          <button type="button" class="light-button mem-preset-btn" data-mem-preset="8gb">8GB</button>
+          <button type="button" class="light-button mem-preset-btn" data-mem-preset="16gb">16GB+</button>
+        </div>
+      </div>
+      <div class="mem-limits-grid">
+        <div class="op-input-group">
+          <label class="field-label" for="zilean-mem-limit">Zilean</label>
+          <select id="zilean-mem-limit" aria-label="Zilean memory limit">
+            <option value="512m">512m</option>
+            <option value="1024m">1024m</option>
+            <option value="1536m">1536m</option>
+            <option value="2048m">2048m</option>
+            <option value="3072m" selected>3072m (Default)</option>
+            <option value="4096m">4096m</option>
+            <option value="6144m">6144m</option>
+            <option value="8192m">8192m</option>
+          </select>
+        </div>
+        <div class="op-input-group">
+          <label class="field-label" for="flaresolverr-mem-limit">FlareSolverr</label>
+          <select id="flaresolverr-mem-limit" aria-label="FlareSolverr memory limit">
+            <option value="512m">512m</option>
+            <option value="768m">768m</option>
+            <option value="1024m">1024m</option>
+            <option value="1536m">1536m</option>
+            <option value="2048m" selected>2048m (Default)</option>
+            <option value="3072m">3072m</option>
+            <option value="4096m">4096m</option>
+          </select>
+        </div>
+        <div class="op-input-group">
+          <label class="field-label" for="aiometadata-mem-limit">AIOMetadata</label>
+          <select id="aiometadata-mem-limit" aria-label="AIOMetadata memory limit">
+            <option value="256m">256m</option>
+            <option value="384m">384m</option>
+            <option value="512m" selected>512m (Default)</option>
+            <option value="768m">768m</option>
+            <option value="1024m">1024m</option>
+            <option value="1536m">1536m</option>
+            <option value="2048m">2048m</option>
+          </select>
+        </div>
+        <div class="op-input-group">
+          <label class="field-label" for="aiostreams-mem-limit">AIOStreams</label>
+          <select id="aiostreams-mem-limit" aria-label="AIOStreams memory limit">
+            <option value="384m">384m</option>
+            <option value="512m">512m</option>
+            <option value="768m">768m</option>
+            <option value="1024m" selected>1024m (Default)</option>
+            <option value="1536m">1536m</option>
+            <option value="2048m">2048m</option>
+            <option value="3072m">3072m</option>
+            <option value="4096m">4096m</option>
+          </select>
+        </div>
+        <div class="op-input-group">
+          <label class="field-label" for="postgres-mem-limit">PostgreSQL</label>
+          <select id="postgres-mem-limit" aria-label="PostgreSQL memory limit">
+            <option value="256m">256m</option>
+            <option value="512m">512m</option>
+            <option value="768m">768m</option>
+            <option value="1024m" selected>1024m (Default)</option>
+            <option value="1536m">1536m</option>
+            <option value="2048m">2048m</option>
+            <option value="3072m">3072m</option>
+            <option value="4096m">4096m</option>
+          </select>
+        </div>
+        <div class="op-input-group">
+          <label class="field-label" for="pictorium-mem-limit">Pictorium</label>
+          <select id="pictorium-mem-limit" aria-label="Pictorium memory limit">
+            <option value="256m">256m</option>
+            <option value="384m">384m</option>
+            <option value="512m" selected>512m (Default)</option>
+            <option value="768m">768m</option>
+            <option value="1024m">1024m</option>
+            <option value="1536m">1536m</option>
+            <option value="2048m">2048m</option>
+          </select>
+        </div>
+      </div>
+      <div class="mem-limits-actions">
+        <button type="button" id="save-mem-limits" class="light-button">Save memory limits</button>
+        <span id="mem-limits-status" class="mem-limits-status" role="status" aria-live="polite"></span>
+      </div>
     </div>
   </div>
 
