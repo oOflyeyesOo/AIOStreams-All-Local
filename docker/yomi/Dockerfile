@@ -13,7 +13,7 @@
 FROM node:24-alpine AS build
 RUN apk add --no-cache git
 WORKDIR /src
-ARG YOMI_REF=af2e8d099d2eb6855af1e6bc20f89169dbf9dad7
+ARG YOMI_REF=a2478782e16729a10e105d8ff51ff380c668d319
 RUN git init . && git remote add origin https://github.com/oOflyeyesOo/yomi-api.git && \
     git fetch --depth=1 origin "$YOMI_REF" && git checkout --detach FETCH_HEAD && rm -rf .git
 RUN --mount=type=cache,target=/root/.npm \
