@@ -107,7 +107,7 @@ services:
     networks: [acceptance]
 
   redis:
-    image: redis:7-alpine
+    image: redis:8-alpine
     command: [redis-server, --save, '', --appendonly, 'no']
     healthcheck:
       test: [CMD, redis-cli, ping]
