@@ -32,8 +32,14 @@ COPY --from=php-ext-installer /usr/bin/install-php-extensions /usr/local/bin/
 ARG TARGETARCH
 RUN install-php-extensions intl mbstring mongodb-1.17.1 redis opcache sockets pcntl \
     && apk add --no-cache bash curl ca-certificates \
+    && case "${TARGETARCH}" in \
+         amd64) SUPERCRONIC_SHA256="8d3a575654a6c93524c410ae06f681a3507ca5913627fa92c7086fd140fa12ce" ;; \
+         arm64) SUPERCRONIC_SHA256="567e9037db55d89e2e8dee4742d8a6b69074e4aaa2ae3aef9c734f1ae66eb649" ;; \
+         *) echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
+       esac \
     && curl -fsSL "https://github.com/aptible/supercronic/releases/download/v0.1.12/supercronic-linux-${TARGETARCH}" \
         -o /usr/bin/supercronic \
+    && echo "${SUPERCRONIC_SHA256}  /usr/bin/supercronic" | sha256sum -c - \
     && chmod +x /usr/bin/supercronic \
     && mkdir /etc/supercronic \
     && echo '*/1 * * * * php /app/artisan schedule:run' > /etc/supercronic/laravel \
@@ -43,14 +49,13 @@ RUN install-php-extensions intl mbstring mongodb-1.17.1 redis opcache sockets pc
     && adduser -D -u 10001 -G jikanapi -s /sbin/nologin -H jikanapi \
     && mkdir -p /app /var/run/rr \
     && chown -R jikanapi:jikanapi /app /var/run/rr /etc/supercronic/laravel \
-    && chmod -R 777 /var/run/rr \
+    && chmod 775 /var/run/rr \
     && rm /usr/local/bin/install-php-extensions
 
 COPY --from=roadrunner /usr/bin/rr /usr/bin/rr
 COPY --from=builder --chown=jikanapi:jikanapi /src /app
-COPY RepositoryQuery.php /app/app/Support/RepositoryQuery.php
-RUN chown -R jikanapi:jikanapi /app \
-    && chmod +x /app/docker-entrypoint.php /app/docker-entrypoint.sh
+COPY --chown=jikanapi:jikanapi RepositoryQuery.php /app/app/Support/RepositoryQuery.php
+RUN chmod +x /app/docker-entrypoint.php /app/docker-entrypoint.sh
 
 USER jikanapi:jikanapi
 WORKDIR /app

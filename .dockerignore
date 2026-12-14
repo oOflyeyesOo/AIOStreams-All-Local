@@ -1,8 +1,15 @@
 .git
 .github
+.vscode/
+.idea/
+.venv/
+.pytest_cache/
 .env
 .env.*
 !.env.example
+docs/
+*.md
+round14_benchmark.md
 data/
 work/
 outputs/

@@ -898,7 +898,8 @@ services:
         aliases:
           - bttrsubs
     depends_on:
-      - aiostreams
+      aiostreams:
+        condition: service_healthy
 
   # ============================================================================
   # 9. SUPPORTING SHARED DATABASES

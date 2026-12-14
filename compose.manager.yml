@@ -418,7 +418,7 @@ services:
       aiostreams:
         condition: service_healthy
       controller:
-        condition: service_started
+        condition: service_healthy
     volumes:
     - aiostreams-data:/data/aiostreams
     - aio-config:/app
@@ -892,7 +892,8 @@ services:
         aliases:
         - bttrsubs
     depends_on:
-    - aiostreams
+      aiostreams:
+        condition: service_healthy
   shared-redis:
     image: redis:8-alpine
     restart: unless-stopped
