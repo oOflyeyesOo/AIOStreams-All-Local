@@ -4278,6 +4278,132 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body), {"available": False})
 
+    def test_auth_client_key_uses_rightmost_untrusted_xff_hop(self):
+        handler = portal.AppliancePortalHandler.__new__(portal.AppliancePortalHandler)
+        handler.client_address = ("127.0.0.1", 50000)
+        handler.headers = {"X-Forwarded-For": "203.0.113.9, 198.51.100.7, 10.0.0.2"}
+        with patch.dict(os.environ, {"PORTAL_TRUSTED_PROXIES": "10.0.0.0/8"}):
+            self.assertEqual(handler._auth_client_key(), "127.0.0.1:198.51.100.7")
+
+    def test_host_header_and_browser_mutation_csrf_guards(self):
+        # Untrusted Host rejected even with matching Origin
+        status, _, _ = self.request(
+            "/api/save-env", "POST", {"STREAMING_MODE": "debrid"}, auth=True,
+            headers={"Host": "attacker.example", "Origin": "http://attacker.example"},
+        )
+        self.assertEqual(status, 403)
+
+        # Configured BASE_URL host is allowed when Origin matches
+        with patch.object(portal, "read_saved_env", return_value={"ADDON_PASSWORD": "test-password", "BASE_URL": "https://portal.example.com"}):
+            status, _, _ = self.request(
+                "/api/save-env", "POST", {"STREAMING_MODE": "debrid"}, auth=True,
+                headers={"Host": "portal.example.com:443", "Origin": "https://portal.example.com"},
+            )
+            self.assertEqual(status, 200)
+
+        # Browser-like mutations missing Origin/Sec-Fetch-Site/Referer are rejected
+        for headers in (
+            {"Cookie": "session=abc"},
+            {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
+            {"Sec-Fetch-Mode": "cors"},
+        ):
+            with self.subTest(headers=headers):
+                status, _, _ = self.request(
+                    "/api/save-env", "POST", {"STREAMING_MODE": "debrid"}, auth=True, headers=headers
+                )
+                self.assertEqual(status, 403)
+
+    def test_redact_log_text_masks_live_tv_m3u_and_xmltv_urls(self):
+        with patch.object(portal, "read_saved_env", return_value={
+            "AIO_LIVE_TV_M3U_URL": "https://iptv.example/playlist.m3u?token=m3u-secret",
+            "AIO_LIVE_TV_XMLTV_URL": "https://iptv.example/epg.xml?token=xml-secret",
+        }):
+            redacted = portal.redact_log_text(
+                "Fetching https://iptv.example/playlist.m3u?token=m3u-secret and https://iptv.example/epg.xml?token=xml-secret"
+            )
+        self.assertNotIn("m3u-secret", redacted)
+        self.assertNotIn("xml-secret", redacted)
+        self.assertIn("[REDACTED]", redacted)
+
+    def test_repush_config_sanitizes_oserror_and_nginx_has_security_headers(self):
+        with patch.object(portal, "save_env_updates", side_effect=OSError("/secret/host/path/.env: Permission denied")):
+            status, body, _ = self.request(
+                "/api/repush-config", "POST", {"STREAMING_MODE": "debrid"}, auth=True
+            )
+        self.assertEqual(status, 500)
+        self.assertNotIn(b"/secret/host/path", body)
+        self.assertNotIn(b"Permission denied", body)
+
+        nginx_cfg = portal.proxy_config("nginx", "https://watch.example.test")
+        for header in ("X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy", "Strict-Transport-Security"):
+            self.assertIn(header, nginx_cfg)
+
+    def test_proxy_forwards_trusted_x_forwarded_proto(self):
+        captured = []
+        mock_resp = MagicMock()
+        mock_resp.status = 200
+        mock_resp.headers = Message()
+        mock_resp.headers["Content-Type"] = "text/plain"
+        mock_resp.read.return_value = b"ok"
+        mock_resp.__enter__.return_value = mock_resp
+
+        def fake_open(req, timeout=10):
+            captured.append(dict(req.header_items()))
+            return mock_resp
+
+        with patch.object(portal._PROXY_OPENER, "open", side_effect=fake_open):
+            status, _, _ = self.request(
+                "/service-proxy/prowlarr/", "GET", auth=True,
+                headers={"X-Forwarded-Proto": "https"},
+            )
+        self.assertEqual(status, 200)
+        self.assertEqual(captured[0].get("X-forwarded-proto"), "https")
+
+    def test_cloudflare_helper_sanitizes_exception_details(self):
+        import tools.cloudflare_helper as cf
+        with patch("urllib.request.urlopen", side_effect=RuntimeError("internal-secret-token-leak")):
+            res = cf.fetch_cloudflare_tunnel_token("tok", "0" * 32, "1" * 32)
+        self.assertFalse(res["success"])
+        self.assertNotIn("internal-secret-token-leak", res["error"])
+
+        with patch.object(cf, "_docker_run", side_effect=RuntimeError("/var/run/docker.sock secret")):
+            res = cf.check_cloudflare_containers()
+        self.assertFalse(res["available"])
+        self.assertNotIn("/var/run/docker.sock", res["error"])
+
+    def test_new_service_options_validation_and_env_exposure(self):
+        valid = {
+            "PORT_PICTORIUM": "8091",
+            "SCRAPER_TIMEOUT_MS": "4500",
+            "AIO_ROOT_REDIRECT_TO_PLAYER": "true",
+            "LUMIERE_SEARCH_RESULT_LIMIT": "20",
+            "LUMIERE_SEARCH_TIMEOUT_MS": "6000",
+            "LUMIERE_SEARCH_TTL_SECONDS": "3600",
+            "ETL_POLL_INTERVAL": "6h",
+            "ETL_REBUILD_WINDOW": "02:00-04:00",
+            "JIKAN_RATE_LIMIT_REQUESTS": "30",
+            "JIKAN_RATE_LIMIT_DURATION": "2",
+            "JIKAN_MICRO_CACHING_ENABLED": "false",
+            "JIKAN_MICRO_CACHING_DURATION": "15",
+        }
+        status, _, _ = self.request("/api/save-env", "POST", valid, auth=True)
+        self.assertEqual(status, 200)
+        status, body, _ = self.request("/api/env", "GET", auth=True)
+        self.assertEqual(status, 200)
+        env_data = json.loads(body)
+        for k, v in valid.items():
+            self.assertEqual(env_data.get(k), v)
+
+        for bad in (
+            {"LUMIERE_SEARCH_RESULT_LIMIT": "999"},
+            {"ETL_POLL_INTERVAL": "12h; rm -rf /"},
+            {"ETL_REBUILD_WINDOW": "25:00-26:00"},
+            {"PORT_PICTORIUM": "70000"},
+        ):
+            with self.subTest(bad=bad):
+                status, _, _ = self.request("/api/save-env", "POST", bad, auth=True)
+                self.assertEqual(status, 400)
+
 
 if __name__ == "__main__":
     unittest.main()

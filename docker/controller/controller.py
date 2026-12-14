@@ -175,17 +175,28 @@ def _project_container_ids():
     return set(listing.stdout.split()) if listing.returncode == 0 else set()
 
 
+_DANGEROUS_PSQL_RE = re.compile(
+    r'(?:\b(?:pg_read_\w*|pg_ls_\w*|pg_stat_file|pg_sleep|pg_terminate_backend|'
+    r'pg_cancel_backend|pg_reload_conf|pg_rotate_logfile|lo_\w*|dblink\w*|'
+    r'copy|set_config|create|drop|alter|insert|update|delete|truncate|grant|'
+    r'revoke|execute|call|do)\b|--|/\*|\*/|\\)',
+    re.IGNORECASE,
+)
+
+
 def _psql_query_ok(query):
     """Only single read-only SELECT statements may ride the psql -c shapes."""
+    if not isinstance(query, str):
+        return False
     text = query.strip()
     if text.endswith(';'):
         text = text[:-1].rstrip()
     if not text or ';' in text or '\\!' in text:
         return False
     lowered = text.lower()
-    if 'copy' in lowered and 'program' in lowered:
+    if not lowered.startswith('select '):
         return False
-    return lowered.startswith('select ')
+    return _DANGEROUS_PSQL_RE.search(lowered) is None
 
 
 def _exec_argv_ok(args):
@@ -702,7 +713,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path == '/tunnel':
             try:
                 length = int(self.headers.get('Content-Length') or 0)
-                body = json.loads(self.rfile.read(length)) if 0 < length <= 8192 else {}
+            except (ValueError, TypeError):
+                self.respond(400, {'success': False, 'error': 'Invalid tunnel payload.'})
+                return
+            if length < 0 or length > 8192:
+                self.respond(413, {'success': False, 'error': 'Tunnel payload too large.'})
+                return
+            try:
+                body = json.loads(self.rfile.read(length)) if length > 0 else {}
+                if not isinstance(body, dict):
+                    raise ValueError('Tunnel payload must be an object')
                 action = str(body.get('action') or '')
                 token = str(body.get('token') or '')
             except Exception:

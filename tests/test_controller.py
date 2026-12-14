@@ -804,3 +804,35 @@ class ControllerTests(unittest.TestCase):
         self.assertIn('access_token=[REDACTED]', redacted)
         self.assertIn('secret=[REDACTED]', redacted)
         self.assertIn('password=[REDACTED]', redacted)
+
+    def test_psql_query_ok_rejects_dangerous_functions_and_keywords(self):
+        self.assertTrue(controller._psql_query_ok('SELECT 1'))
+        self.assertTrue(controller._psql_query_ok(
+            "SELECT datname FROM pg_database WHERE NOT datistemplate AND datname <> 'postgres' ORDER BY datname"
+        ))
+        for bad in (
+            "SELECT pg_read_file('/etc/passwd')",
+            "SELECT pg_read_binary_file('/etc/shadow')",
+            "SELECT pg_ls_dir('/tmp')",
+            "SELECT lo_import('/etc/passwd')",
+            "SELECT lo_export(1234, '/tmp/out')",
+            "SELECT pg_sleep(10)",
+            "SELECT * FROM dblink('host=1.2.3.4', 'SELECT 1') AS t(a int)",
+            "SELECT 1; COPY t TO PROGRAM 'id'",
+            "SELECT 1 -- comment",
+            "SELECT set_config('log_statement', 'all', false)",
+        ):
+            with self.subTest(bad=bad):
+                self.assertFalse(controller._psql_query_ok(bad))
+
+    def test_tunnel_post_rejects_oversized_content_length_with_413(self):
+        import io
+        handler = controller.Handler.__new__(controller.Handler)
+        handler.path = '/tunnel'
+        handler.headers = {'Content-Length': '8193'}
+        handler.rfile = io.BytesIO(b'{}')
+        responses = []
+        handler.respond = lambda status, payload: responses.append((status, payload))
+        handler.do_POST()
+        self.assertEqual(len(responses), 1)
+        self.assertEqual(responses[0][0], 413)

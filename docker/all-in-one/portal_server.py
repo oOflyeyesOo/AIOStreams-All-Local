@@ -104,6 +104,11 @@ ALLOWED_SAVE_ENV_KEYS = {
     "BTTRSUBS_MANIFEST_URL",
     "MEDIA_INFO_PROBE", "MEDIA_INFO_PROBE_ON", "BTTRSUBS_PUBLIC_URL", "CACHE_WARMUP_ON_STARTUP",
     "STREAM_CACHE_TTL", "PIPELINE_CACHE_TTL", "PICTORIUM_QUALITY_SOURCE", "LUMIERE_SUGGEST_ENABLED",
+    "PORT_PICTORIUM", "SCRAPER_TIMEOUT_MS", "AIO_ROOT_REDIRECT_TO_PLAYER",
+    "LUMIERE_SEARCH_RESULT_LIMIT", "LUMIERE_SEARCH_TIMEOUT_MS", "LUMIERE_SEARCH_TTL_SECONDS",
+    "ETL_POLL_INTERVAL", "ETL_REBUILD_WINDOW",
+    "JIKAN_RATE_LIMIT_REQUESTS", "JIKAN_RATE_LIMIT_DURATION",
+    "JIKAN_MICRO_CACHING_ENABLED", "JIKAN_MICRO_CACHING_DURATION",
     "PROWLARR_EXTRA_INDEXERS", "FLARESOLVERR_LOG_LEVEL", "JIKAN_API_BASE",
     "USENET_ENABLED", "USENET_HOST", "USENET_PORT", "USENET_USER", "USENET_PASS",
     "USENET_CONNECTIONS", "USENET_SSL", "USENET_PRIORITY", "USENET_PAR2_REBUILD",
@@ -124,6 +129,27 @@ COMMON_PASSWORDS = {
 
 def _is_protected_process_env(key):
     return key in _PROTECTED_PROCESS_ENV_EXACT or str(key).startswith(_PROTECTED_PROCESS_ENV_PREFIXES)
+
+
+def _is_trusted_proxy_ip(ip_str):
+    peer = (ip_str or "").strip().split("%", 1)[0]
+    try:
+        ip = ipaddress.ip_address(peer)
+    except ValueError:
+        return False
+    if ip.is_loopback:
+        return True
+    raw_trusted = os.environ.get("PORTAL_TRUSTED_PROXIES") or read_saved_env().get("PORTAL_TRUSTED_PROXIES", "")
+    for entry in str(raw_trusted).split(","):
+        candidate = entry.strip()
+        if not candidate:
+            continue
+        try:
+            if ip in ipaddress.ip_network(candidate, strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
 
 
 def _normalize_request_path(raw_path):
@@ -149,6 +175,8 @@ def redact_log_text(output):
     try:
         private.add(credential(values, 'USENET_USER'))
         private.add(credential(values, 'USENET_PASS'))
+        private.add(credential(values, 'AIO_LIVE_TV_M3U_URL'))
+        private.add(credential(values, 'AIO_LIVE_TV_XMLTV_URL'))
         private.add(credential(values, 'AIO_LIVE_TV_XTREAM_USERNAME'))
         private.add(credential(values, 'DISCORD_WEBHOOK_URL'))
         private.add(credential(values, 'TORRENTIO_URL'))
@@ -225,14 +253,19 @@ _BOOL_ENV_KEYS = (
     "AIO_AUTO_REMOVE_DOWNLOADS", "AIO_PRELOAD_STREAMS", "AIO_ARE_YOU_STILL_THERE",
     "AIO_PRECACHE_FAILOVER", "AIO_LIVE_TV_ENABLED", "USENET_PAR2_REBUILD",
     "MEDIA_INFO_PROBE", "CACHE_WARMUP_ON_STARTUP", "LUMIERE_SUGGEST_ENABLED",
+    "AIO_ROOT_REDIRECT_TO_PLAYER", "JIKAN_MICRO_CACHING_ENABLED",
 )
 _LIVE_TV_URL_KEYS = ("AIO_LIVE_TV_M3U_URL", "AIO_LIVE_TV_XMLTV_URL", "AIO_LIVE_TV_XTREAM_SERVER")
 _POSITIVE_INT_ENV_KEYS = (
     "AIO_AYST_EPISODES", "AIO_AYST_COOLDOWN_MINUTES",
     "AIO_RESULT_LIMIT_GLOBAL", "AIO_RESULT_LIMIT_RESOLUTION",
     "STREAM_CACHE_TTL", "PIPELINE_CACHE_TTL",
+    "SCRAPER_TIMEOUT_MS", "LUMIERE_SEARCH_RESULT_LIMIT",
+    "LUMIERE_SEARCH_TIMEOUT_MS", "LUMIERE_SEARCH_TTL_SECONDS",
+    "JIKAN_RATE_LIMIT_REQUESTS", "JIKAN_RATE_LIMIT_DURATION",
+    "JIKAN_MICRO_CACHING_DURATION",
 )
-_PORT_ENV_KEYS = ("PORT_PORTAL", "PORT_AIOSTREAMS", "PORT_AIOMETADATA", "PORT_BTTRSUBS", "USENET_PORT")
+_PORT_ENV_KEYS = ("PORT_PORTAL", "PORT_AIOSTREAMS", "PORT_AIOMETADATA", "PORT_BTTRSUBS", "PORT_PICTORIUM", "USENET_PORT")
 
 
 def validate_env_field_updates(updates, require_http_nzb=False):
@@ -306,6 +339,19 @@ def validate_env_field_updates(updates, require_http_nzb=False):
         tmpl = updates["AIOMETADATA_TEMPLATE"]
         if not tmpl or tmpl.startswith(".") or ".." in tmpl or not re.fullmatch(r"[A-Za-z0-9_.-]+", tmpl):
             raise ValueError("Invalid AIOMetadata template name")
+    if updates.get("LUMIERE_SEARCH_RESULT_LIMIT"):
+        if int(updates["LUMIERE_SEARCH_RESULT_LIMIT"]) > 50:
+            raise ValueError("LUMIERE_SEARCH_RESULT_LIMIT must be between 1 and 50")
+    if updates.get("ETL_POLL_INTERVAL"):
+        poll_val = str(updates["ETL_POLL_INTERVAL"]).strip()
+        if not re.fullmatch(r"[1-9]\d*[smhd]", poll_val):
+            raise ValueError("ETL_POLL_INTERVAL must be a positive duration like 12h, 30m, or 60s")
+        updates["ETL_POLL_INTERVAL"] = poll_val
+    if updates.get("ETL_REBUILD_WINDOW"):
+        win_val = str(updates["ETL_REBUILD_WINDOW"]).strip()
+        if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d-(?:[01]\d|2[0-3]):[0-5]\d", win_val):
+            raise ValueError("ETL_REBUILD_WINDOW must be a 24-hour HH:MM-HH:MM window")
+        updates["ETL_REBUILD_WINDOW"] = win_val
 
 
 def control_request(method, path):
@@ -1406,6 +1452,10 @@ def proxy_config(kind, base_url, origin_url=None):
             f"server {{\n"
             f"  server_name {hostname};\n"
             f"  listen 443 ssl http2;\n\n"
+            f"  add_header X-Content-Type-Options \"nosniff\" always;\n"
+            f"  add_header X-Frame-Options \"SAMEORIGIN\" always;\n"
+            f"  add_header Referrer-Policy \"same-origin\" always;\n"
+            f"  add_header Strict-Transport-Security \"max-age=31536000; includeSubDomains\" always;\n\n"
             f"  # Optional: redirect root visits directly to the embedded Web Player\n"
             f"  location = / {{\n"
             f"    return 302 /jellyfin/web/;\n"
@@ -2578,31 +2628,16 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
         return payload
 
     def _is_trusted_proxy(self):
-        peer = (self.client_address[0] or "").split("%", 1)[0]
-        try:
-            ip = ipaddress.ip_address(peer)
-        except ValueError:
-            return False
-        if ip.is_loopback:
-            return True
-        raw_trusted = os.environ.get("PORTAL_TRUSTED_PROXIES") or read_saved_env().get("PORTAL_TRUSTED_PROXIES", "")
-        for entry in str(raw_trusted).split(","):
-            candidate = entry.strip()
-            if not candidate:
-                continue
-            try:
-                if ip in ipaddress.ip_network(candidate, strict=False):
-                    return True
-            except ValueError:
-                continue
-        return False
+        return _is_trusted_proxy_ip(self.client_address[0])
 
     def _auth_client_key(self):
         peer = self.client_address[0]
         if self._is_trusted_proxy():
-            xff = self.headers.get("X-Forwarded-For", "").split(",")[0].strip()
-            if xff:
-                return f"{peer}:{xff}"
+            raw_xff = self.headers.get("X-Forwarded-For", "")
+            hops = [hop.strip() for hop in raw_xff.split(",") if hop.strip()]
+            for hop in reversed(hops):
+                if not _is_trusted_proxy_ip(hop):
+                    return f"{peer}:{hop}"
         return peer
 
     def _safe_request_host(self):
@@ -2666,7 +2701,43 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
         expected_port = 443 if scheme == "https" else 80
         return effective_origin_port == expected_port
 
+    def _host_header_is_allowed(self):
+        raw_host = (self.headers.get("Host") or "").strip()
+        if not raw_host or any(c.isspace() for c in raw_host):
+            return False
+        try:
+            host_split = urllib.parse.urlsplit("//" + raw_host)
+            if host_split.username or host_split.password or host_split.path or host_split.query or host_split.fragment:
+                return False
+            _ = host_split.port
+            host = (host_split.hostname or "").lower().rstrip(".")
+        except ValueError:
+            return False
+        if not host:
+            return False
+        if host == "localhost" or host.endswith(".localhost"):
+            return True
+        try:
+            ip = ipaddress.ip_address(host.split("%", 1)[0])
+            if ip.is_link_local or ip.is_unspecified or ip.is_multicast:
+                return False
+            return ip.is_loopback or ip.is_private
+        except ValueError:
+            pass
+        saved = read_saved_env()
+        base_url = saved.get("BASE_URL") or os.environ.get("BASE_URL") or ""
+        if base_url:
+            try:
+                base_host = (urllib.parse.urlsplit(base_url).hostname or "").lower().rstrip(".")
+                if base_host and host == base_host:
+                    return True
+            except ValueError:
+                pass
+        return False
+
     def request_origin_is_local(self):
+        if not self._host_header_is_allowed():
+            return False
         origin = self.headers.get("Origin")
         if origin:
             return self._origin_matches_target(origin)
@@ -2676,6 +2747,14 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
         referer = self.headers.get("Referer")
         if referer:
             return self._origin_matches_target(referer)
+        if sec_fetch_site in ("same-origin", "none"):
+            return True
+        has_cookie = bool((self.headers.get("Cookie") or "").strip())
+        ua = (self.headers.get("User-Agent") or "").lower()
+        is_browser_ua = any(tok in ua for tok in ("mozilla/", "chrome/", "safari/", "firefox/", "edg/", "applewebkit/"))
+        has_browser_sec_hdr = any(self.headers.get(h) for h in ("Sec-Fetch-Mode", "Sec-Fetch-Dest", "Sec-Fetch-User", "Sec-CH-UA"))
+        if has_cookie or is_browser_ua or has_browser_sec_hdr:
+            return False
         return True
 
     def authorize(self):
@@ -2810,7 +2889,8 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
         }
         forward_headers = {k: v for k, v in self.headers.items() if k.lower() not in hop_by_hop}
         forward_headers["X-Forwarded-For"] = self.client_address[0]
-        forward_headers["X-Forwarded-Proto"] = "http"
+        xfp = self.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower() if self._is_trusted_proxy() else ""
+        forward_headers["X-Forwarded-Proto"] = xfp if xfp in ("http", "https") else "http"
         forward_headers["X-Forwarded-Host"] = self.headers.get("Host", "localhost")
         forward_headers["Accept-Encoding"] = "identity"
 
@@ -3806,9 +3886,14 @@ button:hover {{ background: #0369a1; }}
             "SUBDL_API_KEY", "SUBSOURCE_API_KEY", "WYZIE_API_KEY", "OPENSUBTITLES_API_KEY",
             "MEDIA_INFO_PROBE", "MEDIA_INFO_PROBE_ON", "BTTRSUBS_PUBLIC_URL", "CACHE_WARMUP_ON_STARTUP",
             "STREAM_CACHE_TTL", "PIPELINE_CACHE_TTL", "PICTORIUM_QUALITY_SOURCE", "LUMIERE_SUGGEST_ENABLED",
+            "PORT_PICTORIUM", "SCRAPER_TIMEOUT_MS", "AIO_ROOT_REDIRECT_TO_PLAYER",
+            "LUMIERE_SEARCH_RESULT_LIMIT", "LUMIERE_SEARCH_TIMEOUT_MS", "LUMIERE_SEARCH_TTL_SECONDS",
+            "ETL_POLL_INTERVAL", "ETL_REBUILD_WINDOW",
+            "JIKAN_RATE_LIMIT_REQUESTS", "JIKAN_RATE_LIMIT_DURATION",
+            "JIKAN_MICRO_CACHING_ENABLED", "JIKAN_MICRO_CACHING_DURATION",
             "PROWLARR_EXTRA_INDEXERS", "FLARESOLVERR_LOG_LEVEL", "JIKAN_API_BASE",
             "USENET_ENABLED", "USENET_HOST", "USENET_PORT", "USENET_USER",
-            "USENET_CONNECTIONS", "USENET_SSL", "NZB_INDEXER_URL", "NZB_INDEXER_API_KEY",
+            "USENET_CONNECTIONS", "USENET_SSL", "USENET_PRIORITY", "NZB_INDEXER_URL", "NZB_INDEXER_API_KEY",
         }
         try:
             payload = self.read_json_body()
@@ -4168,7 +4253,19 @@ button:hover {{ background: #0369a1; }}
                 "STREAM_CACHE_TTL": env_vars.get("STREAM_CACHE_TTL") or os.environ.get("STREAM_CACHE_TTL") or "1800",
                 "PIPELINE_CACHE_TTL": env_vars.get("PIPELINE_CACHE_TTL") or os.environ.get("PIPELINE_CACHE_TTL") or "1800",
                 "PICTORIUM_QUALITY_SOURCE": env_vars.get("PICTORIUM_QUALITY_SOURCE") or os.environ.get("PICTORIUM_QUALITY_SOURCE") or "justwatch",
+                "PORT_PICTORIUM": env_vars.get("PORT_PICTORIUM") or os.environ.get("PORT_PICTORIUM") or "8090",
+                "SCRAPER_TIMEOUT_MS": env_vars.get("SCRAPER_TIMEOUT_MS") or os.environ.get("SCRAPER_TIMEOUT_MS") or "3000",
+                "AIO_ROOT_REDIRECT_TO_PLAYER": env_vars.get("AIO_ROOT_REDIRECT_TO_PLAYER") or os.environ.get("AIO_ROOT_REDIRECT_TO_PLAYER") or "true",
                 "LUMIERE_SUGGEST_ENABLED": env_vars.get("LUMIERE_SUGGEST_ENABLED") or os.environ.get("LUMIERE_SUGGEST_ENABLED") or "false",
+                "LUMIERE_SEARCH_RESULT_LIMIT": env_vars.get("LUMIERE_SEARCH_RESULT_LIMIT") or os.environ.get("LUMIERE_SEARCH_RESULT_LIMIT") or "12",
+                "LUMIERE_SEARCH_TIMEOUT_MS": env_vars.get("LUMIERE_SEARCH_TIMEOUT_MS") or os.environ.get("LUMIERE_SEARCH_TIMEOUT_MS") or "5000",
+                "LUMIERE_SEARCH_TTL_SECONDS": env_vars.get("LUMIERE_SEARCH_TTL_SECONDS") or os.environ.get("LUMIERE_SEARCH_TTL_SECONDS") or "86400",
+                "ETL_POLL_INTERVAL": env_vars.get("ETL_POLL_INTERVAL") or os.environ.get("ETL_POLL_INTERVAL") or "12h",
+                "ETL_REBUILD_WINDOW": env_vars.get("ETL_REBUILD_WINDOW") or os.environ.get("ETL_REBUILD_WINDOW") or "03:00-05:00",
+                "JIKAN_RATE_LIMIT_REQUESTS": env_vars.get("JIKAN_RATE_LIMIT_REQUESTS") or os.environ.get("JIKAN_RATE_LIMIT_REQUESTS") or "60",
+                "JIKAN_RATE_LIMIT_DURATION": env_vars.get("JIKAN_RATE_LIMIT_DURATION") or os.environ.get("JIKAN_RATE_LIMIT_DURATION") or "1",
+                "JIKAN_MICRO_CACHING_ENABLED": env_vars.get("JIKAN_MICRO_CACHING_ENABLED") or os.environ.get("JIKAN_MICRO_CACHING_ENABLED") or "true",
+                "JIKAN_MICRO_CACHING_DURATION": env_vars.get("JIKAN_MICRO_CACHING_DURATION") or os.environ.get("JIKAN_MICRO_CACHING_DURATION") or "10",
                 "PROWLARR_EXTRA_INDEXERS": env_vars.get("PROWLARR_EXTRA_INDEXERS") or os.environ.get("PROWLARR_EXTRA_INDEXERS") or "",
                 "FLARESOLVERR_LOG_LEVEL": env_vars.get("FLARESOLVERR_LOG_LEVEL") or os.environ.get("FLARESOLVERR_LOG_LEVEL") or "warn",
                 "JIKAN_API_BASE": env_vars.get("JIKAN_API_BASE") or os.environ.get("JIKAN_API_BASE") or "https://api.tenrai.org/v4",
@@ -4224,7 +4321,7 @@ button:hover {{ background: #0369a1; }}
         try:
             body = self.read_json_body()
         except ValueError as e:
-            self.json_response({"success": False, "error": str(e)}, 400)
+            self.json_response({"success": False, "error": redact_log_text(str(e))}, 400)
             return
         updates = {}
         if "STREAMING_MODE" in body:
@@ -4254,12 +4351,12 @@ button:hover {{ background: #0369a1; }}
             try:
                 save_env_updates(updates)
             except ValueError as e:
-                self.json_response({"success": False, "error": str(e)}, 400)
+                self.json_response({"success": False, "error": redact_log_text(str(e))}, 400)
                 return
-            except OSError as e:
+            except OSError:
                 # A failed .env write used to escape this handler entirely
                 # (dropped connection, no JSON error); surface it instead.
-                self.json_response({"success": False, "error": f"Could not save settings to .env: {e}"}, 500)
+                self.json_response({"success": False, "error": "Could not save settings to .env."}, 500)
                 return
         script = os.path.join(WEB_ROOT, "init", "bootstrap", "setup_stack.py")
         if not os.path.isfile(script):
