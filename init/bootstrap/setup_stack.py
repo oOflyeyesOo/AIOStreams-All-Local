@@ -3010,14 +3010,31 @@ def _repair_people_after_rotation(previous_password):
             # that already landed, or a repair that previously failed).
             new_headers = aiostreams_profile_headers(child_uuid, ADDON_PASSWORD)
             updated = {}
-            for access_key in (previous_password, ADDON_PASSWORD):
-                config["accessKey"] = access_key
-                updated = make_request(f"{AIOSTREAMS_URL}/api/v1/user", method="PUT",
-                                       headers=new_headers, data={"config": config})
+            for round_no in range(2):
+                for access_key in (previous_password, ADDON_PASSWORD):
+                    config["accessKey"] = access_key
+                    updated = make_request(f"{AIOSTREAMS_URL}/api/v1/user", method="PUT",
+                                           headers=new_headers, data={"config": config})
+                    if isinstance(updated, dict) and updated.get("success"):
+                        break
                 if isinstance(updated, dict) and updated.get("success"):
                     break
+                if round_no == 0:
+                    # A full apply lands unlock + repair + section writes
+                    # together and exhausts AIOStreams' burst budget on
+                    # /api/v1/user; the identical PUT succeeds standalone
+                    # (proven live). Pause so the rate window can slide,
+                    # then retry both accessKey candidates once.
+                    time.sleep(30)
             if not isinstance(updated, dict) or not updated.get("success"):
-                print(f"[AIOStreams Setup] WARNING: could not update person {entry.get('id')} parent password; skipping.", flush=True)
+                detail = ""
+                if isinstance(updated, dict):
+                    message = str(updated.get("message") or "")[:200]
+                    for secret in (previous_password, ADDON_PASSWORD):
+                        if secret:
+                            message = message.replace(secret, "***")
+                    detail = f" error={updated.get('error')} message={message}"
+                print(f"[AIOStreams Setup] WARNING: could not update person {entry.get('id')} parent password; skipping.{detail}", flush=True)
                 continue
             entry["encryptedPassword"] = token
             changed = True
