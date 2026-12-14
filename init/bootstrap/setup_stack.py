@@ -3000,12 +3000,22 @@ def _repair_people_after_rotation(previous_password):
             parent = config.get("parentConfig")
             if isinstance(parent, dict):
                 parent["password"] = ADDON_PASSWORD
-            # AIOStreams gates config writes on the stack password carried
-            # as config.accessKey; raw GETs omit it, so set it explicitly.
-            config["accessKey"] = ADDON_PASSWORD
+            # AIOStreams gates config writes on config.accessKey being the
+            # password the stored config was written under: after rotating
+            # the child's password, a PUT carrying the new accessKey is
+            # rejected (401) even though Basic auth with the new password
+            # works (proven live). Raw GETs omit accessKey, so set it
+            # explicitly; retry once with the new password in case the
+            # stored config is keyed to it (rotate-back after a repair
+            # that already landed, or a repair that previously failed).
             new_headers = aiostreams_profile_headers(child_uuid, ADDON_PASSWORD)
-            updated = make_request(f"{AIOSTREAMS_URL}/api/v1/user", method="PUT",
-                                   headers=new_headers, data={"config": config})
+            updated = {}
+            for access_key in (previous_password, ADDON_PASSWORD):
+                config["accessKey"] = access_key
+                updated = make_request(f"{AIOSTREAMS_URL}/api/v1/user", method="PUT",
+                                       headers=new_headers, data={"config": config})
+                if isinstance(updated, dict) and updated.get("success"):
+                    break
             if not isinstance(updated, dict) or not updated.get("success"):
                 print(f"[AIOStreams Setup] WARNING: could not update person {entry.get('id')} parent password; skipping.", flush=True)
                 continue

@@ -460,11 +460,48 @@ class BootstrapTests(unittest.TestCase):
             self.assertEqual(len(puts), 1)
             self.assertEqual(puts[0][1]["data"]["config"]["parentConfig"]["password"],
                              "after-password")
-            self.assertEqual(puts[0][1]["data"]["config"]["accessKey"], "after-password")
+            self.assertEqual(puts[0][1]["data"]["config"]["accessKey"], "before-password")
             self.assertNotIn("password", puts[0][1]["data"])
             resets = [c for c in calls if "reset-password" in c[0]]
             self.assertEqual(len(resets), 1)
             self.assertEqual(resets[0][1]["data"], {"newPassword": "after-password"})
+
+    def test_password_rotation_repair_put_falls_back_to_new_accesskey(self):
+        # Stored child configs are keyed to the password they were written
+        # under; if the previous-password accessKey is rejected, the repair
+        # retries once with the new password before giving up.
+        registry = {"people": [{"id": "alex", "uuid": "child-1", "encryptedPassword": "old-enc",
+                                "aiometadataProfileUuid": "aiom-1"}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "people_registry.json"
+            path.write_text(json.dumps(registry))
+            child_config = {"parentConfig": {"uuid": "main", "password": "before-password"},
+                            "presets": []}
+            calls = []
+            put_attempts = []
+
+            def fake_request(url, **kwargs):
+                calls.append((url, kwargs))
+                if url.endswith("/api/v1/user?raw=true"):
+                    return {"success": True, "data": {"userData": dict(child_config)}}
+                if url.endswith("/api/v1/user/password"):
+                    return {"success": True, "data": {"encryptedPassword": "new-enc"}}
+                if "reset-password" in url:
+                    return {"success": True}
+                if url.endswith("/api/v1/user"):
+                    put_attempts.append(kwargs["data"]["config"]["accessKey"])
+                    return {"success": len(put_attempts) > 1}
+                return {"error": 404}
+
+            with patch.object(bootstrap, "_people_registry_path", return_value=str(path)), \
+                 patch.object(bootstrap, "ADDON_PASSWORD", "after-password"), \
+                 patch.object(bootstrap, "make_request", side_effect=fake_request), \
+                 patch.object(bootstrap.time, "sleep", lambda *_: None):
+                bootstrap._repair_people_after_rotation("before-password")
+
+            self.assertEqual(put_attempts, ["before-password", "after-password"])
+            saved = json.loads(path.read_text())
+            self.assertEqual(saved["people"][0]["encryptedPassword"], "new-enc")
 
     def test_make_request_retries_429_with_backoff(self):
         # setUp stubs make_request module-wide; restore the real
