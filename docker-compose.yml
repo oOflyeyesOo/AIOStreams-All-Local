@@ -622,7 +622,7 @@ services:
 
   # AIOMetadata (Rich metadata & streaming provider catalogs: Netflix, Disney+, Apple TV+, Max)
   aiometadata:
-    image: ghcr.io/jigsawfr/aiometadata-docker:4.2.3
+    image: ghcr.io/jigsawfr/aiometadata-docker:4.3.1
     container_name: aiometadata
     restart: unless-stopped
     logging: *default-logging

@@ -596,7 +596,7 @@ services:
     image: ${AIO_IMAGE_PREFIX:-ghcr.io/ooflyeyesoo/aio-local}-kitsu:${AIO_IMAGE_TAG:-latest}
     volumes: []
   aiometadata:
-    image: ghcr.io/jigsawfr/aiometadata-docker:4.2.3
+    image: ghcr.io/jigsawfr/aiometadata-docker:4.3.1
     restart: unless-stopped
     logging:
       driver: json-file
