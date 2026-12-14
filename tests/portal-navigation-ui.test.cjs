@@ -478,7 +478,7 @@ function navigationEnv() {
   }
   const configTools = el(document, 'section', 'configuration-tools', 'operations-section panel');
   advancedTools.appendChild(configTools);
-  const activityJournal = el(document, 'div', 'activity-journal', 'maint-subcard maint-subcard-full');
+  const activityJournal = el(document, 'section', 'activity-journal', 'operations-section panel');
   advancedTools.appendChild(activityJournal);
   const playerUsers = el(document, 'details', 'player-users', 'player-users-panel');
   playerUsers.open = false;
@@ -918,4 +918,18 @@ test('createNavigation returns null when already initialized or when main is mis
   assert.equal(createNavigation(env.document, env.window), null, 'second call must be a no-op');
   const emptyDoc = new MockDocument();
   assert.equal(createNavigation(emptyDoc, new MockWindow()), null, 'no <main> means no navigation');
+});
+
+test('ops-terminal mobile statusline, task nav tokens, top-level activity-journal, and step-nav removal', () => {
+  const css = fs.readFileSync('assets/app.css', 'utf8');
+  assert.match(css, /@media\s*\(max-width:\s*600px\)\s*\{\s*\.ops-statusline\s*\{\s*display:\s*none;\s*\}\s*\}/);
+  const taskNavLine = css.split('\n').find(l => l.includes('.portal-task-nav [aria-current="page"]')) || '';
+  assert.ok(taskNavLine.includes('var(--accent-cyan-bg)'), '.portal-task-nav active must use --accent-cyan-bg');
+  assert.ok(!taskNavLine.includes('#19374b') && !taskNavLine.includes('#8dd9ff'), 'legacy literal colors must be removed from .portal-task-nav');
+
+  assert.match(html, /<section class="operations-section panel" id="activity-journal">/);
+  const maintStart = html.indexOf('<section class="operations-section panel" id="maintenance">');
+  const maintEnd = html.indexOf('</section>', maintStart);
+  assert.ok(!html.slice(maintStart, maintEnd).includes('id="activity-journal"'), '#activity-journal must not be nested inside #maintenance');
+  assert.ok(!html.includes('setup-step-nav'), 'stale .setup-step-nav links must be removed from index.html');
 });

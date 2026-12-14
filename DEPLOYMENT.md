@@ -34,7 +34,7 @@ The manager file reads settings from the stack's environment:
 | `SECRET_KEY` | Set a unique random value | Signing and encryption across local services |
 | `POSTGRES_PASSWORD` | Set a unique random value | Shared database authentication |
 | `PROWLARR_API_KEY` | Set a unique random value | Prowlarr access from the stack |
-| `POSTERSPLUS_ACCESS_KEY` | Set a unique random value | Posters+ access |
+| `PICTORIUM_ADMIN_TOKEN` | Set a unique random value (or leave empty to auto-generate) | Pictorium admin access |
 | `AIO_IMAGE_TAG` | `latest` | Select the packaged component tag |
 | `AIO_IMAGE_PREFIX` | `ghcr.io/ooflyeyesoo/aio-local` | Select the image namespace |
 | `INTERNAL_BIND_IP` | `127.0.0.1` | Bind internal dashboards to a trusted LAN address when needed |

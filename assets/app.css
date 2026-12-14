@@ -4893,8 +4893,8 @@ a.disabled, button.disabled {
 .portal-page-header p { margin:0; color:var(--text-muted); font-size:15px; max-width:68ch; line-height:1.6; }
 .portal-page-subnav, .portal-task-nav { display:flex; flex-wrap:wrap; gap:6px; padding:0 0 14px; border-bottom:1px solid var(--workspace-border); }
 .portal-page-subnav a, .portal-task-nav a, .portal-task-nav button { padding:9px 14px; border-radius:8px; color:var(--text-muted); text-decoration:none; font-size:14px; font-weight:600; }
-.portal-page-subnav [aria-current="page"], .portal-task-nav [aria-current="page"] { background:#19374b; color:#8dd9ff; }
-.portal-page-subnav a:hover, .portal-task-nav a:hover { color:#fff; background:#1c2938; }
+.portal-page-subnav [aria-current="page"], .portal-task-nav [aria-current="page"] { background:var(--accent-cyan-bg); color:var(--accent-cyan); }
+.portal-page-subnav a:hover, .portal-task-nav a:hover { color:var(--text-main); background:var(--panel-sunken); }
 .portal-navigation-enabled .portal-page-group { padding:0; margin:0; border:0; background:none; box-shadow:none; }
 .portal-status-summary { display:flex; align-items:center; gap:12px; padding:12px 16px; margin-bottom:24px; border:1px solid var(--workspace-border); border-radius:10px; background:var(--workspace-surface); font-size:13px; }
 .portal-status-title { font-weight:650; flex-shrink:0; }
@@ -4948,12 +4948,6 @@ a.disabled, button.disabled {
 .portal-navigation-enabled .topbar-nav-link, .portal-page .setup-step-subtitle { font-size:14px; }
 .portal-page .op-console-header { padding:8px 12px; }
 
-/* Wizard Prev/Next at the foot of each setup step: plain anchors to the
-   neighbouring step hashes, so switching steps never submits the form. */
-.setup-step-nav { display:flex; flex-wrap:wrap; gap:12px; margin-top:20px; padding-top:16px; border-top:1px solid var(--workspace-border); }
-.setup-step-nav a { color:var(--text-main); text-decoration:none; font-size:13px; font-weight:600; padding:8px 12px; border:1px solid var(--workspace-border); border-radius:8px; background:#111d29; }
-.setup-step-nav a:hover, .setup-step-nav a:focus-visible { border-color:#63bee9; }
-.setup-step-next { margin-left:auto; }
 #setup-form { min-width:0; }
 /* Collapsible setup-section wrappers reuse the tool-group summary bar,
    but must not add the tool-group's flow spacing inside the Cloudflare panel. */
@@ -5528,6 +5522,7 @@ body { padding-bottom: 46px; }
 .ops-statusline-brand { color: var(--accent-cyan); font-weight: 700; }
 .ops-statusline-right { margin-left: auto; display: flex; gap: 16px; }
 @media (max-width: 640px) { body { padding-bottom: 64px; } }
+@media (max-width: 600px) { .ops-statusline { display: none; } }
 
 /* Page headers: $ ~/path */
 .portal-page-header { margin: 6px 0 16px; }
