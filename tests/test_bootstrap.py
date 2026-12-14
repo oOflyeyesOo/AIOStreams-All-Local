@@ -460,6 +460,179 @@ class BootstrapTests(unittest.TestCase):
             self.assertEqual(len(resets), 1)
             self.assertEqual(resets[0][1]["data"], {"newPassword": "after-password"})
 
+    def _tune_indexers_fixture(self):
+        return [
+            {"id": 1, "name": "YTS", "implementation": "Cardigann", "enable": True, "priority": 25, "tags": [2]},
+            {"id": 2, "name": "Anime Tosho", "definitionName": "animetosho-xyz", "implementation": "Cardigann", "enable": True, "priority": 25, "tags": [2]},
+            {"id": 3, "name": "LimeTorrents", "implementation": "Cardigann", "enable": True, "priority": 25, "tags": [2]},
+            {"id": 4, "name": "BitSearch", "implementation": "Cardigann", "enable": True, "priority": 25, "tags": [2]},
+            {"id": 5, "name": "Zilean DMM (Local)", "implementation": "Torznab", "enable": False, "priority": 1, "tags": []},
+            {"id": 6, "name": "AIO Local Usenet", "implementation": "Newznab", "enable": True, "priority": 25, "tags": []},
+        ]
+
+    def _tune_dispatch(self, indexers, tag_list, puts, posts):
+        import copy as _copy
+
+        def fake(url, **kwargs):
+            if url.endswith("/api/v1/indexer"):
+                return _copy.deepcopy(indexers)
+            if url.endswith("/api/v1/tag") and kwargs.get("method") == "POST":
+                posts.append(kwargs.get("data"))
+                label = kwargs["data"]["label"]
+                return {"id": 3 if label == "aio-main" else 4, "label": label}
+            if url.endswith("/api/v1/tag"):
+                return _copy.deepcopy(tag_list)
+            if "/api/v1/indexer/" in url:
+                puts[int(url.rsplit("/", 1)[1])] = _copy.deepcopy(kwargs.get("data"))
+                return {"success": True}
+            return {"error": 404}
+        return fake
+
+    def test_tune_prowlarr_indexers_splits_tier_tags_by_priority(self):
+        indexers = self._tune_indexers_fixture()
+        puts, posts = {}, []
+        with patch.object(bootstrap, "make_request",
+                          side_effect=self._tune_dispatch(indexers, [{"id": 2, "label": "aio-byparr"}], puts, posts)), \
+             patch.object(bootstrap, "update_env_file", return_value=True) as env_file:
+            bootstrap.tune_prowlarr_indexers()
+        self.assertEqual(posts, [{"label": "aio-main"}, {"label": "aio-fallback"}])
+        self.assertEqual(puts[1]["tags"], [2, 3])   # YTS pri 10 -> aio-main, byparr kept
+        self.assertEqual(puts[1]["priority"], 10)
+        self.assertEqual(puts[2]["tags"], [2, 3])   # Anime Tosho via definitionName -> pri 5 -> main
+        self.assertEqual(puts[2]["priority"], 5)
+        self.assertEqual(puts[3]["tags"], [2, 4])   # LimeTorrents pri 20 -> fallback
+        self.assertEqual(puts[4]["tags"], [2, 4])   # BitSearch pri 25 -> fallback
+        self.assertNotIn(5, puts)  # Zilean DMM (Local): disabled-name, unchanged, no PUT
+        self.assertFalse(puts[6]["enable"])  # AIO Local Usenet disabled by tuning
+        self.assertEqual(puts[6]["tags"], [])  # ...and carries neither tier tag
+        env_file.assert_called_once()
+        self.assertEqual(env_file.call_args[0][0], "PROWLARR_TIER_TAGS_STATE")
+        self.assertEqual(len(env_file.call_args[0][1]), 32)
+
+    def test_tune_prowlarr_indexers_idempotent_and_swaps_stale_tier(self):
+        tags = [{"id": 2, "label": "aio-byparr"}, {"id": 3, "label": "aio-main"},
+                {"id": 4, "label": "aio-fallback"}]
+        converged = [
+            {"id": 1, "name": "YTS", "implementation": "Cardigann", "enable": True, "priority": 10, "tags": [2, 3]},
+            {"id": 4, "name": "BitSearch", "implementation": "Cardigann", "enable": True, "priority": 25, "tags": [2, 4]},
+        ]
+        puts, posts = {}, []
+        with patch.object(bootstrap, "make_request",
+                          side_effect=self._tune_dispatch(converged, tags, puts, posts)), \
+             patch.object(bootstrap, "update_env_file", return_value=True) as env_file:
+            bootstrap.tune_prowlarr_indexers()
+        self.assertEqual(posts, [])
+        self.assertEqual(puts, {})
+        env_file.assert_not_called()
+
+        stale = [{"id": 1, "name": "YTS", "implementation": "Cardigann", "enable": True,
+                  "priority": 10, "tags": [2, 4]}]
+        puts, posts = {}, []
+        with patch.object(bootstrap, "make_request",
+                          side_effect=self._tune_dispatch(stale, tags, puts, posts)), \
+             patch.object(bootstrap, "update_env_file", return_value=True) as env_file:
+            bootstrap.tune_prowlarr_indexers()
+        self.assertEqual(puts[1]["tags"], [2, 3])
+        env_file.assert_called_once()
+
+    def test_tune_prowlarr_indexers_tag_api_failure_keeps_priorities(self):
+        indexers = [{"id": 1, "name": "YTS", "implementation": "Cardigann", "enable": True, "priority": 25, "tags": [2]}]
+        puts = {}
+
+        def fake(url, **kwargs):
+            if url.endswith("/api/v1/tag"):
+                return {"error": 503}
+            if "/api/v1/indexer/" in url:
+                puts[int(url.rsplit("/", 1)[1])] = kwargs.get("data")
+                return {"success": True}
+            return indexers
+
+        with patch.object(bootstrap, "make_request", side_effect=fake), \
+             patch.object(bootstrap, "update_env_file", return_value=True) as env_file:
+            bootstrap.tune_prowlarr_indexers()
+        self.assertEqual(puts[1]["priority"], 10)
+        self.assertEqual(puts[1]["tags"], [2])
+        env_file.assert_not_called()
+
+    def test_tune_prowlarr_indexers_partial_tag_creation_keeps_existing_tags(self):
+        # aio-main exists (id 3) but creating aio-fallback fails: existing
+        # tier assignments must survive untouched, priorities still apply.
+        indexers = [{"id": 1, "name": "YTS", "implementation": "Cardigann", "enable": True, "priority": 25, "tags": [2, 3]}]
+        puts = {}
+
+        def fake(url, **kwargs):
+            if url.endswith("/api/v1/tag") and kwargs.get("method") == "POST":
+                return {"error": 503}
+            if url.endswith("/api/v1/tag"):
+                return [{"id": 2, "label": "aio-byparr"}, {"id": 3, "label": "aio-main"}]
+            if "/api/v1/indexer/" in url:
+                puts[int(url.rsplit("/", 1)[1])] = kwargs.get("data")
+                return {"success": True}
+            return indexers
+
+        with patch.object(bootstrap, "make_request", side_effect=fake), \
+             patch.object(bootstrap, "update_env_file", return_value=True) as env_file:
+            bootstrap.tune_prowlarr_indexers()
+        self.assertEqual(puts[1]["priority"], 10)
+        self.assertEqual(puts[1]["tags"], [2, 3])
+        env_file.assert_not_called()
+
+    def test_build_default_config_emits_roadie_sequential_groups(self):
+        with patch.object(bootstrap, "PREMIUMIZE_API_KEY", "fixture-key"), \
+             patch.dict(bootstrap.os.environ, {"AIO_PROWLARR_FALLBACK_THRESHOLD": "5"}):
+            config = bootstrap.build_default_config(probe_services=False)
+        presets = {p["instanceId"]: p for p in config["presets"]}
+        self.assertEqual(presets["prowlarr-scraper"]["options"]["tags"], "aio-main")
+        self.assertNotIn("indexers", presets["prowlarr-scraper"]["options"])
+        self.assertEqual(presets["prowlarr-fallback"]["options"]["tags"], "aio-fallback")
+        self.assertNotIn("indexers", presets["prowlarr-fallback"]["options"])
+        self.assertTrue(presets["prowlarr-fallback"]["enabled"])
+        self.assertEqual(config["groups"], {
+            "enabled": True,
+            "behaviour": "sequential",
+            "onConditionFailure": "stop",
+            "groupings": [
+                {"addons": ["prowlarr-scraper"], "condition": "true"},
+                {"addons": ["prowlarr-fallback"], "condition": "count(cached(totalStreams)) < 5"},
+            ],
+        })
+        self.assertIn("dynamicAddonFetching", config)
+        self.assertFalse(config["dynamicAddonFetching"]["enabled"])
+
+    def test_build_default_config_threshold_override_opt_out_and_custom_groups(self):
+        with patch.object(bootstrap, "PREMIUMIZE_API_KEY", "fixture-key"), \
+             patch.dict(bootstrap.os.environ, {"AIO_PROWLARR_FALLBACK_THRESHOLD": "8"}):
+            config = bootstrap.build_default_config(probe_services=False)
+        self.assertEqual(config["groups"]["groupings"][1]["condition"],
+                         "count(cached(totalStreams)) < 8")
+
+        with patch.object(bootstrap, "PREMIUMIZE_API_KEY", "fixture-key"), \
+             patch.dict(bootstrap.os.environ, {"AIO_PROWLARR_FALLBACK_THRESHOLD": "0"}):
+            config = bootstrap.build_default_config(probe_services=False)
+        preset_ids = {p["instanceId"] for p in config["presets"]}
+        self.assertNotIn("prowlarr-fallback", preset_ids)
+        scraper = next(p for p in config["presets"] if p["instanceId"] == "prowlarr-scraper")
+        self.assertNotIn("tags", scraper["options"])
+        groupings = (config.get("groups") or {}).get("groupings") or []
+        self.assertFalse(any("prowlarr-fallback" in (g.get("addons") or []) for g in groupings))
+        self.assertFalse(any("cached(totalStreams)" in str(g.get("condition")) for g in groupings))
+
+        with patch.object(bootstrap, "PREMIUMIZE_API_KEY", "fixture-key"), \
+             patch.dict(bootstrap.os.environ, {"AIO_PROWLARR_FALLBACK_THRESHOLD": "-1"}):
+            config = bootstrap.build_default_config(probe_services=False)
+        preset_ids = {p["instanceId"] for p in config["presets"]}
+        self.assertIn("prowlarr-fallback", preset_ids)  # negative is invalid -> default 5, split stays on
+        self.assertEqual(config["groups"]["groupings"][1]["condition"],
+                         "count(cached(totalStreams)) < 5")
+
+        custom_groups = {"enabled": True, "behaviour": "sequential",
+                         "groupings": [{"addons": ["prowlarr-scraper"], "condition": "true"}]}
+        with patch.object(bootstrap, "PREMIUMIZE_API_KEY", "fixture-key"), \
+             patch.dict(bootstrap.os.environ, {"AIO_PROWLARR_FALLBACK_THRESHOLD": "5"}):
+            config = bootstrap.build_default_config(
+                probe_services=False, base_config={"groups": dict(custom_groups)})
+        self.assertEqual(config["groups"]["groupings"], custom_groups["groupings"])
+
     def test_metadata_rejection_is_not_reported_as_saved(self):
         with patch.object(bootstrap, "make_request", return_value={"error": 401}):
             with self.assertRaises(RuntimeError):

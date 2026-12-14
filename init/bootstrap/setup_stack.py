@@ -600,6 +600,23 @@ def setup_prowlarr_auth():
     except Exception as e:
         print(f"[Prowlarr Setup] Note on auth bypass check: {e}", flush=True)
 
+def _ensure_prowlarr_tag(label, headers):
+    """Return the Prowlarr tag id for label, creating it when missing.
+
+    Returns None when the tag list cannot be read or creation fails, so
+    callers can skip tag work without disturbing existing assignments.
+    """
+    tags = make_request(f"{PROWLARR_URL}/api/v1/tag", headers=headers)
+    if not isinstance(tags, list):
+        return None
+    tag = next((t for t in tags if isinstance(t, dict) and t.get('label') == label), None)
+    if tag is None:
+        tag = make_request(f"{PROWLARR_URL}/api/v1/tag", method='POST', data={'label': label}, headers=headers)
+    if not isinstance(tag, dict) or not isinstance(tag.get('id'), int) or tag['id'] <= 0:
+        return None
+    return tag['id']
+
+
 def setup_prowlarr_flaresolverr():
     """Reclassified FlareSolverr uses Prowlarr's FlareSolverr API and requires matching routing tags."""
     headers = {"X-Api-Key": PROWLARR_API_KEY}
@@ -839,11 +856,24 @@ def setup_prowlarr_indexers(proxy_tag=None):
 
 # ==============================================================================
 def tune_prowlarr_indexers():
-    """Tuning priorities for high-speed local and public indexers, auto-disabling broken trackers."""
+    """Tuning priorities for high-speed local and public indexers, auto-disabling broken trackers.
+
+    Also assigns the Roadie tier tags: enabled torrent indexers at
+    priority <= 15 carry aio-main, slower ones aio-fallback, so
+    AIOStreams can query the long tail only below a cached-result
+    threshold (see build_default_config groups). Existing tags
+    (aio-byparr, user tags) are always preserved.
+    """
     headers = {"X-Api-Key": PROWLARR_API_KEY}
     active_indexers = make_request(f"{PROWLARR_URL}/api/v1/indexer", headers=headers)
     if not isinstance(active_indexers, list):
         return
+    main_tag_id = _ensure_prowlarr_tag('aio-main', headers)
+    fallback_tag_id = _ensure_prowlarr_tag('aio-fallback', headers) if main_tag_id else None
+    # Gate on BOTH ids: with only one tier tag known, stripping it below
+    # would delete existing assignments we cannot re-add this run.
+    tier_tag_ids = {main_tag_id, fallback_tag_id} if (main_tag_id and fallback_tag_id) else set()
+    tags_changed = False
     disabled_names = ["acg.rip", "zilean"]
     priority_map = {
         "zilean": 1,
@@ -876,24 +906,42 @@ def tune_prowlarr_indexers():
         if not isinstance(idx, dict):
             continue
         name_lower = idx.get("name", "").lower()
+        # Some indexers display a spaced name ("Anime Tosho") while the
+        # priority map keys on the definition slug ("animetosho-xyz");
+        # match against both so nobody falls through to the default.
+        combined_lower = f"{name_lower} {idx.get('definitionName', '').lower()}"
         impl_lower = idx.get("implementation", "").lower()
         updated = False
         # Keep Prowlarr 100% dedicated to torrents: disable local scrapers and Newznab Usenet indexers
-        if any(d in name_lower for d in disabled_names) or impl_lower == "newznab" or "aio local usenet" in name_lower or "althub" in name_lower:
+        if any(d in combined_lower for d in disabled_names) or impl_lower == "newznab" or "aio local usenet" in combined_lower or "althub" in combined_lower:
             if idx.get("enable"):
                 idx["enable"] = False
                 updated = True
-        elif not idx.get("enable") and any(essential in name_lower for essential in ["limetorrents", "tokyo tosho", "nyaa", "1337x", "pirate bay", "yts", "eztv", "animetosho", "subsplease", "anibt", "mikan", "anirena", "bakabt"]):
+        elif not idx.get("enable") and any(essential in combined_lower for essential in ["limetorrents", "tokyo tosho", "nyaa", "1337x", "pirate bay", "yts", "eztv", "animetosho", "subsplease", "anibt", "mikan", "anirena", "bakabt"]):
             idx["enable"] = True
             updated = True
         new_pri = 25
         for k, p in priority_map.items():
-            if k in name_lower:
+            if k in combined_lower:
                 new_pri = p
                 break
         if idx.get("priority") != new_pri:
             idx["priority"] = new_pri
             updated = True
+        if tier_tag_ids:
+            preserved_tags = [t for t in (idx.get("tags") or []) if t not in tier_tag_ids]
+            is_active_torrent = bool(idx.get("enable")) and impl_lower != "newznab" \
+                and not any(d in combined_lower for d in disabled_names) \
+                and "aio local usenet" not in combined_lower and "althub" not in combined_lower
+            if is_active_torrent and main_tag_id and fallback_tag_id:
+                chosen_tag = main_tag_id if new_pri <= 15 else fallback_tag_id
+                new_tags = list(dict.fromkeys([*preserved_tags, chosen_tag]))
+            else:
+                new_tags = preserved_tags
+            if (idx.get("tags") or []) != new_tags:
+                idx["tags"] = new_tags
+                updated = True
+                tags_changed = True
         if updated and "id" in idx:
             try:
                 res = make_request(f"{PROWLARR_URL}/api/v1/indexer/{idx['id']}", method="PUT", data=idx, headers=headers, timeout=180)
@@ -901,6 +949,17 @@ def tune_prowlarr_indexers():
                     print(f"[Prowlarr Setup] WARNING: could not tune indexer '{idx.get('name')}' (id {idx['id']}): {res}", flush=True)
             except Exception as e:
                 print(f"[Prowlarr Setup] WARNING: could not tune indexer '{idx.get('name')}' (id {idx['id']}): {e}", flush=True)
+    if tags_changed:
+        # AIOStreams caches Prowlarr's indexer list (tags included) at
+        # startup; the controller watches this marker and restarts
+        # AIOStreams in the same apply when tier assignments moved.
+        assignments = sorted(
+            (str(idx.get("id")), [t if isinstance(t, int) else str(t) for t in (idx.get("tags") or [])])
+            for idx in active_indexers if isinstance(idx, dict) and "id" in idx
+        )
+        digest = hashlib.sha256(json.dumps(assignments).encode()).hexdigest()[:32]
+        update_env_file("PROWLARR_TIER_TAGS_STATE", digest)
+        print(f"[Prowlarr Setup] ✓ Indexer tier tags updated (aio-main/aio-fallback); AIOStreams will restart to pick them up.", flush=True)
 
 def _indexer_field(item, name):
     if not isinstance(item, dict):
@@ -1530,6 +1589,23 @@ def _name_indicates_anime(name):
     return "anime" in lowered and "without-anime" not in lowered
 
 
+def _prowlarr_fallback_threshold():
+    """Cached-result count below which the aio-fallback group runs.
+
+    AIO_PROWLARR_FALLBACK_THRESHOLD: positive int (default 5); 0/off/
+    false disables the Roadie split entirely (single untagged Prowlarr
+    preset, dynamicAddonFetching left as configured).
+    """
+    raw = (os.environ.get("AIO_PROWLARR_FALLBACK_THRESHOLD") or "").strip().lower()
+    if raw in ("0", "off", "false", "no", "none"):
+        return 0
+    try:
+        value = int(raw) if raw else 5
+    except ValueError:
+        return 5
+    return value if value >= 0 else 5
+
+
 def build_default_config(aiometadata_manifest=None, *, probe_services=True, base_config=None):
     """Builds our comprehensive Tamtaro All-Local Self-Hosted configuration dictionary."""
     reachable = is_url_reachable if probe_services else lambda *args, **kwargs: True
@@ -2137,9 +2213,48 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
                     opts["prowlarrApiKey"] = PROWLARR_API_KEY
                 opts["sources"] = ["torrent"]
                 opts["timeout"] = int(opts.get("timeout") or SCRAPER_TIMEOUT_MS)
+                fallback_threshold = _prowlarr_fallback_threshold()
+                if pid == "prowlarr-fallback" and fallback_threshold == 0:
+                    removed_preset_ids.add(pid)
+                    continue
                 p["enabled"] = True
+                # Roadie split: the main preset only queries aio-main
+                # indexers; a sibling fallback preset (below) runs
+                # sequentially only when Group 1 returned too few
+                # cached streams. Tag-scoped presets must not carry an
+                # indexers list (it would bypass tag filtering).
+                if pid == "prowlarr-scraper" and fallback_threshold > 0:
+                    opts["name"] = "Prowlarr Main"
+                    opts["tags"] = "aio-main"
+                    opts.pop("indexers", None)
+                elif pid == "prowlarr-scraper":
+                    opts.pop("tags", None)
+                elif pid == "prowlarr-fallback" and fallback_threshold > 0:
+                    opts.setdefault("name", "Prowlarr Fallback")
+                    opts["tags"] = "aio-fallback"
+                    opts.pop("indexers", None)
                 print("[AIOStreams Setup] ✓ Prowlarr Torrents is active (dedicated to torrents).", flush=True)
                 validated_presets.append(p)
+                if pid == "prowlarr-scraper" and fallback_threshold > 0 \
+                        and not any(x.get("instanceId") == "prowlarr-fallback" for x in validated_presets) \
+                        and not any(isinstance(x, dict) and x.get("instanceId") == "prowlarr-fallback" for x in presets):
+                    validated_presets.append({
+                        "type": "prowlarr",
+                        "instanceId": "prowlarr-fallback",
+                        "enabled": True,
+                        "options": {
+                            "name": "Prowlarr Fallback",
+                            "url": opts.get("url") or PROWLARR_URL,
+                            "prowlarrUrl": opts.get("prowlarrUrl") or PROWLARR_URL,
+                            "prowlarrApiKey": opts.get("prowlarrApiKey") or PROWLARR_API_KEY,
+                            "sources": ["torrent"],
+                            "tags": "aio-fallback",
+                            "timeout": max(int(opts.get("timeout") or SCRAPER_TIMEOUT_MS), 6000),
+                            "resources": ["stream"],
+                            "mediaTypes": [],
+                        },
+                    })
+                    print("[AIOStreams Setup] ✓ Prowlarr Fallback is active (sequential, below cached threshold).", flush=True)
             elif "usenet" in sources:
                 is_u_enabled = os.environ.get("USENET_ENABLED", "false").lower() == "true" or bool(USENET_ENABLED)
                 has_direct_newznab = any(p2.get("type") == "newznab" and p2.get("enabled") for p2 in presets)
@@ -2434,7 +2549,11 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
     config["services"] = services
     config["presets"] = validated_presets
 
-    # Clean and sanitize groups in user configuration
+    # Clean and sanitize groups in user configuration. A template that
+    # carries real groupings is user intent: preserve it (sanitized)
+    # instead of overwriting with the Roadie sequential pair below.
+    had_custom_groups = isinstance(base_config.get("groups"), dict) \
+        and bool(base_config["groups"].get("groupings"))
     if "groups" in config and isinstance(config["groups"], dict):
         groupings = config["groups"].get("groupings")
         if isinstance(groupings, list):
@@ -2475,6 +2594,30 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
             config["groups"]["enabled"] = False
     elif "groups" in config and not isinstance(config["groups"], dict):
         config.pop("groups", None)
+
+    # Roadie sequential groups: prowlarr-fallback runs only when the
+    # first group produced fewer cached streams than the threshold.
+    # dynamicAddonFetching must be off or AIOStreams never reaches the
+    # groups branch (fetcher checks it first). Unassigned presets are
+    # folded into Group 1 by AIOStreams itself.
+    fallback_threshold = _prowlarr_fallback_threshold()
+    if (not had_custom_groups and fallback_threshold > 0
+            and "prowlarr-scraper" in valid_preset_ids
+            and "prowlarr-fallback" in valid_preset_ids):
+        config["groups"] = {
+            "enabled": True,
+            "behaviour": "sequential",
+            "onConditionFailure": "stop",
+            "groupings": [
+                {"addons": ["prowlarr-scraper"], "condition": "true"},
+                {"addons": ["prowlarr-fallback"],
+                 "condition": f"count(cached(totalStreams)) < {fallback_threshold}"},
+            ],
+        }
+        daf = dict(config.get("dynamicAddonFetching") or {})
+        daf["enabled"] = False
+        config["dynamicAddonFetching"] = daf
+        print(f"[AIOStreams Setup] ✓ Sequential Prowlarr groups active (fallback below {fallback_threshold} cached).", flush=True)
 
     # Sanitize formatter to ensure compliance with AIOStreams schema
     if "formatter" in config and isinstance(config["formatter"], dict):

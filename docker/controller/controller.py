@@ -630,6 +630,19 @@ def apply():
                 except (RuntimeError, OSError) as error:
                     with LOCK:
                         JOB['logs'].append(redact(f'Warning: {error}. AIOMetadata restart skipped; it will pick up the new Jikan base on its next restart.'))
+        # AIOStreams caches Prowlarr's indexer list (tier tags included)
+        # at startup, so changed aio-main/aio-fallback assignments only
+        # take effect after a restart. The bootstrap persists a digest
+        # of the assignments to .env; restart when it moved.
+        tags_state_changed = (
+            read_env_values().get('PROWLARR_TIER_TAGS_STATE', '')
+            != env_values.get('PROWLARR_TIER_TAGS_STATE', ''))
+        if tags_state_changed and 'aiostreams' in applications:
+            try:
+                log_command(run + ['restart', 'aiostreams'], 'Refreshing Prowlarr indexer tags')
+            except (RuntimeError, OSError) as error:
+                with LOCK:
+                    JOB['logs'].append(redact(f'Warning: {error}. AIOStreams restart skipped; Prowlarr tier tags apply on its next restart.'))
         aio = rendered['services'].get('aiostreams', {}).get('environment', {})
         if 'aiostreams' in applications and (ROOT / '.env').is_file():
             # Import the refreshed profile link before declaring the stack ready.

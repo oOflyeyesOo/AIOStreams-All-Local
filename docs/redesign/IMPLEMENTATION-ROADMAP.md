@@ -56,11 +56,14 @@ nav, and apply progress panel are requirements, not mockup details.
         literal `admin` fallback is removed.
       - [x] L2: portal passwords require 12–64 characters, reject digits-only
         values, and refuse a common-password denylist.
-      - [ ] M4: mask URL-embedded secrets in `/api/env` (ships with the
-        page forms rebuild and `*_SAVED` indicators).
-      - [ ] M6: real CSP; non-root + `cap_drop: [ALL]` + read-only rootfs;
-        move the packaged portal image off the `docker:29-cli` base. All
-        need live validation (Phase 5).
+      - [x] M4: mask URL-embedded secrets in `/api/env` (URL and client-id
+        values are exposed only as `*_SAVED` flags; the NZB indexer URL
+        keeps its `apikey` query stripped).
+      - [x] M6: strict CSP; non-root + `cap_drop: [ALL]` + read-only rootfs
+        for the source portal; non-root packaged portal (`aioportal`),
+        now built on `python:3.15-alpine` instead of `docker:29-cli`
+        (`a6956fb`). Live validation still pending (Phase 5); a non-root
+        portal in source mode is deferred (opt-in, host-owned checkouts).
 - [x] **Phase 2 — Portal shell (done).** Eight pages, no Setup page, no
       Quick-settings hub: Home keeps a stack status & connect card, the
       three Setup steps live on Streaming / Catalog & playback / Remote
@@ -106,7 +109,9 @@ nav, and apply progress panel are requirements, not mockup details.
       Docker Desktop rejects for BuildKit contexts; production Linux is
       unaffected. Remaining hardening for a future pass: real CSP,
       non-root portal container, packaged portal image off the
-      `docker:29-cli` base, and the NZB indexer URL masking (M4 sibling).
+      `docker:29-cli` base, and the NZB indexer URL masking (M4
+      sibling) — all landed in `a6956fb` / `ef0acca`; a non-root
+      portal in source mode remains deferred (opt-in).
 
 - [ ] **Phase 6 — People, Roadie and Easy grabs (user-approved backlog).**
       External donors mined: AIOHub (people model), easy-aiostreams
@@ -132,8 +137,8 @@ nav, and apply progress panel are requirements, not mockup details.
         `/api/people` + piggybacked `people` on `/api/player-users`, People
         section UI (tier select, Open Web Player default, copy short
         install/configure links), registry added to backup allowlist.
-        Remaining people work: per-person AIOMetadata profiles and
-        addon-password-rotation repair for children.
+        Per-person AIOMetadata profiles and addon-password-rotation repair
+        for children DONE (`fea1849`).
       - Roadie usenet grabs: backbone-aware backup warnings DONE
         (`tools/usenet_backbones.py` generated from Roadie's MIT dataset
         with attribution; `backbone_warnings()` in usenet_config warns at
@@ -144,9 +149,9 @@ nav, and apply progress panel are requirements, not mockup details.
         credentials" distinction DONE, and indexer validation DONE
         (caps probe now followed by one tiny search that proves the key —
         Newznab error codes 100/101/102 reject — and `apilimits` daily
-        API/grab quotas are parsed and reported; the bootstrap half,
-        main/fallback Prowlarr tags + sequential groups queried only
-        below a result threshold, remains).
+        API/grab quotas are parsed and reported; the bootstrap half (main/fallback
+        Prowlarr tags + sequential groups queried only below a result
+        threshold) is DONE with FEAT-5).
       - Easy portal grabs: request-flow status strip DONE (`#service-status-strip`
         above the service grid: headline — All running / N need attention —
         plus one status dot per enabled service in chain order,
