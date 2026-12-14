@@ -273,6 +273,33 @@ class EnvironmentSetupTests(unittest.TestCase):
             self.assertEqual(values['AIO_TUNNEL_REPLICAS'], '0')
             self.assertFalse(initialize(root))
 
+    def test_env_example_drops_dead_search_vars_and_documents_mem_limits(self):
+        root = Path(__file__).resolve().parents[1]
+        env_example = (root / '.env.example').read_text(encoding='utf-8')
+        for dead_key in (
+            'SEARCH_TIMEOUT',
+            'SEARCH_WORKERS',
+            'SEARCH_CACHE_TTL',
+            'SEARCH_FAILURE_COOLDOWN',
+        ):
+            self.assertNotRegex(env_example, rf'(?m)^#?\s*{dead_key}=')
+
+        expected_mem_limits = (
+            'ZILEAN_MEM_LIMIT',
+            'FLARESOLVERR_MEM_LIMIT',
+            'AIOMETADATA_MEM_LIMIT',
+            'AIOSTREAMS_MEM_LIMIT',
+            'POSTGRES_MEM_LIMIT',
+            'PICTORIUM_MEM_LIMIT',
+        )
+        compose_text = (root / 'docker-compose.yml').read_text(encoding='utf-8')
+        manager_text = (root / 'compose.manager.yml').read_text(encoding='utf-8')
+        for key in expected_mem_limits:
+            with self.subTest(key=key):
+                self.assertRegex(env_example, rf'(?m)^#?\s*{key}=')
+                self.assertIn(f'${{{key}:-', compose_text)
+                self.assertIn(f'${{{key}:-', manager_text)
+
 
 class ParseEnvLineTests(unittest.TestCase):
     def test_basic_and_quoted_values(self):
