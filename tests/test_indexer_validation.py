@@ -186,3 +186,13 @@ class IndexerValidationTests(unittest.TestCase):
         public_info = [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", None))]
         with patch("tools.usenet_config.socket.getaddrinfo", return_value=public_info):
             self.assertEqual(indexer_address("https://public.example/"), "https://public.example")
+
+    def test_validate_indexer_supports_embedded_apikey_with_saved_sentinel(self):
+        embedded_settings = {"NZB_INDEXER_URL": "https://indexer.fixture/base?t=caps&apikey=embedded-fixture"}
+        for url_arg in (None, "https://indexer.fixture/base?t=caps", "https://indexer.fixture/base"):
+            caps = io.BytesIO(b"<caps><searching/></caps>")
+            search = io.BytesIO(b'<rss version="2.0"><channel/></rss>')
+            with self.subTest(url_arg=url_arg), patch("tools.indexer_validation.OPENER.open", side_effect=[caps, search]) as opened:
+                result = validate_indexer(embedded_settings, "saved", url_arg)
+            self.assertEqual(result["status"], "valid")
+            self.assertEqual(opened.call_args_list[0].args[0].full_url, "https://indexer.fixture/base/api?t=caps&apikey=embedded-fixture")

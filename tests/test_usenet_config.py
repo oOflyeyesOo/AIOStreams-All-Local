@@ -190,3 +190,37 @@ class UsenetConfigTests(unittest.TestCase):
         unknown = self._backbone_values('news.fixture.invalid', 'news.usenetserver.com')
         self.assertEqual(backbone_warnings(unknown), [])
         self.assertEqual(public_settings(unknown)['USENET_BACKBONE_WARNINGS'], [])
+
+    def test_embedded_apikey_in_nzb_url_and_extra_indexer_secret_query_stripping(self):
+        from tools.usenet_config import newznab_indexers
+        values = {
+            'NZB_INDEXER_URL': 'https://index.fixture.invalid/api?t=caps&apikey=embedded-secret',
+            'USENET_EXTRA_INDEXERS': [
+                {'id': 'ex1', 'url': 'https://extra.fixture.invalid/api?t=search&api_key=k1&key=k2&token=k3&access_token=k4', 'apiKey': 'row-key'},
+            ],
+        }
+        indexers = newznab_indexers(values)
+        self.assertEqual(indexers[0], {'id': '', 'url': 'https://index.fixture.invalid/api', 'apiKey': 'embedded-secret'})
+        self.assertEqual(indexers[1]['apiKey'], 'row-key')
+
+        # Explicit NZB_INDEXER_API_KEY overrides embedded query key
+        with_explicit = {**values, 'NZB_INDEXER_API_KEY': 'explicit-secret'}
+        self.assertEqual(newznab_indexers(with_explicit)[0]['apiKey'], 'explicit-secret')
+
+        pub = public_settings(values)
+        self.assertEqual(pub['NZB_INDEXER_URL'], 'https://index.fixture.invalid/api?t=caps')
+        self.assertTrue(pub['NZB_INDEXER_URL_SAVED'])
+        self.assertEqual(pub['USENET_EXTRA_INDEXERS'][0]['url'], 'https://extra.fixture.invalid/api?t=search')
+        self.assertNotIn('embedded-secret', json.dumps(pub))
+        self.assertNotIn('k1', json.dumps(pub))
+        self.assertNotIn('k4', json.dumps(pub))
+
+        # form_updates accepts NZB_INDEXER_URL with embedded apikey while still rejecting duplicates
+        clean_values = {
+            'NZB_INDEXER_URL': 'https://index.fixture.invalid/api?t=caps&apikey=embedded-secret',
+            'USENET_EXTRA_INDEXERS': [{'id': 'ex1', 'url': 'https://extra.fixture.invalid/api', 'apiKey': 'row-key'}],
+        }
+        updated = form_updates({'TMDB_API_KEY': 'tmdb-1'}, clean_values)
+        self.assertEqual(updated['TMDB_API_KEY'], 'tmdb-1')
+        with self.assertRaisesRegex(ValueError, 'appears more than once'):
+            form_updates({'USENET_EXTRA_INDEXERS': [{'url': 'https://index.fixture.invalid/api', 'apiKey': 'dup'}]}, clean_values)
