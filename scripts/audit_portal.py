@@ -19,6 +19,7 @@ Audits:
    - All 14 services in INTERNAL_SERVICE_TARGETS mapped correctly.
    - Allowed static file extensions in send_head().
 """
+import ast
 import re
 import sys
 from pathlib import Path
@@ -146,13 +147,14 @@ for idx, line in enumerate(js_lines, start=1):
             continue
         report("MISSING_QUERY_SELECTOR_ID", APP_JS, idx, f"querySelector('#{jid}') has no matching element in index.html")
 
-# Check fetch calls in app.js
-fetch_pattern = re.compile(r'\bfetch\([`\'"](/api/[^`\'"?]+|/service-proxy/[^`\'"?]+|/jellyfin[^`\'"?]*)[`\'"?]')
+# Check fetch() and api() calls across assets/*.js
+fetch_pattern = re.compile(r'\b(?:fetch|api)\(\s*[`\'"](/api/[^`\'"?]+|/service-proxy/[^`\'"?]+|/jellyfin[^`\'"?]*)[`\'"?]')
 js_fetch_endpoints = []
-for idx, line in enumerate(js_lines, start=1):
-    for m in fetch_pattern.finditer(line):
-        endpoint = m.group(1)
-        js_fetch_endpoints.append((idx, endpoint))
+for js_file in sorted((WEB_ROOT / "assets").glob("*.js")):
+    for idx, line in enumerate(js_file.read_text(encoding="utf-8").splitlines(), start=1):
+        for m in fetch_pattern.finditer(line):
+            endpoint = m.group(1).split("${")[0]
+            js_fetch_endpoints.append((js_file, idx, endpoint))
 
 # -----------------------------------------------------------------------------
 # 3. AUDIT docker/all-in-one/portal_server.py
@@ -160,25 +162,38 @@ for idx, line in enumerate(js_lines, start=1):
 server_content = PORTAL_SERVER.read_text(encoding="utf-8")
 server_lines = server_content.splitlines()
 
-# Extract endpoints handled in portal_server.py
+# Extract endpoints handled in portal_server.py (explicit route dicts + path checks)
 handled_endpoints = set()
+route_dict_endpoints = set()
+server_ast = ast.parse(server_content)
+for node in ast.walk(server_ast):
+    if isinstance(node, ast.Assign):
+        for target in node.targets:
+            if isinstance(target, ast.Name) and target.id in ("public_routes", "get_routes", "post_routes"):
+                if isinstance(node.value, ast.Dict):
+                    for k in node.value.keys:
+                        if isinstance(k, ast.Constant) and isinstance(k.value, str):
+                            route_dict_endpoints.add(k.value)
+                            handled_endpoints.add(k.value)
+
 for m in re.finditer(r'path\s*(?:==|\bin)\s*(?:\(?\s*["\']([^"\']+)["\'](?:\s*,\s*["\']([^"\']+)["\'])*\s*\)?)', server_content):
     for group_val in m.groups():
         if group_val:
             handled_endpoints.add(group_val)
 
 for m in re.finditer(r'path\.startswith\(["\']([^"\']+)["\']\)', server_content):
-    handled_endpoints.add(m.group(1))
+    prefix = m.group(1)
+    if prefix != "/api/":
+        handled_endpoints.add(prefix)
 
-# Check whether each fetch endpoint in app.js is handled
-for idx, endpoint in js_fetch_endpoints:
-    matched = False
-    for h in handled_endpoints:
-        if endpoint == h or endpoint.startswith(h):
-            matched = True
-            break
+# Check whether each fetch/api endpoint in assets/*.js is handled
+for js_file, idx, endpoint in js_fetch_endpoints:
+    if endpoint.startswith("/api/"):
+        matched = endpoint in route_dict_endpoints or endpoint in handled_endpoints
+    else:
+        matched = any(endpoint == h or endpoint.startswith(h) for h in handled_endpoints)
     if not matched:
-        report("UNHANDLED_API_FETCH", APP_JS, idx, f"fetch('{endpoint}') does not match any route in portal_server.py")
+        report("UNHANDLED_API_FETCH", js_file, idx, f"API call '{endpoint}' does not match any route in portal_server.py")
 
 # Check send_head allowed extensions in portal_server.py
 send_head_match = re.search(r'target\.suffix\.lower\(\)\s+in\s+\(([^)]+)\)', server_content)

@@ -4404,6 +4404,31 @@ class PortalTests(unittest.TestCase):
                 status, _, _ = self.request("/api/save-env", "POST", bad, auth=True)
                 self.assertEqual(status, 400)
 
+    def test_mem_limit_options_validation_and_env_exposure(self):
+        valid = {
+            "ZILEAN_MEM_LIMIT": "3072m",
+            "FLARESOLVERR_MEM_LIMIT": "2G",
+            "AIOMETADATA_MEM_LIMIT": "512M",
+            "AIOSTREAMS_MEM_LIMIT": "1g",
+            "POSTGRES_MEM_LIMIT": "1024m",
+            "PICTORIUM_MEM_LIMIT": "",
+        }
+        status, _, _ = self.request("/api/save-env", "POST", valid, auth=True)
+        self.assertEqual(status, 200)
+        status, body, _ = self.request("/api/env", "GET", auth=True)
+        self.assertEqual(status, 200)
+        env_data = json.loads(body)
+        for k, v in valid.items():
+            self.assertEqual(env_data.get(k), v)
+
+        for key in valid:
+            for bad_val in ("512", "512mb", "-1g", "1.5g", "2g;id"):
+                with self.subTest(key=key, bad_val=bad_val):
+                    status, _, _ = self.request("/api/save-env", "POST", {key: bad_val}, auth=True)
+                    self.assertEqual(status, 400)
+                    with self.assertRaises(ValueError):
+                        portal.validate_env_field_updates({key: bad_val})
+
 
 if __name__ == "__main__":
     unittest.main()
