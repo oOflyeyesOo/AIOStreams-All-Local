@@ -103,7 +103,7 @@ class ControllerTests(unittest.TestCase):
             root = Path(directory)
             (root / '.env').write_text(
                 'REALDEBRID_API_KEY="secret-debrid-key"\n'
-                'ADDON_PASSWORD=admin\n'
+                'ADDON_PASSWORD=abc\n'
                 '#OLD_KEY=commented-secret-value\n'
                 'BASE_URL=http://localhost:3001\n'
             )
@@ -114,8 +114,8 @@ class ControllerTests(unittest.TestCase):
                 redacted = controller.redact('using key secret-debrid-key here')
                 self.assertNotIn('secret-debrid-key', redacted)
                 self.assertIn('[REDACTED]', redacted)
-                # Short values and non-secret keys are left alone.
-                self.assertIn('admin', controller.redact('password is admin'))
+                # Short values (< 4 chars) and non-secret keys are left alone.
+                self.assertIn('abc', controller.redact('password is abc'))
                 self.assertIn('http://localhost:3001', controller.redact('at http://localhost:3001'))
                 # A commented-out value is not an active secret.
                 self.assertIn('commented-secret-value',
@@ -776,3 +776,31 @@ class ControllerTests(unittest.TestCase):
         ])
         self.assertTrue(ok)
         self.assertIsNone(err)
+
+    def test_redact_masks_short_secrets_query_params_and_xtream_url(self):
+        import base64
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            b64_secret = base64.b64encode(b's3cr').decode()
+            (root / '.env').write_text(
+                'SHORT_KEY=abcd\n'
+                f'USENET_PASS_B64={b64_secret}\n'
+                'AIO_LIVE_TV_XTREAM_URL=http://xtream.example:8080/get.php?username=u&password=p\n'
+            )
+            with patch.object(controller, 'ROOT', root):
+                line = (
+                    'GET http://xtream.example:8080/get.php?username=u&password=p '
+                    'abcd s3cr '
+                    'https://h.example/x?api_key=k1&key=k2&access_token=k3&secret=k4&password=k5'
+                )
+                redacted = controller.redact(line)
+        self.assertNotIn('abcd', redacted)
+        self.assertNotIn('s3cr', redacted)
+        self.assertNotIn('xtream.example', redacted)
+        for leaked in ('k1', 'k2', 'k3', 'k4', 'k5'):
+            self.assertNotIn(leaked, redacted)
+        self.assertIn('api_key=[REDACTED]', redacted)
+        self.assertIn('key=[REDACTED]', redacted)
+        self.assertIn('access_token=[REDACTED]', redacted)
+        self.assertIn('secret=[REDACTED]', redacted)
+        self.assertIn('password=[REDACTED]', redacted)

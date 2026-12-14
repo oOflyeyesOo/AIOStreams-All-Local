@@ -58,8 +58,11 @@ def parse_apilimits(root):
 
 def validate_indexer(settings, key=None, url=None, indexer_id=None):
     try:
-        target = endpoint(url or settings.get("NZB_INDEXER_URL") or "https://api.althub.co.za")
         clean_key = key.strip() if isinstance(key, str) else ""
+        raw_target = url or settings.get("NZB_INDEXER_URL") or "https://api.althub.co.za"
+        if isinstance(raw_target, str) and (not url or not clean_key or clean_key.lower() == "saved"):
+            raw_target = urllib.parse.urlunsplit(urllib.parse.urlsplit(raw_target.strip())._replace(query=""))
+        target = endpoint(raw_target)
         if not clean_key or clean_key.lower() == "saved":
             rows = newznab_indexers(settings)
             legacy = settings.get("USENET_EXTRA_INDEXERS", [])
@@ -73,7 +76,11 @@ def validate_indexer(settings, key=None, url=None, indexer_id=None):
                     continue
                 if indexer_id and str(row.get("id", "")) != str(indexer_id):
                     continue
-                if endpoint(row.get("url", "")) != target:
+                try:
+                    row_target = endpoint(row.get("url", ""))
+                except ValueError:
+                    continue
+                if row_target != target:
                     continue
                 clean_key = row.get("apiKey") or row.get("api_key") or row.get("key") or ""
                 if clean_key:

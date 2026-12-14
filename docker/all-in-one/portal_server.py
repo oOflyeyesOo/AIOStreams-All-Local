@@ -59,7 +59,7 @@ from init.service_inventory import (
     migrate_compose_profiles,
     validate_legacy_profiles,
 )
-from tools.usenet_config import EXTRA_SOURCES, extra_sources, form_updates, public_settings, credential
+from tools.usenet_config import EXTRA_SOURCES, extra_sources, form_updates, public_settings, credential, _public_nzb_url
 from tools.metadata_config import prepare_metadata_template, request_metadata, MetadataRequestError
 ENV_LOCK = threading.RLock()
 SETUP_LOCK = threading.Lock()
@@ -296,7 +296,7 @@ def validate_env_field_updates(updates, require_http_nzb=False):
         raise ValueError("Invalid FLARESOLVERR_LOG_LEVEL")
     if updates.get("JIKAN_API_BASE"):
         jikan_parts = urllib.parse.urlsplit(updates["JIKAN_API_BASE"])
-        if jikan_parts.scheme not in ("http", "https") or not jikan_parts.hostname:
+        if jikan_parts.scheme not in ("http", "https") or not jikan_parts.hostname or jikan_parts.username or jikan_parts.password:
             raise ValueError("Enter a valid HTTP(S) URL for Jikan API base")
     if updates.get("BTTRSUBS_PUBLIC_URL"):
         bttr_parts = urllib.parse.urlsplit(updates["BTTRSUBS_PUBLIC_URL"])
@@ -2760,7 +2760,8 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
                 return None
             self.send_error(404)
             return None
-        if relative.as_posix() in ("index.html", "dashboard.html") and not self.authorize():
+        if (relative.as_posix() in ("index.html", "dashboard.html")
+                or (relative.parts and relative.parts[0] == "templates")) and not self.authorize():
             return None
         return super().send_head()
 
@@ -3787,7 +3788,7 @@ button:hover {{ background: #0369a1; }}
             "ENABLE_ANIME_SOURCES", "STREAMING_MODE", "BACKUP_SCHEDULE",
             "ENABLE_TORRENTIO", "TORRENTIO_URL", "ENABLE_DMM", "ZILEAN_ENABLE_SCRAPING",
             "ZILEAN_SCRAPE_SCHEDULE", "ZILEAN_BATCH_SIZE", "ZILEAN_THREADS", "ZILEAN_GC_SERVER", "TZ", "ENABLE_REMUXDB",
-            "JELLYFIN_ENABLED", "AIO_PRECACHE_NEXT_EPISODE",
+            "JELLYFIN_ENABLED", "JELLYFIN_PIN_SIGN_IN", "AIO_PRECACHE_NEXT_EPISODE",
             "AIO_AUTO_REMOVE_DOWNLOADS", "AIO_PRELOAD_STREAMS", "AIO_AUTOPLAY_METHOD",
             "AIO_ARE_YOU_STILL_THERE", "AIO_AYST_EPISODES", "AIO_AYST_COOLDOWN_MINUTES",
             "AIO_RESULT_LIMIT_GLOBAL", "AIO_RESULT_LIMIT_RESOLUTION", "AIO_PREFERRED_RESOLUTION",
@@ -3801,8 +3802,11 @@ button:hover {{ background: #0369a1; }}
             "DEBRIDLINK_API_KEY", "EASYDEBRID_API_KEY", "OFFCLOUD_API_KEY", "SEEDR_API_KEY",
             "EASYNEWS_USER",
             "TRAKT_CLIENT_ID", "TRAKT_CLIENT_SECRET", "SIMKL_CLIENT_ID", "SIMKL_CLIENT_SECRET",
-            "ANILIST_CLIENT_ID", "ANILIST_CLIENT_SECRET",
+            "ANILIST_CLIENT_ID", "ANILIST_CLIENT_SECRET", "ANILIST_TOKEN",
             "SUBDL_API_KEY", "SUBSOURCE_API_KEY", "WYZIE_API_KEY", "OPENSUBTITLES_API_KEY",
+            "MEDIA_INFO_PROBE", "MEDIA_INFO_PROBE_ON", "BTTRSUBS_PUBLIC_URL", "CACHE_WARMUP_ON_STARTUP",
+            "STREAM_CACHE_TTL", "PIPELINE_CACHE_TTL", "PICTORIUM_QUALITY_SOURCE", "LUMIERE_SUGGEST_ENABLED",
+            "PROWLARR_EXTRA_INDEXERS", "FLARESOLVERR_LOG_LEVEL", "JIKAN_API_BASE",
             "USENET_ENABLED", "USENET_HOST", "USENET_PORT", "USENET_USER",
             "USENET_CONNECTIONS", "USENET_SSL", "NZB_INDEXER_URL", "NZB_INDEXER_API_KEY",
         }
@@ -3927,6 +3931,10 @@ button:hover {{ background: #0369a1; }}
                 return
             self.handle_proxy_route(path, url_parts.query)
             return
+        if path.startswith("/templates/") and not path.endswith("/"):
+            if not self.authorize():
+                return
+            return super().do_HEAD()
         if self.check_proxy_referer_fallback(path, url_parts.query):
             return
         return super().do_HEAD()
@@ -4657,13 +4665,12 @@ button:hover {{ background: #0369a1; }}
 
             saved_env = read_saved_env()
             data = form_updates(data, saved_env)
-            # NZB URL is masked in /api/env (apikey query stripped): an
+            # NZB URL is masked in /api/env (secret query params stripped): an
             # unchanged masked value must not overwrite the stored URL.
             _stored_nzb = saved_env.get("NZB_INDEXER_URL") or ""
             _incoming_nzb = data.get("NZB_INDEXER_URL")
             if _stored_nzb and isinstance(_incoming_nzb, str) and _incoming_nzb.strip():
-                _stored_parts = urllib.parse.urlsplit(_stored_nzb)
-                if urllib.parse.urlunsplit(_stored_parts._replace(query="")) == _incoming_nzb.strip():
+                if _public_nzb_url(saved_env) == _incoming_nzb.strip():
                     data["NZB_INDEXER_URL"] = _stored_nzb
             for key, value in data.items():
                 if not re.fullmatch(r"[A-Z][A-Z0-9_]*", key):
@@ -4674,7 +4681,7 @@ button:hover {{ background: #0369a1; }}
 
             keys_to_update = {str(k): str(v).strip() for k, v in data.items() if v is not None}
             keys_to_update = _normalize_replica_updates(keys_to_update, saved=saved_env)
-            validate_env_field_updates(keys_to_update)
+            validate_env_field_updates(keys_to_update, require_http_nzb=True)
             if "BASE_URL" in keys_to_update:
                 keys_to_update["BASE_URL"] = normalize_base_url(
                     keys_to_update["BASE_URL"],

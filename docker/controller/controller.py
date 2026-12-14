@@ -452,23 +452,27 @@ def redact(line):
         lines = (ROOT / '.env').read_text().splitlines()
     except OSError:
         lines = []
+    private = set()
     for entry in lines:
         parsed = parse_env_line(entry)
         if parsed is None:
             continue
         key, value = parsed
-        if len(value) >= 6 and any(item in key for item in ('KEY', 'PASSWORD', 'TOKEN', 'ENCRYPTED', 'SECRET', 'MANIFEST_URL', 'WEBHOOK', 'AIO_LIVE_TV_', 'DISCORD_WEBHOOK_URL', 'TORRENTIO_URL', 'NZB_INDEXER_URL', 'USENET_PASS', 'USENET_USER')):
-            line = line.replace(value, '[REDACTED]').replace(urllib.parse.quote(value, safe=''), '[REDACTED]')
+        if any(item in key for item in ('KEY', 'PASSWORD', 'TOKEN', 'ENCRYPTED', 'SECRET', 'MANIFEST_URL', 'WEBHOOK', 'AIO_LIVE_TV_', 'AIO_LIVE_TV_XTREAM_URL', 'DISCORD_WEBHOOK_URL', 'TORRENTIO_URL', 'NZB_INDEXER_URL', 'USENET_PASS', 'USENET_USER')):
+            if len(value) >= 4:
+                private.add(value)
             if key.endswith('_B64'):
                 try:
                     decoded = base64.b64decode(value).decode('utf-8', 'replace')
                 except Exception:
                     decoded = ''
-                if len(decoded) >= 6:
-                    line = line.replace(decoded, '[REDACTED]')
+                if len(decoded) >= 4:
+                    private.add(decoded)
+    for value in sorted(private, key=len, reverse=True):
+        line = line.replace(value, '[REDACTED]').replace(urllib.parse.quote(value, safe=''), '[REDACTED]')
     line = re.sub(r'(/stremio/)[^/\s]+/[^/\s]+', r'\1[REDACTED]', line)
     line = re.sub(r'(/jellyfin/)[^/\s]+/[^/\s]+', r'\1[REDACTED]', line)
-    return re.sub(r'([?&](?:apikey|token)=)[^&\s]+', r'\1[REDACTED]', line.rstrip(), flags=re.IGNORECASE)
+    return re.sub(r'([?&](?:api[_-]?key|apikey|access[_-]?(?:key|token)|secret|auth|token|password|key)=)[^&\s]+', r'\1[REDACTED]', line.rstrip(), flags=re.IGNORECASE)
 
 
 def log_command(arguments, step, timeout=900, allowed_codes=(0,)):

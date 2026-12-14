@@ -135,14 +135,44 @@ def newznab_endpoint(value):
     return urlunsplit((parsed.scheme, host, path, '', ''))
 
 
+_SECRET_QUERY_PARAMS = frozenset({'apikey', 'api_key', 'key', 'token', 'access_token'})
+
+
+def _strip_secret_query(raw_url):
+    raw = raw_url or ''
+    try:
+        parts = urlsplit(raw)
+        query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
+                 if k.lower() not in _SECRET_QUERY_PARAMS]
+        return urlunsplit(parts._replace(query=urlencode(query)))
+    except Exception:
+        return raw.split('?', 1)[0]
+
+
+def _extract_nzb_key_and_base(raw_url):
+    parts = urlsplit((raw_url or '').strip())
+    embedded_key = ''
+    for k, v in parse_qsl(parts.query, keep_blank_values=True):
+        if k.lower() in _SECRET_QUERY_PARAMS and v.strip():
+            embedded_key = v.strip()
+            break
+    base_url = urlunsplit(parts._replace(query=''))
+    return base_url, embedded_key
+
+
 def newznab_indexers(values):
     rows = extra_sources(values, 'USENET_EXTRA_INDEXERS')
-    if values.get('NZB_INDEXER_URL') and values.get('NZB_INDEXER_API_KEY'):
-        try:
-            addr = indexer_address(values['NZB_INDEXER_URL'])
-            rows.insert(0, {'id': '', 'url': addr, 'apiKey': values['NZB_INDEXER_API_KEY']})
-        except ValueError:
-            pass
+    raw_url = values.get('NZB_INDEXER_URL')
+    if isinstance(raw_url, str) and raw_url.strip():
+        base_url, embedded_key = _extract_nzb_key_and_base(raw_url)
+        raw_key = values.get('NZB_INDEXER_API_KEY')
+        api_key = (raw_key.strip() if isinstance(raw_key, str) else '') or embedded_key
+        if api_key:
+            try:
+                addr = indexer_address(base_url)
+                rows.insert(0, {'id': '', 'url': addr, 'apiKey': api_key})
+            except ValueError:
+                pass
     return rows
 
 def credential(values, name):
@@ -290,7 +320,8 @@ def form_updates(submitted, existing):
     if enabled(values):provider_config(values)
     urls = [row['url'] for row in extra_sources(values, 'USENET_EXTRA_INDEXERS')]
     if values.get('NZB_INDEXER_URL'):
-        urls.append(indexer_address(values['NZB_INDEXER_URL']))
+        base_url, _ = _extract_nzb_key_and_base(values['NZB_INDEXER_URL'])
+        urls.append(indexer_address(base_url))
     if len({newznab_endpoint(url) for url in urls}) != len(urls):
         raise ValueError('An NZB indexer address appears more than once')
     return updates
@@ -350,20 +381,19 @@ def backbone_warnings(values):
     return warnings
 
 def _public_nzb_url(values):
-    raw = values.get('NZB_INDEXER_URL', '') or ''
-    try:
-        parts = urlsplit(raw)
-        query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
-                 if k.lower() not in ('apikey', 'api_key', 'key', 'token', 'access_token')]
-        return urlunsplit(parts._replace(query=urlencode(query)))
-    except Exception:
-        return raw.split('?', 1)[0]
+    return _strip_secret_query(values.get('NZB_INDEXER_URL', ''))
 
 def public_settings(values):
     extra = {}
     for field, secret in EXTRA_SOURCES.items():
-        extra[field] = [{**{key: value for key, value in row.items() if key != secret},
-                         'secretSaved': bool(row.get(secret))} for row in extra_sources(values, field)]
+        rows = []
+        for row in extra_sources(values, field):
+            item = {key: value for key, value in row.items() if key != secret}
+            if field == 'USENET_EXTRA_INDEXERS' and isinstance(item.get('url'), str):
+                item['url'] = _strip_secret_query(item['url'])
+            item['secretSaved'] = bool(row.get(secret))
+            rows.append(item)
+        extra[field] = rows
     return {**extra, 'USENET_ENABLED':'true' if enabled(values) else 'false','USENET_HOST':values.get('USENET_HOST',''),
             'USENET_PORT':values.get('USENET_PORT') or '563','USENET_USER':credential(values,'USENET_USER'),
             'USENET_SSL':values.get('USENET_SSL','true'),'USENET_CONNECTIONS':values.get('USENET_CONNECTIONS') or '10',

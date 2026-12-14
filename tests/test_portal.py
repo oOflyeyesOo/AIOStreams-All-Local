@@ -552,8 +552,12 @@ class PortalTests(unittest.TestCase):
         template.parent.mkdir(parents=True, exist_ok=True)
         template.write_text("{}")
         self.assertEqual(self.request("/templates/auth-gate.json", auth=False)[0], 401)
+        self.assertEqual(self.request("/templates/auth-gate.json", method="HEAD", auth=False)[0], 401)
+        self.assertEqual(self.request("/templates/missing.json", method="HEAD", auth=False)[0], 401)
         status, _, _ = self.request("/templates/auth-gate.json", auth=True)
         self.assertEqual(status, 200)
+        head_status, _, _ = self.request("/templates/auth-gate.json", method="HEAD", auth=True)
+        self.assertEqual(head_status, 200)
 
     def test_password_policy_rejects_short_and_common_passwords(self):
         # Minimum length twelve plus a common-password denylist; the refusal
@@ -4135,6 +4139,80 @@ class PortalTests(unittest.TestCase):
                     headers={"Content-Type": "application/json"},
                 )
             self.assertEqual(status, 503)
+
+    def test_nzb_round_trip_preserves_embedded_apikey_and_rejects_bad_urls(self):
+        env_path = Path(portal.ENV_PATH)
+        original = env_path.read_text(encoding="utf-8")
+        try:
+            stored = "https://indexer.example/api?t=caps&apikey=keep-me-secret"
+            env_path.write_text(f"NZB_INDEXER_URL={stored}\n", encoding="utf-8")
+            portal._ENV_CACHE.update(data={}, mtime=0.0, source="")
+            status, body, _ = self.request("/api/env", auth=True)
+            self.assertEqual(status, 200)
+            env_payload = json.loads(body.decode("utf-8"))
+            self.assertEqual(env_payload["NZB_INDEXER_URL"], "https://indexer.example/api?t=caps")
+            self.assertTrue(env_payload["NZB_INDEXER_URL_SAVED"])
+
+            # Saving the masked URL back must preserve the stored URL with embedded apikey
+            with patch.object(portal, "_validate_resolved_origin_ip"):
+                status, body, _ = self.request(
+                    "/api/save-env", "POST",
+                    {"NZB_INDEXER_URL": env_payload["NZB_INDEXER_URL"]},
+                    auth=True,
+                )
+            self.assertEqual(status, 200, body)
+            self.assertEqual(portal.read_saved_env()["NZB_INDEXER_URL"], stored)
+
+            # require_http_nzb=True rejects non-HTTP(S) and credentialed URLs
+            for bad_nzb in ("ftp://indexer.example/api", "https://user:pass@indexer.example/api"):
+                status, _, _ = self.request("/api/save-env", "POST", {"NZB_INDEXER_URL": bad_nzb}, auth=True)
+                self.assertEqual(status, 400)
+
+            # JIKAN_API_BASE rejects username/password
+            status, _, _ = self.request(
+                "/api/save-env", "POST",
+                {"JIKAN_API_BASE": "https://user:pass@api.tenrai.org/v4"},
+                auth=True,
+            )
+            self.assertEqual(status, 400)
+        finally:
+            env_path.write_text(original, encoding="utf-8")
+            portal._ENV_CACHE.update(data={}, mtime=0.0, source="")
+
+    def test_config_import_accepts_tuning_keys_and_anilist_token(self):
+        env_path = Path(portal.ENV_PATH)
+        original = env_path.read_text(encoding="utf-8")
+        before_env = dict(os.environ)
+        try:
+            values = {
+                "JELLYFIN_PIN_SIGN_IN": "false",
+                "MEDIA_INFO_PROBE": "true",
+                "MEDIA_INFO_PROBE_ON": "stremio,library",
+                "BTTRSUBS_PUBLIC_URL": "https://subs.example.com",
+                "CACHE_WARMUP_ON_STARTUP": "true",
+                "STREAM_CACHE_TTL": "3600",
+                "PIPELINE_CACHE_TTL": "900",
+                "PICTORIUM_QUALITY_SOURCE": "tmdb",
+                "LUMIERE_SUGGEST_ENABLED": "true",
+                "PROWLARR_EXTRA_INDEXERS": "yts,eztv",
+                "FLARESOLVERR_LOG_LEVEL": "info",
+                "JIKAN_API_BASE": "https://api.tenrai.org/v4",
+                "ANILIST_TOKEN": "anilist-fixture-token",
+            }
+            status, _, _ = self.request(
+                "/api/config-import", "POST",
+                {"format": "aio-local-config-v1", "values": values},
+                auth=True,
+            )
+            self.assertEqual(status, 200)
+            saved = portal.read_saved_env()
+            for k, v in values.items():
+                self.assertEqual(saved.get(k), v)
+        finally:
+            env_path.write_text(original, encoding="utf-8")
+            os.environ.clear()
+            os.environ.update(before_env)
+            portal._ENV_CACHE.update(data={}, mtime=0.0, source="")
 
 
 if __name__ == "__main__":
