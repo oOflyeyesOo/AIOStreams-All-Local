@@ -44,61 +44,54 @@ COPY init/service_inventory.py /init/service_inventory.py
 COPY templates /templates
 COPY tests/check_stack.py tests/check_streams.py tests/check_playback.py /
 
-# Slim patched Jikan REST API (upstream worker-leak fix baked in), built
-# from pinned upstream source on Alpine. Keep in sync with
-# docker/jikan/Dockerfile, which builds the same image for the source stack.
-FROM docker.io/spiralscout/roadrunner:2.12.3 AS jikan-roadrunner
-FROM docker.io/composer:2.6.6 AS jikan-composer-bin
-FROM docker.io/mlocati/php-extension-installer:2.1.77 AS jikan-php-ext-installer
-
-FROM php:8.1-alpine AS jikan-builder
-ARG JIKAN_REST_REF=v4.2.4
-ARG JIKAN_REST_SHA=2fa3958ad97684f74faa61728ba62e70e2149d0a
-COPY --from=jikan-composer-bin /usr/bin/composer /usr/bin/composer
-COPY --from=jikan-php-ext-installer /usr/bin/install-php-extensions /usr/local/bin/
-RUN apk add --no-cache git \
-    && install-php-extensions intl mbstring mongodb-1.17.1 redis opcache sockets pcntl zip
-RUN git clone --depth 1 --branch "${JIKAN_REST_REF}" \
-        https://github.com/jikan-me/jikan-rest.git /src \
-    && test "$(git -C /src rev-parse HEAD)" = "${JIKAN_REST_SHA}"
+# Yomi — lean self-hosted Jikan v4-compatible API (Node + SQLite, single
+# process, no Mongo/Typesense sidecars). Our fork of AN0NCER/kagami-api,
+# fetched from the fork at a pinned commit, mirroring how
+# docker/anime-kitsu/Dockerfile pins its upstream ref. Keep in sync with
+# docker/yomi/Dockerfile, which builds the same image for the source stack.
+FROM node:24-alpine AS yomi-build
+RUN apk add --no-cache git
 WORKDIR /src
-RUN composer install --no-dev --no-cache --no-autoloader --no-scripts --prefer-dist --no-ansi --no-interaction \
-    && composer dump-autoload --optimize --no-dev --no-ansi
+ARG YOMI_REF=af2e8d099d2eb6855af1e6bc20f89169dbf9dad7
+RUN git init . && git remote add origin https://github.com/oOflyeyesOo/yomi-api.git && \
+    git fetch --depth=1 origin "$YOMI_REF" && git checkout --detach FETCH_HEAD && rm -rf .git
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci --omit=dev --omit=optional --ignore-scripts
 
-FROM php:8.1-alpine AS jikan-api
-COPY --from=jikan-php-ext-installer /usr/bin/install-php-extensions /usr/local/bin/
-ARG TARGETARCH
-RUN install-php-extensions intl mbstring mongodb-1.17.1 redis opcache sockets pcntl \
-    && apk add --no-cache bash curl ca-certificates \
-    && curl -fsSL "https://github.com/aptible/supercronic/releases/download/v0.1.12/supercronic-linux-${TARGETARCH}" \
-        -o /usr/bin/supercronic \
-    && chmod +x /usr/bin/supercronic \
-    && mkdir /etc/supercronic \
-    && echo '*/1 * * * * php /app/artisan schedule:run' > /etc/supercronic/laravel \
-    && echo -e "\nopcache.enable=1\nopcache.enable_cli=1\nopcache.jit_buffer_size=32M\nopcache.jit=1235" \
-        >> "${PHP_INI_DIR}/conf.d/docker-php-ext-opcache.ini" \
-    && addgroup -g 10001 jikanapi \
-    && adduser -D -u 10001 -G jikanapi -s /sbin/nologin -H jikanapi \
-    && mkdir -p /app /var/run/rr \
-    && chown -R jikanapi:jikanapi /app /var/run/rr /etc/supercronic/laravel \
-    && chmod -R 777 /var/run/rr \
-    && rm /usr/local/bin/install-php-extensions
+FROM alpine:3.22 AS jikan-api
+LABEL org.opencontainers.image.title="yomi-api" \
+      org.opencontainers.image.description="Self-hosted Jikan v4-compatible MyAnimeList API (Node + SQLite)" \
+      org.opencontainers.image.source="https://github.com/oOflyeyesOo/yomi-api" \
+      org.opencontainers.image.licenses="MIT"
 
-COPY --from=jikan-roadrunner /usr/bin/rr /usr/bin/rr
-COPY --from=jikan-builder --chown=jikanapi:jikanapi /src /app
-COPY docker/jikan/RepositoryQuery.php /app/app/Support/RepositoryQuery.php
-RUN chown -R jikanapi:jikanapi /app \
-    && chmod +x /app/docker-entrypoint.php /app/docker-entrypoint.sh
+# Node on musl needs these two shared libraries; nothing else is installed.
+RUN apk add --no-cache libstdc++ libgcc \
+ && addgroup -g 1000 node \
+ && adduser -u 1000 -G node -s /sbin/nologin -D node
 
-USER jikanapi:jikanapi
+COPY --from=yomi-build /usr/local/bin/node /usr/local/bin/node
+ENV NODE_ENV=production \
+    PORT=8080 \
+    DB_PATH=/app/data/cache.db \
+    INDEXER_ENABLED=false
 WORKDIR /app
 
+COPY --from=yomi-build --chown=node:node /src/node_modules ./node_modules
+COPY --from=yomi-build --chown=node:node /src/package.json ./
+COPY --from=yomi-build --chown=node:node /src/src ./src
+COPY --from=yomi-build --chown=node:node /src/public ./public
+
+# Only the data volume needs to be writable; app files stay root-owned.
+RUN install -d -o node -g node /app/data
+USER node
+
+VOLUME ["/app/data"]
 EXPOSE 8080
-EXPOSE 2114
 
-HEALTHCHECK CMD curl --fail "http://localhost:2114/health?plugin=http" || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
-ENTRYPOINT ["/app/docker-entrypoint.sh"]
+CMD ["node", "src/server.js"]
 
 # BttrSubs with slim ffmpeg/ffprobe (~10MB each vs upstream's ~140MB
 # mwader statics), rebased onto node:22.24.0-bookworm-slim so the large

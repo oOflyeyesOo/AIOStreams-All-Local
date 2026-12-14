@@ -39,7 +39,7 @@ AIO_CONTAINERS = {
     "flaresolverr", "cloudflared",
     "aio-tunnel", "anime-kitsu", "aiometadata", "pictorium", "bttrsubs",
     "shared-redis", "shared-postgres", "lumiere-db",
-    "jikan-api", "jikan-mongo",
+    "jikan-api",
     "aio-portal", "stack-bootstrap", "init-configs", "aio-stack"
 }
 

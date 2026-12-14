@@ -200,7 +200,7 @@ class PortalTests(unittest.TestCase):
         # Mockup-9 infrastructure cards: separate card-only inventory,
         # deliberately outside INTEGRATIONS/HEALTH_PROBES.
         infra_hosts = {host for _, host, _, _ in portal.INFRA_SERVICES}
-        self.assertEqual(infra_hosts, {"jikan-api", "shared-postgres", "shared-redis", "jikan-mongo", "cloudflared"})
+        self.assertEqual(infra_hosts, {"jikan-api", "shared-postgres", "shared-redis", "cloudflared"})
         self.assertTrue(infra_hosts.isdisjoint(actual))
         from init.service_inventory import HEALTH_PROBES, MANAGED_SERVICES
         # BttrSubs / redirects 302 -> /configure; probes must hit the raw-200 path.

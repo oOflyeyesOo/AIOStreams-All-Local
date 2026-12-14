@@ -43,7 +43,7 @@ RESTART_SERVICES = {'aiostreams', 'zilean', 'prowlarr', 'aiometadata', 'bttrsubs
                     'anime-kitsu', 'lumiere-db', 'pictorium', 'flaresolverr', 'jikan-api'}
 # Containers whose logs the portal may request. The portal serves its own
 # "setup" pseudo-container from the job snapshot, so it is not listed here.
-LOG_CONTAINERS = RESTART_SERVICES | {'portal', 'controller', 'jikan-mongo'}
+LOG_CONTAINERS = RESTART_SERVICES | {'portal', 'controller'}
 
 
 def restart_service(service):
@@ -504,6 +504,19 @@ def ensure_jikan_seeded(compose_run):
     Returns True when seeding ran. Idempotent: gated on the genres
     endpoint actually being empty, so steady-state applies skip it.
     """
+    # Yomi (Node/SQLite) scrapes MAL on demand and caches in SQLite: there
+    # is no database to seed and no artisan indexer to run. Detect it via
+    # its /health payload and skip seeding entirely. A failed probe falls
+    # through to the legacy PHP path below (which raises as before).
+    try:
+        yomi_probe = subprocess.run(
+            compose_run + ['exec', '-T', 'jikan-api', 'wget', '-qO-', 'http://127.0.0.1:8080/health'],
+            capture_output=True, text=True, timeout=30)
+        if yomi_probe.returncode == 0 and 'Yomi' in (yomi_probe.stdout or ''):
+            return False
+    except (RuntimeError, OSError):
+        pass
+
     def _genres_empty():
         probe = subprocess.run(
             compose_run + ['exec', '-T', 'jikan-api', 'wget', '-qO-', 'http://127.0.0.1:8080/v4/genres/anime'],
@@ -575,7 +588,7 @@ def apply():
                           if rendered['services'][name].get('build')]
         if build_services:
             log_command(run + ['build'] + build_services, 'Building locally-built images')
-        databases = [name for name in ('shared-postgres', 'shared-redis', 'jikan-mongo') if name in services]
+        databases = [name for name in ('shared-postgres', 'shared-redis') if name in services]
         up = ['up', '-d', '--no-deps', '--no-build', '--wait', '--wait-timeout', '600']
         if databases:
             log_command(run + up + databases, 'Applying database settings')

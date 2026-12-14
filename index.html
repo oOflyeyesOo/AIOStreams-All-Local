@@ -713,7 +713,7 @@
     <div class="anime-feature-grid">
       <div class="anime-feature-tile">
         <div class="anime-tile-head"><strong>Local Containers</strong><span id="anime-profile-badge" class="anime-mini-badge" data-state="off">Core only</span></div>
-        <p>Controls <code>anime-kitsu</code>, <code>jikan-api</code>, and <code>jikan-mongo</code> via <code>AIO_ANIME_REPLICAS</code> (~800 MiB RAM when active).</p>
+        <p>Controls <code>anime-kitsu</code> and <code>jikan-api</code> (Yomi) via <code>AIO_ANIME_REPLICAS</code> (~256 MiB RAM cap for Yomi when active).</p>
       </div>
       <div class="anime-feature-tile">
         <div class="anime-tile-head"><strong>Anime Catalogs</strong><span id="anime-catalog-badge" class="anime-mini-badge" data-state="off">Standard</span></div>
@@ -1547,7 +1547,7 @@
   </div>
   <div class="log-dialog-toolbar">
     <label for="logs-container-select">Service</label>
-    <select id="logs-container-select" aria-label="Select container service to inspect"><option value="aiostreams" selected>AIOStreams (Aggregator)</option><option value="prowlarr">Prowlarr (Indexers)</option><option value="flaresolverr">Reclassified (FlareSolverr)</option><option value="zilean">Zilean (DMM Indexer)</option><option value="aiometadata">AIOMetadata (Metadata)</option><option value="anime-kitsu">Anime Kitsu (Metadata)</option><option value="jikan-api">Jikan API (MAL Metadata)</option><option value="jikan-typesense">Jikan Typesense (Search)</option><option value="pictorium">Pictorium (Metadata)</option><option value="bttrsubs">BttrSubs (Subtitles)</option><option value="lumiere-db">LumiereDB (IMDb Search)</option><option value="shared-postgres">Shared PostgreSQL (Database)</option><option value="shared-redis">Shared Redis (Cache)</option><option value="portal">Portal Server</option><option value="controller">Controller &amp; Watchdog</option><option value="setup">Stack Setup (Provisioner)</option></select>
+    <select id="logs-container-select" aria-label="Select container service to inspect"><option value="aiostreams" selected>AIOStreams (Aggregator)</option><option value="prowlarr">Prowlarr (Indexers)</option><option value="flaresolverr">Reclassified (FlareSolverr)</option><option value="zilean">Zilean (DMM Indexer)</option><option value="aiometadata">AIOMetadata (Metadata)</option><option value="anime-kitsu">Anime Kitsu (Metadata)</option><option value="jikan-api">Yomi API (Jikan-compatible MAL Metadata)</option><option value="pictorium">Pictorium (Metadata)</option><option value="bttrsubs">BttrSubs (Subtitles)</option><option value="lumiere-db">LumiereDB (IMDb Search)</option><option value="shared-postgres">Shared PostgreSQL (Database)</option><option value="shared-redis">Shared Redis (Cache)</option><option value="portal">Portal Server</option><option value="controller">Controller &amp; Watchdog</option><option value="setup">Stack Setup (Provisioner)</option></select>
     <button type="button" id="btn-fetch-logs" class="text-button">Refresh</button>
     <button type="button" id="copy-service-logs" class="text-button" disabled>Copy logs</button>
   </div>

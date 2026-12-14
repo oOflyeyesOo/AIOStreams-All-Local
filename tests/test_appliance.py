@@ -369,9 +369,9 @@ class ApplianceTests(unittest.TestCase):
                 # flag blocks (Byparr's Camoufox died with EPERM under it).
                 if svc_name != 'flaresolverr':
                     self.assertIn('no-new-privileges:true', svc.get('security_opt', []), f'{filename}:{svc_name} missing no-new-privileges')
-                # jikan-typesense and pictorium deliberately omit pids_limit:
-                # their worker-thread pools crash-loop under a tight PID cap.
-                if svc_name not in ('jikan-typesense', 'pictorium'):
+                # pictorium deliberately omits pids_limit: its
+                # worker-thread pools crash-loop under a tight PID cap.
+                if svc_name != 'pictorium':
                     self.assertIn('pids_limit', svc, f'{filename}:{svc_name} missing pids_limit')
 
     def test_aiostreams_entrypoint_handles_null_substrings_and_logs_patch_errors(self):

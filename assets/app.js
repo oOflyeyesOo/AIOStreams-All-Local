@@ -2293,7 +2293,7 @@ async function refreshServices() {
 
 const LOG_ALERT_KEYS = new Set([
   'aiostreams', 'aiometadata', 'prowlarr', 'zilean', 'lumiere-db',
-  'bttrsubs', 'pictorium', 'anime-kitsu', 'jikan-api', 'jikan-mongo',
+  'bttrsubs', 'pictorium', 'anime-kitsu', 'jikan-api',
   'flaresolverr', 'shared-postgres', 'shared-redis', 'portal',
   'controller', 'cloudflared',
 ]);
@@ -2393,8 +2393,6 @@ const SERVICE_KEY_MAP = {
   'shared-redis': 'shared-redis',
   redisshared: 'shared-redis',
   redis: 'shared-redis',
-  'jikan-mongo': 'jikan-mongo',
-  jikanmongo: 'jikan-mongo',
   cloudflaretunnel: 'cloudflared',
 };
 
@@ -2416,10 +2414,9 @@ const SERVICE_CATALOG = {
   'lumiere-db': { role: 'Metadata', tone: 'metadata', summary: 'Local IMDb search index' },
   bttrsubs: { role: 'Media/Subtitles', tone: 'subtitles', summary: 'Retimed subtitles synced to your file' },
   cloudflared: { role: 'Tunnel/Proxy', tone: 'proxy', summary: 'Cloudflare edge tunnel' },
-  'jikan-api': { role: 'Metadata', tone: 'metadata', summary: 'Anime database API (MAL mirror)' },
+  'jikan-api': { role: 'Metadata', tone: 'metadata', summary: 'Yomi anime database API (Jikan-compatible MAL mirror)' },
   'shared-postgres': { role: 'Infra', tone: 'infra', summary: 'Stack database — health only, no UI' },
   'shared-redis': { role: 'Infra', tone: 'infra', summary: 'Shared Redis cache (volatile)' },
-  'jikan-mongo': { role: 'Infra', tone: 'infra', summary: 'Jikan document store — logs only' },
 };
 
 const restartingServices = new Set();

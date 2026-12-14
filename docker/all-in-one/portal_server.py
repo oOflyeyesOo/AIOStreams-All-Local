@@ -4501,7 +4501,7 @@ button:hover {{ background: #0369a1; }}
             "prowlarr", "zilean", "shared-postgres", "shared-redis",
             "pictorium", "anime-kitsu", "bttrsubs",
             "aiometadata", "lumiere-db", "setup",
-            "jikan-api", "jikan-mongo", "jikan-typesense", "cloudflared"
+            "jikan-api", "cloudflared"
         }
 
         if container:

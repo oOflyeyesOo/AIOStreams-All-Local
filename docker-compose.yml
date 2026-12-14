@@ -712,120 +712,45 @@ services:
         condition: service_completed_successfully
 
   # ============================================================================
-  # 7. SELF-HOSTED ANIME DATABASE (JIKAN / MAL)
+  # 7. SELF-HOSTED ANIME DATABASE (YOMI / JIKAN-COMPATIBLE / MAL)
   # ============================================================================
-  jikan-mongo:
-    image: mongo:7-jammy
-    container_name: jikan-mongo
-    deploy:
-      replicas: ${AIO_ANIME_REPLICAS:-0}
-    restart: unless-stopped
-    logging: *default-logging
-    mem_limit: ${JIKAN_MONGO_MEM_LIMIT:-512m}
-    pids_limit: 256
-    security_opt:
-      - no-new-privileges:true
-    command: mongod --wiredTigerCacheSizeGB 0.25
-    healthcheck:
-      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
-    volumes:
-      - ./data/jikan-mongo:/data/db
-    networks:
-      stremio-net:
-        aliases:
-          - jikan-mongo
-
+  # Yomi: lean self-hosted Jikan v4-compatible API (Node + SQLite, single
+  # process). It scrapes MyAnimeList on demand and caches responses in
+  # SQLite, so there are no Mongo/Typesense sidecars and no seeding step.
+  # The service name/port are preserved from the old PHP Jikan stack so
+  # AIOMetadata config (JIKAN_API_BASE=http://jikan-api:8080/v4) is unchanged.
   jikan-api:
     build:
-      context: ./docker/jikan
-    image: aio-jikan-api:patched
+      context: .
+      dockerfile: docker/yomi/Dockerfile
+    image: aio-yomi-api:slim
     container_name: jikan-api
     deploy:
       replicas: ${AIO_ANIME_REPLICAS:-0}
     restart: unless-stopped
     logging: *default-logging
-    mem_limit: ${JIKAN_API_MEM_LIMIT:-384m}
+    mem_limit: ${JIKAN_API_MEM_LIMIT:-256m}
     pids_limit: 200
     security_opt:
       - no-new-privileges:true
     ports:
       - "${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_JIKAN_API:-8001}:8080"
     healthcheck:
-      test: ["CMD-SHELL", "curl --fail http://localhost:2114/health?plugin=http > /dev/null 2>&1 || curl -fsSL http://localhost:8080/v4 > /dev/null 2>&1 || exit 1"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 15s
       timeout: 5s
       retries: 3
       start_period: 15s
     environment:
-      - DB_CONNECTION=mongodb
-      - DB_HOST=jikan-mongo
-      - DB_PORT=27017
-      - DB_DATABASE=jikan
-      - APP_ENV=production
-      - APP_URL=http://127.0.0.1:8080
-      - CACHE_DRIVER=redis
-      - REDIS_HOST=shared-redis
-      - REDIS_PORT=6379
-      - SCOUT_DRIVER=typesense
-      - SCOUT_QUEUE=false
-      - TYPESENSE_HOST=jikan-typesense
-      - TYPESENSE_PORT=8108
-      - TYPESENSE_API_KEY=${JIKAN_TYPESENSE_API_KEY:-}
-      - JIKAN_RATE_LIMIT_DURATION=${JIKAN_RATE_LIMIT_DURATION:-1}
-      - JIKAN_RATE_LIMIT_REQUESTS=${JIKAN_RATE_LIMIT_REQUESTS:-60}
-      - JIKAN_MICRO_CACHING_ENABLED=${JIKAN_MICRO_CACHING_ENABLED:-true}
-      - JIKAN_MICRO_CACHING_DURATION=${JIKAN_MICRO_CACHING_DURATION:-10}
+      - PORT=8080
+      - DB_PATH=/app/data/cache.db
+      - INDEXER_ENABLED=${YOMI_INDEXER_ENABLED:-false}
+    volumes:
+      - ./data/yomi:/app/data
     networks:
       stremio-net:
         aliases:
           - jikan-api
-    depends_on:
-      jikan-mongo:
-        condition: service_healthy
-      shared-redis:
-        condition: service_healthy
-      jikan-typesense:
-        condition: service_healthy
-    # Upstream worker-leak patch: fresh query builder per request (see file).
-    # Baked into the image via docker/jikan/Dockerfile (and the packaged
-    # jikan-api stage), so packaged installs run the patched code too.
-
-  # Jikan search sidecar: Typesense backs Laravel Scout full-text search
-  # (/v4/anime?q=...). The response cache lives on shared-redis DB 0
-  # (upstream hardcodes DB 0; volatile, no persistence needed — it
-  # regenerates). Without Typesense search returns HTTP 500, while direct
-  # lookups (Mongo-backed) keep working. Internal network only, no ports.
-  jikan-typesense:
-    image: typesense/typesense:0.24.1
-    container_name: jikan-typesense
-    deploy:
-      replicas: ${AIO_ANIME_REPLICAS:-0}
-    restart: unless-stopped
-    logging: *default-logging
-    mem_limit: ${JIKAN_TYPESENSE_MEM_LIMIT:-1024m}
-    # No pids_limit: Typesense 0.24.1 abort()s creating its thread pool
-    # under a PID cap (same failure mode as pictorium).
-    security_opt:
-      - no-new-privileges:true
-    entrypoint: ["/bin/sh", "-c", "set -- --data-dir=/data; if [ -n \"$JIKAN_TYPESENSE_API_KEY\" ]; then set -- \"$@\" \"--api-key=$JIKAN_TYPESENSE_API_KEY\"; fi; exec /opt/typesense-server \"$@\""]
-    environment:
-      - JIKAN_TYPESENSE_API_KEY=${JIKAN_TYPESENSE_API_KEY:-}
-    healthcheck:
-      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8108 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"ok\":true' <&3"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
-    volumes:
-      - ./data/jikan-typesense:/data
-    networks:
-      stremio-net:
-        aliases:
-          - jikan-typesense
 
   # Pictorium (Dynamic poster generator: rating/quality badges, logos, episode
   # art; AIOMetadata custom poster provider in single-user instance-key mode)
@@ -836,7 +761,7 @@ services:
     logging: *default-logging
     mem_limit: ${PICTORIUM_MEM_LIMIT:-512m}
     # No pids_limit: Pictorium's Next.js worker threads crash-loop under a
-    # tight PID cap (same failure mode as jikan-typesense).
+    # tight PID cap.
     cap_drop:
       - ALL
     security_opt:
