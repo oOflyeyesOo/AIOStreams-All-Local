@@ -224,3 +224,20 @@ class UsenetConfigTests(unittest.TestCase):
         self.assertEqual(updated['TMDB_API_KEY'], 'tmdb-1')
         with self.assertRaisesRegex(ValueError, 'appears more than once'):
             form_updates({'USENET_EXTRA_INDEXERS': [{'url': 'https://index.fixture.invalid/api', 'apiKey': 'dup'}]}, clean_values)
+
+    def test_usenet_backbones_catalog_invariants(self):
+        from tools.usenet_backbones import NETWORKS, PROVIDERS
+        self.assertGreater(len(NETWORKS), 0)
+        for net_id, entry in NETWORKS.items():
+            self.assertIsInstance(net_id, str)
+            self.assertEqual(len(entry), 2)
+            self.assertTrue(entry[0].strip())
+            self.assertTrue(entry[1].strip())
+        seen_ids = set()
+        for pid, name, nets, host in PROVIDERS:
+            self.assertTrue(pid and pid not in seen_ids, f'duplicate or empty provider id: {pid!r}')
+            seen_ids.add(pid)
+            self.assertTrue(name.strip())
+            for net in nets:
+                self.assertIn(net, NETWORKS, f'provider {pid} references unknown network {net}')
+            self.assertIsInstance(host, str)

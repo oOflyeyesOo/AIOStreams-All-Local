@@ -4214,6 +4214,70 @@ class PortalTests(unittest.TestCase):
             os.environ.update(before_env)
             portal._ENV_CACHE.update(data={}, mtime=0.0, source="")
 
+    def test_engine_status_dto_strips_sensitive_fields_and_coerces_types(self):
+        raw = {
+            "program": {
+                "running": True,
+                "pid": 4242,
+                "info": {"version": " 1.4.2 ", "uptimeMs": 90000},
+            },
+            "engines": {
+                "usenet": {
+                    "state": "ready",
+                    "route": {"via": "direct", "live": True, "host": "10.0.0.5", "bind": "0.0.0.0:1080"},
+                    "error": "/var/lib/secret/path failed",
+                },
+                "torrent": {
+                    "state": "   ",
+                    "route": {"via": "gluetun", "host": "172.18.0.2"},
+                },
+            },
+            "library": {
+                "usenet": {"total": 12, "importing": True},
+                "torrent": {"total": "bad", "importing": 0},
+            },
+            "disk": {
+                "usenet": {"cache": 1024, "nzbs": 512, "rebuilt": False, "secretPath": "/tmp/x"},
+                "torrent": "not-a-dict",
+            },
+        }
+        dto = portal._engine_status_dto(raw)
+        self.assertTrue(dto["available"])
+        self.assertEqual(dto["program"], {"running": True, "version": " 1.4.2 ", "uptimeMs": 90000})
+        self.assertNotIn("pid", dto["program"])
+        self.assertEqual(dto["engines"]["usenet"], {"state": "ready", "via": "direct"})
+        self.assertEqual(dto["engines"]["torrent"], {"state": "off", "via": "gluetun"})
+        self.assertEqual(dto["library"]["usenet"], {"total": 12, "importing": None})
+        self.assertEqual(dto["library"]["torrent"], {"total": None, "importing": 0})
+        self.assertEqual(dto["disk"]["usenet"], {"cache": 1024, "nzbs": 512, "rebuilt": None})
+        self.assertIsNone(dto["disk"]["torrent"])
+        serialized = json.dumps(dto)
+        for forbidden in ("4242", "10.0.0.5", "0.0.0.0", "172.18.0.2", "/var/lib/secret/path", "secretPath"):
+            self.assertNotIn(forbidden, serialized)
+
+    def test_api_engine_status_relogins_on_401_and_falls_back_to_unavailable(self):
+        with patch.object(portal, "read_saved_env", return_value={"ADDON_PASSWORD": "test-password"}), \
+             patch.object(portal, "_aiostreams_admin_cookie", side_effect=["stale-cookie", "fresh-cookie"]) as cookie_mock, \
+             patch.object(portal, "_fetch_engine_status", side_effect=[
+                 None,
+                 {"data": {"program": {"running": True, "info": {"version": "2.0", "uptimeMs": 120000}}}},
+             ]) as fetch_mock:
+            status, body, _ = self.request("/api/engine-status", "GET", auth=True)
+        self.assertEqual(status, 200)
+        payload = json.loads(body)
+        self.assertTrue(payload["available"])
+        self.assertTrue(payload["program"]["running"])
+        self.assertEqual(payload["program"]["version"], "2.0")
+        self.assertEqual(fetch_mock.call_count, 2)
+        self.assertTrue(cookie_mock.call_args_list[1].kwargs.get("force"))
+
+        # When no cookie is available, endpoint returns available: False
+        with patch.object(portal, "read_saved_env", return_value={"ADDON_PASSWORD": "test-password"}), \
+             patch.object(portal, "_aiostreams_admin_cookie", return_value=None):
+            status, body, _ = self.request("/api/engine-status", "GET", auth=True)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {"available": False})
+
 
 if __name__ == "__main__":
     unittest.main()

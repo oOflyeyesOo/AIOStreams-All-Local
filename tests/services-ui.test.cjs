@@ -69,6 +69,10 @@ function makeElement(tagName = 'div', id = '') {
         }
       }
     },
+    appendChild(node) {
+      this.append(node);
+      return node;
+    },
     replaceChildren(...nodes) {
       this.children = [];
       this.append(...nodes);
@@ -143,7 +147,18 @@ function createServicesEnv(options = {}) {
       }
       return nodes.get(id);
     },
-    querySelectorAll() { return []; },
+    querySelectorAll(selector) {
+      if (selector === '[data-resources-for]') {
+        const found = [];
+        const walk = (node) => {
+          if (node?.dataset && 'resourcesFor' in node.dataset) found.push(node);
+          for (const child of node?.children || []) walk(child);
+        };
+        for (const root of nodes.values()) walk(root);
+        return found;
+      }
+      return [];
+    },
   };
 
   const integrationsData = options.integrations || [];
@@ -187,7 +202,11 @@ function createServicesEnv(options = {}) {
     source.indexOf('async function refreshServices()'),
     source.indexOf('let isPollSetupInFlight = false;')
   );
-  vm.runInContext(viewerCode + '\n' + servicesCode, context);
+  const cardResourcesCode = source.slice(
+    source.indexOf('function formatCardCheckedAt('),
+    source.indexOf('function buildDiagnosticsSummary(')
+  );
+  vm.runInContext(viewerCode + '\n' + servicesCode + '\n' + cardResourcesCode, context);
 
   // Stats HUD wiring lives inside initShortcutsAndHUD in the full app; slice
   // just that segment (button consts through the HUD listeners) so tests can
@@ -714,4 +733,71 @@ test('Re-push config failure notifies an error and re-enables the button', async
   assert.ok(env.notices.some((notice) => notice.isErr
     && notice.msg.includes('fixture push failed')), 'Expected error notice on re-push failure');
   assert.equal(repushBtn.textContent, 'Re-push config ↻', 'Button label must be restored after failure');
+});
+
+test('mockup-9 infra cards route to service-infra-grid, omit flow strip, and render API external link', async () => {
+  const env = createServicesEnv({
+    integrations: [
+      { name: 'AIOStreams', host: 'aiostreams', group: 'Core', reachable: true, enabled: true, uiUrl: 'http://server:3001' },
+      { name: 'Jikan API', host: 'jikan-api', group: 'Metadata', reachable: true, enabled: true, infra: true, uiUrl: 'http://server:8080/v4' },
+      { name: 'Cloudflare Tunnel', host: 'cloudflared', group: 'Infra', reachable: false, enabled: true, infra: true },
+    ],
+  });
+  await vm.runInContext('refreshServices()', env.context);
+  await new Promise(setImmediate);
+
+  const mainGrid = env.nodes.get('service-grid');
+  const infraGrid = env.nodes.get('service-infra-grid');
+  assert.equal(mainGrid.children.length, 1);
+  assert.equal(infraGrid.children.length, 2);
+
+  // Flow strip excludes infra services
+  const flowStrip = env.nodes.get('service-status-strip');
+  assert.match(flowStrip.textContent, /AIOStreams/);
+  assert.doesNotMatch(flowStrip.textContent, /Jikan API/);
+  assert.doesNotMatch(flowStrip.textContent, /Cloudflare Tunnel/);
+
+  // Jikan API infra card gets external API ↗ link rather than interactive embed click
+  const jikanCard = infraGrid.children[0];
+  assert.equal(jikanCard.classList.contains('service-card-interactive'), false);
+  const apiLink = byText(jikanCard, 'API ↗');
+  assert.ok(apiLink, 'Expected external API link on infra card');
+  assert.equal(apiLink.target, '_blank');
+
+  // Filter applies across both service-grid and service-infra-grid
+  await vm.runInContext("applyServiceFilter('attention')", env.context);
+  assert.equal(mainGrid.children[0].hidden, true);
+  assert.equal(infraGrid.children[0].hidden, true);
+  assert.equal(infraGrid.children[1].hidden, false);
+});
+
+test('updateServiceCardResources paints CPU/MEM mini-bars, aio-tunnel alias, and hides absent containers', async () => {
+  const env = createServicesEnv({
+    integrations: [
+      { name: 'AIOStreams', host: 'aiostreams', group: 'Core', reachable: true, enabled: true },
+      { name: 'PostgreSQL', host: 'shared-postgres', group: 'Infra', reachable: true, enabled: true, infra: true },
+      { name: 'Cloudflare Tunnel', host: 'cloudflared', group: 'Infra', reachable: true, enabled: true, infra: true },
+    ],
+  });
+  await vm.runInContext('refreshServices()', env.context);
+  await new Promise(setImmediate);
+
+  vm.runInContext(`updateServiceCardResources([
+    { name: 'aio-aiostreams-1', cpu_percent: 12.4, mem_percent: 45, mem_used_mb: 1536, mem_limit_mb: 2048 },
+    { name: 'aio-tunnel', cpu_percent: 1.2, mem_percent: 10, mem_used_mb: 64, mem_limit_mb: 512 },
+  ], '2026-12-14T09:05:06Z')`, env.context);
+
+  const mainCard = env.nodes.get('service-grid').children[0];
+  const aioRes = mainCard.querySelector('.service-card-resources');
+  assert.equal(aioRes.hidden, false);
+  assert.match(aioRes.textContent, /12\.4%/);
+  assert.match(aioRes.textContent, /1\.5 GB \/ 2\.0 GB/);
+  assert.match(aioRes.textContent, /checked 09:05:06Z/);
+
+  const infraGrid = env.nodes.get('service-infra-grid');
+  const pgRes = infraGrid.children[0].querySelector('.service-card-resources');
+  const cfRes = infraGrid.children[1].querySelector('.service-card-resources');
+  assert.equal(pgRes.hidden, true, 'Missing container resource host must remain hidden');
+  assert.equal(cfRes.hidden, false, 'aio-tunnel must match cloudflared card');
+  assert.match(cfRes.textContent, /64 MB \/ 512 MB/);
 });
