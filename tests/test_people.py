@@ -160,6 +160,12 @@ class PeopleTests(unittest.TestCase):
                                  registry_path=self.registry)
         self.assertEqual(ctx.exception.status, 404)
 
+    def test_slugify_and_validate_name_reject_non_string_and_del_char(self):
+        with self.assertRaises(people.PeopleError):
+            people.slugify(None)
+        with self.assertRaises(people.PeopleError):
+            people._validate_name("Alice\x7f")
+
 
 if __name__ == "__main__":
     unittest.main()

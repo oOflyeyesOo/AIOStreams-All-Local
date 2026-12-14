@@ -165,13 +165,14 @@ def copy_consistent(source, destination):
 
 def dump_postgres(dump_file: Path) -> bool:
     """Dump application databases without dropping/recreating the connected admin role."""
+    dump_file = Path(dump_file)
     try:
         container = postgres_container()
         listing = _docker_run(
             ["docker", "exec", container, "psql", "-U", "postgres", "-At", "-c",
              "SELECT datname FROM pg_database WHERE NOT datistemplate AND datname <> 'postgres' ORDER BY datname"],
             timeout=30, check=True, text=False)
-        databases = listing.stdout.decode().splitlines()
+        databases = [d.strip() for d in listing.stdout.decode("utf-8", errors="replace").splitlines() if d.strip()]
         if not databases:
             return False
         chunks = []
@@ -201,10 +202,15 @@ def _with_force_drop_database(sql_data: bytes) -> bytes:
 
 def restore_postgres(dump_file: Path) -> bool:
     """Attempt to restore a pg_dump SQL dump into shared-postgres."""
+    dump_file = Path(dump_file)
     try:
         if not dump_file.is_file():
             return False
-        sql_data = _with_force_drop_database(dump_file.read_bytes())
+        raw_sql = dump_file.read_bytes()
+        if not raw_sql.strip():
+            print("[!] PostgreSQL restore skipped: SQL dump file is empty.", file=sys.stderr)
+            return False
+        sql_data = _with_force_drop_database(raw_sql)
         res = _docker_run(
             ["docker", "exec", "-i", postgres_container(), "psql", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1"],
             timeout=600, text=False, input=sql_data
@@ -230,6 +236,8 @@ def create_backup(output_dir: Path = None, root: Path = None, include_cache: boo
     """
     if root is None:
         root = get_project_root()
+    if keep_last < 0:
+        raise ValueError("keep_last must be non-negative")
     if output_dir is None:
         output_dir = root / "backups"
 
@@ -356,6 +364,8 @@ def prune_backups(output_dir: Path = None, keep_last: int = 7, root: Path = None
     keep_last. Otherwise a run of partial backups could delete the last good one.
     Labeled archives (manual / pre-update) are always retained.
     """
+    if keep_last < 0:
+        raise ValueError("keep_last must be non-negative")
     if output_dir is None:
         if root is None:
             root = get_project_root()
@@ -484,11 +494,11 @@ def preflight_restore(archive_path: Path) -> dict:
             report["members"] = len(members)
             sizes = {}
             for member in members:
-                normalized = os.path.normpath(member.name)
+                parts = re.split(r"[/\\]", member.name)
                 if (not (member.isfile() or member.isdir())
                         or os.path.isabs(member.name)
-                        or normalized == ".."
-                        or normalized.startswith(".." + os.sep)):
+                        or member.name.startswith(("/", "\\"))
+                        or ".." in parts):
                     report["errors"].append(f"Unsafe archive member: {member.name}")
                     return report
                 sizes[member.name] = member.size
@@ -537,25 +547,29 @@ def restore_backup(archive_path: Path, root: Path = None) -> bool:
 
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir).resolve()
-        with tarfile.open(archive_path, "r:gz") as tar:
-            members = tar.getmembers()
-            for member in members:
-                target = (tmp_path / member.name).resolve()
-                if (not (member.isfile() or member.isdir())
-                        or (target != tmp_path and tmp_path not in target.parents)):
-                    print(f"[!] Error: Unsafe archive member: {member.name}", file=sys.stderr)
-                    return False
-            destination = root.resolve()
-            for member in members:
-                target = (destination / member.name).resolve()
-                if target != destination and destination not in target.parents:
-                    print("[!] Error: Restore destination contains an escaping symbolic link.", file=sys.stderr)
-                    return False
-            root.mkdir(parents=True, exist_ok=True)
-            if hasattr(tarfile, "data_filter"):
-                tar.extractall(tmp_path, members=members, filter="data")
-            else:
-                tar.extractall(tmp_path, members=members)
+        try:
+            with tarfile.open(archive_path, "r:gz") as tar:
+                members = tar.getmembers()
+                for member in members:
+                    target = (tmp_path / member.name).resolve()
+                    if (not (member.isfile() or member.isdir())
+                            or (target != tmp_path and tmp_path not in target.parents)):
+                        print(f"[!] Error: Unsafe archive member: {member.name}", file=sys.stderr)
+                        return False
+                destination = root.resolve()
+                for member in members:
+                    target = (destination / member.name).resolve()
+                    if target != destination and destination not in target.parents:
+                        print("[!] Error: Restore destination contains an escaping symbolic link.", file=sys.stderr)
+                        return False
+                root.mkdir(parents=True, exist_ok=True)
+                if hasattr(tarfile, "data_filter"):
+                    tar.extractall(tmp_path, members=members, filter="data")
+                else:
+                    tar.extractall(tmp_path, members=members)
+        except (tarfile.TarError, OSError) as exc:
+            print(f"[!] Error: Failed to read backup archive: {exc}", file=sys.stderr)
+            return False
 
         # 1. Restore .env
         env_backup = tmp_path / ".env"

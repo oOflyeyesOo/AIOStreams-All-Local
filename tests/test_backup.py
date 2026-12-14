@@ -399,6 +399,26 @@ class BackupTests(unittest.TestCase):
             self.assertNotIn("data/postersplus/stale.png", names)
             self.assertEqual(names.count("data/bttrsubs/sub.srt"), 1)
 
+    def test_restore_postgres_rejects_empty_sql_dump(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            sql_file = Path(temp_dir) / "empty.sql"
+            sql_file.write_text("   \n\t  ", encoding="utf-8")
+            with patch("tools.backup._docker_run") as mock_docker:
+                self.assertFalse(backup.restore_postgres(sql_file))
+                mock_docker.assert_not_called()
+
+    def test_prune_backups_rejects_negative_keep_last(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with self.assertRaises(ValueError):
+                backup.prune_backups(Path(temp_dir), keep_last=-1)
+
+    def test_restore_backup_handles_corrupt_archive_cleanly(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            bad_archive = root / "corrupt.tar.gz"
+            bad_archive.write_bytes(b"not a gzip archive")
+            self.assertFalse(backup.restore_backup(bad_archive, root=root))
+
 
 if __name__ == "__main__":
     unittest.main()
