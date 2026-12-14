@@ -160,6 +160,60 @@ class PeopleTests(unittest.TestCase):
                                  registry_path=self.registry)
         self.assertEqual(ctx.exception.status, 404)
 
+    def _main_config_with_aiometadata(self):
+        config = fake_main_config()
+        config["presets"] = [{
+            "instanceId": "aiometadata-local",
+            "options": {"manifestUrl": "http://aiometadata:4005/stremio/shared/manifest.json"},
+        }]
+        return config
+
+    def test_create_person_clones_aiometadata_and_rewrites_preset(self):
+        seen = {}
+
+        def fake_create_child(config, password):
+            seen["config"] = copy.deepcopy(config)
+            return {"uuid": "child-uuid", "encryptedPassword": "child-enc"}
+
+        clone_url = "http://aiometadata:4005/stremio/aiom-uuid/manifest.json"
+        with patch.object(people, "_fetch_main_config", return_value=self._main_config_with_aiometadata()), \
+                patch.object(people, "_clone_aiometadata_profile",
+                             return_value=("aiom-uuid", clone_url)), \
+                patch.object(people, "_create_child", side_effect=fake_create_child), \
+                patch.object(people, "_create_alias", return_value=("profile-1", "alex")), \
+                patch.object(people, "_manifest_ok", return_value=True):
+            result = people.create_person(
+                MAIN_UUID, MAIN_PW, BASE, "Alex", registry_path=self.registry)
+
+        preset = seen["config"]["presets"][0]
+        self.assertEqual(preset["options"]["manifestUrl"], clone_url)
+        raw = self.registry.read_text(encoding="utf-8")
+        self.assertIn('"aiometadataProfileUuid": "aiom-uuid"', raw)
+        self.assertIn(f'"aiometadataManifestUrl": "{clone_url}"', raw)
+        person = result["person"]
+        self.assertEqual(person["aiometadataProfileUuid"], "aiom-uuid")
+        self.assertNotIn("aiometadataManifestUrl", person)
+
+    def test_create_person_falls_back_to_shared_aiometadata_when_clone_fails(self):
+        seen = {}
+
+        def fake_create_child(config, password):
+            seen["config"] = copy.deepcopy(config)
+            return {"uuid": "child-uuid", "encryptedPassword": "child-enc"}
+
+        with patch.object(people, "_fetch_main_config", return_value=self._main_config_with_aiometadata()), \
+                patch.object(people, "_clone_aiometadata_profile", return_value=(None, None)), \
+                patch.object(people, "_create_child", side_effect=fake_create_child), \
+                patch.object(people, "_create_alias", return_value=("profile-1", "alex")), \
+                patch.object(people, "_manifest_ok", return_value=True):
+            result = people.create_person(
+                MAIN_UUID, MAIN_PW, BASE, "Alex", registry_path=self.registry)
+
+        preset = seen["config"]["presets"][0]
+        self.assertEqual(preset["options"]["manifestUrl"],
+                         "http://aiometadata:4005/stremio/shared/manifest.json")
+        self.assertIsNone(result["person"]["aiometadataProfileUuid"])
+
 
 if __name__ == "__main__":
     unittest.main()

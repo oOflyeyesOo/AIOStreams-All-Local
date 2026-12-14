@@ -2787,6 +2787,87 @@ def aiostreams_profile_headers(uuid, password):
     return {"Authorization": f"Basic {encoded}"}
 
 
+def _people_registry_path():
+    for candidate in ("/data/aiostreams/people_registry.json", "/data/people_registry.json",
+                      "data/aiostreams/people_registry.json", "data/people_registry.json"):
+        if os.path.exists(candidate):
+            return candidate
+    return None
+
+
+def _repair_people_after_rotation(previous_password):
+    """Rotate every registered person's child config after a stack password change.
+
+    Children are created with the stack password and embed it in
+    parentConfig, so a main-profile rotation orphans them twice over:
+    their own profile password and the parent password inside their
+    config. Best-effort per person; never raises into apply.
+    """
+    path = _people_registry_path()
+    if not path:
+        return
+    try:
+        with open(path, encoding="utf-8") as handle:
+            registry = json.load(handle)
+    except Exception as exc:
+        print(f"[AIOStreams Setup] WARNING: people registry unreadable ({exc}); skipping child password repair.", flush=True)
+        return
+    people = [e for e in registry.get("people", []) if isinstance(e, dict) and e.get("uuid")]
+    if not people:
+        return
+    changed = False
+    for entry in people:
+        child_uuid = entry["uuid"]
+        try:
+            time.sleep(1.2)
+            prev_headers = aiostreams_profile_headers(child_uuid, previous_password)
+            fetched = make_request(f"{AIOSTREAMS_URL}/api/v1/user?raw=true", headers=prev_headers)
+            config = (fetched or {}).get("userData") if isinstance(fetched, dict) else None
+            if not isinstance(config, dict):
+                print(f"[AIOStreams Setup] WARNING: could not load person {entry.get('id')} for password repair; skipping.", flush=True)
+                continue
+            rotated = make_request(f"{AIOSTREAMS_URL}/api/v1/user/password", method="POST",
+                                   headers=prev_headers, data={"newPassword": ADDON_PASSWORD})
+            token = (rotated or {}).get("data", {}).get("encryptedPassword") if isinstance(rotated, dict) else None
+            if not isinstance(rotated, dict) or not rotated.get("success") or not token:
+                print(f"[AIOStreams Setup] WARNING: could not rotate person {entry.get('id')}; skipping.", flush=True)
+                continue
+            parent = config.get("parentConfig")
+            if isinstance(parent, dict):
+                parent["password"] = ADDON_PASSWORD
+            new_headers = aiostreams_profile_headers(child_uuid, ADDON_PASSWORD)
+            updated = make_request(f"{AIOSTREAMS_URL}/api/v1/user", method="PUT",
+                                   headers=new_headers, data={"config": config})
+            if not isinstance(updated, dict) or not updated.get("success"):
+                print(f"[AIOStreams Setup] WARNING: could not update person {entry.get('id')} parent password; skipping.", flush=True)
+                continue
+            entry["encryptedPassword"] = token
+            changed = True
+            aiometadata_uuid = entry.get("aiometadataProfileUuid")
+            if aiometadata_uuid:
+                make_request(f"{AIOMETADATA_URL}/api/admin/users/{aiometadata_uuid}/reset-password",
+                             method="POST", headers={"X-Admin-Key": SECRET_KEY},
+                             data={"newPassword": ADDON_PASSWORD})
+            print(f"[AIOStreams Setup] ✓ Repaired person {entry.get('id')} after password rotation.", flush=True)
+        except Exception as exc:
+            print(f"[AIOStreams Setup] WARNING: person {entry.get('id')} password repair failed: {exc}", flush=True)
+    if not changed:
+        return
+    try:
+        directory = os.path.dirname(path) or "."
+        fd, pending = tempfile.mkstemp(prefix=".people-registry-", dir=directory)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(registry, handle, indent=2, sort_keys=True)
+            handle.write("\n")
+        try:
+            os.chmod(pending, 0o600)
+        except OSError:
+            pass
+        os.replace(pending, path)
+    except Exception as exc:
+        print(f"[AIOStreams Setup] WARNING: could not persist repaired people registry: {exc}", flush=True)
+
+
 def unlock_aiostreams_profile(uuid, encrypted_password):
     endpoint = f"{AIOSTREAMS_URL}/api/v1/user"
     previous = os.environ.get("AIO_PASSWORD_PREVIOUS")
@@ -2798,14 +2879,18 @@ def unlock_aiostreams_profile(uuid, encrypted_password):
             continue
         if not previous:
             return password, encrypted_password
+        rotated_here = False
         if password != ADDON_PASSWORD:
             response = make_request(endpoint + "/password", method="POST", headers=headers,
                                     data={"newPassword": ADDON_PASSWORD})
             if not isinstance(response, dict) or not response.get("success"):
                 raise RuntimeError("AIOStreams could not change the saved profile password")
+            rotated_here = True
         token = (response.get("data") or {}).get("encryptedPassword")
         if not token:
             raise RuntimeError("AIOStreams did not return an updated profile link")
+        if rotated_here:
+            _repair_people_after_rotation(password)
         return ADDON_PASSWORD, token
     raise RuntimeError("AIOStreams could not unlock the saved profile")
 

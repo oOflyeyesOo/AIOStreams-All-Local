@@ -422,6 +422,44 @@ class BootstrapTests(unittest.TestCase):
         self.assertTrue(request.call_args.args[0].endswith("/user/password"))
         self.assertEqual(request.call_args.kwargs["data"], {"newPassword": "after-password"})
 
+    def test_password_rotation_repairs_registered_people(self):
+        registry = {"people": [{"id": "alex", "uuid": "child-1", "encryptedPassword": "old-enc",
+                                "aiometadataProfileUuid": "aiom-1"}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "people_registry.json"
+            path.write_text(json.dumps(registry))
+            child_config = {"parentConfig": {"uuid": "main", "password": "before-password"},
+                            "presets": []}
+            calls = []
+
+            def fake_request(url, **kwargs):
+                calls.append((url, kwargs))
+                if url.endswith("/api/v1/user?raw=true"):
+                    return {"success": True, "userData": dict(child_config)}
+                if url.endswith("/api/v1/user/password"):
+                    return {"success": True, "data": {"encryptedPassword": "new-enc"}}
+                if "reset-password" in url:
+                    return {"success": True}
+                if url.endswith("/api/v1/user"):
+                    return {"success": True}
+                return {"error": 404}
+
+            with patch.object(bootstrap, "_people_registry_path", return_value=str(path)), \
+                 patch.object(bootstrap, "ADDON_PASSWORD", "after-password"), \
+                 patch.object(bootstrap, "make_request", side_effect=fake_request), \
+                 patch.object(bootstrap.time, "sleep", lambda *_: None):
+                bootstrap._repair_people_after_rotation("before-password")
+
+            saved = json.loads(path.read_text())
+            self.assertEqual(saved["people"][0]["encryptedPassword"], "new-enc")
+            puts = [c for c in calls if c[0].endswith("/api/v1/user") and c[1].get("method") == "PUT"]
+            self.assertEqual(len(puts), 1)
+            self.assertEqual(puts[0][1]["data"]["config"]["parentConfig"]["password"],
+                             "after-password")
+            resets = [c for c in calls if "reset-password" in c[0]]
+            self.assertEqual(len(resets), 1)
+            self.assertEqual(resets[0][1]["data"], {"newPassword": "after-password"})
+
     def test_metadata_rejection_is_not_reported_as_saved(self):
         with patch.object(bootstrap, "make_request", return_value={"error": 401}):
             with self.assertRaises(RuntimeError):
