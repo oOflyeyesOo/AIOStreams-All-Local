@@ -815,6 +815,18 @@ class PortalTests(unittest.TestCase):
                 self.assertNotIn(b"fixture-new-password", body)
                 self.assertNotIn(b"test-password", body)
 
+    def test_rotation_back_restamps_true_previous_password(self):
+        # Rotate-back: the sticky stamp from the forward rotation equals
+        # the password now being saved. The stamp must become the
+        # password being replaced, not the stale stamp itself.
+        with tempfile.TemporaryDirectory() as directory:
+            env_path = Path(directory) / ".env"
+            env_path.write_text("ADDON_PASSWORD=test-password\nAIO_PASSWORD_PREVIOUS=fixture-new-password\n", encoding="utf-8")
+            with patch.object(portal, "ENV_PATH", str(env_path)), patch.dict(os.environ, {}):
+                status, _, _ = self.request("/api/save-env", "POST", {"ADDON_PASSWORD": "fixture-new-password"}, auth=True)
+                self.assertEqual(status, 200)
+                self.assertEqual(portal.read_saved_env()["AIO_PASSWORD_PREVIOUS"], "test-password")
+
     def test_dashboard_links_on_fresh_lan_install(self):
         with tempfile.TemporaryDirectory() as temp:
             env_path = Path(temp) / ".env"

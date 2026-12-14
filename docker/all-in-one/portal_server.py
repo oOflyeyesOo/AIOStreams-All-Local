@@ -1532,9 +1532,12 @@ def save_env_updates(updates):
             if prior != updates["ADDON_PASSWORD"] or saved.get("AIO_PORTAL_MANAGED_PASSWORD") != "true":
                 if saved.get("AIO_PASSWORD_PREVIOUS") and prior != updates["ADDON_PASSWORD"] and SETUP_JOB.get("status") == "running":
                     raise ValueError("Finish applying the previous password change before entering another password")
+                saved_previous = saved.get("AIO_PASSWORD_PREVIOUS") or ""
                 updates = {**updates,
                            "AIO_PORTAL_MANAGED_PASSWORD": "true",
-                           "AIO_PASSWORD_PREVIOUS": saved.get("AIO_PASSWORD_PREVIOUS") or prior}
+                           "AIO_PASSWORD_PREVIOUS": prior if (not saved_previous
+                                                              or saved_previous == updates["ADDON_PASSWORD"])
+                           else saved_previous}
         target = ENV_PATH if os.path.isfile(ENV_PATH) else ENV_EXAMPLE_PATH
         lines = []
         if os.path.isfile(target):
