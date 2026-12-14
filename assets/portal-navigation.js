@@ -172,7 +172,7 @@
       ]],
       ['step-addon-catalogs', [
         ['catalogs', 'Catalogs & extras', ['#metadata-fields']],
-        ['optional', 'Optional customizations', ['details.more-options']]
+        ['optional', 'Optional customizations', ['#service-quick-settings', 'details.more-options']]
       ]],
       ['step-admin-network', [
         ['access', 'Addresses & password', ['.step-settings-grid', '.endpoints-grid', '#aio-anime-replicas']],

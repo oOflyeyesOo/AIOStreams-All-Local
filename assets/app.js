@@ -644,8 +644,12 @@ function loadExtraUsenetSources(settings) {
       const extraRows = settings[source.key] || [];
       if (settings.NZB_INDEXER_URL) {
         const primaryUrl = settings.NZB_INDEXER_URL.trim();
-        const hasNzbKey = (typeof savedKeys !== 'undefined' && savedKeys.has('NZB_INDEXER_API_KEY')) || (settings.configuredKeys && settings.configuredKeys.includes('NZB_INDEXER_API_KEY'));
-        addUsenetSource(source, { url: primaryUrl, secretSaved: !!hasNzbKey });
+        const hasNzbKey = Boolean(
+          settings.NZB_INDEXER_URL_SAVED ||
+          (typeof savedKeys !== 'undefined' && savedKeys.has('NZB_INDEXER_API_KEY')) ||
+          (settings.configuredKeys && settings.configuredKeys.includes('NZB_INDEXER_API_KEY'))
+        );
+        addUsenetSource(source, { url: primaryUrl, secretSaved: hasNzbKey });
         for (const row of extraRows) {
           if (row.url && row.url.trim().toLowerCase() === primaryUrl.toLowerCase()) continue;
           addUsenetSource(source, row);
