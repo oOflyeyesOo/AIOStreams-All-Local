@@ -416,9 +416,12 @@ class BootstrapTests(unittest.TestCase):
                    {"success": True, "data": {"encryptedPassword": "new-link-token"}}]
         with patch.dict(bootstrap.os.environ, {"AIO_PASSWORD_PREVIOUS": "before-password"}), \
              patch.object(bootstrap, "ADDON_PASSWORD", "after-password"), \
+             patch.object(bootstrap, "update_env_file") as clear_env, \
+             patch.object(bootstrap, "_people_registry_path", return_value="/nonexistent/people_registry.json"), \
              patch.object(bootstrap, "make_request", side_effect=replies) as request:
             self.assertEqual(bootstrap.unlock_aiostreams_profile("saved-profile", "old-link-token"),
                              ("after-password", "new-link-token"))
+        clear_env.assert_called_once_with("AIO_PASSWORD_PREVIOUS", "")
         self.assertTrue(request.call_args.args[0].endswith("/user/password"))
         self.assertEqual(request.call_args.kwargs["data"], {"newPassword": "after-password"})
 
@@ -435,7 +438,7 @@ class BootstrapTests(unittest.TestCase):
             def fake_request(url, **kwargs):
                 calls.append((url, kwargs))
                 if url.endswith("/api/v1/user?raw=true"):
-                    return {"success": True, "userData": dict(child_config)}
+                    return {"success": True, "data": {"userData": dict(child_config)}}
                 if url.endswith("/api/v1/user/password"):
                     return {"success": True, "data": {"encryptedPassword": "new-enc"}}
                 if "reset-password" in url:

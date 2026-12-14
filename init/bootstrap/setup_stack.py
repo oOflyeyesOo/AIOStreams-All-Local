@@ -2965,7 +2965,10 @@ def _repair_people_after_rotation(previous_password):
             time.sleep(1.2)
             prev_headers = aiostreams_profile_headers(child_uuid, previous_password)
             fetched = make_request(f"{AIOSTREAMS_URL}/api/v1/user?raw=true", headers=prev_headers)
-            config = (fetched or {}).get("userData") if isinstance(fetched, dict) else None
+            data = fetched.get("data") if isinstance(fetched, dict) else None
+            config = data.get("userData") if isinstance(data, dict) else None
+            if config is None and isinstance(fetched, dict):
+                config = fetched.get("userData")
             if not isinstance(config, dict):
                 print(f"[AIOStreams Setup] WARNING: could not load person {entry.get('id')} for password repair; skipping.", flush=True)
                 continue
@@ -3034,6 +3037,11 @@ def unlock_aiostreams_profile(uuid, encrypted_password):
             raise RuntimeError("AIOStreams did not return an updated profile link")
         if rotated_here:
             _repair_people_after_rotation(password)
+            # The AIOMetadata section already consumed the previous
+            # password earlier in this run; clear the stamp now so a
+            # later failure cannot leave it sticky for the next save.
+            if not update_env_file("AIO_PASSWORD_PREVIOUS", ""):
+                print("[Setup] WARNING: could not clear AIO_PASSWORD_PREVIOUS after password rotation.", flush=True)
         return ADDON_PASSWORD, token
     raise RuntimeError("AIOStreams could not unlock the saved profile")
 
