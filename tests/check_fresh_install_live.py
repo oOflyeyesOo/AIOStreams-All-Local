@@ -162,7 +162,7 @@ def main():
     parser.add_argument('--phase', required=True, choices=('prepare', 'verify'))
     parser.add_argument('--origin', default='http://127.0.0.1:8088')
     parser.add_argument('--root', type=Path, default=Path('/app'))
-    parser.add_argument('--state', type=Path, default=Path('/app/data/fresh-install-acceptance.json'))
+    parser.add_argument('--state', type=Path, default=Path('/app/data/aiostreams/fresh-install-acceptance.json'))
     args = parser.parse_args()
     try:
         run(args.phase, args.root, args.state, Client(args.origin), os.environ)
