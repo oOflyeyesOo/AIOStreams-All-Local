@@ -404,7 +404,12 @@ services:
         chown 1000:1000 /prowlarr /prowlarr/config.xml
         chown 1001:1001 /aiometadata
         chown 65532:65532 /lumiere-db
-        chmod 0750 /prowlarr /aiostreams /aiometadata /lumiere-db
+        # uid 1000 owns this dir so the packaged portal and manager
+        # bootstrap (both uid 1000) can use the install record in it;
+        # group root keeps todays root-run writers working.
+        chown 1000:0 /aiostreams
+        chmod 0750 /prowlarr /aiometadata /lumiere-db
+        chmod 0770 /aiostreams
         chmod 0755 /pictorium
         chmod 0600 /prowlarr/config.xml
 

@@ -166,7 +166,7 @@ def update_env_file(key, value, candidates=None):
         os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", ".env")),
         "/data/.env"
     ]
-    for target in candidates:
+    for index, target in enumerate(candidates):
         target = os.path.realpath(target)
         temporary = None
         try:
@@ -197,6 +197,17 @@ def update_env_file(key, value, candidates=None):
             os.environ[key] = value
             print(f"[Setup] ✓ Persisted {key} to {target}", flush=True)
             return True
+        except PermissionError as error:
+            if index == 0:
+                # The first candidate is the shared env file every other
+                # service reads. Losing access to it must fail loudly
+                # instead of silently persisting into a fallback
+                # location that dies with this container, unseen by the
+                # services that needed the value.
+                message = f"could not persist {key} to the intended shared env file {target} ({type(error).__name__}, errno={error.errno}); refusing container-local fallback"
+                print(f"[Setup] ERROR: {message}.", flush=True)
+                raise PermissionError(message) from error
+            continue
         except (OSError, UnicodeError):
             continue
         finally:
@@ -3392,6 +3403,14 @@ def _ensure_local_profile_alias(uuid, profile_password, auth_headers):
             print(f"[AIOStreams Setup] ✓ Linked alias 'local' on profile {prof_id}: {patch_res}", flush=True)
 
 
+def _make_install_record_readable(path):
+    """Make the shared profile record readable by the unprivileged portal."""
+    try:
+        os.chmod(path, 0o644)
+    except OSError:
+        pass
+
+
 def _persist_aiostreams_install_state(uuid, encrypted_password):
     alias_env_updates = [
         ("ALIASED_CONFIGURATIONS", f"local:{uuid}:{encrypted_password}"),
@@ -3410,14 +3429,27 @@ def _persist_aiostreams_install_state(uuid, encrypted_password):
     }
     persisted_any = False
     for path in _install_record_paths():
+        temporary = None
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path, "w", encoding="utf-8") as f:
+            descriptor, temporary = tempfile.mkstemp(
+                prefix=".aiostreams-install-", dir=os.path.dirname(path) or "."
+            )
+            with os.fdopen(descriptor, "w", encoding="utf-8") as f:
                 json.dump(install_record, f, indent=2)
+            os.replace(temporary, path)
+            temporary = None
+            _make_install_record_readable(path)
             print(f"[AIOStreams Setup] ✓ Persisted install metadata to {path}", flush=True)
             persisted_any = True
         except OSError:
             pass
+        finally:
+            if temporary and os.path.exists(temporary):
+                try:
+                    os.unlink(temporary)
+                except OSError:
+                    pass
     if not persisted_any:
         print("[AIOStreams Setup] Note: could not write aiostreams_install.json to any data directory.", flush=True)
 
