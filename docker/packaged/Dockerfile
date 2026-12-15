@@ -88,7 +88,7 @@ RUN tar -xJf /tmp/ff.tar.xz -C /tmp && cd /tmp/ffmpeg-8.1.2 && \
 
 FROM ghcr.io/jager-gg/bttrsubs@sha256:e2819ed5872de55cf74f796d167b0e38af57846e5e7a43a118e379b12e85a262 AS bttr-upstream
 
-FROM node:22.24.0-bookworm-slim AS bttrsubs
+FROM node:26.15.0-bookworm-slim AS bttrsubs
 ENV NODE_ENV=production \
     PORT=7000 \
     CACHE_DIR=cache \
