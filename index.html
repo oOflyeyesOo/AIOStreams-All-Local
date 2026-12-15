@@ -707,7 +707,7 @@
     <div class="anime-feature-grid">
       <div class="anime-feature-tile">
         <div class="anime-tile-head"><strong>Local Containers</strong><span id="anime-profile-badge" class="anime-mini-badge" data-state="off">Core only</span></div>
-        <p>Controls <code>anime-meta</code> and <code>jikan-api</code> (Yomi) via <code>AIO_ANIME_REPLICAS</code> (~256 MiB RAM cap for Yomi when active).</p>
+        <p>Controls <code>jikan-api</code> (Yomi, incl. the anime-meta addon alias) via <code>AIO_ANIME_REPLICAS</code> (~256 MiB RAM cap for Yomi when active).</p>
       </div>
       <div class="anime-feature-tile">
         <div class="anime-tile-head"><strong>Anime Catalogs</strong><span id="anime-catalog-badge" class="anime-mini-badge" data-state="off">Standard</span></div>
@@ -1145,8 +1145,8 @@
           </select>
         </div>
         <div class="op-input-group">
-          <label class="field-label" for="anime-meta-mem-limit">Yomi Anime Meta</label>
-          <select id="anime-meta-mem-limit" aria-label="Yomi Anime Meta memory limit">
+          <label class="field-label" for="jikan-api-mem-limit">Yomi (Anime Meta + API)</label>
+          <select id="jikan-api-mem-limit" aria-label="Yomi memory limit">
             <option value="128m">128m</option>
             <option value="256m" selected>256m (Default)</option>
             <option value="384m">384m</option>

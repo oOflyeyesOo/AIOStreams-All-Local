@@ -114,7 +114,7 @@ ALLOWED_SAVE_ENV_KEYS = {
     "PROWLARR_EXTRA_INDEXERS", "FLARESOLVERR_LOG_LEVEL", "JIKAN_API_BASE",
     "ZILEAN_MEM_LIMIT", "FLARESOLVERR_MEM_LIMIT", "AIOMETADATA_MEM_LIMIT",
     "AIOSTREAMS_MEM_LIMIT", "POSTGRES_MEM_LIMIT", "PICTORIUM_MEM_LIMIT",
-    "PROWLARR_MEM_LIMIT", "BTTRSUBS_MEM_LIMIT", "ANIME_META_MEM_LIMIT",
+    "PROWLARR_MEM_LIMIT", "BTTRSUBS_MEM_LIMIT", "JIKAN_API_MEM_LIMIT",
     "LUMIERE_MEM_LIMIT", "REDIS_MEM_LIMIT",
     "USENET_ENABLED", "USENET_HOST", "USENET_PORT", "USENET_USER", "USENET_PASS",
     "USENET_CONNECTIONS", "USENET_SSL", "USENET_PRIORITY", "USENET_PAR2_REBUILD",
@@ -300,7 +300,7 @@ _PORT_ENV_KEYS = ("PORT_PORTAL", "PORT_AIOSTREAMS", "PORT_AIOMETADATA", "PORT_BT
 _MEM_LIMIT_ENV_KEYS = (
     "ZILEAN_MEM_LIMIT", "FLARESOLVERR_MEM_LIMIT", "AIOMETADATA_MEM_LIMIT",
     "AIOSTREAMS_MEM_LIMIT", "POSTGRES_MEM_LIMIT", "PICTORIUM_MEM_LIMIT",
-    "PROWLARR_MEM_LIMIT", "BTTRSUBS_MEM_LIMIT", "ANIME_META_MEM_LIMIT",
+    "PROWLARR_MEM_LIMIT", "BTTRSUBS_MEM_LIMIT", "JIKAN_API_MEM_LIMIT",
     "LUMIERE_MEM_LIMIT", "REDIS_MEM_LIMIT",
 )
 
@@ -526,7 +526,7 @@ def launch_setup():
 HOST_PORT_MAP = {
     "aiostreams": 3001, "aiometadata": 4005, "zilean": 8181,
     "prowlarr": 9696, "flaresolverr": 8191, "pictorium": 8090,
-    "bttrsubs": 7000, "lumiere-db": 8000,
+    "bttrsubs": 7000, "lumiere-db": 8000, "anime-meta": 7006,
     "jikan-api": 8001
 }
 SERVICE_UI_PATHS = {
@@ -547,7 +547,7 @@ INTERNAL_SERVICE_TARGETS = {
     "bttrsubs": ("bttrsubs", 7000, 7000),
     "lumiere-db": ("lumiere-db", 8000, 8000),
     "jikan-api": ("jikan-api", 8080, 8001),
-    "anime-meta": ("anime-meta", 7006, 7006),
+    "anime-meta": ("jikan-api", 8080, 7006),  # alias of the Yomi process; host port 7006
 }
 
 def get_service_fallback_url(url):
@@ -3988,7 +3988,7 @@ button:hover {{ background: #0369a1; }}
             "PROWLARR_EXTRA_INDEXERS", "FLARESOLVERR_LOG_LEVEL", "JIKAN_API_BASE",
             "ZILEAN_MEM_LIMIT", "FLARESOLVERR_MEM_LIMIT", "AIOMETADATA_MEM_LIMIT",
             "AIOSTREAMS_MEM_LIMIT", "POSTGRES_MEM_LIMIT", "PICTORIUM_MEM_LIMIT",
-            "PROWLARR_MEM_LIMIT", "BTTRSUBS_MEM_LIMIT", "ANIME_META_MEM_LIMIT",
+            "PROWLARR_MEM_LIMIT", "BTTRSUBS_MEM_LIMIT", "JIKAN_API_MEM_LIMIT",
             "LUMIERE_MEM_LIMIT", "REDIS_MEM_LIMIT",
             "USENET_ENABLED", "USENET_HOST", "USENET_PORT", "USENET_USER",
             "USENET_CONNECTIONS", "USENET_SSL", "USENET_PRIORITY", "NZB_INDEXER_URL", "NZB_INDEXER_API_KEY",
@@ -4383,7 +4383,7 @@ button:hover {{ background: #0369a1; }}
                 "PICTORIUM_MEM_LIMIT": env_vars.get("PICTORIUM_MEM_LIMIT") or os.environ.get("PICTORIUM_MEM_LIMIT") or "",
                 "PROWLARR_MEM_LIMIT": env_vars.get("PROWLARR_MEM_LIMIT") or os.environ.get("PROWLARR_MEM_LIMIT") or "",
                 "BTTRSUBS_MEM_LIMIT": env_vars.get("BTTRSUBS_MEM_LIMIT") or os.environ.get("BTTRSUBS_MEM_LIMIT") or "",
-                "ANIME_META_MEM_LIMIT": env_vars.get("ANIME_META_MEM_LIMIT") or os.environ.get("ANIME_META_MEM_LIMIT") or "",
+                "JIKAN_API_MEM_LIMIT": env_vars.get("JIKAN_API_MEM_LIMIT") or os.environ.get("JIKAN_API_MEM_LIMIT") or "",
                 "LUMIERE_MEM_LIMIT": env_vars.get("LUMIERE_MEM_LIMIT") or os.environ.get("LUMIERE_MEM_LIMIT") or "",
                 "REDIS_MEM_LIMIT": env_vars.get("REDIS_MEM_LIMIT") or os.environ.get("REDIS_MEM_LIMIT") or "",
                 "TRAKT_CLIENT_ID_SAVED": bool(env_vars.get("TRAKT_CLIENT_ID")),
@@ -4940,7 +4940,7 @@ button:hover {{ background: #0369a1; }}
                         "aiostreams", "zilean", "prowlarr", "aiometadata",
                         "bttrsubs", "cloudflared", "shared-postgres", "shared-redis",
                         "lumiere-db",
-                        "pictorium", "flaresolverr", "jikan-api",
+                        "pictorium", "flaresolverr", "jikan-api", "anime-meta",
                     }
                     if candidate not in allowed_services:
                         self.json_response({"success": False, "error": f"Unknown or unsupported service: {candidate}"}, 400)

@@ -41,6 +41,10 @@ JOB = {'status': 'idle', 'step': 'Ready to configure', 'logs': deque(maxlen=80),
 RESTART_SERVICES = {'aiostreams', 'zilean', 'prowlarr', 'aiometadata', 'bttrsubs',
                     'cloudflared', 'shared-postgres', 'shared-redis',
                     'anime-meta', 'lumiere-db', 'pictorium', 'flaresolverr', 'jikan-api'}
+# Logical inventory name -> real Compose service. anime-meta is served by the
+# merged Yomi process (jikan-api) and only remains as a network alias, so
+# restart/log lookups must translate before hitting Compose/container labels.
+SERVICE_ALIASES = {'anime-meta': 'jikan-api'}
 # Containers whose logs the portal may request. The portal serves its own
 # "setup" pseudo-container from the job snapshot, so it is not listed here.
 LOG_CONTAINERS = RESTART_SERVICES | {'portal', 'controller'}
@@ -55,8 +59,9 @@ def restart_service(service):
             raise ValueError('Unsupported Compose definition')
         own = command_json(['docker', 'inspect', os.environ['HOSTNAME']])[0]
         project, _ = project_identity(own)
+        compose_service = SERVICE_ALIASES.get(service, service)
         log_command(['docker', 'compose', '-p', project, '--project-directory', str(ROOT),
-                     '-f', str(ROOT / COMPOSE_FILE), 'restart', '--no-deps', service],
+                     '-f', str(ROOT / COMPOSE_FILE), 'restart', '--no-deps', compose_service],
                     f'Restarting {service}', timeout=120)
         with LOCK:
             JOB.update(status='complete', step=f'Restarted {service}', exit_code=0)
@@ -73,9 +78,10 @@ def service_logs(container, tail):
     try:
         own = command_json(['docker', 'inspect', os.environ['HOSTNAME']])[0]
         project, _ = project_identity(own)
+        compose_service = SERVICE_ALIASES.get(container, container)
         found = subprocess.run(['docker', 'ps', '-aq',
                                 '--filter', f'label=com.docker.compose.project={project}',
-                                '--filter', f'label=com.docker.compose.service={container}'],
+                                '--filter', f'label=com.docker.compose.service={compose_service}'],
                                capture_output=True, text=True, timeout=8)
         ids = found.stdout.split()
         if found.returncode != 0 or not ids or not re.fullmatch(r'[a-f0-9]{12,64}', ids[0]):

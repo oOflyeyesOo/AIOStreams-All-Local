@@ -6,7 +6,7 @@ INTEGRATIONS = (
     ("Reclassified", "flaresolverr", 8191, "Indexers"),
     ("Zilean", "zilean", 8181, "Indexers"),
     ("AIOMetadata", "aiometadata", 4005, "Metadata"),
-    ("Yomi Anime Meta", "anime-meta", 7006, "Metadata"),
+    ("Yomi Anime Meta", "anime-meta", 8080, "Metadata"),
     ("Pictorium", "pictorium", 8080, "Metadata"),
     ("BttrSubs", "bttrsubs", 7000, "Subtitles"),
     ("LumiereDB", "lumiere-db", 8000, "Metadata"),
@@ -35,17 +35,18 @@ SERVICE_PORT_MAP = {
     "flaresolverr": (8191, 8191, "PORT_FLARESOLVERR"),
     "zilean": (8181, 8181, "PORT_ZILEAN"),
     "bttrsubs": (7000, 7000, "PORT_BTTRSUBS"),
-    "anime-meta": (7006, 7006, "PORT_ANIME_META"),
+    "anime-meta": (8080, 7006, "PORT_ANIME_META"),
     "lumiere-db": (8000, 8000, "PORT_LUMIERE_DB"),
     "jikan-api": (8080, 8001, "PORT_JIKAN_API"),
 }
 
-# No service currently needs a container-name override in this table: every
-# probed/managed container name matches its service name (the old subsense
-# mapping was retired with the service). The one exception is the portal
-# (container_name: aio-portal in docker-compose.yml), which watchdog never
-# probes. Kept as the canonical lookup for watchdog/tools.
-SERVICE_CONTAINERS = {}
+# Logical inventory host -> real Compose service/container, used where a
+# container name (not the network alias) is needed. anime-meta is no longer
+# a Compose service: the addon routes are served by the Yomi process
+# (jikan-api, container port 8080) and kept reachable as the `anime-meta`
+# network alias, so presets/probes using http://anime-meta:8080 keep working.
+# The portal (container_name: aio-portal) is never probed by watchdog.
+SERVICE_CONTAINERS = {"anime-meta": "jikan-api"}
 
 # Optional services gated by Compose replica env flags; absent hosts are always on.
 OPTIONAL_SERVICE_REPLICAS = {
@@ -54,13 +55,14 @@ OPTIONAL_SERVICE_REPLICAS = {
     "cloudflared": "AIO_TUNNEL_REPLICAS",
 }
 
+# Compose service names (not logical aliases): anime-meta is an alias of
+# jikan-api, so it is deliberately absent here.
 MANAGED_SERVICES = frozenset({
     "aiostreams",
     "prowlarr",
     "flaresolverr",
     "zilean",
     "aiometadata",
-    "anime-meta",
     "pictorium",
     "bttrsubs",
     "lumiere-db",

@@ -106,7 +106,6 @@ services:
     - pictorium-data:/app/data/pictorium
     - lumiere-db-data:/app/data/lumiere-db
     - bttrsubs-data:/app/data/bttrsubs
-    - anime-meta-data:/app/data/anime-meta
     - yomi-data:/app/data/yomi
     - redis-data:/app/data/redis
     - postgres-data:/app/data/postgres
@@ -152,9 +151,9 @@ services:
     - PORT_ZILEAN=${PORT_ZILEAN:-8181}
     - PORT_PROWLARR=${PORT_PROWLARR:-9696}
     - PORT_FLARESOLVERR=${PORT_FLARESOLVERR:-8191}
-    - PORT_ANIME_META=${PORT_ANIME_META:-7006}
     - PORT_AIOMETADATA=${PORT_AIOMETADATA:-4005}
     - PORT_JIKAN_API=${PORT_JIKAN_API:-8001}
+    - PORT_ANIME_META=${PORT_ANIME_META:-7006}
     - PORT_PICTORIUM=${PORT_PICTORIUM:-8090}
     - PORT_BTTRSUBS=${PORT_BTTRSUBS:-7000}
     healthcheck:
@@ -559,50 +558,6 @@ services:
         - cloudflared
         - aio-tunnel
     volumes: []
-  anime-meta:
-    image: ${AIO_IMAGE_PREFIX:-ghcr.io/ooflyeyesoo/aio-local}-anime-meta:${AIO_IMAGE_TAG:-latest}
-    deploy:
-      replicas: ${AIO_ANIME_REPLICAS:-0}
-    restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: 10m
-        max-file: '3'
-        compress: 'true'
-    mem_limit: ${ANIME_META_MEM_LIMIT:-128m}
-    pids_limit: 128
-    cap_drop:
-    - ALL
-    security_opt:
-    - no-new-privileges:true
-    ports:
-    - ${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_ANIME_META:-7006}:7006
-    healthcheck:
-      test:
-      - CMD
-      - node
-      - -e
-      - fetch('http://127.0.0.1:'+(process.env.PORT||7006)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))
-      interval: 15s
-      timeout: 5s
-      retries: 3
-      start_period: 15s
-    environment:
-    - PORT=7006
-    - YOMI_BASE_URL=${YOMI_BASE_URL:-http://jikan-api:8080/v4}
-    - LUMIERE_API_BASE=${LUMIERE_API_BASE:-http://lumiere-db:8000}
-    - FANART_APIKEY=${FANART_API_KEY:-}
-    - ANIME_META_DATA_DIR=/app/data
-    volumes:
-    - anime-meta-data:/app/data
-    networks:
-      stremio-net:
-        aliases:
-        - anime-meta
-    depends_on:
-      jikan-api:
-        condition: service_started
   aiometadata:
     image: ghcr.io/jigsawfr/aiometadata-docker:4.3.1
     restart: unless-stopped
@@ -714,7 +669,7 @@ services:
       init-configs:
         condition: service_completed_successfully
   jikan-api:
-    image: ${AIO_IMAGE_PREFIX:-ghcr.io/ooflyeyesoo/aio-local}-jikan-api:${AIO_IMAGE_TAG:-latest}
+    image: ghcr.io/ooflyeyesoo/yomi-api:latest
     deploy:
       replicas: ${AIO_ANIME_REPLICAS:-0}
     restart: unless-stopped
@@ -726,10 +681,13 @@ services:
         compress: 'true'
     mem_limit: ${JIKAN_API_MEM_LIMIT:-256m}
     pids_limit: 200
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
     ports:
     - ${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_JIKAN_API:-8001}:8080
+    - ${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_ANIME_META:-7006}:8080
     healthcheck:
       test:
       - CMD
@@ -744,12 +702,15 @@ services:
     - PORT=8080
     - DB_PATH=/app/data/cache.db
     - INDEXER_ENABLED=${YOMI_INDEXER_ENABLED:-false}
+    - LUMIERE_API_BASE=${LUMIERE_API_BASE:-http://lumiere-db:8000}
+    - FANART_APIKEY=${FANART_API_KEY:-}
     volumes:
     - yomi-data:/app/data
     networks:
       stremio-net:
         aliases:
         - jikan-api
+        - anime-meta
   pictorium:
     image: ghcr.io/eful97/pictorium@sha256:423177a227a5081f990cc090cff37cefae7aa93bec15eb45d0b382a6435b2584
     restart: unless-stopped
@@ -920,7 +881,6 @@ volumes:
   pictorium-data: {}
   lumiere-db-data: {}
   bttrsubs-data: {}
-  anime-meta-data: {}
   yomi-data: {}
   redis-data: {}
   postgres-data: {}

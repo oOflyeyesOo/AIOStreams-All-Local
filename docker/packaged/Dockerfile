@@ -1,7 +1,17 @@
 # Images used by compose.manager.yml. No checkout or host-side build is needed.
+# docker-cli is defined first so both portal and controller can COPY --from it.
+FROM docker:29-cli AS docker-cli
+
 FROM python:3.15-alpine AS portal
 ENV PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1
 WORKDIR /app
+# The portal normally reaches Docker through the controller socket, but
+# backup/restore runs it in host mode (socket mounted) where
+# tools/docker_transport.py shells out to `docker ...` and
+# `docker compose ...` directly. Without the CLI + Compose plugin those
+# runs die with FileNotFoundError: 'docker'.
+COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins/docker-compose /usr/local/libexec/docker/cli-plugins/docker-compose
 COPY index.html dashboard.html .env.example compose.manager.yml /opt/aio/
 COPY assets /opt/aio/assets
 COPY templates /opt/aio/templates
@@ -14,7 +24,6 @@ RUN addgroup -S aioportal -g 1000 && adduser -S -u 1000 -G aioportal aioportal \
 USER aioportal:aioportal
 ENTRYPOINT ["python3", "-u", "/usr/local/lib/aio/entrypoint.py"]
 
-FROM docker:29-cli AS docker-cli
 FROM python:3.15-alpine AS controller
 ENV PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1
 RUN apk add --no-cache ca-certificates
@@ -44,105 +53,10 @@ COPY init/service_inventory.py /init/service_inventory.py
 COPY templates /templates
 COPY tests/check_stack.py tests/check_streams.py tests/check_playback.py /
 
-# Yomi — lean self-hosted Jikan v4-compatible API (Node + SQLite, single
-# process, no Mongo/Typesense sidecars). Our fork of AN0NCER/kagami-api,
-# fetched from the fork at a pinned commit, mirroring how
-# docker/anime-kitsu/Dockerfile pins its upstream ref. Keep in sync with
-# docker/yomi/Dockerfile, which builds the same image for the source stack.
-FROM node:24-alpine AS yomi-build
-RUN apk add --no-cache git
-WORKDIR /src
-ARG YOMI_REF=a2478782e16729a10e105d8ff51ff380c668d319
-RUN git init . && git remote add origin https://github.com/oOflyeyesOo/yomi-api.git && \
-    git fetch --depth=1 origin "$YOMI_REF" && git checkout --detach FETCH_HEAD && rm -rf .git
-RUN --mount=type=cache,target=/root/.npm \
-    npm ci --omit=dev --omit=optional --ignore-scripts
-
-FROM alpine:3.22 AS jikan-api
-LABEL org.opencontainers.image.title="yomi-api" \
-      org.opencontainers.image.description="Self-hosted Jikan v4-compatible MyAnimeList API (Node + SQLite)" \
-      org.opencontainers.image.source="https://github.com/oOflyeyesOo/yomi-api" \
-      org.opencontainers.image.licenses="MIT"
-
-# Node on musl needs these two shared libraries; nothing else is installed.
-RUN apk add --no-cache libstdc++ libgcc \
- && addgroup -g 1000 node \
- && adduser -u 1000 -G node -s /sbin/nologin -D node
-
-COPY --from=yomi-build /usr/local/bin/node /usr/local/bin/node
-ENV NODE_ENV=production \
-    PORT=8080 \
-    DB_PATH=/app/data/cache.db \
-    INDEXER_ENABLED=false
-WORKDIR /app
-
-COPY --from=yomi-build --chown=node:node /src/node_modules ./node_modules
-COPY --from=yomi-build --chown=node:node /src/package.json ./
-COPY --from=yomi-build --chown=node:node /src/src ./src
-COPY --from=yomi-build --chown=node:node /src/public ./public
-
-# Only the data volume needs to be writable; app files stay root-owned.
-RUN install -d -o node -g node /app/data
-USER node
-
-VOLUME ["/app/data"]
-EXPOSE 8080
-
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-
-CMD ["node", "src/server.js"]
-
-# Anime Meta (internal) — Stremio catalog+meta addon backed by local Yomi.
-# Dependency-free Node server (node:http + global fetch only). Keep in sync
-# with docker/anime-meta/Dockerfile, which builds the same image for the
-# source stack.
-FROM node:24-alpine AS anime-meta-build
-RUN apk add --no-cache git python3
-WORKDIR /build
-# Fribb anime-lists crosswalk, pinned by commit (owner-authorized;
-# attribution in docker/anime-meta/scripts/extract-crosswalk.js).
-ARG FRIBB_REF=aeaaf9b5b1647be4aa20541b669c017d127d22a8
-ARG OTAKU_REF=58f5e5799c3513fc047f308ce54c9c5435befed9
-RUN git init fribb && cd fribb && git remote add origin https://github.com/Fribb/anime-lists.git && \
-    git fetch --depth=1 origin "$FRIBB_REF" && git checkout --detach FETCH_HEAD && rm -rf .git
-COPY docker/anime-meta/scripts/extract-crosswalk.js ./extract-crosswalk.js
-COPY docker/anime-meta/scripts/merge-crosswalk.py ./merge-crosswalk.py
-COPY docker/anime-meta/data/crosswalk-edits.json ./crosswalk-edits.json
-RUN git init otaku && cd otaku && git remote add origin https://github.com/Goldenfreddy0703/Otaku-Mappings.git && \
-    git fetch --depth=1 origin "$OTAKU_REF" && git checkout --detach FETCH_HEAD && rm -rf .git
-RUN node extract-crosswalk.js fribb/anime-list-full.json fribb-tuples.json \
-    && python3 merge-crosswalk.py fribb-tuples.json otaku/anime_mappings.db crosswalk.json crosswalk-edits.json
-
-FROM alpine:3.22 AS anime-meta
-LABEL org.opencontainers.image.title="anime-meta" \
-      org.opencontainers.image.description="Internal Yomi-backed anime catalog/meta addon for AIOStreams" \
-      org.opencontainers.image.licenses="MIT"
-
-RUN apk add --no-cache libstdc++ libgcc \
- && addgroup -g 1000 node \
- && adduser -u 1000 -G node -s /sbin/nologin -D node
-
-COPY --from=anime-meta-build /usr/local/bin/node /usr/local/bin/node
-ENV NODE_ENV=production \
-    PORT=7006 \
-    YOMI_BASE_URL=http://jikan-api:8080/v4
-WORKDIR /app
-
-COPY --chown=node:node docker/anime-meta/src ./src
-COPY --from=anime-meta-build --chown=node:node /build/crosswalk.json ./src/data/crosswalk.json
-COPY --chown=node:node docker/anime-meta/data/crosswalk-edits.json ./src/data/crosswalk-edits.json
-
-RUN install -d -o node -g node /app/data
-
-USER node
-EXPOSE 7006
-VOLUME ["/app/data"]
-
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||7006)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-
-CMD ["node", "src/server.js"]
+# Yomi (Jikan v4 API + anime-meta addon routes) is NOT built here: both
+# Compose files pull ghcr.io/ooflyeyesoo/yomi-api directly (see the
+# jikan-api service). Building it in this repo would drift from the
+# published yomi-api image, which is the single source of truth.
 
 # BttrSubs with slim ffmpeg/ffprobe (~10MB each vs upstream's ~140MB
 # mwader statics), rebased onto node:22.24.0-bookworm-slim so the large

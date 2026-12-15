@@ -1854,7 +1854,7 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
             "enabled": True,
             "options": {
                 "name": "Yomi Anime Meta (Local)",
-                "manifestUrl": "http://anime-meta:7006/manifest.json",
+                "manifestUrl": "http://anime-meta:8080/manifest.json",
                 "libraryAddon": False,
                 "resultPassthrough": False,
                 "pinPosition": "top",
@@ -2038,7 +2038,7 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
             "enabled": True,
             "options": {
                 "name": "Yomi Anime Meta (Local)",
-                "manifestUrl": "http://anime-meta:7006/manifest.json",
+                "manifestUrl": "http://anime-meta:8080/manifest.json",
                 "libraryAddon": False,
                 "resultPassthrough": False,
                 "pinPosition": "top",
@@ -2491,7 +2491,7 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
                 continue
             elif pid == "anime-meta-local":
                 opts["resources"] = ["catalog", "meta"]
-                murl = opts.get("manifestUrl", "http://anime-meta:7006/manifest.json")
+                murl = opts.get("manifestUrl", "http://anime-meta:8080/manifest.json")
                 if reachable(murl, timeout=1.0):
                     p["enabled"] = True
                     print(f"[AIOStreams Setup] ✓ Yomi Anime Meta (Local) is online and active.", flush=True)

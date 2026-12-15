@@ -181,7 +181,7 @@ def test_aiostreams_native_usenet():
 
 def test_anime_meta():
     try:
-        with urllib.request.urlopen("http://anime-meta:7006/manifest.json", timeout=5) as resp:
+        with urllib.request.urlopen("http://anime-meta:8080/manifest.json", timeout=5) as resp:
             m = json.load(resp)
             record("14. Yomi Anime Meta Catalog", True, f"Manifest OK: '{m.get('name')}'")
     except Exception as e:

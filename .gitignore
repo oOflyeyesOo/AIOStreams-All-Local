@@ -6,8 +6,6 @@
 # Runtime data directories (persistent container data)
 data/
 data/*
-!docker/anime-meta/data/
-!docker/anime-meta/data/crosswalk-edits.json
 backups/
 backups/*
 .private-upgrades/

@@ -191,7 +191,7 @@ class PortalTests(unittest.TestCase):
         # the standalone Anime Kitsu service removed.
         self.assertEqual(len(portal.INTEGRATIONS), 9)
         expected = {
-            "anime-meta": 7006,
+            "anime-meta": 8080,
             "pictorium": 8080,
         }
         actual = {host: port for _, host, port, _ in portal.INTEGRATIONS}
@@ -1449,7 +1449,7 @@ class PortalTests(unittest.TestCase):
     def test_core_services_always_on_and_anime_gated_by_replicas(self):
         with patch.object(portal, "read_saved_env", return_value={"AIO_ANIME_REPLICAS": "0"}), patch("socket.create_connection") as connect:
             for service, port, group in [
-                ("anime-meta", 7006, "Metadata"),
+                ("anime-meta", 8080, "Metadata"),
                 ("jikan-api", 8080, "Metadata"),
             ]:
                 result = portal.probe_integration((service.title(), service, port, group))
@@ -1457,7 +1457,7 @@ class PortalTests(unittest.TestCase):
             connect.assert_not_called()
 
         with patch.object(portal, "read_saved_env", return_value={"AIO_ANIME_REPLICAS": "1"}), patch("socket.create_connection"):
-            result = portal.probe_integration(("Yomi Anime Meta", "anime-meta", 7006, "Metadata"))
+            result = portal.probe_integration(("Yomi Anime Meta", "anime-meta", 8080, "Metadata"))
             self.assertTrue(result["enabled"])
             result = portal.probe_integration(("Jikan API", "jikan-api", 8080, "Metadata"))
             self.assertTrue(result["enabled"])
@@ -1469,14 +1469,14 @@ class PortalTests(unittest.TestCase):
         with patch.object(portal, "read_saved_env", return_value={"COMPOSE_PROFILES": "scrapers"}), patch("socket.create_connection"):
             res_prowlarr = portal.probe_integration(("Prowlarr", "prowlarr", 9696, "Indexers"))
             self.assertTrue(res_prowlarr["enabled"])
-            res_kitsu = portal.probe_integration(("Yomi Anime Meta", "anime-meta", 7006, "Metadata"))
+            res_kitsu = portal.probe_integration(("Yomi Anime Meta", "anime-meta", 8080, "Metadata"))
             self.assertFalse(res_kitsu["enabled"])
             res_jikan = portal.probe_integration(("Jikan API", "jikan-api", 8080, "Metadata"))
             self.assertFalse(res_jikan["enabled"])
 
         # 2. Legacy 'anime-db' enables anime-meta and jikan-api while keeping core services on
         with patch.object(portal, "read_saved_env", return_value={"COMPOSE_PROFILES": "anime-db"}), patch("socket.create_connection"):
-            res_kitsu = portal.probe_integration(("Yomi Anime Meta", "anime-meta", 7006, "Metadata"))
+            res_kitsu = portal.probe_integration(("Yomi Anime Meta", "anime-meta", 8080, "Metadata"))
             self.assertTrue(res_kitsu["enabled"])
             res_jikan = portal.probe_integration(("Jikan API", "jikan-api", 8080, "Metadata"))
             self.assertTrue(res_jikan["enabled"])
@@ -1487,7 +1487,7 @@ class PortalTests(unittest.TestCase):
         with patch.object(portal, "read_saved_env", return_value={}), patch("socket.create_connection"):
             res_prowlarr = portal.probe_integration(("Prowlarr", "prowlarr", 9696, "Indexers"))
             self.assertTrue(res_prowlarr["enabled"])
-            res_kitsu = portal.probe_integration(("Yomi Anime Meta", "anime-meta", 7006, "Metadata"))
+            res_kitsu = portal.probe_integration(("Yomi Anime Meta", "anime-meta", 8080, "Metadata"))
             self.assertFalse(res_kitsu["enabled"])
 
         # 4. /api/save-env migrates legacy COMPOSE_PROFILES into replica flags and removes COMPOSE_PROFILES
@@ -4460,7 +4460,7 @@ class PortalTests(unittest.TestCase):
         valid = {
             "PROWLARR_MEM_LIMIT": "384m",
             "BTTRSUBS_MEM_LIMIT": "256m",
-            "ANIME_META_MEM_LIMIT": "256m",
+            "JIKAN_API_MEM_LIMIT": "256m",
             "LUMIERE_MEM_LIMIT": "512m",
             "REDIS_MEM_LIMIT": "256m",
             "ZILEAN_CPU_LIMIT": "1.5",

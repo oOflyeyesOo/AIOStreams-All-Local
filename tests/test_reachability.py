@@ -10,7 +10,7 @@ from urllib.error import HTTPError, URLError
 
 import yaml
 
-from init.service_inventory import HEALTH_PROBES, INTEGRATIONS, SERVICE_PORT_MAP
+from init.service_inventory import HEALTH_PROBES, INTEGRATIONS, SERVICE_CONTAINERS, SERVICE_PORT_MAP
 from tests import check_stack
 from tools import reachability
 
@@ -60,12 +60,18 @@ class TestComposePortConsistency(unittest.TestCase):
         for svc, (internal_port, default_host_port, _) in SERVICE_PORT_MAP.items():
             if svc in ("lumiere-db",):
                 continue  # internal-only: no published host port in either compose
-            self.assertIn(svc, services)
-            self.assertIn(svc, mgr_services)
-            h_port, c_port = _extract_host_container_ports(services[svc]["ports"][0])
-            self.assertEqual((h_port, c_port), (default_host_port, internal_port), f"Mismatch in docker-compose.yml for {svc}")
-            mh_port, mc_port = _extract_host_container_ports(mgr_services[svc]["ports"][0])
-            self.assertEqual((mh_port, mc_port), (default_host_port, internal_port), f"Mismatch in compose.manager.yml for {svc}")
+            # Logical hosts can alias a real service (anime-meta -> jikan-api,
+            # published a second time on the alias's host port), so resolve
+            # through SERVICE_CONTAINERS and match among all its ports.
+            svc_name = SERVICE_CONTAINERS.get(svc, svc)
+            self.assertIn(svc_name, services)
+            self.assertIn(svc_name, mgr_services)
+            self.assertIn((default_host_port, internal_port),
+                          {_extract_host_container_ports(p) for p in services[svc_name]["ports"]},
+                          f"Mismatch in docker-compose.yml for {svc}")
+            self.assertIn((default_host_port, internal_port),
+                          {_extract_host_container_ports(p) for p in mgr_services[svc_name]["ports"]},
+                          f"Mismatch in compose.manager.yml for {svc}")
 
         # Portal host/container port
         self.assertEqual(_extract_host_container_ports(services["portal"]["ports"][0]), (8088, 8088))

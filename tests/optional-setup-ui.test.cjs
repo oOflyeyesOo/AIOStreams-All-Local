@@ -436,7 +436,7 @@ test('newly exposed consumer-backed service tuning options are present in index.
   for (const id of [
     'zilean-cpu-limit', 'zilean-cpu-shares', 'zilean-use-lucene',
     'lumiere-suggest-timeout-ms', 'watchdog-interval', 'backup-keep-last',
-    'prowlarr-mem-limit', 'bttrsubs-mem-limit', 'anime-meta-mem-limit',
+    'prowlarr-mem-limit', 'bttrsubs-mem-limit', 'jikan-api-mem-limit',
     'lumiere-mem-limit', 'redis-mem-limit',
   ]) {
     assert.ok(html.includes(`id="${id}"`), `index.html missing #${id}`);

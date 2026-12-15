@@ -10,8 +10,8 @@ AIOMetadata is always on as part of the core stack. The example configuration se
 The available catalogs and metadata depend on the selected AIOMetadata template
 and the upstream service.
 
-`anime-meta` (extra anime catalogs and nicer title pages) and `jikan-api`
-(Yomi — our lean self-hosted anime database) are optional services gated by
+`jikan-api` (Yomi — our lean self-hosted anime database, which also serves
+the anime-meta addon routes) is an optional service gated by
 `AIO_ANIME_REPLICAS` (default `0`). With the toggle off,
 anime metadata uses the public Tenrai API; with it on, requests go to your
 local Yomi instead. The example `.env` points metadata requests to the public
@@ -39,7 +39,7 @@ Optional self-hosted Jikan settings in `.env` (also configurable in **Tools → 
 
 - `JIKAN_RATE_LIMIT_DURATION` (`1`s) and `JIKAN_RATE_LIMIT_REQUESTS` (`60`) — API rate-limit window
 - `JIKAN_MICRO_CACHING_ENABLED` (`true`) and `JIKAN_MICRO_CACHING_DURATION` (`10`s) — response micro-cache
-- `JIKAN_API_MEM_LIMIT` (`384m`) and `ANIME_META_MEM_LIMIT` (`128m`) — container memory caps
+- `JIKAN_API_MEM_LIMIT` (`256m`) — container memory cap for the merged Yomi process
 
 Then recreate the stack:
 
