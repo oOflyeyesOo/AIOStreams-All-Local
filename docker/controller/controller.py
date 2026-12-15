@@ -696,9 +696,14 @@ def apply():
             else:
                 JOB.update(status='complete', step='Your manifest is ready', exit_code=0)
     except Exception as error:
+        message = redact(str(error))
         with LOCK:
-            JOB['logs'].append(redact(str(error)))
+            JOB['logs'].append(message)
             JOB.update(status='failed', step='Setup needs attention', exit_code=1)
+            tail = list(JOB['logs'])[-20:]
+        print(f"setup failed: {type(error).__name__}: {message}", flush=True)
+        for line in tail:
+            print(f"setup log: {line}", flush=True)
     finally:
         if temporary:
             Path(temporary).unlink(missing_ok=True)

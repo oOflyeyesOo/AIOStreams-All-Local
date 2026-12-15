@@ -58,6 +58,7 @@ def seed(source, destination, environment):
         'PORTAL_AUTH_REQUIRED', 'PORTAL_BIND_IP',
         'AIO_RELEASE_LOCK_B64', 'AIO_IMAGE_TAG', 'AIO_IMAGE_PREFIX',
         'PORT_PORTAL', 'INTERNAL_BIND_IP', 'BASE_URL', 'AIOMETADATA_HOST', 'DOCKER_SOCKET',
+        'PROWLARR_API_KEY', 'POSTGRES_PASSWORD', 'PICTORIUM_ADMIN_TOKEN', 'BTTRSUBS_CONFIG_SECRET',
     }:
         if key == 'ADDON_PASSWORD' and normalized_value(values.get('AIO_PORTAL_MANAGED_PASSWORD')) == 'true':
             continue

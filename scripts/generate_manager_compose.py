@@ -85,6 +85,9 @@ def generate(source):
         'INTERNAL_BIND_IP=${INTERNAL_BIND_IP:-127.0.0.1}',
         'DOCKER_SOCKET=${DOCKER_SOCKET:-/var/run/docker.sock}',
         'PROWLARR_API_KEY=${PROWLARR_API_KEY:-}',
+        'POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-}',
+        'PICTORIUM_ADMIN_TOKEN=${PICTORIUM_ADMIN_TOKEN:-}',
+        'BTTRSUBS_CONFIG_SECRET=${BTTRSUBS_CONFIG_SECRET:-}',
     ]
     for name, service in source['services'].items():
         if service.get('ports') and name != 'portal':
