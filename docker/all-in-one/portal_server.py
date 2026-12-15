@@ -70,6 +70,52 @@ AUTH_LOCK = threading.Lock()
 AUTH_FAILURE_WINDOW = 60
 AUTH_FAILURE_LIMIT = 10
 
+
+
+def _log_aiostreams_install_read_failure(path, error):
+    """Report an install-record read failure without leaking profile values."""
+    print(
+        f"[PORTAL] Could not read AIOSTREAMS install record at {path} "
+        f"({type(error).__name__}, errno={getattr(error, 'errno', None)}); "
+        "treating the provisioned profile identity as unavailable.",
+        flush=True,
+    )
+
+
+def _read_aiostreams_install_info(candidates):
+    """Return the first complete install record among candidates ({} if none).
+
+    Missing files are skipped silently (not every candidate location
+    exists in every deployment), but any other failure to read a
+    candidate that was attempted -- permission denied above all -- is
+    logged with only the path and exception type/errno, never values.
+    """
+    install_info = {}
+    seen = set()
+    for candidate in candidates:
+        resolved = os.path.realpath(candidate)
+        if resolved in seen:
+            continue
+        seen.add(resolved)
+        try:
+            with open(candidate, "r", encoding="utf-8") as stream:
+                data = json.load(stream)
+        except FileNotFoundError:
+            continue
+        except Exception as error:
+            _log_aiostreams_install_read_failure(candidate, error)
+            continue
+        if not isinstance(data, dict):
+            _log_aiostreams_install_read_failure(candidate, TypeError("install record is not an object"))
+            continue
+        encrypted = data.get("encrypted_password") or data.get("encryptedPassword")
+        if data.get("uuid") and encrypted:
+            return data
+        if not install_info:
+            install_info = data
+    return install_info
+
+
 _PROTECTED_PROCESS_ENV_EXACT = {
     "PORTAL_AUTH_REQUIRED", "AIOSTREAMS_URL", "AIOMETADATA_URL",
     "PROWLARR_URL", "FLARESOLVERR_URL", "ZILEAN_URL",
@@ -1201,14 +1247,7 @@ def run_playback_test(mode=None, content_id=None, kind=None):
     stream_step = {"name": "Stream Resolution", "status": "pending", "detail": ""}
     resolved_candidate = None
     if overall_success:
-        install_info = None
-        for p in ("/app/data/aiostreams/aiostreams_install.json", "data/aiostreams/aiostreams_install.json"):
-            if os.path.isfile(p):
-                try:
-                    install_info = json.loads(Path(p).read_text(encoding="utf-8"))
-                    break
-                except Exception:
-                    pass
+        install_info = _read_aiostreams_install_info(("/app/data/aiostreams/aiostreams_install.json", "data/aiostreams/aiostreams_install.json")) or None
 
         streams = []
         aio_url = os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/")
@@ -1430,17 +1469,7 @@ def optimized_profile_export():
         "/data/aiostreams/aiostreams_install.json",
         "/data/aiostreams_install.json",
     ]
-    install_uuid = None
-    for c in candidates:
-        if os.path.isfile(c):
-            try:
-                with open(c, "r", encoding="utf-8") as f:
-                    idata = json.load(f)
-                    if idata.get("uuid"):
-                        install_uuid = idata["uuid"]
-                        break
-            except Exception:
-                pass
+    install_uuid = _read_aiostreams_install_info(candidates).get("uuid")
 
     saved_env = read_saved_env()
     if install_uuid:
@@ -3268,26 +3297,12 @@ button:hover {{ background: #0369a1; }}
 
     def _get_jellyfin_credentials(self):
         """Return (uuid, encrypted_password) from install data or env, or (None, None)."""
-        install_info = {}
-        candidates = [
+        install_info = _read_aiostreams_install_info([
             os.path.join(WEB_ROOT, "data", "aiostreams", "aiostreams_install.json"),
             os.path.join(WEB_ROOT, "data", "aiostreams_install.json"),
             "/data/aiostreams/aiostreams_install.json",
             "/data/aiostreams_install.json",
-        ]
-        for c in candidates:
-            if os.path.isfile(c):
-                try:
-                    with open(c, "r", encoding="utf-8") as f:
-                        data = json.load(f)
-                    enc_cand = data.get("encrypted_password") or data.get("encryptedPassword")
-                    if data.get("uuid") and enc_cand:
-                        install_info = data
-                        break
-                    elif not install_info:
-                        install_info = data
-                except Exception:
-                    pass
+        ])
         env_vars = read_saved_env()
         raw_uuid = install_info.get("uuid") or env_vars.get("DEFAULT_AIO_UUID")
         raw_enc = (install_info.get("encrypted_password") or install_info.get("encryptedPassword")
@@ -4571,26 +4586,12 @@ button:hover {{ background: #0369a1; }}
 
     def handle_api_manifest_info(self):
         try:
-            install_info = {}
-            candidates = [
+            install_info = _read_aiostreams_install_info([
                 os.path.join(WEB_ROOT, "data", "aiostreams", "aiostreams_install.json"),
                 os.path.join(WEB_ROOT, "data", "aiostreams_install.json"),
                 "/data/aiostreams/aiostreams_install.json",
                 "/data/aiostreams_install.json"
-            ]
-            for c in candidates:
-                if os.path.isfile(c):
-                    try:
-                        with open(c, "r", encoding="utf-8") as f:
-                            data = json.load(f)
-                            enc_cand = data.get("encrypted_password") or data.get("encryptedPassword")
-                            if data.get("uuid") and enc_cand:
-                                install_info = data
-                                break
-                            elif not install_info:
-                                install_info = data
-                    except Exception:
-                        pass
+            ])
 
             # Local import follows this file's convention for tools/* helpers.
             from tools.env_secrets import parse_env_text

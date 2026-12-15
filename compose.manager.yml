@@ -370,8 +370,10 @@ services:
       ) - 1\n            line = substr(line, 1, end_pos) \"<AuthenticationRequired>DisabledForLocalAddresses</AuthenticationRequired>\"\
       \ substr(line, end_pos + 1)\n            has_auth_req = 1\n          }\n        }\n        print line\n      }\n   \
       \   exit 0\n    }\n  ' /prowlarr/config.xml > /prowlarr/config.xml.tmp\n  mv /prowlarr/config.xml.tmp /prowlarr/config.xml\n\
-      fi\nchown 1000:1000 /prowlarr /prowlarr/config.xml\nchown 1001:1001 /aiometadata\nchown 65532:65532 /lumiere-db\nchmod\
-      \ 0750 /prowlarr /aiostreams /aiometadata /lumiere-db\nchmod 0755 /pictorium\nchmod 0600 /prowlarr/config.xml\n"
+      fi\nchown 1000:1000 /prowlarr /prowlarr/config.xml\nchown 1001:1001 /aiometadata\nchown 65532:65532 /lumiere-db\n# uid\
+      \ 1000 owns this dir so the packaged portal and manager\n# bootstrap (both uid 1000) can use the install record in it;\n\
+      # group root keeps todays root-run writers working.\nchown 1000:0 /aiostreams\nchmod 0750 /prowlarr /aiometadata /lumiere-db\n\
+      chmod 0770 /aiostreams\nchmod 0755 /pictorium\nchmod 0600 /prowlarr/config.xml\n"
   prowlarr:
     image: lscr.io/linuxserver/prowlarr:version-3.1.0.5799
     restart: unless-stopped
@@ -497,6 +499,7 @@ services:
         aliases:
         - stack-bootstrap
         - bootstrap
+    user: 1000:1000
   flaresolverr:
     image: ghcr.io/reclassified/flaresolverr@sha256:586e9790eb5b60ce22d81d433e1b5b4b7091f1036a972c10e0b4442137590b54
     shm_size: 512mb

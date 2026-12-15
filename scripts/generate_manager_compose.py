@@ -118,6 +118,13 @@ def generate(source):
         bootstrap_deps['controller'] = {'condition': 'service_healthy'}
     else:
         source['services']['stack-bootstrap']['depends_on'] = ['controller']
+    # The packaged portal seeds the shared configuration file (mode 0600,
+    # owned by uid 1000) in the aio-config volume, so manager bootstrap
+    # runs as the same uid to update it and to write the install record
+    # into the uid-1000-owned AIOStreams volume. The source stack keeps
+    # its root bootstrap on the host bind mount, whose ownership belongs
+    # to the host user rather than to any container uid.
+    source['services']['stack-bootstrap']['user'] = '1000:1000'
     source['volumes'] = volumes
     return source
 

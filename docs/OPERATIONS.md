@@ -65,7 +65,7 @@ On Windows, use the portal's backup and restore controls, or run:
 Under **Tools → Stack tuning**, you can apply **Auto**, **4GB**, **8GB**, or **16GB+**
 host RAM presets (or override individual `*_MEM_LIMIT` values for AIOStreams,
 Zilean, FlareSolverr, AIOMetadata, PostgreSQL, Pictorium, Prowlarr, BttrSubs,
-Anime Kitsu, LumiereDB, and Redis) and adjust runtime settings:
+Yomi Anime Meta, LumiereDB, and Redis) and adjust runtime settings:
 
 - `WATCHDOG_INTERVAL` — controller health-probe interval in seconds (`10`–`3600`, default `60`).
 - `BACKUP_KEEP_LAST` — number of retained backup archives (`1`–`100`, default `7`).
