@@ -12,6 +12,10 @@ services:
     logging: *default-logging
     mem_limit: 256m
     pids_limit: 100
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
     environment:
@@ -75,6 +79,7 @@ services:
     logging: *default-logging
     mem_limit: ${PORTAL_MEM_LIMIT:-256m}
     pids_limit: 128
+    cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
     ports:
@@ -442,6 +447,7 @@ services:
     logging: *default-logging
     mem_limit: ${BOOTSTRAP_MEM_LIMIT:-256m}
     pids_limit: 100
+    cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
     depends_on:
@@ -562,6 +568,10 @@ services:
     logging: *default-logging
     mem_limit: ${CLOUDFLARE_MEM_LIMIT:-128m}
     pids_limit: 100
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
     environment:
@@ -588,6 +598,7 @@ services:
     logging: *default-logging
     mem_limit: ${KITSU_MEM_LIMIT:-256m}
     pids_limit: 128
+    cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
     ports:
@@ -683,6 +694,7 @@ services:
     logging: *default-logging
     mem_limit: ${LUMIERE_MEM_LIMIT:-512m}
     pids_limit: 128
+    cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
     environment:
@@ -806,9 +818,10 @@ services:
     mem_limit: ${JIKAN_TYPESENSE_MEM_LIMIT:-1024m}
     # No pids_limit: Typesense 0.24.1 abort()s creating its thread pool
     # under a PID cap (same failure mode as pictorium).
+    cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
-    entrypoint: ["/bin/sh", "-c", "set -- --data-dir=/data; if [ -n \"$JIKAN_TYPESENSE_API_KEY\" ]; then set -- \"$@\" \"--api-key=$JIKAN_TYPESENSE_API_KEY\"; fi; exec /opt/typesense-server \"$@\""]
+    entrypoint: ["/bin/sh", "-c", "set -- --data-dir=/data; if [ -n \"$$JIKAN_TYPESENSE_API_KEY\" ]; then set -- \"$@\" \"--api-key=$$JIKAN_TYPESENSE_API_KEY\"; fi; exec /opt/typesense-server \"$@\""]
     environment:
       - JIKAN_TYPESENSE_API_KEY=${JIKAN_TYPESENSE_API_KEY:-}
     healthcheck:
@@ -873,6 +886,7 @@ services:
     logging: *default-logging
     mem_limit: ${BTTRSUBS_MEM_LIMIT:-256m}
     pids_limit: 128
+    cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
     ports:

@@ -19,6 +19,11 @@ services:
         compress: 'true'
     mem_limit: 256m
     pids_limit: 100
+    read_only: true
+    tmpfs:
+    - /tmp
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
     environment:
@@ -83,6 +88,8 @@ services:
         compress: 'true'
     mem_limit: ${PORTAL_MEM_LIMIT:-256m}
     pids_limit: 128
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
     ports:
@@ -413,6 +420,8 @@ services:
         compress: 'true'
     mem_limit: ${BOOTSTRAP_MEM_LIMIT:-256m}
     pids_limit: 100
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
     depends_on:
@@ -531,6 +540,11 @@ services:
         compress: 'true'
     mem_limit: ${CLOUDFLARE_MEM_LIMIT:-128m}
     pids_limit: 100
+    read_only: true
+    tmpfs:
+    - /tmp
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
     environment:
@@ -554,6 +568,8 @@ services:
         compress: 'true'
     mem_limit: ${KITSU_MEM_LIMIT:-256m}
     pids_limit: 128
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
     ports:
@@ -660,6 +676,8 @@ services:
         compress: 'true'
     mem_limit: ${LUMIERE_MEM_LIMIT:-512m}
     pids_limit: 128
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
     environment:
@@ -788,12 +806,14 @@ services:
         max-file: '3'
         compress: 'true'
     mem_limit: ${JIKAN_TYPESENSE_MEM_LIMIT:-1024m}
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
     entrypoint:
     - /bin/sh
     - -c
-    - set -- --data-dir=/data; if [ -n "$JIKAN_TYPESENSE_API_KEY" ]; then set -- "$@" "--api-key=$JIKAN_TYPESENSE_API_KEY";
+    - set -- --data-dir=/data; if [ -n "$$JIKAN_TYPESENSE_API_KEY" ]; then set -- "$@" "--api-key=$$JIKAN_TYPESENSE_API_KEY";
       fi; exec /opt/typesense-server "$@"
     environment:
     - JIKAN_TYPESENSE_API_KEY=${JIKAN_TYPESENSE_API_KEY:-}
@@ -863,6 +883,8 @@ services:
         compress: 'true'
     mem_limit: ${BTTRSUBS_MEM_LIMIT:-256m}
     pids_limit: 128
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
     ports:
