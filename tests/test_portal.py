@@ -554,8 +554,12 @@ class PortalTests(unittest.TestCase):
         template.parent.mkdir(parents=True, exist_ok=True)
         template.write_text("{}")
         self.assertEqual(self.request("/templates/auth-gate.json", auth=False)[0], 401)
+        self.assertEqual(self.request("/templates/auth-gate.json", method="HEAD", auth=False)[0], 401)
+        self.assertEqual(self.request("/templates/missing.json", method="HEAD", auth=False)[0], 401)
         status, _, _ = self.request("/templates/auth-gate.json", auth=True)
         self.assertEqual(status, 200)
+        head_status, _, _ = self.request("/templates/auth-gate.json", method="HEAD", auth=True)
+        self.assertEqual(head_status, 200)
 
     def test_password_policy_rejects_short_and_common_passwords(self):
         # Minimum length twelve plus a common-password denylist; the refusal
@@ -4162,6 +4166,356 @@ class PortalTests(unittest.TestCase):
                     headers={"Content-Type": "application/json"},
                 )
             self.assertEqual(status, 503)
+
+    def test_nzb_round_trip_preserves_embedded_apikey_and_rejects_bad_urls(self):
+        env_path = Path(portal.ENV_PATH)
+        original = env_path.read_text(encoding="utf-8")
+        try:
+            stored = "https://indexer.example/api?t=caps&apikey=keep-me-secret"
+            env_path.write_text(f"NZB_INDEXER_URL={stored}\n", encoding="utf-8")
+            portal._ENV_CACHE.update(data={}, mtime=0.0, source="")
+            status, body, _ = self.request("/api/env", auth=True)
+            self.assertEqual(status, 200)
+            env_payload = json.loads(body.decode("utf-8"))
+            self.assertEqual(env_payload["NZB_INDEXER_URL"], "https://indexer.example/api?t=caps")
+            self.assertTrue(env_payload["NZB_INDEXER_URL_SAVED"])
+
+            # Saving the masked URL back must preserve the stored URL with embedded apikey
+            with patch.object(portal, "_validate_resolved_origin_ip"):
+                status, body, _ = self.request(
+                    "/api/save-env", "POST",
+                    {"NZB_INDEXER_URL": env_payload["NZB_INDEXER_URL"]},
+                    auth=True,
+                )
+            self.assertEqual(status, 200, body)
+            self.assertEqual(portal.read_saved_env()["NZB_INDEXER_URL"], stored)
+
+            # require_http_nzb=True rejects non-HTTP(S) and credentialed URLs
+            for bad_nzb in ("ftp://indexer.example/api", "https://user:pass@indexer.example/api"):
+                status, _, _ = self.request("/api/save-env", "POST", {"NZB_INDEXER_URL": bad_nzb}, auth=True)
+                self.assertEqual(status, 400)
+
+            # JIKAN_API_BASE rejects username/password
+            status, _, _ = self.request(
+                "/api/save-env", "POST",
+                {"JIKAN_API_BASE": "https://user:pass@api.tenrai.org/v4"},
+                auth=True,
+            )
+            self.assertEqual(status, 400)
+        finally:
+            env_path.write_text(original, encoding="utf-8")
+            portal._ENV_CACHE.update(data={}, mtime=0.0, source="")
+
+    def test_config_import_accepts_tuning_keys_and_anilist_token(self):
+        env_path = Path(portal.ENV_PATH)
+        original = env_path.read_text(encoding="utf-8")
+        before_env = dict(os.environ)
+        try:
+            values = {
+                "JELLYFIN_PIN_SIGN_IN": "false",
+                "MEDIA_INFO_PROBE": "true",
+                "MEDIA_INFO_PROBE_ON": "stremio,library",
+                "BTTRSUBS_PUBLIC_URL": "https://subs.example.com",
+                "CACHE_WARMUP_ON_STARTUP": "true",
+                "STREAM_CACHE_TTL": "3600",
+                "PIPELINE_CACHE_TTL": "900",
+                "PICTORIUM_QUALITY_SOURCE": "tmdb",
+                "LUMIERE_SUGGEST_ENABLED": "true",
+                "PROWLARR_EXTRA_INDEXERS": "yts,eztv",
+                "FLARESOLVERR_LOG_LEVEL": "info",
+                "JIKAN_API_BASE": "https://api.tenrai.org/v4",
+                "ANILIST_TOKEN": "anilist-fixture-token",
+            }
+            status, _, _ = self.request(
+                "/api/config-import", "POST",
+                {"format": "aio-local-config-v1", "values": values},
+                auth=True,
+            )
+            self.assertEqual(status, 200)
+            saved = portal.read_saved_env()
+            for k, v in values.items():
+                self.assertEqual(saved.get(k), v)
+        finally:
+            env_path.write_text(original, encoding="utf-8")
+            os.environ.clear()
+            os.environ.update(before_env)
+            portal._ENV_CACHE.update(data={}, mtime=0.0, source="")
+
+    def test_engine_status_dto_strips_sensitive_fields_and_coerces_types(self):
+        raw = {
+            "program": {
+                "running": True,
+                "pid": 4242,
+                "info": {"version": " 1.4.2 ", "uptimeMs": 90000},
+            },
+            "engines": {
+                "usenet": {
+                    "state": "ready",
+                    "route": {"via": "direct", "live": True, "host": "10.0.0.5", "bind": "0.0.0.0:1080"},
+                    "error": "/var/lib/secret/path failed",
+                },
+                "torrent": {
+                    "state": "   ",
+                    "route": {"via": "gluetun", "host": "172.18.0.2"},
+                },
+            },
+            "library": {
+                "usenet": {"total": 12, "importing": True},
+                "torrent": {"total": "bad", "importing": 0},
+            },
+            "disk": {
+                "usenet": {"cache": 1024, "nzbs": 512, "rebuilt": False, "secretPath": "/tmp/x"},
+                "torrent": "not-a-dict",
+            },
+        }
+        dto = portal._engine_status_dto(raw)
+        self.assertTrue(dto["available"])
+        self.assertEqual(dto["program"], {"running": True, "version": " 1.4.2 ", "uptimeMs": 90000})
+        self.assertNotIn("pid", dto["program"])
+        self.assertEqual(dto["engines"]["usenet"], {"state": "ready", "via": "direct"})
+        self.assertEqual(dto["engines"]["torrent"], {"state": "off", "via": "gluetun"})
+        self.assertEqual(dto["library"]["usenet"], {"total": 12, "importing": None})
+        self.assertEqual(dto["library"]["torrent"], {"total": None, "importing": 0})
+        self.assertEqual(dto["disk"]["usenet"], {"cache": 1024, "nzbs": 512, "rebuilt": None})
+        self.assertIsNone(dto["disk"]["torrent"])
+        serialized = json.dumps(dto)
+        for forbidden in ("4242", "10.0.0.5", "0.0.0.0", "172.18.0.2", "/var/lib/secret/path", "secretPath"):
+            self.assertNotIn(forbidden, serialized)
+
+    def test_api_engine_status_relogins_on_401_and_falls_back_to_unavailable(self):
+        with patch.object(portal, "read_saved_env", return_value={"ADDON_PASSWORD": "test-password"}), \
+             patch.object(portal, "_aiostreams_admin_cookie", side_effect=["stale-cookie", "fresh-cookie"]) as cookie_mock, \
+             patch.object(portal, "_fetch_engine_status", side_effect=[
+                 None,
+                 {"data": {"program": {"running": True, "info": {"version": "2.0", "uptimeMs": 120000}}}},
+             ]) as fetch_mock:
+            status, body, _ = self.request("/api/engine-status", "GET", auth=True)
+        self.assertEqual(status, 200)
+        payload = json.loads(body)
+        self.assertTrue(payload["available"])
+        self.assertTrue(payload["program"]["running"])
+        self.assertEqual(payload["program"]["version"], "2.0")
+        self.assertEqual(fetch_mock.call_count, 2)
+        self.assertTrue(cookie_mock.call_args_list[1].kwargs.get("force"))
+
+        # When no cookie is available, endpoint returns available: False
+        with patch.object(portal, "read_saved_env", return_value={"ADDON_PASSWORD": "test-password"}), \
+             patch.object(portal, "_aiostreams_admin_cookie", return_value=None):
+            status, body, _ = self.request("/api/engine-status", "GET", auth=True)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {"available": False})
+
+    def test_auth_client_key_uses_rightmost_untrusted_xff_hop(self):
+        handler = portal.AppliancePortalHandler.__new__(portal.AppliancePortalHandler)
+        handler.client_address = ("127.0.0.1", 50000)
+        handler.headers = {"X-Forwarded-For": "203.0.113.9, 198.51.100.7, 10.0.0.2"}
+        with patch.dict(os.environ, {"PORTAL_TRUSTED_PROXIES": "10.0.0.0/8"}):
+            self.assertEqual(handler._auth_client_key(), "127.0.0.1:198.51.100.7")
+
+    def test_host_header_and_browser_mutation_csrf_guards(self):
+        # Untrusted Host rejected even with matching Origin
+        status, _, _ = self.request(
+            "/api/save-env", "POST", {"STREAMING_MODE": "debrid"}, auth=True,
+            headers={"Host": "attacker.example", "Origin": "http://attacker.example"},
+        )
+        self.assertEqual(status, 403)
+
+        # Configured BASE_URL host is allowed when Origin matches
+        with patch.object(portal, "read_saved_env", return_value={"ADDON_PASSWORD": "test-password", "BASE_URL": "https://portal.example.com"}):
+            status, _, _ = self.request(
+                "/api/save-env", "POST", {"STREAMING_MODE": "debrid"}, auth=True,
+                headers={"Host": "portal.example.com:443", "Origin": "https://portal.example.com"},
+            )
+            self.assertEqual(status, 200)
+
+        # Browser-like mutations missing Origin/Sec-Fetch-Site/Referer are rejected
+        for headers in (
+            {"Cookie": "session=abc"},
+            {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
+            {"Sec-Fetch-Mode": "cors"},
+        ):
+            with self.subTest(headers=headers):
+                status, _, _ = self.request(
+                    "/api/save-env", "POST", {"STREAMING_MODE": "debrid"}, auth=True, headers=headers
+                )
+                self.assertEqual(status, 403)
+
+    def test_redact_log_text_masks_live_tv_m3u_and_xmltv_urls(self):
+        with patch.object(portal, "read_saved_env", return_value={
+            "AIO_LIVE_TV_M3U_URL": "https://iptv.example/playlist.m3u?token=m3u-secret",
+            "AIO_LIVE_TV_XMLTV_URL": "https://iptv.example/epg.xml?token=xml-secret",
+        }):
+            redacted = portal.redact_log_text(
+                "Fetching https://iptv.example/playlist.m3u?token=m3u-secret and https://iptv.example/epg.xml?token=xml-secret"
+            )
+        self.assertNotIn("m3u-secret", redacted)
+        self.assertNotIn("xml-secret", redacted)
+        self.assertIn("[REDACTED]", redacted)
+
+    def test_repush_config_sanitizes_oserror_and_nginx_has_security_headers(self):
+        with patch.object(portal, "save_env_updates", side_effect=OSError("/secret/host/path/.env: Permission denied")):
+            status, body, _ = self.request(
+                "/api/repush-config", "POST", {"STREAMING_MODE": "debrid"}, auth=True
+            )
+        self.assertEqual(status, 500)
+        self.assertNotIn(b"/secret/host/path", body)
+        self.assertNotIn(b"Permission denied", body)
+
+        nginx_cfg = portal.proxy_config("nginx", "https://watch.example.test")
+        for header in ("X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy", "Strict-Transport-Security"):
+            self.assertIn(header, nginx_cfg)
+
+    def test_proxy_forwards_trusted_x_forwarded_proto(self):
+        captured = []
+        mock_resp = MagicMock()
+        mock_resp.status = 200
+        mock_resp.headers = Message()
+        mock_resp.headers["Content-Type"] = "text/plain"
+        mock_resp.read.return_value = b"ok"
+        mock_resp.__enter__.return_value = mock_resp
+
+        def fake_open(req, timeout=10):
+            captured.append(dict(req.header_items()))
+            return mock_resp
+
+        with patch.object(portal._PROXY_OPENER, "open", side_effect=fake_open):
+            status, _, _ = self.request(
+                "/service-proxy/prowlarr/", "GET", auth=True,
+                headers={"X-Forwarded-Proto": "https"},
+            )
+        self.assertEqual(status, 200)
+        self.assertEqual(captured[0].get("X-forwarded-proto"), "https")
+
+    def test_cloudflare_helper_sanitizes_exception_details(self):
+        import tools.cloudflare_helper as cf
+        with patch("urllib.request.urlopen", side_effect=RuntimeError("internal-secret-token-leak")):
+            res = cf.fetch_cloudflare_tunnel_token("tok", "0" * 32, "1" * 32)
+        self.assertFalse(res["success"])
+        self.assertNotIn("internal-secret-token-leak", res["error"])
+
+        with patch.object(cf, "_docker_run", side_effect=RuntimeError("/var/run/docker.sock secret")):
+            res = cf.check_cloudflare_containers()
+        self.assertFalse(res["available"])
+        self.assertNotIn("/var/run/docker.sock", res["error"])
+
+    def test_new_service_options_validation_and_env_exposure(self):
+        valid = {
+            "PORT_PICTORIUM": "8091",
+            "SCRAPER_TIMEOUT_MS": "4500",
+            "AIO_ROOT_REDIRECT_TO_PLAYER": "true",
+            "LUMIERE_SEARCH_RESULT_LIMIT": "20",
+            "LUMIERE_SEARCH_TIMEOUT_MS": "6000",
+            "LUMIERE_SEARCH_TTL_SECONDS": "3600",
+            "ETL_POLL_INTERVAL": "6h",
+            "ETL_REBUILD_WINDOW": "02:00-04:00",
+            "JIKAN_RATE_LIMIT_REQUESTS": "30",
+            "JIKAN_RATE_LIMIT_DURATION": "2",
+            "JIKAN_MICRO_CACHING_ENABLED": "false",
+            "JIKAN_MICRO_CACHING_DURATION": "15",
+        }
+        status, _, _ = self.request("/api/save-env", "POST", valid, auth=True)
+        self.assertEqual(status, 200)
+        status, body, _ = self.request("/api/env", "GET", auth=True)
+        self.assertEqual(status, 200)
+        env_data = json.loads(body)
+        for k, v in valid.items():
+            self.assertEqual(env_data.get(k), v)
+
+        for bad in (
+            {"LUMIERE_SEARCH_RESULT_LIMIT": "999"},
+            {"ETL_POLL_INTERVAL": "12h; rm -rf /"},
+            {"ETL_REBUILD_WINDOW": "25:00-26:00"},
+            {"PORT_PICTORIUM": "70000"},
+        ):
+            with self.subTest(bad=bad):
+                status, _, _ = self.request("/api/save-env", "POST", bad, auth=True)
+                self.assertEqual(status, 400)
+
+    def test_mem_limit_options_validation_and_env_exposure(self):
+        valid = {
+            "ZILEAN_MEM_LIMIT": "3072m",
+            "FLARESOLVERR_MEM_LIMIT": "2G",
+            "AIOMETADATA_MEM_LIMIT": "512M",
+            "AIOSTREAMS_MEM_LIMIT": "1g",
+            "POSTGRES_MEM_LIMIT": "1024m",
+            "PICTORIUM_MEM_LIMIT": "",
+        }
+        status, _, _ = self.request("/api/save-env", "POST", valid, auth=True)
+        self.assertEqual(status, 200)
+        status, body, _ = self.request("/api/env", "GET", auth=True)
+        self.assertEqual(status, 200)
+        env_data = json.loads(body)
+        for k, v in valid.items():
+            self.assertEqual(env_data.get(k), v)
+
+        for key in valid:
+            for bad_val in ("512", "512mb", "-1g", "1.5g", "2g;id"):
+                with self.subTest(key=key, bad_val=bad_val):
+                    status, _, _ = self.request("/api/save-env", "POST", {key: bad_val}, auth=True)
+                    self.assertEqual(status, 400)
+                    with self.assertRaises(ValueError):
+                        portal.validate_env_field_updates({key: bad_val})
+
+    def test_service_tuning_options_validation_and_env_exposure(self):
+        valid = {
+            "PROWLARR_MEM_LIMIT": "384m",
+            "BTTRSUBS_MEM_LIMIT": "256m",
+            "KITSU_MEM_LIMIT": "256m",
+            "LUMIERE_MEM_LIMIT": "512m",
+            "REDIS_MEM_LIMIT": "256m",
+            "ZILEAN_CPU_LIMIT": "1.5",
+            "ZILEAN_CPU_SHARES": "512",
+            "ZILEAN_USE_LUCENE": "true",
+            "BUILTIN_DEFAULT_ZILEAN_TIMEOUT": "6000",
+            "LUMIERE_SUGGEST_TIMEOUT_MS": "2000",
+            "BACKUP_KEEP_LAST": "14",
+            "WATCHDOG_INTERVAL": "90",
+        }
+        status, _, _ = self.request("/api/save-env", "POST", valid, auth=True)
+        self.assertEqual(status, 200)
+        status, body, _ = self.request("/api/env", "GET", auth=True)
+        self.assertEqual(status, 200)
+        env_data = json.loads(body)
+        for k, v in valid.items():
+            self.assertEqual(env_data.get(k), v)
+
+        bad_cases = (
+            {"ZILEAN_CPU_LIMIT": "0.1"},
+            {"ZILEAN_CPU_LIMIT": "32"},
+            {"ZILEAN_CPU_LIMIT": "nan"},
+            {"ZILEAN_CPU_SHARES": "8"},
+            {"ZILEAN_CPU_SHARES": "20000"},
+            {"ZILEAN_USE_LUCENE": "maybe"},
+            {"BUILTIN_DEFAULT_ZILEAN_TIMEOUT": "100"},
+            {"LUMIERE_SUGGEST_TIMEOUT_MS": "50"},
+            {"BACKUP_KEEP_LAST": "0"},
+            {"BACKUP_KEEP_LAST": "101"},
+            {"WATCHDOG_INTERVAL": "5"},
+            {"WATCHDOG_INTERVAL": "3601"},
+            {"PROWLARR_MEM_LIMIT": "384mb"},
+        )
+        for bad in bad_cases:
+            with self.subTest(bad=bad):
+                status, _, _ = self.request("/api/save-env", "POST", bad, auth=True)
+                self.assertEqual(status, 400)
+
+    def test_error_responses_redact_secrets_and_hide_raw_watchdog_exceptions(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            env_file = Path(tmpdir) / ".env"
+            env_file.write_text("ADDON_PASSWORD=test-password\nDISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/1/super-secret\n", encoding="utf-8")
+            with patch.object(portal, "ENV_PATH", str(env_file)), \
+                 patch.dict(os.environ, {"ADDON_PASSWORD": "test-password", "PORTAL_AUTH_REQUIRED": "true"}):
+                redacted = portal.redact_log_text("bad value https://discord.com/api/webhooks/1/super-secret")
+                self.assertNotIn("super-secret", redacted)
+                self.assertIn("[REDACTED]", redacted)
+
+        import tools.watchdog as stack_watchdog
+        with patch.object(stack_watchdog, "probe_all_services", side_effect=RuntimeError("raw-secret-path /var/private")):
+            portal._TELEMETRY_CACHE["data"] = None
+            portal._TELEMETRY_CACHE["timestamp"] = 0
+            telem = portal.get_cached_watchdog_telemetry(max_age=0)
+            self.assertEqual(telem["watchdog"]["error"], "Watchdog telemetry unavailable")
+            self.assertNotIn("raw-secret-path", telem["watchdog"]["error"])
 
 
 if __name__ == "__main__":

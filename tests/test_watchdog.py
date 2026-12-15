@@ -874,6 +874,33 @@ class WatchdogSecurityAndTelemetryTests(unittest.TestCase):
         ):
             self.assertEqual(watchdog._expected_compose_project(), "custom-aio-stack")
 
+    def test_default_watchdog_interval_bounds_and_env_file_fallback(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmpdir:
+            env_file = Path(tmpdir) / ".env"
+            env_file.write_text("WATCHDOG_INTERVAL=120\n", encoding="utf-8")
+            with mock.patch.dict(os.environ, {"WATCHDOG_INTERVAL": ""}):
+                self.assertEqual(watchdog.default_watchdog_interval(env_file), 120)
+            with mock.patch.dict(os.environ, {"WATCHDOG_INTERVAL": "45"}):
+                self.assertEqual(watchdog.default_watchdog_interval(env_file), 45)
+            for bad in ("5", "3601", "abc"):
+                with mock.patch.dict(os.environ, {"WATCHDOG_INTERVAL": bad}):
+                    self.assertEqual(watchdog.default_watchdog_interval(env_file), 60)
+                env_file.write_text(f"WATCHDOG_INTERVAL={bad}\n", encoding="utf-8")
+                with mock.patch.dict(os.environ, {"WATCHDOG_INTERVAL": ""}):
+                    self.assertEqual(watchdog.default_watchdog_interval(env_file), 60)
+
+    def test_sanitize_probe_error_redacts_secrets_and_raw_exceptions(self):
+        secret_hook = "https://discord.com/api/webhooks/12345/secret-token-abc"
+        with mock.patch.dict(os.environ, {"DISCORD_WEBHOOK_URL": secret_hook, "PROWLARR_API_KEY": "prow-secret-999"}):
+            ue = watchdog.urllib.error.URLError(f"connect failed to {secret_hook}?api_key=prow-secret-999")
+            sanitized = watchdog._sanitize_probe_error(ue)
+            self.assertNotIn("secret-token-abc", sanitized)
+            self.assertNotIn("prow-secret-999", sanitized)
+            self.assertIn("[REDACTED]", sanitized)
+            raw_exc = RuntimeError("/internal/secret/path leaked")
+            self.assertEqual(watchdog._sanitize_probe_error(raw_exc), "Probe failed (RuntimeError)")
+
 
 if __name__ == "__main__":
     unittest.main()

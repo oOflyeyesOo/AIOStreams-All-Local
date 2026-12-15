@@ -59,7 +59,7 @@ from init.service_inventory import (
     migrate_compose_profiles,
     validate_legacy_profiles,
 )
-from tools.usenet_config import EXTRA_SOURCES, extra_sources, form_updates, public_settings, credential
+from tools.usenet_config import EXTRA_SOURCES, extra_sources, form_updates, public_settings, credential, _public_nzb_url
 from tools.metadata_config import prepare_metadata_template, request_metadata, MetadataRequestError
 ENV_LOCK = threading.RLock()
 SETUP_LOCK = threading.Lock()
@@ -85,6 +85,7 @@ ALLOWED_SAVE_ENV_KEYS = {
     "STREAMING_MODE", "BACKUP_SCHEDULE", "ADDON_PASSWORD", "TZ",
     "ENABLE_ANIME_SOURCES", "ENABLE_TORRENTIO", "TORRENTIO_URL", "ENABLE_DMM",
     "ZILEAN_ENABLE_SCRAPING", "ZILEAN_SCRAPE_SCHEDULE", "ZILEAN_BATCH_SIZE", "ZILEAN_THREADS", "ZILEAN_GC_SERVER",
+    "ZILEAN_CPU_LIMIT", "ZILEAN_CPU_SHARES", "ZILEAN_USE_LUCENE", "BUILTIN_DEFAULT_ZILEAN_TIMEOUT",
     "ENABLE_REMUXDB", "JELLYFIN_ENABLED", "JELLYFIN_PIN_SIGN_IN",
     "AIO_PRECACHE_NEXT_EPISODE", "AIO_PRECACHE_FAILOVER",
     "AIO_AUTO_REMOVE_DOWNLOADS", "AIO_PRELOAD_STREAMS", "AIO_AUTOPLAY_METHOD",
@@ -105,7 +106,16 @@ ALLOWED_SAVE_ENV_KEYS = {
     "BTTRSUBS_MANIFEST_URL",
     "MEDIA_INFO_PROBE", "MEDIA_INFO_PROBE_ON", "BTTRSUBS_PUBLIC_URL", "CACHE_WARMUP_ON_STARTUP",
     "STREAM_CACHE_TTL", "PIPELINE_CACHE_TTL", "PICTORIUM_QUALITY_SOURCE", "LUMIERE_SUGGEST_ENABLED",
+    "PORT_PICTORIUM", "SCRAPER_TIMEOUT_MS", "AIO_ROOT_REDIRECT_TO_PLAYER",
+    "LUMIERE_SEARCH_RESULT_LIMIT", "LUMIERE_SEARCH_TIMEOUT_MS", "LUMIERE_SEARCH_TTL_SECONDS", "LUMIERE_SUGGEST_TIMEOUT_MS",
+    "ETL_POLL_INTERVAL", "ETL_REBUILD_WINDOW", "BACKUP_KEEP_LAST", "WATCHDOG_INTERVAL",
+    "JIKAN_RATE_LIMIT_REQUESTS", "JIKAN_RATE_LIMIT_DURATION",
+    "JIKAN_MICRO_CACHING_ENABLED", "JIKAN_MICRO_CACHING_DURATION",
     "PROWLARR_EXTRA_INDEXERS", "FLARESOLVERR_LOG_LEVEL", "JIKAN_API_BASE",
+    "ZILEAN_MEM_LIMIT", "FLARESOLVERR_MEM_LIMIT", "AIOMETADATA_MEM_LIMIT",
+    "AIOSTREAMS_MEM_LIMIT", "POSTGRES_MEM_LIMIT", "PICTORIUM_MEM_LIMIT",
+    "PROWLARR_MEM_LIMIT", "BTTRSUBS_MEM_LIMIT", "KITSU_MEM_LIMIT",
+    "LUMIERE_MEM_LIMIT", "REDIS_MEM_LIMIT",
     "USENET_ENABLED", "USENET_HOST", "USENET_PORT", "USENET_USER", "USENET_PASS",
     "USENET_CONNECTIONS", "USENET_SSL", "USENET_PRIORITY", "USENET_PAR2_REBUILD",
     "USENET_EXTRA_SERVERS", "USENET_EXTRA_INDEXERS",
@@ -125,6 +135,27 @@ COMMON_PASSWORDS = {
 
 def _is_protected_process_env(key):
     return key in _PROTECTED_PROCESS_ENV_EXACT or str(key).startswith(_PROTECTED_PROCESS_ENV_PREFIXES)
+
+
+def _is_trusted_proxy_ip(ip_str):
+    peer = (ip_str or "").strip().split("%", 1)[0]
+    try:
+        ip = ipaddress.ip_address(peer)
+    except ValueError:
+        return False
+    if ip.is_loopback:
+        return True
+    raw_trusted = os.environ.get("PORTAL_TRUSTED_PROXIES") or read_saved_env().get("PORTAL_TRUSTED_PROXIES", "")
+    for entry in str(raw_trusted).split(","):
+        candidate = entry.strip()
+        if not candidate:
+            continue
+        try:
+            if ip in ipaddress.ip_network(candidate, strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
 
 
 def _normalize_request_path(raw_path):
@@ -150,6 +181,8 @@ def redact_log_text(output):
     try:
         private.add(credential(values, 'USENET_USER'))
         private.add(credential(values, 'USENET_PASS'))
+        private.add(credential(values, 'AIO_LIVE_TV_M3U_URL'))
+        private.add(credential(values, 'AIO_LIVE_TV_XMLTV_URL'))
         private.add(credential(values, 'AIO_LIVE_TV_XTREAM_USERNAME'))
         private.add(credential(values, 'DISCORD_WEBHOOK_URL'))
         private.add(credential(values, 'TORRENTIO_URL'))
@@ -213,6 +246,30 @@ def validate_zilean_and_tz_updates(updates):
         if gc_val not in ("0", "1"):
             raise ValueError("ZILEAN_GC_SERVER must be 0 or 1")
         updates["ZILEAN_GC_SERVER"] = gc_val
+    if "ZILEAN_CPU_LIMIT" in updates and str(updates["ZILEAN_CPU_LIMIT"]).strip():
+        try:
+            cpu_lim = float(str(updates["ZILEAN_CPU_LIMIT"]).strip())
+        except ValueError as exc:
+            raise ValueError("ZILEAN_CPU_LIMIT must be between 0.25 and 16.0") from exc
+        if not math.isfinite(cpu_lim) or cpu_lim < 0.25 or cpu_lim > 16.0:
+            raise ValueError("ZILEAN_CPU_LIMIT must be between 0.25 and 16.0")
+        updates["ZILEAN_CPU_LIMIT"] = f"{cpu_lim:g}"
+    if "ZILEAN_CPU_SHARES" in updates and str(updates["ZILEAN_CPU_SHARES"]).strip():
+        try:
+            shares = int(str(updates["ZILEAN_CPU_SHARES"]).strip())
+        except ValueError as exc:
+            raise ValueError("ZILEAN_CPU_SHARES must be between 16 and 10240") from exc
+        if shares < 16 or shares > 10240:
+            raise ValueError("ZILEAN_CPU_SHARES must be between 16 and 10240")
+        updates["ZILEAN_CPU_SHARES"] = str(shares)
+    if "BUILTIN_DEFAULT_ZILEAN_TIMEOUT" in updates and str(updates["BUILTIN_DEFAULT_ZILEAN_TIMEOUT"]).strip():
+        try:
+            z_to = int(str(updates["BUILTIN_DEFAULT_ZILEAN_TIMEOUT"]).strip())
+        except ValueError as exc:
+            raise ValueError("BUILTIN_DEFAULT_ZILEAN_TIMEOUT must be between 500 and 60000") from exc
+        if z_to < 500 or z_to > 60000:
+            raise ValueError("BUILTIN_DEFAULT_ZILEAN_TIMEOUT must be between 500 and 60000")
+        updates["BUILTIN_DEFAULT_ZILEAN_TIMEOUT"] = str(z_to)
     if "TZ" in updates and updates["TZ"].strip():
         tz_val = updates["TZ"].strip()
         if not re.fullmatch(r"[A-Za-z0-9_/+.-]{1,64}", tz_val):
@@ -226,14 +283,26 @@ _BOOL_ENV_KEYS = (
     "AIO_AUTO_REMOVE_DOWNLOADS", "AIO_PRELOAD_STREAMS", "AIO_ARE_YOU_STILL_THERE",
     "AIO_PRECACHE_FAILOVER", "AIO_LIVE_TV_ENABLED", "USENET_PAR2_REBUILD",
     "MEDIA_INFO_PROBE", "CACHE_WARMUP_ON_STARTUP", "LUMIERE_SUGGEST_ENABLED",
+    "AIO_ROOT_REDIRECT_TO_PLAYER", "JIKAN_MICRO_CACHING_ENABLED", "ZILEAN_USE_LUCENE",
 )
 _LIVE_TV_URL_KEYS = ("AIO_LIVE_TV_M3U_URL", "AIO_LIVE_TV_XMLTV_URL", "AIO_LIVE_TV_XTREAM_SERVER")
 _POSITIVE_INT_ENV_KEYS = (
     "AIO_AYST_EPISODES", "AIO_AYST_COOLDOWN_MINUTES",
     "AIO_RESULT_LIMIT_GLOBAL", "AIO_RESULT_LIMIT_RESOLUTION",
     "STREAM_CACHE_TTL", "PIPELINE_CACHE_TTL",
+    "SCRAPER_TIMEOUT_MS", "LUMIERE_SEARCH_RESULT_LIMIT",
+    "LUMIERE_SEARCH_TIMEOUT_MS", "LUMIERE_SEARCH_TTL_SECONDS", "LUMIERE_SUGGEST_TIMEOUT_MS",
+    "JIKAN_RATE_LIMIT_REQUESTS", "JIKAN_RATE_LIMIT_DURATION",
+    "JIKAN_MICRO_CACHING_DURATION", "ZILEAN_CPU_SHARES", "BUILTIN_DEFAULT_ZILEAN_TIMEOUT",
+    "BACKUP_KEEP_LAST", "WATCHDOG_INTERVAL",
 )
-_PORT_ENV_KEYS = ("PORT_PORTAL", "PORT_AIOSTREAMS", "PORT_AIOMETADATA", "PORT_BTTRSUBS", "USENET_PORT")
+_PORT_ENV_KEYS = ("PORT_PORTAL", "PORT_AIOSTREAMS", "PORT_AIOMETADATA", "PORT_BTTRSUBS", "PORT_PICTORIUM", "USENET_PORT")
+_MEM_LIMIT_ENV_KEYS = (
+    "ZILEAN_MEM_LIMIT", "FLARESOLVERR_MEM_LIMIT", "AIOMETADATA_MEM_LIMIT",
+    "AIOSTREAMS_MEM_LIMIT", "POSTGRES_MEM_LIMIT", "PICTORIUM_MEM_LIMIT",
+    "PROWLARR_MEM_LIMIT", "BTTRSUBS_MEM_LIMIT", "KITSU_MEM_LIMIT",
+    "LUMIERE_MEM_LIMIT", "REDIS_MEM_LIMIT",
+)
 
 
 def validate_env_field_updates(updates, require_http_nzb=False):
@@ -261,7 +330,7 @@ def validate_env_field_updates(updates, require_http_nzb=False):
                     raise ValueError
             except (ValueError, TypeError):
                 raise ValueError(f"{nkey} must be a whole number of 1 or more")
-    for key in ("ENABLE_DMM", "ZILEAN_ENABLE_SCRAPING"):
+    for key in ("ENABLE_DMM", "ZILEAN_ENABLE_SCRAPING", "ZILEAN_USE_LUCENE"):
         if key in updates:
             updates[key] = "true" if str(updates[key]).strip().lower() in ("true", "1") else "false"
     validate_zilean_and_tz_updates(updates)
@@ -297,7 +366,7 @@ def validate_env_field_updates(updates, require_http_nzb=False):
         raise ValueError("Invalid FLARESOLVERR_LOG_LEVEL")
     if updates.get("JIKAN_API_BASE"):
         jikan_parts = urllib.parse.urlsplit(updates["JIKAN_API_BASE"])
-        if jikan_parts.scheme not in ("http", "https") or not jikan_parts.hostname:
+        if jikan_parts.scheme not in ("http", "https") or not jikan_parts.hostname or jikan_parts.username or jikan_parts.password:
             raise ValueError("Enter a valid HTTP(S) URL for Jikan API base")
     if updates.get("BTTRSUBS_PUBLIC_URL"):
         bttr_parts = urllib.parse.urlsplit(updates["BTTRSUBS_PUBLIC_URL"])
@@ -307,6 +376,40 @@ def validate_env_field_updates(updates, require_http_nzb=False):
         tmpl = updates["AIOMETADATA_TEMPLATE"]
         if not tmpl or tmpl.startswith(".") or ".." in tmpl or not re.fullmatch(r"[A-Za-z0-9_.-]+", tmpl):
             raise ValueError("Invalid AIOMetadata template name")
+    if updates.get("LUMIERE_SEARCH_RESULT_LIMIT"):
+        if int(updates["LUMIERE_SEARCH_RESULT_LIMIT"]) > 50:
+            raise ValueError("LUMIERE_SEARCH_RESULT_LIMIT must be between 1 and 50")
+    if updates.get("LUMIERE_SUGGEST_TIMEOUT_MS"):
+        suggest_to = int(updates["LUMIERE_SUGGEST_TIMEOUT_MS"])
+        if suggest_to < 100 or suggest_to > 30000:
+            raise ValueError("LUMIERE_SUGGEST_TIMEOUT_MS must be between 100 and 30000")
+        updates["LUMIERE_SUGGEST_TIMEOUT_MS"] = str(suggest_to)
+    if updates.get("BACKUP_KEEP_LAST"):
+        keep_n = int(updates["BACKUP_KEEP_LAST"])
+        if keep_n < 1 or keep_n > 100:
+            raise ValueError("BACKUP_KEEP_LAST must be between 1 and 100")
+        updates["BACKUP_KEEP_LAST"] = str(keep_n)
+    if updates.get("WATCHDOG_INTERVAL"):
+        wd_int = int(updates["WATCHDOG_INTERVAL"])
+        if wd_int < 10 or wd_int > 3600:
+            raise ValueError("WATCHDOG_INTERVAL must be between 10 and 3600")
+        updates["WATCHDOG_INTERVAL"] = str(wd_int)
+    if updates.get("ETL_POLL_INTERVAL"):
+        poll_val = str(updates["ETL_POLL_INTERVAL"]).strip()
+        if not re.fullmatch(r"[1-9]\d*[smhd]", poll_val):
+            raise ValueError("ETL_POLL_INTERVAL must be a positive duration like 12h, 30m, or 60s")
+        updates["ETL_POLL_INTERVAL"] = poll_val
+    if updates.get("ETL_REBUILD_WINDOW"):
+        win_val = str(updates["ETL_REBUILD_WINDOW"]).strip()
+        if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d-(?:[01]\d|2[0-3]):[0-5]\d", win_val):
+            raise ValueError("ETL_REBUILD_WINDOW must be a 24-hour HH:MM-HH:MM window")
+        updates["ETL_REBUILD_WINDOW"] = win_val
+    for mkey in _MEM_LIMIT_ENV_KEYS:
+        if mkey in updates:
+            mval = str(updates[mkey]).strip()
+            if mval and not re.fullmatch(r"\d+[mgMG]", mval):
+                raise ValueError(f"{mkey} must be a memory limit like 512m or 2g, or empty")
+            updates[mkey] = mval
 
 
 def control_request(method, path):
@@ -1406,6 +1509,10 @@ def proxy_config(kind, base_url, origin_url=None):
             f"server {{\n"
             f"  server_name {hostname};\n"
             f"  listen 443 ssl http2;\n\n"
+            f"  add_header X-Content-Type-Options \"nosniff\" always;\n"
+            f"  add_header X-Frame-Options \"SAMEORIGIN\" always;\n"
+            f"  add_header Referrer-Policy \"same-origin\" always;\n"
+            f"  add_header Strict-Transport-Security \"max-age=31536000; includeSubDomains\" always;\n\n"
             f"  # Optional: redirect root visits directly to the embedded Web Player\n"
             f"  location = / {{\n"
             f"    return 302 /jellyfin/web/;\n"
@@ -2247,7 +2354,7 @@ def get_cached_watchdog_telemetry(max_age=3.0):
             return {
                 "timestamp": datetime.now(timezone.utc).isoformat(),
                 "resources": {},
-                "watchdog": {"healthy_count": 0, "total_probed": 0, "services": [], "overall": "unknown", "error": str(e)},
+                "watchdog": {"healthy_count": 0, "total_probed": 0, "services": [], "overall": "unknown", "error": "Watchdog telemetry unavailable"},
                 "zilean": {},
                 "indexer_health": {},
             }
@@ -2581,24 +2688,7 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
         return payload
 
     def _is_trusted_proxy(self):
-        peer = (self.client_address[0] or "").split("%", 1)[0]
-        try:
-            ip = ipaddress.ip_address(peer)
-        except ValueError:
-            return False
-        if ip.is_loopback:
-            return True
-        raw_trusted = os.environ.get("PORTAL_TRUSTED_PROXIES") or read_saved_env().get("PORTAL_TRUSTED_PROXIES", "")
-        for entry in str(raw_trusted).split(","):
-            candidate = entry.strip()
-            if not candidate:
-                continue
-            try:
-                if ip in ipaddress.ip_network(candidate, strict=False):
-                    return True
-            except ValueError:
-                continue
-        return False
+        return _is_trusted_proxy_ip(self.client_address[0])
 
     def _cookie_secure_suffix(self):
         """'; Secure' when this portal is reached over HTTPS, else ''.
@@ -2626,9 +2716,11 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
     def _auth_client_key(self):
         peer = self.client_address[0]
         if self._is_trusted_proxy():
-            xff = self.headers.get("X-Forwarded-For", "").split(",")[0].strip()
-            if xff:
-                return f"{peer}:{xff}"
+            raw_xff = self.headers.get("X-Forwarded-For", "")
+            hops = [hop.strip() for hop in raw_xff.split(",") if hop.strip()]
+            for hop in reversed(hops):
+                if not _is_trusted_proxy_ip(hop):
+                    return f"{peer}:{hop}"
         return peer
 
     def _safe_request_host(self):
@@ -2692,7 +2784,43 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
         expected_port = 443 if scheme == "https" else 80
         return effective_origin_port == expected_port
 
+    def _host_header_is_allowed(self):
+        raw_host = (self.headers.get("Host") or "").strip()
+        if not raw_host or any(c.isspace() for c in raw_host):
+            return False
+        try:
+            host_split = urllib.parse.urlsplit("//" + raw_host)
+            if host_split.username or host_split.password or host_split.path or host_split.query or host_split.fragment:
+                return False
+            _ = host_split.port
+            host = (host_split.hostname or "").lower().rstrip(".")
+        except ValueError:
+            return False
+        if not host:
+            return False
+        if host == "localhost" or host.endswith(".localhost"):
+            return True
+        try:
+            ip = ipaddress.ip_address(host.split("%", 1)[0])
+            if ip.is_link_local or ip.is_unspecified or ip.is_multicast:
+                return False
+            return ip.is_loopback or ip.is_private
+        except ValueError:
+            pass
+        saved = read_saved_env()
+        base_url = saved.get("BASE_URL") or os.environ.get("BASE_URL") or ""
+        if base_url:
+            try:
+                base_host = (urllib.parse.urlsplit(base_url).hostname or "").lower().rstrip(".")
+                if base_host and host == base_host:
+                    return True
+            except ValueError:
+                pass
+        return False
+
     def request_origin_is_local(self):
+        if not self._host_header_is_allowed():
+            return False
         origin = self.headers.get("Origin")
         if origin:
             return self._origin_matches_target(origin)
@@ -2702,6 +2830,14 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
         referer = self.headers.get("Referer")
         if referer:
             return self._origin_matches_target(referer)
+        if sec_fetch_site in ("same-origin", "none"):
+            return True
+        has_cookie = bool((self.headers.get("Cookie") or "").strip())
+        ua = (self.headers.get("User-Agent") or "").lower()
+        is_browser_ua = any(tok in ua for tok in ("mozilla/", "chrome/", "safari/", "firefox/", "edg/", "applewebkit/"))
+        has_browser_sec_hdr = any(self.headers.get(h) for h in ("Sec-Fetch-Mode", "Sec-Fetch-Dest", "Sec-Fetch-User", "Sec-CH-UA"))
+        if has_cookie or is_browser_ua or has_browser_sec_hdr:
+            return False
         return True
 
     def authorize(self):
@@ -2786,7 +2922,8 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
                 return None
             self.send_error(404)
             return None
-        if relative.as_posix() in ("index.html", "dashboard.html") and not self.authorize():
+        if (relative.as_posix() in ("index.html", "dashboard.html")
+                or (relative.parts and relative.parts[0] == "templates")) and not self.authorize():
             return None
         return super().send_head()
 
@@ -2835,7 +2972,8 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
         }
         forward_headers = {k: v for k, v in self.headers.items() if k.lower() not in hop_by_hop}
         forward_headers["X-Forwarded-For"] = self.client_address[0]
-        forward_headers["X-Forwarded-Proto"] = "http"
+        xfp = self.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower() if self._is_trusted_proxy() else ""
+        forward_headers["X-Forwarded-Proto"] = xfp if xfp in ("http", "https") else "http"
         forward_headers["X-Forwarded-Host"] = self.headers.get("Host", "localhost")
         forward_headers["Accept-Encoding"] = "identity"
 
@@ -3821,7 +3959,8 @@ button:hover {{ background: #0369a1; }}
             "ENABLE_ANIME_SOURCES", "STREAMING_MODE", "BACKUP_SCHEDULE",
             "ENABLE_TORRENTIO", "TORRENTIO_URL", "ENABLE_DMM", "ZILEAN_ENABLE_SCRAPING",
             "ZILEAN_SCRAPE_SCHEDULE", "ZILEAN_BATCH_SIZE", "ZILEAN_THREADS", "ZILEAN_GC_SERVER", "TZ", "ENABLE_REMUXDB",
-            "JELLYFIN_ENABLED", "AIO_PRECACHE_NEXT_EPISODE",
+            "ZILEAN_CPU_LIMIT", "ZILEAN_CPU_SHARES", "ZILEAN_USE_LUCENE", "BUILTIN_DEFAULT_ZILEAN_TIMEOUT",
+            "JELLYFIN_ENABLED", "JELLYFIN_PIN_SIGN_IN", "AIO_PRECACHE_NEXT_EPISODE",
             "AIO_AUTO_REMOVE_DOWNLOADS", "AIO_PRELOAD_STREAMS", "AIO_AUTOPLAY_METHOD",
             "AIO_ARE_YOU_STILL_THERE", "AIO_AYST_EPISODES", "AIO_AYST_COOLDOWN_MINUTES",
             "AIO_RESULT_LIMIT_GLOBAL", "AIO_RESULT_LIMIT_RESOLUTION", "AIO_PREFERRED_RESOLUTION",
@@ -3836,10 +3975,22 @@ button:hover {{ background: #0369a1; }}
             "DEBRIDLINK_API_KEY", "EASYDEBRID_API_KEY", "OFFCLOUD_API_KEY", "SEEDR_API_KEY",
             "EASYNEWS_USER",
             "TRAKT_CLIENT_ID", "TRAKT_CLIENT_SECRET", "SIMKL_CLIENT_ID", "SIMKL_CLIENT_SECRET",
-            "ANILIST_CLIENT_ID", "ANILIST_CLIENT_SECRET",
+            "ANILIST_CLIENT_ID", "ANILIST_CLIENT_SECRET", "ANILIST_TOKEN",
             "SUBDL_API_KEY", "SUBSOURCE_API_KEY", "WYZIE_API_KEY", "OPENSUBTITLES_API_KEY",
+            "MEDIA_INFO_PROBE", "MEDIA_INFO_PROBE_ON", "BTTRSUBS_PUBLIC_URL", "CACHE_WARMUP_ON_STARTUP",
+            "STREAM_CACHE_TTL", "PIPELINE_CACHE_TTL", "PICTORIUM_QUALITY_SOURCE", "LUMIERE_SUGGEST_ENABLED",
+            "PORT_PICTORIUM", "SCRAPER_TIMEOUT_MS", "AIO_ROOT_REDIRECT_TO_PLAYER",
+            "LUMIERE_SEARCH_RESULT_LIMIT", "LUMIERE_SEARCH_TIMEOUT_MS", "LUMIERE_SEARCH_TTL_SECONDS", "LUMIERE_SUGGEST_TIMEOUT_MS",
+            "ETL_POLL_INTERVAL", "ETL_REBUILD_WINDOW", "BACKUP_KEEP_LAST", "WATCHDOG_INTERVAL",
+            "JIKAN_RATE_LIMIT_REQUESTS", "JIKAN_RATE_LIMIT_DURATION",
+            "JIKAN_MICRO_CACHING_ENABLED", "JIKAN_MICRO_CACHING_DURATION",
+            "PROWLARR_EXTRA_INDEXERS", "FLARESOLVERR_LOG_LEVEL", "JIKAN_API_BASE",
+            "ZILEAN_MEM_LIMIT", "FLARESOLVERR_MEM_LIMIT", "AIOMETADATA_MEM_LIMIT",
+            "AIOSTREAMS_MEM_LIMIT", "POSTGRES_MEM_LIMIT", "PICTORIUM_MEM_LIMIT",
+            "PROWLARR_MEM_LIMIT", "BTTRSUBS_MEM_LIMIT", "KITSU_MEM_LIMIT",
+            "LUMIERE_MEM_LIMIT", "REDIS_MEM_LIMIT",
             "USENET_ENABLED", "USENET_HOST", "USENET_PORT", "USENET_USER",
-            "USENET_CONNECTIONS", "USENET_SSL", "NZB_INDEXER_URL", "NZB_INDEXER_API_KEY",
+            "USENET_CONNECTIONS", "USENET_SSL", "USENET_PRIORITY", "NZB_INDEXER_URL", "NZB_INDEXER_API_KEY",
         }
         try:
             payload = self.read_json_body()
@@ -3962,6 +4113,10 @@ button:hover {{ background: #0369a1; }}
                 return
             self.handle_proxy_route(path, url_parts.query)
             return
+        if path.startswith("/templates/") and not path.endswith("/"):
+            if not self.authorize():
+                return
+            return super().do_HEAD()
         if self.check_proxy_referer_fallback(path, url_parts.query):
             return
         return super().do_HEAD()
@@ -4027,7 +4182,7 @@ button:hover {{ background: #0369a1; }}
             payload = self.read_json_body(max_size=max_size)
             handler_fn(payload)
         except ValueError as e:
-            body = value_error_payload(e) if value_error_payload else {"success": False, "error": str(e)}
+            body = value_error_payload(e) if value_error_payload else {"success": False, "error": redact_log_text(str(e))}
             self.json_response(body, 400)
         except Exception:
             body = server_error_payload() if server_error_payload else {"success": False, "error": error_message}
@@ -4141,6 +4296,10 @@ button:hover {{ background: #0369a1; }}
                 "ZILEAN_BATCH_SIZE": env_vars.get("ZILEAN_BATCH_SIZE") or "5000",
                 "ZILEAN_THREADS": env_vars.get("ZILEAN_THREADS") or "2",
                 "ZILEAN_GC_SERVER": env_vars.get("ZILEAN_GC_SERVER") or "0",
+                "ZILEAN_CPU_LIMIT": env_vars.get("ZILEAN_CPU_LIMIT") or os.environ.get("ZILEAN_CPU_LIMIT") or "1.0",
+                "ZILEAN_CPU_SHARES": env_vars.get("ZILEAN_CPU_SHARES") or os.environ.get("ZILEAN_CPU_SHARES") or "256",
+                "ZILEAN_USE_LUCENE": env_vars.get("ZILEAN_USE_LUCENE") or os.environ.get("ZILEAN_USE_LUCENE") or "false",
+                "BUILTIN_DEFAULT_ZILEAN_TIMEOUT": env_vars.get("BUILTIN_DEFAULT_ZILEAN_TIMEOUT") or os.environ.get("BUILTIN_DEFAULT_ZILEAN_TIMEOUT") or "5000",
                 "TZ": env_vars.get("TZ") or "UTC",
                 "ENABLE_REMUXDB": env_vars.get("ENABLE_REMUXDB", "true"),
                 "JELLYFIN_ENABLED": env_vars.get("JELLYFIN_ENABLED", "true"),
@@ -4183,6 +4342,8 @@ button:hover {{ background: #0369a1; }}
                 "AIOMETADATA_TEMPLATE": env_vars.get("AIOMETADATA_TEMPLATE", "tamtaro-aiometadata-with-anime.json"),
                 "AIOMETADATA_APPLIED_TEMPLATE": env_vars.get("AIOMETADATA_APPLIED_TEMPLATE", ""),
                 "BACKUP_SCHEDULE": env_vars.get("BACKUP_SCHEDULE", "daily"),
+                "BACKUP_KEEP_LAST": env_vars.get("BACKUP_KEEP_LAST") or os.environ.get("BACKUP_KEEP_LAST") or "7",
+                "WATCHDOG_INTERVAL": env_vars.get("WATCHDOG_INTERVAL") or os.environ.get("WATCHDOG_INTERVAL") or "60",
                 "CLOUDFLARE_TUNNEL_TOKEN_SAVED": bool(cf_token),
                 "CLOUDFLARE_TUNNEL_METADATA": cf_meta,
                 "CLOUDFLARE_ZONE_ID": env_vars.get("CLOUDFLARE_ZONE_ID", "") or os.environ.get("CLOUDFLARE_ZONE_ID", ""),
@@ -4196,10 +4357,34 @@ button:hover {{ background: #0369a1; }}
                 "STREAM_CACHE_TTL": env_vars.get("STREAM_CACHE_TTL") or os.environ.get("STREAM_CACHE_TTL") or "1800",
                 "PIPELINE_CACHE_TTL": env_vars.get("PIPELINE_CACHE_TTL") or os.environ.get("PIPELINE_CACHE_TTL") or "1800",
                 "PICTORIUM_QUALITY_SOURCE": env_vars.get("PICTORIUM_QUALITY_SOURCE") or os.environ.get("PICTORIUM_QUALITY_SOURCE") or "justwatch",
+                "PORT_PICTORIUM": env_vars.get("PORT_PICTORIUM") or os.environ.get("PORT_PICTORIUM") or "8090",
+                "SCRAPER_TIMEOUT_MS": env_vars.get("SCRAPER_TIMEOUT_MS") or os.environ.get("SCRAPER_TIMEOUT_MS") or "3000",
+                "AIO_ROOT_REDIRECT_TO_PLAYER": env_vars.get("AIO_ROOT_REDIRECT_TO_PLAYER") or os.environ.get("AIO_ROOT_REDIRECT_TO_PLAYER") or "true",
                 "LUMIERE_SUGGEST_ENABLED": env_vars.get("LUMIERE_SUGGEST_ENABLED") or os.environ.get("LUMIERE_SUGGEST_ENABLED") or "false",
+                "LUMIERE_SEARCH_RESULT_LIMIT": env_vars.get("LUMIERE_SEARCH_RESULT_LIMIT") or os.environ.get("LUMIERE_SEARCH_RESULT_LIMIT") or "12",
+                "LUMIERE_SEARCH_TIMEOUT_MS": env_vars.get("LUMIERE_SEARCH_TIMEOUT_MS") or os.environ.get("LUMIERE_SEARCH_TIMEOUT_MS") or "5000",
+                "LUMIERE_SEARCH_TTL_SECONDS": env_vars.get("LUMIERE_SEARCH_TTL_SECONDS") or os.environ.get("LUMIERE_SEARCH_TTL_SECONDS") or "86400",
+                "LUMIERE_SUGGEST_TIMEOUT_MS": env_vars.get("LUMIERE_SUGGEST_TIMEOUT_MS") or os.environ.get("LUMIERE_SUGGEST_TIMEOUT_MS") or "1500",
+                "ETL_POLL_INTERVAL": env_vars.get("ETL_POLL_INTERVAL") or os.environ.get("ETL_POLL_INTERVAL") or "12h",
+                "ETL_REBUILD_WINDOW": env_vars.get("ETL_REBUILD_WINDOW") or os.environ.get("ETL_REBUILD_WINDOW") or "03:00-05:00",
+                "JIKAN_RATE_LIMIT_REQUESTS": env_vars.get("JIKAN_RATE_LIMIT_REQUESTS") or os.environ.get("JIKAN_RATE_LIMIT_REQUESTS") or "60",
+                "JIKAN_RATE_LIMIT_DURATION": env_vars.get("JIKAN_RATE_LIMIT_DURATION") or os.environ.get("JIKAN_RATE_LIMIT_DURATION") or "1",
+                "JIKAN_MICRO_CACHING_ENABLED": env_vars.get("JIKAN_MICRO_CACHING_ENABLED") or os.environ.get("JIKAN_MICRO_CACHING_ENABLED") or "true",
+                "JIKAN_MICRO_CACHING_DURATION": env_vars.get("JIKAN_MICRO_CACHING_DURATION") or os.environ.get("JIKAN_MICRO_CACHING_DURATION") or "10",
                 "PROWLARR_EXTRA_INDEXERS": env_vars.get("PROWLARR_EXTRA_INDEXERS") or os.environ.get("PROWLARR_EXTRA_INDEXERS") or "",
                 "FLARESOLVERR_LOG_LEVEL": env_vars.get("FLARESOLVERR_LOG_LEVEL") or os.environ.get("FLARESOLVERR_LOG_LEVEL") or "warn",
                 "JIKAN_API_BASE": env_vars.get("JIKAN_API_BASE") or os.environ.get("JIKAN_API_BASE") or "https://api.tenrai.org/v4",
+                "ZILEAN_MEM_LIMIT": env_vars.get("ZILEAN_MEM_LIMIT") or os.environ.get("ZILEAN_MEM_LIMIT") or "",
+                "FLARESOLVERR_MEM_LIMIT": env_vars.get("FLARESOLVERR_MEM_LIMIT") or os.environ.get("FLARESOLVERR_MEM_LIMIT") or "",
+                "AIOMETADATA_MEM_LIMIT": env_vars.get("AIOMETADATA_MEM_LIMIT") or os.environ.get("AIOMETADATA_MEM_LIMIT") or "",
+                "AIOSTREAMS_MEM_LIMIT": env_vars.get("AIOSTREAMS_MEM_LIMIT") or os.environ.get("AIOSTREAMS_MEM_LIMIT") or "",
+                "POSTGRES_MEM_LIMIT": env_vars.get("POSTGRES_MEM_LIMIT") or os.environ.get("POSTGRES_MEM_LIMIT") or "",
+                "PICTORIUM_MEM_LIMIT": env_vars.get("PICTORIUM_MEM_LIMIT") or os.environ.get("PICTORIUM_MEM_LIMIT") or "",
+                "PROWLARR_MEM_LIMIT": env_vars.get("PROWLARR_MEM_LIMIT") or os.environ.get("PROWLARR_MEM_LIMIT") or "",
+                "BTTRSUBS_MEM_LIMIT": env_vars.get("BTTRSUBS_MEM_LIMIT") or os.environ.get("BTTRSUBS_MEM_LIMIT") or "",
+                "KITSU_MEM_LIMIT": env_vars.get("KITSU_MEM_LIMIT") or os.environ.get("KITSU_MEM_LIMIT") or "",
+                "LUMIERE_MEM_LIMIT": env_vars.get("LUMIERE_MEM_LIMIT") or os.environ.get("LUMIERE_MEM_LIMIT") or "",
+                "REDIS_MEM_LIMIT": env_vars.get("REDIS_MEM_LIMIT") or os.environ.get("REDIS_MEM_LIMIT") or "",
                 "TRAKT_CLIENT_ID_SAVED": bool(env_vars.get("TRAKT_CLIENT_ID")),
                 "SIMKL_CLIENT_ID_SAVED": bool(env_vars.get("SIMKL_CLIENT_ID")),
                 "ANILIST_CLIENT_ID_SAVED": bool(env_vars.get("ANILIST_CLIENT_ID")),
@@ -4252,7 +4437,7 @@ button:hover {{ background: #0369a1; }}
         try:
             body = self.read_json_body()
         except ValueError as e:
-            self.json_response({"success": False, "error": str(e)}, 400)
+            self.json_response({"success": False, "error": redact_log_text(str(e))}, 400)
             return
         updates = {}
         if "STREAMING_MODE" in body:
@@ -4282,12 +4467,12 @@ button:hover {{ background: #0369a1; }}
             try:
                 save_env_updates(updates)
             except ValueError as e:
-                self.json_response({"success": False, "error": str(e)}, 400)
+                self.json_response({"success": False, "error": redact_log_text(str(e))}, 400)
                 return
-            except OSError as e:
+            except OSError:
                 # A failed .env write used to escape this handler entirely
                 # (dropped connection, no JSON error); surface it instead.
-                self.json_response({"success": False, "error": f"Could not save settings to .env: {e}"}, 500)
+                self.json_response({"success": False, "error": "Could not save settings to .env."}, 500)
                 return
         script = os.path.join(WEB_ROOT, "init", "bootstrap", "setup_stack.py")
         if not os.path.isfile(script):
@@ -4694,13 +4879,12 @@ button:hover {{ background: #0369a1; }}
 
             saved_env = read_saved_env()
             data = form_updates(data, saved_env)
-            # NZB URL is masked in /api/env (apikey query stripped): an
+            # NZB URL is masked in /api/env (secret query params stripped): an
             # unchanged masked value must not overwrite the stored URL.
             _stored_nzb = saved_env.get("NZB_INDEXER_URL") or ""
             _incoming_nzb = data.get("NZB_INDEXER_URL")
             if _stored_nzb and isinstance(_incoming_nzb, str) and _incoming_nzb.strip():
-                _stored_parts = urllib.parse.urlsplit(_stored_nzb)
-                if urllib.parse.urlunsplit(_stored_parts._replace(query="")) == _incoming_nzb.strip():
+                if _public_nzb_url(saved_env) == _incoming_nzb.strip():
                     data["NZB_INDEXER_URL"] = _stored_nzb
             for key, value in data.items():
                 if not re.fullmatch(r"[A-Z][A-Z0-9_]*", key):
@@ -4711,7 +4895,7 @@ button:hover {{ background: #0369a1; }}
 
             keys_to_update = {str(k): str(v).strip() for k, v in data.items() if v is not None}
             keys_to_update = _normalize_replica_updates(keys_to_update, saved=saved_env)
-            validate_env_field_updates(keys_to_update)
+            validate_env_field_updates(keys_to_update, require_http_nzb=True)
             if "BASE_URL" in keys_to_update:
                 keys_to_update["BASE_URL"] = normalize_base_url(
                     keys_to_update["BASE_URL"],
@@ -4735,7 +4919,7 @@ button:hover {{ background: #0369a1; }}
                 "message": "Configuration saved. Choose Connect my stack to apply it.",
             })
         except (ValueError, UnicodeError) as e:
-            self.json_response({"success": False, "error": str(e)}, 400)
+            self.json_response({"success": False, "error": redact_log_text(str(e))}, 400)
         except Exception:
             self.json_response({"success": False, "error": "Internal server error occurred while saving configuration."}, 500)
 
@@ -4771,7 +4955,7 @@ button:hover {{ background: #0369a1; }}
                 return
             self.json_response({"success": False, "error": "Restarting services requires the Compose controller. Run docker compose restart <service> on the host instead."}, 503)
         except ValueError as e:
-            self.json_response({"success": False, "error": str(e)}, 400)
+            self.json_response({"success": False, "error": redact_log_text(str(e))}, 400)
         except Exception:
             self.json_response({"success": False, "error": "Internal server error occurred while restarting stack."}, 500)
 
@@ -4797,7 +4981,7 @@ button:hover {{ background: #0369a1; }}
             backup_dir.mkdir(parents=True, exist_ok=True)
             sys.path.insert(0, str(WEB_ROOT))
             import tools.backup as stack_backup
-            archive = stack_backup.create_backup(backup_dir, Path(WEB_ROOT), keep_last=7, label="manual")
+            archive = stack_backup.create_backup(backup_dir, Path(WEB_ROOT), label="manual")
             if not archive.resolve().is_relative_to(backup_dir.resolve()):
                 raise ValueError("Unsafe backup path")
             try:
@@ -4915,9 +5099,10 @@ button:hover {{ background: #0369a1; }}
                 },
             })
         except PlayerPrefsSyncError as e:
-            self.json_response({"success": False, "error": str(e), "detail": str(e), "preferences": saved}, e.status)
+            safe_err = redact_log_text(str(e))
+            self.json_response({"success": False, "error": safe_err, "detail": safe_err, "preferences": saved}, e.status)
         except ValueError as e:
-            self.json_response({"error": str(e)}, 400)
+            self.json_response({"error": redact_log_text(str(e))}, 400)
         except Exception:
             self.json_response({"error": "Internal server error occurred while saving preferences."}, 500)
 
@@ -5117,8 +5302,11 @@ button:hover {{ background: #0369a1; }}
     def handle_api_backups_prune(self):
         try:
             payload = self.read_json_body()
+            sys.path.insert(0, str(WEB_ROOT))
+            import tools.backup as stack_backup
             try:
-                keep_last = int(payload.get("keep_last", 7))
+                raw_keep = payload.get("keep_last")
+                keep_last = stack_backup.default_keep_last(Path(WEB_ROOT)) if raw_keep is None else int(raw_keep)
                 if keep_last < 1:
                     keep_last = 1
                 elif keep_last > 100:
@@ -5126,8 +5314,6 @@ button:hover {{ background: #0369a1; }}
             except (ValueError, TypeError):
                 self.json_response({"success": False, "error": "keep_last must be a positive integer."}, 400)
                 return
-            sys.path.insert(0, str(WEB_ROOT))
-            import tools.backup as stack_backup
             res = stack_backup.prune_backups(Path(WEB_ROOT) / "backups", keep_last=keep_last, root=Path(WEB_ROOT))
             try:
                 import tools.activity as stack_activity
@@ -5136,7 +5322,7 @@ button:hover {{ background: #0369a1; }}
                 pass
             self.json_response(res)
         except ValueError as e:
-            self.json_response({"success": False, "error": str(e)}, 400)
+            self.json_response({"success": False, "error": redact_log_text(str(e))}, 400)
         except Exception:
             self.json_response({"success": False, "error": "Internal server error occurred while pruning backups."}, 500)
 
@@ -5209,7 +5395,7 @@ button:hover {{ background: #0369a1; }}
                 "message": f"Backup restored from {filename}. Restart the stack to apply restored data."
             })
         except ValueError as e:
-            self.json_response({"success": False, "error": str(e)}, 400)
+            self.json_response({"success": False, "error": redact_log_text(str(e))}, 400)
         except Exception:
             self.json_response({"success": False, "error": "Internal server error occurred while restoring backup."}, 500)
 
@@ -5239,7 +5425,7 @@ button:hover {{ background: #0369a1; }}
             )
             self.json_response(res)
         except ValueError as e:
-            self.json_response({"success": False, "error": str(e)}, 400)
+            self.json_response({"success": False, "error": redact_log_text(str(e))}, 400)
         except Exception:
             self.json_response({"success": False, "error": "Internal server error occurred while cleaning cache."}, 500)
 
@@ -5483,7 +5669,7 @@ button:hover {{ background: #0369a1; }}
 
             self.json_response(res, 200 if res.get("success") else 400)
         except ValueError as e:
-            self.json_response({"success": False, "error": str(e)}, 400)
+            self.json_response({"success": False, "error": redact_log_text(str(e))}, 400)
         except Exception:
             self.json_response({"success": False, "error": "Internal server error occurred while pushing Cloudflare DNS."}, 500)
 
@@ -5524,7 +5710,7 @@ button:hover {{ background: #0369a1; }}
             )
             self.json_response(report, 200)
         except ValueError as e:
-            self.json_response({"success": False, "ok": False, "error": str(e)}, 400)
+            self.json_response({"success": False, "ok": False, "error": redact_log_text(str(e))}, 400)
         except Exception:
             self.json_response({"success": False, "ok": False, "error": "Internal server error occurred while running reachability checks."}, 500)
 
@@ -5559,7 +5745,7 @@ button:hover {{ background: #0369a1; }}
             res = manage_local_tunnel(action, cwd=WEB_ROOT, token=curr_token)
             self.json_response(res, 200 if res.get("success") else 400)
         except ValueError as e:
-            self.json_response({"success": False, "error": str(e)}, 400)
+            self.json_response({"success": False, "error": redact_log_text(str(e))}, 400)
         except Exception:
             self.json_response({"success": False, "error": "Internal server error occurred while managing Cloudflare tunnel."}, 500)
 

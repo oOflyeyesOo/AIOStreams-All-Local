@@ -368,6 +368,92 @@ test('home guide rail follows keys, apply, manifest, and test state', async () =
   assert.match(env.nodes.get('home-guide-summary').textContent, /All set/);
 });
 
+test('home guide auto-collapses when all 4 steps are done and supports re-opening via toggle', async () => {
+  const env = readinessUI();
+  const guide = env.document.getElementById('home-guide');
+  const stepsEl = env.document.getElementById('home-guide-steps');
+  const toggleBtn = env.document.getElementById('home-guide-toggle');
+  const attrs = new Map();
+  toggleBtn.setAttribute = (k, v) => attrs.set(k, String(v));
+
+  vm.runInContext('renderPlaybackReadiness()', env.context);
+  assert.equal(guide.dataset.collapsed, 'false');
+  assert.equal(stepsEl.hidden, false);
+  assert.equal(attrs.get('aria-expanded'), 'true');
+  assert.equal(toggleBtn.textContent, 'Hide steps');
+
+  // Complete all 4 steps
+  vm.runInContext('savedKeys.add("PREMIUMIZE_API_KEY"); currentManifest = "https://test.invalid/manifest.json"', env.context);
+  env.context.api = async () => ({ready:true, message:'Ready to test', checks:[]});
+  await vm.runInContext('refreshPlaybackReadiness()', env.context);
+  vm.runInContext('document.getElementById("step-playback").dataset.stepState = "pass"; renderPlaybackReadiness()', env.context);
+
+  assert.equal(guide.dataset.collapsed, 'true');
+  assert.equal(stepsEl.hidden, true);
+  assert.equal(attrs.get('aria-expanded'), 'false');
+  assert.equal(toggleBtn.textContent, 'Show steps');
+
+  // User clicks toggle to re-open and subsequent renderPlaybackReadiness() preserves it
+  toggleBtn.handlers.click();
+  assert.equal(guide.dataset.collapsed, 'false');
+  assert.equal(stepsEl.hidden, false);
+  assert.equal(attrs.get('aria-expanded'), 'true');
+  assert.equal(toggleBtn.textContent, 'Hide steps');
+  vm.runInContext('renderPlaybackReadiness()', env.context);
+  assert.equal(guide.dataset.collapsed, 'false');
+  assert.equal(stepsEl.hidden, false);
+
+  // User collapses again, then if a step becomes incomplete, guide auto-expands
+  toggleBtn.handlers.click();
+  assert.equal(guide.dataset.collapsed, 'true');
+  vm.runInContext('document.getElementById("step-playback").dataset.stepState = "pending"; renderPlaybackReadiness()', env.context);
+  assert.equal(guide.dataset.collapsed, 'false');
+  assert.equal(stepsEl.hidden, false);
+});
+
+test('dynamic status and toast regions expose aria-live="polite" and role="status"', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  for (const [id, tag] of [
+    ['toast-container', 'div'],
+    ['progress-description', 'p'],
+    ['quick-settings-state', 'span'],
+    ['sticky-save-bar', 'div'],
+    ['playback-test-status', 'span'],
+  ]) {
+    const match = html.match(new RegExp(`<${tag}[^>]*id="${id}"[^>]*>`));
+    assert.ok(match, `Expected <${tag} id="${id}"> in index.html`);
+    assert.match(match[0], /aria-live="polite"/, `#${id} should have aria-live="polite"`);
+    assert.match(match[0], /role="status"/, `#${id} should have role="status"`);
+  }
+  const summaryMatch = html.match(/<p[^>]*id="home-guide-summary"[^>]*>/);
+  assert.ok(summaryMatch && /aria-live="polite"/.test(summaryMatch[0]), '#home-guide-summary should have aria-live="polite"');
+  const toggleMatch = html.match(/<button[^>]*id="home-guide-toggle"[^>]*>/);
+  assert.ok(toggleMatch && /aria-controls="home-guide-steps"/.test(toggleMatch[0]), '#home-guide-toggle should control #home-guide-steps');
+});
+
+test('newly exposed consumer-backed service tuning options are present in index.html and BUNDLE_IMPORT_ALLOWED_KEYS', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  for (const id of [
+    'zilean-cpu-limit', 'zilean-cpu-shares', 'zilean-use-lucene',
+    'lumiere-suggest-timeout-ms', 'watchdog-interval', 'backup-keep-last',
+    'prowlarr-mem-limit', 'bttrsubs-mem-limit', 'kitsu-mem-limit',
+    'lumiere-mem-limit', 'redis-mem-limit',
+  ]) {
+    assert.ok(html.includes(`id="${id}"`), `index.html missing #${id}`);
+  }
+  const bundleStart = source.indexOf('const BUNDLE_IMPORT_ALLOWED_KEYS = new Set([');
+  const bundleEnd = source.indexOf(']);', bundleStart) + 3;
+  const ctx = vm.createContext({ Set });
+  vm.runInContext(source.slice(bundleStart, bundleEnd).replace('const BUNDLE_IMPORT_ALLOWED_KEYS', 'globalThis.BUNDLE_IMPORT_ALLOWED_KEYS'), ctx);
+  for (const key of [
+    'ZILEAN_CPU_LIMIT', 'ZILEAN_CPU_SHARES', 'ZILEAN_USE_LUCENE',
+    'BUILTIN_DEFAULT_ZILEAN_TIMEOUT', 'LUMIERE_SUGGEST_TIMEOUT_MS',
+    'BACKUP_KEEP_LAST', 'WATCHDOG_INTERVAL',
+  ]) {
+    assert.ok(ctx.BUNDLE_IMPORT_ALLOWED_KEYS.has(key), `BUNDLE_IMPORT_ALLOWED_KEYS missing ${key}`);
+  }
+});
+
 test('early playback invocation cannot make a playback request', async () => {
   const env = readinessUI();
   const calls = [];
@@ -748,6 +834,69 @@ test('loadExtraUsenetSources and readExtraUsenetSources unify NZB indexers and p
   assert.equal(emptyPayload.NZB_INDEXER_API_KEY, '');
   assert.equal(emptyPayload.USENET_EXTRA_INDEXERS.length, 0);
   assert.equal(savedKeys.has('NZB_INDEXER_API_KEY'), false);
+});
+
+test('loadExtraUsenetSources recognizes NZB_INDEXER_URL_SAVED so row 0 Test uses saved key', async () => {
+  const nzbLogic = source.slice(
+    source.indexOf('const extraUsenetSources = ['),
+    source.indexOf('async function loadSettings(options) {')
+  );
+
+  let capturedApiCall = null;
+  let notifiedErr = false;
+  const mockUrlInput = { dataset: { sourceField: 'url' }, value: '', addEventListener() {}, focus() {} };
+  const mockKeyInput = { dataset: { sourceField: 'apiKey' }, value: '', placeholder: '', required: true, focus() {} };
+  const mockTestBtn = { disabled: false, textContent: 'Test', handlers: {}, addEventListener(evt, fn) { this.handlers[evt] = fn; } };
+  const mockRow = {
+    dataset: {},
+    querySelectorAll: (sel) => sel === '[data-source-field]' ? [mockUrlInput, mockKeyInput] : [],
+    querySelector: (sel) => {
+      if (sel === '[data-source-field="url"]') return mockUrlInput;
+      if (sel === '[data-source-field="apiKey"]') return mockKeyInput;
+      if (sel === '[data-test-indexer]') return mockTestBtn;
+      if (sel === '[data-remove-source]') return { addEventListener() {} };
+      return null;
+    },
+    classList: { toggle() {} }
+  };
+
+  const list = { children: [], append(r) { this.children.push(r); }, replaceChildren() { this.children = []; } };
+  const dom = {
+    'extra-nzb-indexers': list,
+    'add-nzb-indexer': { disabled: false, addEventListener() {} },
+    'nzb-indexer-row': { content: { firstElementChild: { cloneNode: () => mockRow } } },
+    'nzb-indexer-url': { value: '' },
+    'NZB_INDEXER_API_KEY': { value: '' }
+  };
+
+  const context = vm.createContext({
+    URL,
+    document: { getElementById: (id) => dom[id] || null },
+    notify: (_msg, isErr) => { notifiedErr = !!isErr; },
+    api: async (path, opts) => {
+      capturedApiCall = { path, body: JSON.parse(opts.body) };
+      return { status: 'valid', detail: 'Verified' };
+    },
+    setFormDirty: () => {},
+    savedKeys: new Set()
+  });
+
+  vm.runInContext(nzbLogic, context);
+
+  context.loadExtraUsenetSources({
+    NZB_INDEXER_URL: 'https://drunkenslug.com/api',
+    NZB_INDEXER_URL_SAVED: true,
+    configuredKeys: []
+  });
+
+  assert.equal(list.children.length, 1);
+  assert.equal(mockRow.dataset.secretSaved, 'true');
+  await mockTestBtn.handlers.click({ preventDefault() {} });
+  assert.equal(notifiedErr, false);
+  assert.equal(capturedApiCall.path, '/api/test-provider');
+  assert.equal(capturedApiCall.body.provider, 'nzb');
+  assert.equal(capturedApiCall.body.url, 'https://drunkenslug.com/api');
+  assert.equal(capturedApiCall.body.key, 'saved');
 });
 
 test('extra NNTP form serialization preserves exact credentials while trimming server fields', () => {
@@ -2114,6 +2263,19 @@ test('Stack tuning Save & Restart, Restart hint, Zilean search test, and Zilean 
     ZILEAN_GC_SERVER: '1',
     ZILEAN_SCRAPE_SCHEDULE: '30 5 * * *',
     TZ: 'America/New_York',
+    SCRAPER_TIMEOUT_MS: '3000',
+    BUILTIN_DEFAULT_ZILEAN_TIMEOUT: '5000',
+    LUMIERE_SEARCH_RESULT_LIMIT: '12',
+    LUMIERE_SEARCH_TIMEOUT_MS: '5000',
+    LUMIERE_SEARCH_TTL_SECONDS: '86400',
+    ETL_POLL_INTERVAL: '12h',
+    ETL_REBUILD_WINDOW: '03:00-05:00',
+    ZILEAN_CPU_LIMIT: '1.0',
+    ZILEAN_CPU_SHARES: '256',
+    ZILEAN_USE_LUCENE: 'false',
+    LUMIERE_SUGGEST_TIMEOUT_MS: '1500',
+    WATCHDOG_INTERVAL: '60',
+    BACKUP_KEEP_LAST: '7',
   });
   assert.deepEqual(restartCall.payload, { service: 'zilean', apply: true });
   assert.equal(notices.at(-1).isError, false);
@@ -2444,4 +2606,63 @@ test('readExtraUsenetSources preserves saved API key when promoted extra NZB ind
   assert.equal(payload.USENET_EXTRA_INDEXERS.length, 1);
   assert.equal(payload.USENET_EXTRA_INDEXERS[0].id, 'idx-extra-2');
   assert.equal(payload.USENET_EXTRA_INDEXERS[0].url, 'https://nzb.example/api');
+});
+
+test('Service options, expanded restart select, and BUNDLE_IMPORT_ALLOWED_KEYS parity', async () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  for (const svc of ['flaresolverr', 'pictorium', 'lumiere-db', 'anime-kitsu', 'jikan-api', 'jikan-mongo', 'jikan-typesense']) {
+    assert.ok(html.includes(`<option value="${svc}">${svc}</option>`), `Missing ${svc} in #restart-service-select`);
+  }
+  for (const id of [
+    'port-pictorium', 'scraper-timeout-ms', 'builtin-default-zilean-timeout',
+    'lumiere-search-result-limit', 'lumiere-search-timeout-ms', 'lumiere-search-ttl-seconds',
+    'etl-poll-interval', 'etl-rebuild-window', 'aio-root-redirect-to-player',
+    'jikan-rate-limit-requests', 'jikan-rate-limit-duration',
+    'jikan-micro-caching-enabled', 'jikan-micro-caching-duration',
+  ]) {
+    assert.ok(html.includes(`id="${id}"`), `Missing #${id} in index.html`);
+  }
+
+  const bundleStart = source.indexOf('const BUNDLE_IMPORT_ALLOWED_KEYS = new Set([');
+  const bundleEnd = source.indexOf(']);', bundleStart) + 3;
+  const ctx = vm.createContext({ Set });
+  vm.runInContext(source.slice(bundleStart, bundleEnd).replace('const BUNDLE_IMPORT_ALLOWED_KEYS', 'globalThis.BUNDLE_IMPORT_ALLOWED_KEYS'), ctx);
+  const allowed = ctx.BUNDLE_IMPORT_ALLOWED_KEYS;
+  const expectedKeys = [
+    'MEDIA_INFO_PROBE', 'MEDIA_INFO_PROBE_ON', 'BTTRSUBS_PUBLIC_URL', 'CACHE_WARMUP_ON_STARTUP',
+    'STREAM_CACHE_TTL', 'PIPELINE_CACHE_TTL', 'PICTORIUM_QUALITY_SOURCE', 'LUMIERE_SUGGEST_ENABLED',
+    'PROWLARR_EXTRA_INDEXERS', 'FLARESOLVERR_LOG_LEVEL', 'JIKAN_API_BASE',
+    'BTTRSUBS_MANIFEST_URL', 'USENET_PRIORITY', 'PORT_PICTORIUM',
+    'SCRAPER_TIMEOUT_MS', 'BUILTIN_DEFAULT_ZILEAN_TIMEOUT',
+    'LUMIERE_SEARCH_RESULT_LIMIT', 'LUMIERE_SEARCH_TIMEOUT_MS', 'LUMIERE_SEARCH_TTL_SECONDS',
+    'ETL_POLL_INTERVAL', 'ETL_REBUILD_WINDOW', 'AIO_ROOT_REDIRECT_TO_PLAYER',
+    'JIKAN_RATE_LIMIT_REQUESTS', 'JIKAN_RATE_LIMIT_DURATION',
+    'JIKAN_MICRO_CACHING_ENABLED', 'JIKAN_MICRO_CACHING_DURATION',
+  ];
+  for (const key of expectedKeys) {
+    assert.ok(allowed.has(key), `BUNDLE_IMPORT_ALLOWED_KEYS missing ${key}`);
+  }
+
+  const env = form({
+    PORT_PICTORIUM: '8095',
+    SCRAPER_TIMEOUT_MS: '4500',
+    BUILTIN_DEFAULT_ZILEAN_TIMEOUT: '6000',
+    LUMIERE_SEARCH_RESULT_LIMIT: '20',
+    LUMIERE_SEARCH_TIMEOUT_MS: '7000',
+    LUMIERE_SEARCH_TTL_SECONDS: '3600',
+    ETL_POLL_INTERVAL: '6h',
+    ETL_REBUILD_WINDOW: '02:00-04:00',
+    AIO_ROOT_REDIRECT_TO_PLAYER: 'false',
+    JIKAN_RATE_LIMIT_REQUESTS: '30',
+    JIKAN_RATE_LIMIT_DURATION: '2',
+    JIKAN_MICRO_CACHING_ENABLED: 'false',
+    JIKAN_MICRO_CACHING_DURATION: '30',
+    configuredKeys: ['PROVIDER_KEY', 'BTTRSUBS_MANIFEST_URL'],
+  });
+  await vm.runInContext('loadSettings()', env.context);
+  assert.equal(env.document.getElementById('port-pictorium').value, '8095');
+  assert.equal(env.document.getElementById('scraper-timeout-ms').value, '4500');
+  assert.equal(env.document.getElementById('aio-root-redirect-to-player').checked, false);
+  assert.equal(env.document.getElementById('jikan-micro-caching-enabled').checked, false);
+  assert.equal(env.document.getElementById('jikan-rate-limit-requests').value, '30');
 });

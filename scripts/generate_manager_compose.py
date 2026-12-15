@@ -102,7 +102,7 @@ def generate(source):
     if isinstance(bootstrap_deps, list):
         bootstrap_deps.append('controller')
     elif isinstance(bootstrap_deps, dict):
-        bootstrap_deps['controller'] = {'condition': 'service_started'}
+        bootstrap_deps['controller'] = {'condition': 'service_healthy'}
     else:
         source['services']['stack-bootstrap']['depends_on'] = ['controller']
     source['volumes'] = volumes

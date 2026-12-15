@@ -12,6 +12,10 @@ services:
     logging: *default-logging
     mem_limit: 256m
     pids_limit: 100
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
     environment:
@@ -75,11 +79,10 @@ services:
     logging: *default-logging
     mem_limit: ${PORTAL_MEM_LIMIT:-256m}
     pids_limit: 128
+    cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
     read_only: true
-    cap_drop:
-      - ALL
     tmpfs:
       - /tmp
     ports:
@@ -183,6 +186,7 @@ services:
       - DEFAULT_AIO_ENCRYPTED_PASSWORD=${DEFAULT_AIO_ENCRYPTED_PASSWORD:-}
       - JELLYFIN_ENABLED=${JELLYFIN_ENABLED:-true}
       - JELLYFIN_PIN_SIGN_IN=${JELLYFIN_PIN_SIGN_IN:-true}
+      - AIO_ROOT_REDIRECT_TO_PLAYER=${AIO_ROOT_REDIRECT_TO_PLAYER:-true}
 
       # --- Internal Local Scraper Endpoints ---
       - BUILTIN_ZILEAN_URL=${BUILTIN_ZILEAN_URL:-http://zilean:8181}
@@ -446,6 +450,7 @@ services:
     logging: *default-logging
     mem_limit: ${BOOTSTRAP_MEM_LIMIT:-256m}
     pids_limit: 100
+    cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
     depends_on:
@@ -469,6 +474,7 @@ services:
       - AIOMETADATA_HOST=${AIOMETADATA_HOST:-}
       - WEB_ROOT=/app
       - PROWLARR_EXTRA_INDEXERS=${PROWLARR_EXTRA_INDEXERS:-}
+      - SCRAPER_TIMEOUT_MS=${SCRAPER_TIMEOUT_MS:-3000}
       - PICTORIUM_URL=${PICTORIUM_URL:-http://pictorium:8080}
       - PICTORIUM_CONTAINER_URL=${PICTORIUM_CONTAINER_URL:-http://pictorium:8080}
       - ZILEAN_URL=${ZILEAN_URL:-http://zilean:8181}
@@ -565,6 +571,10 @@ services:
     logging: *default-logging
     mem_limit: ${CLOUDFLARE_MEM_LIMIT:-128m}
     pids_limit: 100
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
     environment:
@@ -593,6 +603,7 @@ services:
     logging: *default-logging
     mem_limit: ${ANIME_META_MEM_LIMIT:-128m}
     pids_limit: 128
+    cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
     ports:
@@ -621,7 +632,7 @@ services:
 
   # AIOMetadata (Rich metadata & streaming provider catalogs: Netflix, Disney+, Apple TV+, Max)
   aiometadata:
-    image: ghcr.io/jigsawfr/aiometadata-docker:4.2.3
+    image: ghcr.io/jigsawfr/aiometadata-docker:4.3.1
     container_name: aiometadata
     restart: unless-stopped
     logging: *default-logging
@@ -693,6 +704,7 @@ services:
     logging: *default-logging
     mem_limit: ${LUMIERE_MEM_LIMIT:-512m}
     pids_limit: 128
+    cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
     environment:
@@ -808,6 +820,7 @@ services:
     logging: *default-logging
     mem_limit: ${BTTRSUBS_MEM_LIMIT:-256m}
     pids_limit: 128
+    cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
     ports:
@@ -835,7 +848,8 @@ services:
         aliases:
           - bttrsubs
     depends_on:
-      - aiostreams
+      aiostreams:
+        condition: service_healthy
 
   # ============================================================================
   # 9. SUPPORTING SHARED DATABASES

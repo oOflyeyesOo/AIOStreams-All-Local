@@ -44,8 +44,15 @@ jobs:
           python3 -m pip install PyYAML==6.0.3
           python3 scripts/generate_manager_compose.py --check
           docker compose --env-file .env.example -f compose.manager.yml config --quiet
+          python3 scripts/audit_portal.py
+          python3 -m tests.check_inventory
+          python3 -m tests.check_service_lists
+          python3 -m tests.check_integrations
           docker compose -p aio-tests -f compose.test.yml run --rm tests
           docker compose -p aio-tests -f compose.test.yml run --rm browser-tests
+      - name: Clean up test project
+        if: always()
+        run: docker compose -p aio-tests -f compose.test.yml down --volumes
   publish:
     if: github.event_name != 'release'
     needs: verify

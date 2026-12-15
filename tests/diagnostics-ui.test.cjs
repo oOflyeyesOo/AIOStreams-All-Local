@@ -451,3 +451,56 @@ test('Run diagnostics renders setup warnings surfaced by /api/diagnostics', asyn
   assert.match(output, /SubSense could not start/);
   assert.match(output, /SAVED CREDENTIALS/);
 });
+
+test('refreshEngineStatus renders Running, Stopped, Unavailable, and error states safely', async () => {
+  let nextEngineResponse = {
+    available: true,
+    program: { running: true, version: 'v2.1.0', uptimeMs: 180000 },
+    engines: {
+      usenet: { state: 'ready', via: 'direct' },
+      torrent: { state: 'standby', via: null },
+    },
+    library: {
+      usenet: { total: 42 },
+      torrent: { total: 7 },
+    },
+  };
+  let shouldThrow = false;
+
+  const env = createDiagnosticsEnv({
+    api: async (path) => {
+      if (path === '/api/engine-status') {
+        if (shouldThrow) throw new Error('network down');
+        return nextEngineResponse;
+      }
+      return { success: true };
+    },
+  });
+
+  await vm.runInContext('refreshEngineStatus()', env.context);
+  const valEl = env.nodes.get('engine-status-val');
+  const subEl = env.nodes.get('engine-status-sub');
+  assert.equal(valEl.textContent, 'Running');
+  assert.equal(valEl.className, 'stat-val text-green');
+  assert.match(subEl.textContent, /v2\.1\.0/);
+  assert.match(subEl.textContent, /up 3m/);
+  assert.match(subEl.textContent, /usenet: ready via direct/);
+  assert.match(subEl.textContent, /usenet library 42/);
+  assert.match(subEl.textContent, /torrent: standby/);
+
+  nextEngineResponse = { available: true, program: { running: false }, engines: {}, library: {} };
+  await vm.runInContext('refreshEngineStatus()', env.context);
+  assert.equal(valEl.textContent, 'Stopped');
+  assert.equal(valEl.className, 'stat-val text-amber');
+  assert.equal(subEl.textContent, 'Engine idle');
+
+  nextEngineResponse = { available: false };
+  await vm.runInContext('refreshEngineStatus()', env.context);
+  assert.equal(valEl.textContent, 'Unavailable');
+  assert.equal(subEl.textContent, 'Engine API not reachable');
+
+  shouldThrow = true;
+  await vm.runInContext('refreshEngineStatus()', env.context);
+  assert.equal(valEl.textContent, 'Unavailable');
+  assert.equal(subEl.textContent, 'Engine API not reachable');
+});

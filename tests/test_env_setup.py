@@ -273,6 +273,56 @@ class EnvironmentSetupTests(unittest.TestCase):
             self.assertEqual(values['AIO_TUNNEL_REPLICAS'], '0')
             self.assertFalse(initialize(root))
 
+    def test_env_example_drops_dead_search_vars_and_documents_mem_limits(self):
+        root = Path(__file__).resolve().parents[1]
+        env_example = (root / '.env.example').read_text(encoding='utf-8')
+        for dead_key in (
+            'SEARCH_TIMEOUT',
+            'SEARCH_WORKERS',
+            'SEARCH_CACHE_TTL',
+            'SEARCH_FAILURE_COOLDOWN',
+        ):
+            self.assertNotRegex(env_example, rf'(?m)^#?\s*{dead_key}=')
+
+        expected_mem_limits = (
+            'ZILEAN_MEM_LIMIT',
+            'FLARESOLVERR_MEM_LIMIT',
+            'AIOMETADATA_MEM_LIMIT',
+            'AIOSTREAMS_MEM_LIMIT',
+            'POSTGRES_MEM_LIMIT',
+            'PICTORIUM_MEM_LIMIT',
+        )
+        compose_text = (root / 'docker-compose.yml').read_text(encoding='utf-8')
+        manager_text = (root / 'compose.manager.yml').read_text(encoding='utf-8')
+        for key in expected_mem_limits:
+            with self.subTest(key=key):
+                self.assertRegex(env_example, rf'(?m)^#?\s*{key}=')
+                self.assertIn(f'${{{key}:-', compose_text)
+                self.assertIn(f'${{{key}:-', manager_text)
+
+    def test_env_example_and_compose_variable_parity(self):
+        import re
+        root = Path(__file__).resolve().parents[1]
+        env_example = (root / '.env.example').read_text(encoding='utf-8')
+        compose_text = (root / 'docker-compose.yml').read_text(encoding='utf-8')
+        manager_text = (root / 'compose.manager.yml').read_text(encoding='utf-8')
+
+        var_re = re.compile(r'\$\{([A-Z0-9_]+)(?:[:\-?][^}]*)?\}')
+        compose_vars = set(var_re.findall(compose_text))
+        manager_vars = set(var_re.findall(manager_text))
+
+        env_documented = set(re.findall(r'(?m)^#?\s*([A-Z][A-Z0-9_]*)=', env_example))
+        env_commented = set(re.findall(r'(?m)^#\s*([A-Z][A-Z0-9_]*)=', env_example))
+
+        for var in sorted(compose_vars | manager_vars):
+            if var.startswith('PORT_') or var.endswith('_MEM_LIMIT') or var == 'TRUSTED_IPS':
+                with self.subTest(var=var):
+                    self.assertIn(var, env_documented, f'{var} missing from .env.example')
+
+        for var in sorted(env_commented):
+            with self.subTest(commented_var=var):
+                self.assertIn(var, compose_vars, f'Commented .env.example key {var} is not wired in docker-compose.yml')
+
 
 class ParseEnvLineTests(unittest.TestCase):
     def test_basic_and_quoted_values(self):

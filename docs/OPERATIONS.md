@@ -17,11 +17,27 @@
   saved configurations undecryptable. Restore the original key rather than
   generating a replacement.
 
+## Portal navigation and multi-user access
+
+The portal is organized into eight pages:
+
+- **Home** — stack readiness, manifest link, and playback test
+- **Streaming** — debrid, Usenet, and optional streaming providers
+- **Catalog & playback** — AIOMetadata templates, metadata/artwork keys, search sources, and playback preferences
+- **Extras** — anime support and live TV options
+- **Access & Network** — canonical `BASE_URL`, `AIOMETADATA_HOST`, and Cloudflare Tunnel settings
+- **Services & Health** — **Services**, **Health**, and **Troubleshooting** views
+- **People** — per-person profiles with short `/u/<alias>` links (`your-server/<alias>` opens their web player; `/u/<alias>/manifest.json` is their Stremio install link). **Locked** profiles only adjust their own languages/quality/tags; **Customizer** profiles can also add addons and change layout; neither gets portal access.
+- **Tools** — **Maintenance**, **Import & export**, **Activity**, and **Stack tuning**
+
+On stack apply, if `BTTRSUBS_MANIFEST_URL` is unset, `setup_stack.py` automatically configures **BttrSubs** via `/configure` (using `ADDON_PASSWORD` and any configured `OPENSUBTITLES_API_KEY`, `SUBDL_API_KEY`, `SUBSOURCE_API_KEY`, or `WYZIE_API_KEY`), saves `BTTRSUBS_MANIFEST_URL`, and wires it into AIOStreams.
+
 ## Backups and restore
 
-The portal's **Maintenance** section can create, download, list, prune, and
+The portal's **Tools → Maintenance** section can create, download, list, prune, and
 restore stack backups. The default automated schedule is daily and the normal
-rotation keeps five archives. Backups are stored under `backups/` in a source
+rotation keeps seven archives (`BACKUP_KEEP_LAST=7`, configurable from `1` to `100`
+in **Tools → Stack tuning** or `.env`). Backups are stored under `backups/` in a source
 checkout and include sensitive configuration and database data.
 
 Keep an additional copy outside the host. Before a major update, confirm that a
@@ -43,6 +59,19 @@ On Windows, use the portal's backup and restore controls, or run:
 .\setup.ps1 -Backup
 .\setup.ps1 -Restore -Archive "C:\path\to\aio-backup.tar.gz"
 ```
+
+## Stack tuning and watchdog
+
+Under **Tools → Stack tuning**, you can apply **Auto**, **4GB**, **8GB**, or **16GB+**
+host RAM presets (or override individual `*_MEM_LIMIT` values for AIOStreams,
+Zilean, FlareSolverr, AIOMetadata, PostgreSQL, Pictorium, Prowlarr, BttrSubs,
+Anime Kitsu, LumiereDB, and Redis) and adjust runtime settings:
+
+- `WATCHDOG_INTERVAL` — controller health-probe interval in seconds (`10`–`3600`, default `60`).
+- `BACKUP_KEEP_LAST` — number of retained backup archives (`1`–`100`, default `7`).
+- `LUMIERE_SEARCH_TIMEOUT_MS` (default `5000`), `LUMIERE_SEARCH_TTL_SECONDS` (default `86400`), and `LUMIERE_SEARCH_RESULT_LIMIT` (`1`–`50`, default `12`).
+- `ZILEAN_CPU_LIMIT`, `ZILEAN_CPU_SHARES`, and `ZILEAN_MEM_LIMIT` — see [Zilean tuning](ZILEAN-TUNING.md).
+- `JIKAN_RATE_LIMIT_DURATION`, `JIKAN_RATE_LIMIT_REQUESTS`, and `JIKAN_MICRO_CACHING_*` — see [Anime options](ANIME-AND-PROFILES.md).
 
 ## Updates
 

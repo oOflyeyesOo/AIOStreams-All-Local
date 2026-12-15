@@ -46,6 +46,7 @@ class EntrypointTests(unittest.TestCase):
                 os.environ,
                 PATH=directory + ":" + os.environ["PATH"],
                 SECRET_KEY="c" * 64,
+                ADDON_PASSWORD="test",
                 BASE_URL="https://media.example.org/",
                 TRUSTED_IPS="null",
                 FORCE_PROXY_URL="media.example.org/",

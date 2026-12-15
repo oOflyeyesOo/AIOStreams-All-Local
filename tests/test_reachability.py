@@ -153,8 +153,10 @@ class TestReachabilityModule(unittest.TestCase):
                 return True, 200, 1.2, {}, f'{{"LocalAddress":"{proto}://{host}/jellyfin"}}'.encode(), "HTTP 200"
             return True, 200, 1.2, {}, b"<html></html>", "HTTP 200"
 
+        pub_info = [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("104.16.0.1", 0))]
         with patch("tools.reachability.check_cloudflare_containers", return_value=mock_containers), \
              patch("tools.reachability._in_container", return_value=True), \
+             patch("tools.reachability.socket.getaddrinfo", return_value=pub_info), \
              patch("tools.reachability._probe_http", side_effect=fake_probe_http), \
              patch("tools.reachability._probe_http_keepalive", return_value=(True, 2.0, "HTTP/1.1 keep-alive reused cleanly (200, 200)")), \
              patch("tools.reachability.socket.getaddrinfo", return_value=_PUBLIC_DNS), \
@@ -263,6 +265,7 @@ class TestReachabilityModule(unittest.TestCase):
                 return False, None, 1.0, "URLError", dns_err
             return True, 200, 1.0, "HTTP 200", None
 
+        pub_info = [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("104.16.0.1", 0))]
         with patch("tools.reachability.check_cloudflare_containers", return_value={"available": False, "external_connectors": [], "has_external": False}), \
              patch("tools.reachability._in_container", return_value=False), \
              patch("tools.reachability.socket.getaddrinfo", return_value=_PUBLIC_DNS), \
@@ -430,7 +433,9 @@ class TestReachabilityModule(unittest.TestCase):
                 return True, 302, 1.1, {"location": "/static/500.mp4"}, b"", "HTTP 302"
             return True, 200, 1.0, {}, b"", "HTTP 200"
 
+        pub_info = [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("104.16.0.1", 0))]
         with patch("tools.reachability.check_cloudflare_containers", return_value=mock_containers), \
+             patch("tools.reachability.socket.getaddrinfo", return_value=pub_info), \
              patch("tools.reachability._probe_http", return_value=(True, 200, 1.0, "HTTP 200", None)), \
              patch("tools.reachability._probe_http_keepalive", return_value=(True, 2.0, "HTTP/1.1 keep-alive reused cleanly (200, 200)")), \
              patch("tools.reachability.socket.getaddrinfo", return_value=_PUBLIC_DNS), \
@@ -469,6 +474,7 @@ class TestReachabilityModule(unittest.TestCase):
             return False, 502, 1.0, {}, b"", "HTTP 502"
 
         with patch("tools.reachability.check_cloudflare_containers", return_value=mock_containers), \
+             patch("tools.reachability.socket.getaddrinfo", return_value=pub_info), \
              patch("tools.reachability._probe_http_keepalive", return_value=(False, 2.0, "Origin closed HTTP/1.1 connection instead of keeping alive")), \
              patch("tools.reachability.socket.getaddrinfo", return_value=_PUBLIC_DNS), \
              patch("tools.reachability._probe_http_details", side_effect=fake_details_bad):

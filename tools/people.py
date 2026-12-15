@@ -73,6 +73,8 @@ def _pace():
 
 
 def slugify(name):
+    if not isinstance(name, str):
+        raise PeopleError('Enter a name with letters or numbers for this person.')
     text = ''.join(_SLUG_TRANSLIT.get(c, c) for c in name)
     text = unicodedata.normalize('NFKD', text).encode('ascii', 'ignore').decode('ascii')
     slug = re.sub(r'[^a-z0-9]+', '-', text.lower()).strip('-')[:32].strip('-')
@@ -84,7 +86,7 @@ def slugify(name):
 
 
 def _validate_name(name):
-    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 32 or any(ord(c) < 32 for c in name):
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 32 or any(ord(c) < 32 or ord(c) == 127 for c in name):
         raise PeopleError('Enter a name between 1 and 32 characters.')
     return name.strip()
 

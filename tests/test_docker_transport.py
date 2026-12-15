@@ -1,9 +1,10 @@
 import base64
 import importlib.util
+import json
 from pathlib import Path
 import subprocess
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 spec = importlib.util.spec_from_file_location(
     'docker_transport', Path(__file__).resolve().parents[1] / 'tools/docker_transport.py')
@@ -80,6 +81,41 @@ class TransportTests(unittest.TestCase):
                  'returncode': 2, 'stdout': '', 'stderr': 'boom'}):
             with self.assertRaises(subprocess.CalledProcessError):
                 transport.run(['docker', 'restart', 'aio-zilean-1'], check=True)
+
+    def test_controller_mode_rejects_non_flat_argv_list(self):
+        with patch.dict(transport.os.environ, {'COMPOSE_CONTROL_SOCKET': '/tmp/fixture.sock'}):
+            for bad_args in ('docker ps', ['docker', None], ['docker', {'k': 'v'}]):
+                with self.subTest(bad_args=bad_args), self.assertRaises(RuntimeError):
+                    transport.run(bad_args)
+
+    def test_request_handles_200_404_and_500_and_closes_connection(self):
+        def fake_resp(status, body_obj):
+            resp = MagicMock()
+            resp.status = status
+            resp.read.return_value = json.dumps(body_obj).encode('utf-8')
+            return resp
+
+        with patch.dict(transport.os.environ, {'COMPOSE_CONTROL_SOCKET': '/tmp/fixture.sock'}), \
+             patch.object(transport.http.client.HTTPConnection, 'request'):
+            with patch.object(transport.http.client.HTTPConnection, 'getresponse',
+                              return_value=fake_resp(200, {'returncode': 0, 'stdout': '', 'stderr': ''})), \
+                 patch.object(transport.http.client.HTTPConnection, 'close') as close_200:
+                self.assertEqual(transport._request({'args': ['docker', 'ps']})['returncode'], 0)
+            close_200.assert_called_once()
+
+            with patch.object(transport.http.client.HTTPConnection, 'getresponse',
+                              return_value=fake_resp(404, {'error': 'Unsupported docker command'})), \
+                 patch.object(transport.http.client.HTTPConnection, 'close') as close_404:
+                with self.assertRaisesRegex(RuntimeError, 'Unsupported docker command'):
+                    transport._request({'args': ['docker', 'run']})
+            close_404.assert_called_once()
+
+            with patch.object(transport.http.client.HTTPConnection, 'getresponse',
+                              return_value=fake_resp(500, {'error': 'Controller overloaded'})), \
+                 patch.object(transport.http.client.HTTPConnection, 'close') as close_500:
+                with self.assertRaisesRegex(OSError, 'Controller overloaded'):
+                    transport._request({'args': ['docker', 'ps']})
+            close_500.assert_called_once()
 
 
 if __name__ == '__main__':

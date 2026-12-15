@@ -19,6 +19,11 @@ services:
         compress: 'true'
     mem_limit: 256m
     pids_limit: 100
+    read_only: true
+    tmpfs:
+    - /tmp
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
     environment:
@@ -83,11 +88,11 @@ services:
         compress: 'true'
     mem_limit: ${PORTAL_MEM_LIMIT:-256m}
     pids_limit: 128
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
     read_only: true
-    cap_drop:
-    - ALL
     tmpfs:
     - /tmp
     ports:
@@ -219,6 +224,7 @@ services:
     - DEFAULT_AIO_ENCRYPTED_PASSWORD=${DEFAULT_AIO_ENCRYPTED_PASSWORD:-}
     - JELLYFIN_ENABLED=${JELLYFIN_ENABLED:-true}
     - JELLYFIN_PIN_SIGN_IN=${JELLYFIN_PIN_SIGN_IN:-true}
+    - AIO_ROOT_REDIRECT_TO_PLAYER=${AIO_ROOT_REDIRECT_TO_PLAYER:-true}
     - BUILTIN_ZILEAN_URL=${BUILTIN_ZILEAN_URL:-http://zilean:8181}
     - BUILTIN_DEFAULT_ZILEAN_TIMEOUT=${BUILTIN_DEFAULT_ZILEAN_TIMEOUT:-5000}
     - REMUXDB_ENABLED=${ENABLE_REMUXDB:-true}
@@ -417,13 +423,15 @@ services:
         compress: 'true'
     mem_limit: ${BOOTSTRAP_MEM_LIMIT:-256m}
     pids_limit: 100
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
     depends_on:
       aiostreams:
         condition: service_healthy
       controller:
-        condition: service_started
+        condition: service_healthy
     volumes:
     - aiostreams-data:/data/aiostreams
     - aio-config:/app
@@ -438,6 +446,7 @@ services:
     - AIOMETADATA_HOST=${AIOMETADATA_HOST:-}
     - WEB_ROOT=/app
     - PROWLARR_EXTRA_INDEXERS=${PROWLARR_EXTRA_INDEXERS:-}
+    - SCRAPER_TIMEOUT_MS=${SCRAPER_TIMEOUT_MS:-3000}
     - PICTORIUM_URL=${PICTORIUM_URL:-http://pictorium:8080}
     - PICTORIUM_CONTAINER_URL=${PICTORIUM_CONTAINER_URL:-http://pictorium:8080}
     - ZILEAN_URL=${ZILEAN_URL:-http://zilean:8181}
@@ -534,6 +543,11 @@ services:
         compress: 'true'
     mem_limit: ${CLOUDFLARE_MEM_LIMIT:-128m}
     pids_limit: 100
+    read_only: true
+    tmpfs:
+    - /tmp
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
     environment:
@@ -558,6 +572,8 @@ services:
         compress: 'true'
     mem_limit: ${ANIME_META_MEM_LIMIT:-128m}
     pids_limit: 128
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
     ports:
@@ -588,7 +604,7 @@ services:
       jikan-api:
         condition: service_started
   aiometadata:
-    image: ghcr.io/jigsawfr/aiometadata-docker:4.2.3
+    image: ghcr.io/jigsawfr/aiometadata-docker:4.3.1
     restart: unless-stopped
     logging:
       driver: json-file
@@ -668,6 +684,8 @@ services:
         compress: 'true'
     mem_limit: ${LUMIERE_MEM_LIMIT:-512m}
     pids_limit: 128
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
     environment:
@@ -782,6 +800,8 @@ services:
         compress: 'true'
     mem_limit: ${BTTRSUBS_MEM_LIMIT:-256m}
     pids_limit: 128
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
     ports:
@@ -813,7 +833,8 @@ services:
         aliases:
         - bttrsubs
     depends_on:
-    - aiostreams
+      aiostreams:
+        condition: service_healthy
   shared-redis:
     image: redis:8-alpine
     restart: unless-stopped

@@ -22,10 +22,10 @@ const EXPECTED_PAGES = [
   ['streaming', 'Streaming', ['step-streaming-providers']],
   ['catalog-playback', 'Catalog & playback', ['step-addon-catalogs']],
   ['extras', 'Extras', ['anime-section-card', 'live-tv-section']],
-  ['remote-access', 'Remote access', ['step-admin-network']],
+  ['remote-access', 'Access & Network', ['step-admin-network']],
   ['services-health', 'Services & Health', ['integrations', 'telemetry', 'operations']],
   ['people', 'People', ['player-users']],
-  ['tools', 'Tools', ['maintenance', 'configuration-tools', 'activity-journal']],
+  ['tools', 'Tools', ['maintenance', 'configuration-tools', 'activity-journal', 'stack-tuning-panel']],
 ];
 
 // The old Setup wizard is dissolved: each step card lives on its own page.
@@ -69,7 +69,6 @@ const EXPECTED_TASK_GROUPS = {
     ['backups', 'Backups', ['btn-refresh-backups', 'btn-export-encrypted-bundle']],
     ['updates', 'Updates', ['show-update-plan']],
     ['storage', 'Storage', ['refresh-resources', 'clean-cache']],
-    ['player', 'Player', ['btn-save-player-prefs']],
   ],
 };
 
@@ -307,7 +306,7 @@ function navigationEnv() {
   for (const [href, label] of [
     ['#manifest', 'Home'], ['#step-streaming-providers', 'Streaming'],
     ['#step-addon-catalogs', 'Catalog & playback'], ['#anime-section-card', 'Extras'],
-    ['#step-admin-network', 'Remote access'], ['#integrations', 'Services & Health'],
+    ['#step-admin-network', 'Access & Network'], ['#integrations', 'Services & Health'],
     ['#player-users', 'People'], ['#maintenance', 'Tools'],
   ]) {
     const link = el(document, 'a', '', 'topbar-nav-link');
@@ -417,10 +416,27 @@ function navigationEnv() {
   step2.appendChild(liveTv);
   // Step 3 (now the Catalog & playback page): template, sources, and the
   // anime card (which moves on to the Extras page).
+  const sectionDivider = el(document, 'div', '', 'section-divider');
+  step3.appendChild(sectionDivider);
   const templateBox = el(document, 'div', '', 'template-selector-box');
   const templateSelect = el(document, 'select', 'aiometadata-template');
   templateBox.appendChild(templateSelect);
   step3.appendChild(templateBox);
+  const metadataFields = el(document, 'div', 'metadata-fields', 'field-grid');
+  step3.appendChild(metadataFields);
+  const publicDatabases = el(document, 'div', 'public-databases-panel', 'optional-setup');
+  step3.appendChild(publicDatabases);
+  const serviceQuickSettings = el(document, 'div', 'service-quick-settings', 'optional-setup');
+  step3.appendChild(serviceQuickSettings);
+  const subtitlesExtras = el(document, 'div', 'subtitles-extras-panel', 'optional-setup');
+  step3.appendChild(subtitlesExtras);
+  const trackingScrobbling = el(document, 'div', 'tracking-scrobbling-panel', 'optional-setup');
+  step3.appendChild(trackingScrobbling);
+  const playbackCaching = el(document, 'div', 'playback-caching-panel', 'optional-setup');
+  step3.appendChild(playbackCaching);
+  const playerPrefsCard = el(document, 'div', 'player-prefs-card', 'op-card');
+  playerPrefsCard.appendChild(el(document, 'button', 'btn-save-player-prefs'));
+  step3.appendChild(playerPrefsCard);
   for (const id of ['enable-torrentio', 'enable-dmm', 'zilean-pause-scraping',
                     'enable-remuxdb', 'aio-precache-next-episode', 'jellyfin-enabled']) {
     const label = el(document, 'label', '', 'optional-service');
@@ -464,7 +480,7 @@ function navigationEnv() {
   maintenance.appendChild(maintenanceGrid);
   for (const [controlId, tag] of [
     ['readiness-output', 'div'], ['btn-refresh-backups', 'button'], ['show-update-plan', 'button'],
-    ['refresh-resources', 'button'], ['btn-save-player-prefs', 'button'],
+    ['refresh-resources', 'button'],
     ['btn-export-encrypted-bundle', 'button'], ['clean-cache', 'button'],
   ]) {
     const card = el(document, 'div', '', 'op-card');
@@ -474,10 +490,11 @@ function navigationEnv() {
   }
   const configTools = el(document, 'section', 'configuration-tools', 'operations-section panel');
   advancedTools.appendChild(configTools);
-  const activityJournal = el(document, 'div', 'activity-journal', 'maint-subcard maint-subcard-full');
+  const activityJournal = el(document, 'section', 'activity-journal', 'operations-section panel');
   advancedTools.appendChild(activityJournal);
-  const playerUsers = el(document, 'details', 'player-users', 'player-users-panel');
-  playerUsers.open = false;
+  const stackTuningPanel = el(document, 'section', 'stack-tuning-panel', 'operations-section panel');
+  advancedTools.appendChild(stackTuningPanel);
+  const playerUsers = el(document, 'section', 'player-users', 'player-users-panel');
   advancedTools.appendChild(playerUsers);
 
   return {
@@ -625,6 +642,13 @@ test('setup steps live on their own pages and cross-navigate', () => {
   assert.equal(nav.showTarget('#step-addon-catalogs'), true);
   assert.equal(pages['catalog-playback'].hidden, false);
   assert.equal(pages.streaming.hidden, true);
+  const quickSettings = env.document.getElementById('service-quick-settings');
+  assert.equal(quickSettings.closest('.portal-task-panel')?.id, 'portal-task-catalogs',
+    '#service-quick-settings must live inside the Catalogs & metadata tab panel');
+  assert.equal(env.document.getElementById('subtitles-extras-panel').closest('.portal-task-panel')?.id, 'portal-task-subtitles-tracking',
+    '#subtitles-extras-panel must live inside the Subtitles & tracking tab panel');
+  assert.equal(env.document.getElementById('player-prefs-card').closest('.portal-task-panel')?.id, 'portal-task-playback-jellyfin',
+    '#player-prefs-card must live inside the Playback & Jellyfin tab panel');
   assert.equal(nav.showTarget('#step-admin-network'), true);
   assert.equal(pages['remote-access'].hidden, false);
   assert.equal(pages['catalog-playback'].hidden, true);
@@ -643,7 +667,7 @@ test('grouped pages get subnav panels with the right labels', () => {
   const pages = pagesByName(env);
   const groups = {
     'services-health': { title: 'Services & Health', heading: '~/services --health', description: 'Watch the fleet, open a service, or investigate a problem.', links: [['#integrations', 'Services'], ['#telemetry', 'Health'], ['#operations', 'Troubleshooting']] },
-    tools: { title: 'Tools', heading: '~/tools', description: 'Maintain your stack, manage updates and protect your configuration.', links: [['#maintenance', 'Maintenance'], ['#configuration-tools', 'Import & export'], ['#activity-journal', 'Activity']] },
+    tools: { title: 'Tools', heading: '~/tools', description: 'Maintain your stack, manage updates and protect your configuration.', links: [['#maintenance', 'Maintenance'], ['#configuration-tools', 'Import & export'], ['#activity-journal', 'Activity'], ['#stack-tuning-panel', 'Stack tuning']] },
     people: { title: 'People', heading: '~/people', description: 'Share your player with separate profiles and watch history.', links: [['#player-users', 'Player users']] },
   };
   for (const [name, expected] of Object.entries(groups)) {
@@ -660,7 +684,7 @@ test('grouped pages get subnav panels with the right labels', () => {
       `${name} subnav links mismatch`);
   }
   for (const id of ['integrations', 'telemetry', 'operations', 'maintenance',
-                    'configuration-tools', 'activity-journal', 'player-users']) {
+                    'configuration-tools', 'activity-journal', 'stack-tuning-panel', 'player-users']) {
     assert.ok(html.includes(`id="${id}"`), `Missing expected section id="${id}" in index.html`);
     const group = env.document.getElementById(id);
     assert.ok(group.classList.contains('portal-page-group'), `#${id} must be marked as a page group`);
@@ -686,7 +710,7 @@ test('navigation labels agree across topbar, mobile nav and keyboard shortcuts',
   const pageAnchors = [
     ['#manifest', 'Home'], ['#step-streaming-providers', 'Streaming'],
     ['#step-addon-catalogs', 'Catalog &amp; playback'], ['#anime-section-card', 'Extras'],
-    ['#step-admin-network', 'Remote access'], ['#integrations', 'Services &amp; Health'],
+    ['#step-admin-network', 'Access &amp; Network'], ['#integrations', 'Services &amp; Health'],
     ['#player-users', 'People'], ['#maintenance', 'Tools'],
   ];
   for (const [href, label] of pageAnchors) anchor(topbar, href, label);
@@ -695,7 +719,7 @@ test('navigation labels agree across topbar, mobile nav and keyboard shortcuts',
   for (const [href, label] of [
     ['#manifest', 'Home'], ['#step-streaming-providers', 'Streaming'],
     ['#step-addon-catalogs', 'Catalog'], ['#anime-section-card', 'Extras'],
-    ['#step-admin-network', 'Remote'], ['#integrations', 'Services'],
+    ['#step-admin-network', 'Access'], ['#integrations', 'Services'],
     ['#player-users', 'People'], ['#maintenance', 'Tools'],
   ]) {
     anchor(mobile, href, label);
@@ -704,7 +728,7 @@ test('navigation labels agree across topbar, mobile nav and keyboard shortcuts',
   for (const [key, href, label] of [
     ['1', '#manifest', 'Home'], ['2', '#step-streaming-providers', 'Streaming'],
     ['3', '#step-addon-catalogs', 'Catalog &amp; playback'],
-    ['4', '#anime-section-card', 'Extras'], ['5', '#step-admin-network', 'Remote access'],
+    ['4', '#anime-section-card', 'Extras'], ['5', '#step-admin-network', 'Access &amp; Network'],
     ['6', '#integrations', 'Services &amp; Health'], ['7', '#player-users', 'People'],
     ['8', '#maintenance', 'Tools'],
   ]) {
@@ -837,13 +861,11 @@ test('showTarget switches pages, panels, aliases and topbar state', () => {
   assert.equal(nav.showTarget('#'), true);
   assert.equal(pages.home.hidden, false);
 
-  // Navigating to People opens the player-users <details> (it starts
-  // closed: the grouped code must not force it open at build, or
-  // player-users.js would fetch its data on every portal load).
-  assert.equal(env.nodes.playerUsers.open, false);
+  // Navigating to People reveals the people page and dispatches portal:navigation.
+  assert.equal(pages.people.hidden, true);
   nav.showTarget('#player-users');
   assert.equal(pages.people.hidden, false);
-  assert.equal(env.nodes.playerUsers.open, true);
+  assert.equal(env.nodes.playerUsers.tagName, 'SECTION');
 });
 
 test('showTarget focuses targets and the click/hashchange handlers navigate', () => {
@@ -911,4 +933,38 @@ test('createNavigation returns null when already initialized or when main is mis
   assert.equal(createNavigation(env.document, env.window), null, 'second call must be a no-op');
   const emptyDoc = new MockDocument();
   assert.equal(createNavigation(emptyDoc, new MockWindow()), null, 'no <main> means no navigation');
+});
+
+test('ops-terminal mobile statusline, task nav tokens, top-level activity-journal, and step-nav removal', () => {
+  const css = fs.readFileSync('assets/app.css', 'utf8');
+  assert.match(css, /@media\s*\(max-width:\s*600px\)\s*\{\s*\.ops-statusline\s*\{\s*display:\s*none;\s*\}\s*\}/);
+  const taskNavLine = css.split('\n').find(l => l.includes('.portal-task-nav [aria-current="page"]')) || '';
+  assert.ok(taskNavLine.includes('var(--accent-cyan-bg)'), '.portal-task-nav active must use --accent-cyan-bg');
+  assert.ok(!taskNavLine.includes('#19374b') && !taskNavLine.includes('#8dd9ff'), 'legacy literal colors must be removed from .portal-task-nav');
+
+  assert.match(html, /<section class="operations-section panel" id="activity-journal">/);
+  const maintStart = html.indexOf('<section class="operations-section panel" id="maintenance">');
+  const maintEnd = html.indexOf('</section>', maintStart);
+  assert.ok(!html.slice(maintStart, maintEnd).includes('id="activity-journal"'), '#activity-journal must not be nested inside #maintenance');
+  assert.ok(!html.includes('setup-step-nav'), 'stale .setup-step-nav links must be removed from index.html');
+});
+
+test('IA cleanup: sibling home sections, flattened Cloudflare panel, and removed details.more-options', () => {
+  const readinessStart = html.indexOf('<section id="startup-readiness"');
+  const readinessEnd = html.indexOf('</section>', readinessStart);
+  const readinessBlock = html.slice(readinessStart, readinessEnd + 10);
+  assert.ok(!readinessBlock.includes('id="ready-actions"'), '#ready-actions must not be nested inside #startup-readiness');
+  assert.ok(!readinessBlock.includes('id="home-guide"'), '#home-guide must not be nested inside #startup-readiness');
+  assert.match(html, /<section id="ready-actions" class="ready-banner-bar" hidden>/);
+  assert.match(html, /<section id="home-guide" class="home-guide"/);
+
+  const cfStart = html.indexOf('<div id="cloudflare-automation-panel"');
+  const cfEnd = html.indexOf('<!-- External Reverse Proxy Snippet Panel -->', cfStart);
+  const cfBlock = html.slice(cfStart, cfEnd);
+  assert.ok(!cfBlock.includes('<details class="tool-group"'), 'Cloudflare panel must not have nested <details class="tool-group">');
+
+  assert.ok(!html.includes('class="more-options"'), 'inert details.more-options wrapper must be removed');
+  assert.ok(!html.slice(html.indexOf('<section class="operations-section panel" id="maintenance">'), html.indexOf('<section class="operations-section panel" id="configuration-tools">')).includes('id="player-prefs-card"'), 'Playback & Language Presets must move out of Tools');
+  assert.ok(html.slice(html.indexOf('<div class="setup-step-card" id="step-addon-catalogs">'), html.indexOf('<div class="setup-save-footer">')).includes('id="player-prefs-card"'), 'Playback & Language Presets must live in Catalog & playback');
+  assert.ok(html.indexOf('<section class="operations-section panel" id="stack-tuning-panel">') > html.indexOf('<section class="operations-section panel" id="activity-journal">'), '#stack-tuning-panel must live in Tools');
 });

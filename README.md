@@ -1,40 +1,60 @@
 # AIOStreams All-Local
 
-**One self-hosted Docker stack and setup portal for your entire Stremio, Nuvio, and Web Player backend — zero manual container wiring.**
+**Your private, self-hosted streaming backend for Stremio, Nuvio, and the built-in Web Player — set up in minutes from one guided portal, without wiring containers or copying API keys by hand.**
 
-Self-hosting a fast, private streaming setup normally means deploying a dozen separate containers, initializing databases by hand, copying API keys between dashboards, tuning scrapers so background imports don't stutter playback, and fighting reverse-proxy headers. **AIOStreams All-Local** automates all of that behind one Docker Compose deployment and a single **Setup Portal (`http://localhost:8088`)**.
-
----
-
-## What It Solves
-
-| Pain Point | How AIOStreams All-Local Solves It |
-|---|---|
-| **Scattered microservice configuration** | Enter your keys once in the Setup Portal and click **Connect my stack** — PostgreSQL, Redis, AIOStreams, AIOMetadata, Pictorium, Prowlarr, Reclassified, Zilean, BttrSubs, and LumiereDB are provisioned and linked automatically. |
-| **Playback stutters during background indexing** | Zilean DMM ingestion uses workstation GC, benchmarked batch sizing, off-peak scheduling, and an independent **Pause background updates; keep searches available** switch so your streams stay fast. |
-| **Missing optional metadata keys causing errors** | Works out of the box with just a **TMDB key** — automatically falling back series/anime/artwork providers to TMDB/MAL when optional keys (TVDB, Fanart, MDBList, Gemini) aren't provided. |
-| **Remote domain & TLS setup headaches** | Built-in **Cloudflare Tunnel** control, one-click DNS record sync pointing to AIOStreams (`:3001`) and AIOMetadata (`:4005`), and auto-generated Caddy / Nginx / Traefik proxy snippets. |
-| **Blind troubleshooting** | Live CPU/RAM telemetry, automated endpoint watchdog, playback verification, end-to-end reachability checks, container log viewer, single-service restarts, and one-click backups inside one UI. |
+Self-hosting a fast streaming setup usually means juggling a dozen dashboards, initializing databases manually, and tweaking settings just to keep playback smooth. **AIOStreams All-Local** brings everything together in one stack and a single **Setup Portal (`http://localhost:8088`)**.
 
 ---
 
-## Core Capabilities
+## Why AIOStreams All-Local?
 
-- **Unified Stream Orchestration (`AIOStreams` · port `3001`)**
-  Combines Debrid (Real-Debrid, TorBox, Premiumize, AllDebrid, Debrid-Link, EasyDebrid), Usenet (NNTP/NZB indexers + Easynews), local Zilean DMM cache, and Prowlarr torrent indexers—then deduplicates, filters, scores, and ranks streams cleanly. Works in **Stremio**, **Nuvio**, **WebDAV**, or the built-in Web Player (`/watch`).
-- **Rich Catalogs & Dynamic Posters (`AIOMetadata` · port `4005` + `Posters+` + `LumiereDB`)**
-  Serves streaming-platform, trending, and seasonal catalogs with 4K/HDR/Atmos badges and IMDb/RT rating poster overlays, backed by fast local LumiereDB search and shared Redis caching.
-- **Private Local Cache & Indexers (`Zilean` + `Prowlarr` + `Reclassified`)**
-  Local Debrid Media Manager (DMM) hash matching in milliseconds, Prowlarr torrent search with Reclassified Cloudflare bypass — without relying on overloaded public scrapers.
-- **Local Subtitles (`BttrSubs`)**
-  Aggregates OpenSubtitles, SubDL, SubSource, and YIFY subtitles through a local Redis-backed service.
-- **Optional Self-Hosted Anime (`AIO_ANIME_REPLICAS=1`)**
-  Enable the Anime toggle in the Setup Portal to run the lean local anime stack — **Yomi** (your own Jikan-compatible anime database in one small Node + SQLite container) and **Yomi Anime Meta** (rich anime catalogs and title pages built into your existing addon — MAL/Kitsu/AniList/AniDB IDs, logos, and episode lists with IMDb bridging). Dataset lists refresh nightly in the background, so everyday browsing stays fast and mostly offline. No MongoDB, no Typesense — just two small containers. Leave it off on very small VMs.
-- **Portal Operations & Multi-User Controls (`aio-portal` · port `8088`)**
-  - **Setup & Stack Tuning**: Masked secret indicators (`SAVED`), unsaved-changes guard, editable `ZILEAN_*` / `TZ` settings, and single-service or full-stack restarts directly from Settings.
-  - **Catalog Templates**: Start from a metadata catalog preset (copy or download the JSON) instead of hand-writing AIOMetadata config.
-  - **Player Users**: Create isolated family/guest Web Player invite links with optional 8-digit PINs and separate or shared watch history.
-  - **Diagnostics & Tools**: Real-time container CPU/RAM telemetry, endpoint watchdog, copyable redacted diagnostics report, automated backups/restore, cache cleanup, and config import/export.
+- **One setup instead of a dozen dashboards** — Enter your keys once in the Setup Portal and click **Connect my stack**. Every service is configured and linked for you automatically.
+- **Fast, private stream discovery** — Combines your Debrid or Usenet accounts with local hash caching (**Zilean**), local torrent indexing (**Prowlarr** + **FlareSolverr**), and local title matching (**LumiereDB**) so you aren't waiting on overloaded public scrapers.
+- **Smooth playback during background updates** — Background catalog and index updates are tuned to stay out of the way of active streaming, with a one-click pause switch whenever you need it.
+- **Works right away with minimal keys** — Only a Debrid/Usenet account and a free **TMDB API key** are needed to start; optional providers fall back cleanly without errors.
+- **Easy remote access & family sharing** — Built-in Cloudflare Tunnel support for streaming away from home, plus isolated Web Player invite links with optional PINs for family or guests.
+
+---
+
+## What's Included
+
+- **Stream Orchestration & Subtitles** — **AIOStreams** deduplicates, filters, and ranks streams from Debrid, Usenet, **Zilean**, and **Prowlarr** (with **FlareSolverr**), paired with **BttrSubs** for synced subtitles.
+- **Rich Catalogs & Dynamic Posters** — **AIOMetadata**, **Pictorium**, and **LumiereDB** deliver fast local search, curated catalogs, and dynamic rating/quality poster overlays.
+- **Optional Self-Hosted Anime** — Enable the Anime toggle in the Setup Portal (`AIO_ANIME_REPLICAS=1`) to run the lean local anime stack — **Yomi** (your own Jikan-compatible anime database in one small Node + SQLite container) and **Yomi Anime Meta** (rich anime catalogs and title pages built into your existing addon — MAL/Kitsu/AniList/AniDB IDs, logos, and episode lists with IMDb bridging). Dataset lists refresh nightly in the background, so everyday browsing stays fast and mostly offline. No MongoDB, no Typesense — just two small containers. Leave it off on very small VMs.
+- **All-in-One Setup Portal (`http://localhost:8088`)** — Manage everything from one place:
+  - **Home** — Stack overview, **Connect my stack**, and your Stremio / Nuvio manifest links.
+  - **Streaming** — Debrid, Usenet, and indexer connections.
+  - **Catalog & playback** — Metadata providers, poster overlays, and subtitle preferences.
+  - **Extras** — Optional services such as the lean local anime stack (**Yomi API** and **Yomi Anime Meta**, gated by `AIO_ANIME_REPLICAS=1`).
+  - **Access & Network** — Custom domains, reverse-proxy snippets, and Cloudflare Tunnel controls.
+  - **Services & Health** — Inspect, restart, or troubleshoot individual services and view live health telemetry.
+  - **People** — Create family or guest Web Player profiles with optional PINs.
+  - **Tools** — Backups, restore, cache cleanup, memory limits, and config import/export.
+
+### Portal Screenshots
+
+<table>
+  <tr>
+    <td width="50%">
+      <strong>Home — Guided setup &amp; Addon Hub</strong><br>
+      <a href="docs/screenshots/portal-home.png"><img src="docs/screenshots/portal-home.png" alt="Portal Home — Guided setup and Addon Hub" width="100%"></a>
+    </td>
+    <td width="50%">
+      <strong>Streaming — Debrid, Usenet &amp; Hybrid</strong><br>
+      <a href="docs/screenshots/portal-streaming.png"><img src="docs/screenshots/portal-streaming.png" alt="Portal Streaming — Debrid, Usenet, and Hybrid modes" width="100%"></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <strong>Catalog &amp; playback — Metadata, posters &amp; tuning</strong><br>
+      <a href="docs/screenshots/portal-catalog.png"><img src="docs/screenshots/portal-catalog.png" alt="Portal Catalog &amp; playback — Metadata presets and tuning" width="100%"></a>
+    </td>
+    <td width="50%">
+      <strong>Services &amp; Health — 13-service fleet &amp; status flow</strong><br>
+      <a href="docs/screenshots/portal-services.png"><img src="docs/screenshots/portal-services.png" alt="Portal Services &amp; Health — Service fleet and status flow" width="100%"></a>
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -45,7 +65,7 @@ Self-hosting a fast, private streaming setup normally means deploying a dozen se
 | Setup Portal (`aio-portal`) | `8088` | One-page setup, provisioning, health, logs, backups, restarts | Always |
 | AIOStreams | `3001` | Aggregates debrid/Usenet/torrent streams, dedupes and ranks them | Always |
 | AIOMetadata | `4005` | Catalogs, posters, ratings, and title pages for Stremio/Nuvio | Always |
-| Pictorium (Posters+) | `8090` | Poster artwork and metadata enrichment for catalogs | Always |
+| Pictorium | `8090` | Poster artwork and metadata enrichment for catalogs | Always |
 | Prowlarr | `9696` | Torrent indexer manager feeding stream search | Always |
 | Reclassified (FlareSolverr) | `8191` | Cloudflare bypass so protected indexers stay reachable | Always |
 | Zilean | `8181` | Local Debrid Media Manager cache — millisecond hash lookups | Always |
@@ -58,30 +78,25 @@ Self-hosting a fast, private streaming setup normally means deploying a dozen se
 
 ---
 
-## Architecture
+## Pick Your Install Method
 
-```mermaid
-flowchart LR
-  player["Stremio / Nuvio / Web Player"]
-  metadata["AIOMetadata (:4005)<br/>Catalogs · Posters+ · LumiereDB"]
-  aio["AIOStreams (:3001)<br/>Deduplication · Filtering · Ranking"]
-  sources["Local & Debrid Sources<br/>Zilean · Prowlarr + Reclassified · BttrSubs · Debrid/Usenet"]
-  portal["Setup Portal (:8088)<br/>Provisioning · Telemetry · Backups · Tunnel"]
+A host with **4 GB+ RAM** is recommended for the core stack.
 
-  player -->|"browse catalogs"| metadata
-  player -->|"fetch & play streams"| aio
-  aio --> sources
-  sources -->|"cached & indexed results"| aio
-  aio -->|"ranked stream URLs"| player
-  portal -.->|"configures & monitors"| metadata
-  portal -.->|"configures & monitors"| aio
+### Option 1: Proxmox LXC (Guided Installer)
+
+Best if you run **Proxmox VE 8 or 9**. Run the guided installer on your Proxmox host to create a hardened, unprivileged LXC container with Docker ready to go:
+
+```sh
+git clone https://github.com/oOflyeyesOo/AIOStreams-All-Local.git
+cd AIOStreams-All-Local
+bash scripts/proxmox-lxc.sh
 ```
 
----
+You can skip provider keys during the prompt and finish setup in the Setup Portal later. See the [Guided LXC Setup](docs/LXC-GUIDED-SETUP.md) for unattended installs and GPU passthrough options.
 
-## Quick Start
+### Option 2: Docker Compose (Linux, macOS, or Windows)
 
-**Requirements:** Git and Docker Engine (or Docker Desktop) with Docker Compose v2 (`v2.24+` recommended). A host with **4 GB+ RAM** is recommended for the core stack (~2–3 GB active, with Zilean/LumiereDB headroom).
+Best if you already have **Git** and **Docker Engine / Docker Desktop** (with Compose v2):
 
 ```sh
 git clone https://github.com/oOflyeyesOo/AIOStreams-All-Local.git
@@ -95,52 +110,25 @@ On Windows PowerShell:
 .\setup.ps1 -Start
 ```
 
-1. Both scripts initialize a private `.env` with freshly generated internal secrets and start the always-on core services (with anime and Cloudflare Tunnel off by default until enabled).
-2. Open **http://localhost:8088** in your browser.
-3. Add your Debrid/Usenet provider key and **TMDB API key** (plus optional domain/Cloudflare settings), then click **Connect my stack**.
-4. Copy your **AIOStreams** (and optional **AIOMetadata**) manifest URLs from **Overview** into Stremio or Nuvio.
+1. Open **`http://localhost:8088`** in your browser.
+2. Add your Debrid/Usenet key and **TMDB API key** (plus any optional extras), then click **Connect my stack**.
+3. Copy your **AIOStreams** and **AIOMetadata** manifest URLs from **Home** into Stremio or Nuvio.
 
-For manual Compose startup without the helper script:
+### Option 3: Portainer or Dockge (No Git Required)
 
-```sh
-SETUP_UID="$(id -u)" SETUP_GID="$(id -g)" docker compose -f compose.setup.yml --profile setup run --rm env-init
-docker compose up -d --build
-```
+Best if you manage Docker from a web UI:
 
-### Prebuilt All-In-One Appliance (`docker run`)
+1. Create a new Compose stack in Portainer or Dockge and paste the contents of [`compose.manager.yml`](compose.manager.yml).
+2. Set `ADDON_PASSWORD` and your internal stack secrets in the stack's environment variables.
+3. Deploy the stack and open **`http://YOUR-SERVER:8088`** on your local network to finish setup.
 
-Run the entire stack inside a single self-bootstrapping container (requires `--privileged` for nested Docker; use `--env-file` in production so credentials stay out of shell history):
-
-```sh
-docker run -d \
-  --name aio-stack \
-  --privileged \
-  --restart unless-stopped \
-  -e ADDON_PASSWORD=replace-with-a-unique-password \
-  -e BASE_URL=http://localhost:3001 \
-  -e AIOMETADATA_HOST=http://localhost:4005 \
-  -p 127.0.0.1:8088:8088 \
-  -p 3001:3001 \
-  -p 4005:4005 \
-  -v aio-data:/data \
-  ghcr.io/ooflyeyesoo/aiostreams-aio:latest
-```
-
-### Proxmox VE LXC (Unprivileged Container)
-
-On **Proxmox VE 8 or 9**, run the standard Source Compose deployment inside an **unprivileged (`unprivileged: 1`) LXC container** rather than the `--privileged` Docker-in-Docker appliance image:
-
-Automated creation: `scripts/proxmox-lxc.sh` (run on the Proxmox host as root) creates the hardened unprivileged LXC with Docker, optional shared GPU passthrough, pre-installed DockTun, and AIOStreams readiness. Preview it first with `bash scripts/proxmox-lxc.sh --non-interactive --dry-run`. DockTun defaults to port 8080; if you also run Wolf Den inside the LXC (it defaults to 8080), pass `--docktun-port 8081` to the installer instead.
-
-Run without `--non-interactive` for the [guided installer](docs/LXC-GUIDED-SETUP.md): accept detected defaults, enter optional provider credentials with hidden input, or import private configuration files. You can skip keys and finish setup in the portal later.
-
-- **LXC features & Docker:** Enable `nesting=1,keyctl=1` (and `firewall=1` if using host/CT firewalling). Pass `/dev/net/tun` if using tunnel/VPN integrations; PVE 8.1+ supports native `overlay2` inside unprivileged LXCs.
-- **Shared GPU passthrough (no `vfio-pci`):** Keep the host GPU driver on Proxmox and pass device nodes concurrently into the LXC (`dev[n]` with `video`/`render` GIDs for `/dev/dri` Intel `i915`/`xe` or AMD, or NVIDIA device nodes + `nvidia-container-toolkit` with `no-cgroups=true` / CDI).
-- **Isolation:** Keep `INTERNAL_BIND_IP=127.0.0.1` and point any local Nginx/Caddy reverse proxy to `127.0.0.1:3001` / `127.0.0.1:4005`.
+See [Deployment Options](DEPLOYMENT.md) for the required environment variables and step-by-step manager instructions.
 
 ---
 
-## Ports & Remote Exposure
+## Documentation & Deep Dives
+
+Technical details—including port mappings, environment variable tables, architecture, and tuning—live in the docs:
 
 | Port | Service | Exposure Recommendation |
 |---|---|---|
@@ -150,14 +138,10 @@ Run without `--non-interactive` for the [guided installer](docs/LXC-GUIDED-SETUP
 | **`7006` / `8001`** (optional) | **Yomi Anime Meta / Yomi API** | Off unless anime is enabled; expose like `4005` only if you want remote anime catalogs. |
 | Internal (`9696`, `8181`, `8191`, `7000`, `8000`, `8090`, `5432`, `6379`) | Supporting Services | Bound to `127.0.0.1` (`INTERNAL_BIND_IP`) by default; accessible safely inside the Portal's Service Viewer. |
 
----
-
-## Guides & Documentation
-
-- [Documentation Index](docs/README.md)
-- [Deployment Options & Manager Stack](DEPLOYMENT.md) · [Deployment Matrix](docs/DEPLOYMENT-MATRIX.md)
-- [Compose Services, Replicas & Ports](COMPOSE.md)
-- [Cloudflare Tunnel & Remote Access](docs/CLOUDFLARE-AND-WEB-PLAYER.md)
-- [Streaming Flow](docs/STREAMING-PATH.md) · [Anime & Optional Services](docs/ANIME-AND-PROFILES.md)
-- [Zilean Tuning & Performance](docs/ZILEAN-TUNING.md) · [Safe Benchmarking](docs/BENCHMARKING.md)
-- [Operations, Backups & Troubleshooting](docs/OPERATIONS.md)
+- [Documentation Index](docs/README.md) — Full map of all guides
+- [Deployment Options](DEPLOYMENT.md) · [Deployment Matrix](docs/DEPLOYMENT-MATRIX.md) — Compare source, manager, and packaged installs
+- [Guided LXC Setup](docs/LXC-GUIDED-SETUP.md) — Proxmox LXC options, unattended flags, and GPU passthrough
+- [Cloudflare Tunnel & Web Player](docs/CLOUDFLARE-AND-WEB-PLAYER.md) — Remote access, custom domains, and reverse proxies
+- [Compose Services & Ports](COMPOSE.md) — Service roles, internal ports, and optional replicas
+- [Streaming Flow](docs/STREAMING-PATH.md) · [Anime Options](docs/ANIME-AND-PROFILES.md) — How requests move through the stack and how to enable anime services
+- [Operations & Troubleshooting](docs/OPERATIONS.md) · [Zilean Tuning](docs/ZILEAN-TUNING.md) — Backups, security, logs, and performance tuning

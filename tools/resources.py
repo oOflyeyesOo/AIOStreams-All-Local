@@ -67,8 +67,10 @@ def resolve_compose_project() -> str:
 
 def parse_bytes(val_str: str) -> float:
     """Parse docker memory string like '279.3MiB' or '1.85GiB' or '512kB' to megabytes (MB)."""
+    if not isinstance(val_str, str):
+        return 0.0
     val_str = val_str.strip()
-    match = re.match(r"^([\d.]+)\s*([a-zA-Z]+)$", val_str)
+    match = re.match(r"^(\d+(?:\.\d+)?)\s*([a-zA-Z]+)$", val_str)
     if not match:
         return 0.0
     num = float(match.group(1))

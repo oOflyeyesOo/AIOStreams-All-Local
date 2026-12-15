@@ -380,3 +380,34 @@ class ApplianceTests(unittest.TestCase):
         self.assertNotIn('*undefined*', script)
         self.assertNotIn('catch (err) {}', script)
         self.assertIn('Warning: runtime patch failed', script)
+
+    def test_compose_cap_drop_read_only_and_secret_interpolation_hardening(self):
+        import re
+        import yaml
+
+        env_example = (ROOT / '.env.example').read_text(encoding='utf-8')
+        self.assertRegex(env_example, r'(?m)^#\s*TRUSTED_IPS=loopback,linklocal,uniquelocal$')
+
+        cap_drop_services = (
+            'stack-check', 'controller', 'portal', 'stack-bootstrap', 'cloudflared',
+            'anime-kitsu', 'lumiere-db', 'jikan-typesense', 'pictorium', 'bttrsubs',
+        )
+        read_only_services = ('stack-check', 'controller', 'cloudflared')
+        secret_default_re = re.compile(
+            r'\$\{[A-Z0-9_]*(?:PASSWORD|SECRET|API_KEY|ADMIN_TOKEN|TUNNEL_TOKEN):-(?!\$\{SECRET_KEY:-\}\})([^}]+)\}'
+        )
+
+        for filename in ('docker-compose.yml', 'compose.manager.yml'):
+            raw_text = (ROOT / filename).read_text(encoding='utf-8')
+            self.assertEqual(secret_default_re.findall(raw_text), [], f'{filename} has non-empty secret default')
+            services = yaml.safe_load(raw_text)['services']
+
+            for svc_name in cap_drop_services:
+                self.assertEqual(services[svc_name].get('cap_drop'), ['ALL'], f'{filename}:{svc_name} missing cap_drop ALL')
+            for svc_name in read_only_services:
+                self.assertTrue(services[svc_name].get('read_only'), f'{filename}:{svc_name} missing read_only')
+                self.assertIn('/tmp', services[svc_name].get('tmpfs', []), f'{filename}:{svc_name} missing /tmp tmpfs')
+
+            entrypoint_text = ' '.join(services['jikan-typesense'].get('entrypoint', []))
+            self.assertIn('$$JIKAN_TYPESENSE_API_KEY', entrypoint_text, f'{filename}:jikan-typesense must escape $$JIKAN_TYPESENSE_API_KEY')
+            self.assertIn('TRUSTED_IPS=${TRUSTED_IPS:-loopback,linklocal,uniquelocal}', services['aiostreams']['environment'])
