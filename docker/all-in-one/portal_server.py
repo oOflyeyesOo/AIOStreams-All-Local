@@ -3848,7 +3848,8 @@ button:hover {{ background: #0369a1; }}
                 self.json_response({"success": True}, 202)
             else:
                 self.json_response({"success": False, "message": "Setup is already running."}, 409)
-        except (OSError, ValueError, RuntimeError):
+        except (OSError, ValueError, RuntimeError) as exc:
+            print(f"setup launch failed: {type(exc).__name__} errno={getattr(exc, 'errno', None)}", file=sys.stderr, flush=True)
             self.json_response({"error": "Compose controller is unavailable. Check its container health."}, 503)
 
     def handle_api_aiometadata_apply_template(self):
