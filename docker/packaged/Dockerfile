@@ -98,7 +98,15 @@ CMD ["node", "src/server.js"]
 # with docker/anime-meta/Dockerfile, which builds the same image for the
 # source stack.
 FROM node:24-alpine AS anime-meta-build
-# No dependencies to install; this stage only provides the node binary.
+RUN apk add --no-cache git
+WORKDIR /build
+# Fribb anime-lists crosswalk, pinned by commit (owner-authorized;
+# attribution in docker/anime-meta/scripts/extract-crosswalk.js).
+ARG FRIBB_REF=aeaaf9b5b1647be4aa20541b669c017d127d22a8
+RUN git init fribb && cd fribb && git remote add origin https://github.com/Fribb/anime-lists.git && \
+    git fetch --depth=1 origin "$FRIBB_REF" && git checkout --detach FETCH_HEAD && rm -rf .git
+COPY docker/anime-meta/scripts/extract-crosswalk.js ./extract-crosswalk.js
+RUN node extract-crosswalk.js fribb/anime-list-full.json crosswalk.json
 
 FROM alpine:3.22 AS anime-meta
 LABEL org.opencontainers.image.title="anime-meta" \
@@ -116,6 +124,7 @@ ENV NODE_ENV=production \
 WORKDIR /app
 
 COPY --chown=node:node docker/anime-meta/src ./src
+COPY --from=anime-meta-build --chown=node:node /build/crosswalk.json ./src/data/crosswalk.json
 
 USER node
 EXPOSE 7006

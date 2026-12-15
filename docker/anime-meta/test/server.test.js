@@ -1,4 +1,7 @@
 const http = require('node:http');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const assert = require('node:assert');
 
 // Integration test against fake Yomi/Kitsu/AniList upstreams: pins the
@@ -114,7 +117,7 @@ const yuna = http.createServer((req, res) => {
   if (url.pathname === '/api/v2/ids') {
     const source = url.searchParams.get('source');
     const id = url.searchParams.get('id');
-    if (source === 'anidb' && id === '23') return json(200, { kitsu: 1, myanimelist: 1, anilist: 1 })(req, res);
+    if (source === 'anidb' && id === '23') return json(200, {})(req, res); // dataset must answer instead
     if (source === 'myanimelist' && id === '5114') return json(200, { kitsu: 42 })(req, res);
     if (source === 'kitsu' && id === '42') return json(200, { myanimelist: 5114 })(req, res);
     return json(200, {})(req, res);
@@ -131,6 +134,9 @@ const yuna = http.createServer((req, res) => {
     await listen(yuna),
   ];
 
+  const crosswalkFixture = path.join(os.tmpdir(), `anime-meta-crosswalk-${Date.now()}.json`);
+  fs.writeFileSync(crosswalkFixture, JSON.stringify([[5114, 9999, 42, 777], [1, 1, 1, 23]]));
+  process.env.ANIME_META_CROSSWALK_PATH = crosswalkFixture;
   process.env.YOMI_BASE_URL = `http://127.0.0.1:${yomiPort}/v4`;
   process.env.KITSU_BASE_URL = `http://127.0.0.1:${kitsuPort}/api/edge`;
   process.env.ANILIST_URL = `http://127.0.0.1:${anilistPort}/graphql`;
@@ -144,8 +150,12 @@ const yuna = http.createServer((req, res) => {
     return { status: res.status, body: await res.json() };
   };
 
+  // Local crosswalk loaded from the fixture file
+  let r = await get('/health');
+  assert.strictEqual(r.body.crosswalkEntries, 2);
+
   // Manifest parity surface
-  let r = await get('/manifest.json');
+  r = await get('/manifest.json');
   assert.strictEqual(r.status, 200);
   assert.deepStrictEqual(r.body.idPrefixes, ['kitsu:', 'mal:', 'anilist:', 'anidb:']);
   const catalogIds = r.body.catalogs.map((c) => c.id);
@@ -176,7 +186,8 @@ const yuna = http.createServer((req, res) => {
   assert.strictEqual(r.body.meta.id, 'anilist:9999');
   assert.strictEqual(r.body.meta.name, 'Fullmetal Alchemist: Brotherhood');
 
-  // anidb: meta resolves via Yuna relations (anidb:23 -> mal:1)
+  // anidb: meta resolves via the local crosswalk dataset (anidb:23 -> mal:1;
+  // the fake Yuna returns {} for anidb, so this must come from the fixture)
   r = await get('/meta/series/anidb:23.json');
   assert.strictEqual(r.status, 200);
   assert.strictEqual(r.body.meta.id, 'anidb:23');

@@ -55,9 +55,10 @@ sources only? Findings, each tested against the live service:
 - **Kitsu filters cannot do it.** `filter[anidb_id]`, `filter[anidb]`,
   `filter[external_id]` and `filter[myanimelist_id]` all return 400
   "Filter not allowed". Kitsu mappings are one-way from a Kitsu ID.
-- **Fribb/anime-lists must not be bundled.** The GitHub API reports
-  `license: null` and there is no LICENSE file — no redistribution
-  rights are granted, whatever the data quality.
+- **Fribb/anime-lists has no license file** (GitHub API: `license: null`).
+  The stack owner explicitly authorized using it on 2026-12-14 (it is
+  widely used by many anime projects), so it is adopted as a pinned,
+  build-time dataset with attribution — see provider matrix below.
 - **cedya77/anime-offline-database is ODbL 1.0 + DbCL** (LICENSE read
   direct from the repo). Share-alike on derivative databases plus
   produced-work notices make bundling a derived mapping costlier than
@@ -78,8 +79,29 @@ sources only? Findings, each tested against the live service:
 | Kitsu API | mappings, rich episodes (title/airdate/thumbnail/runtime; `page[limit]` caps at 20) | live |
 | AniList GraphQL | `anilist:`→MAL, trending/popular catalogs | live |
 | Yuna relations | universal ID crosswalk incl. `anidb:` | live |
-| AniDB (direct) | not used (no registered client); reached via Yuna | — |
+| AniDB (direct) | not used (no registered client); reached via Yuna/Fribb | — |
+| Fribb anime-lists | local crosswalk (build-time pinned extract: mal/anilist/kitsu/anidb tuples) | dataset fetched in Docker build |
 
 Every external lookup degrades gracefully (null/[]), so a provider outage
 falls back to synthesized episode videos or the next meta candidate
 instead of failing the meta.
+
+### Multi-source projects surveyed (the ones originally submitted)
+
+- **DigiZik/animes-season-addon** — an AIOMetadata-tested catalog addon
+  built on AniList open data (season catalogs); license `null` on
+  GitHub. Catalog *ideas* mirrored (seasonal browsing already covered
+  via Yomi seasons + AniList trending); no code/data taken.
+- **jaruba/stremio-anime-catalogs** (MIT) — static Stremio catalogs
+  sourced from MAL/AniDB/AniList/Kitsu. Catalog-definition reference
+  only; our catalogs are generated live from Yomi/AniList instead.
+- **anibridge/anibridge-mappings** (MIT) — curated YAML mapping edits
+  with versioned generated releases. Viable alternative crosswalk;
+  Fribb chosen because its full JSON (7.5 MB, pinned commit in the
+  Dockerfile) drops in directly and also carries imdb/livechart/simkl
+  IDs for future enrichment.
+- **shinkro/shinkrodb** (MIT) — a Go tool that builds its own offline
+  anime-DB from upstream APIs. Heavier pipeline than a static dataset;
+  not adopted.
+- **cedya77/anime-offline-database** (ODbL/DbCL) and **Fribb** remain
+  the two drop-in datasets; Fribb is the adopted one per above.

@@ -17,6 +17,9 @@
 
 const http = require('node:http');
 const { toPreview, toMeta, kitsuEpisodeVideos, anilistPreview } = require('./mapping');
+const { loadCrosswalk } = require('./crosswalk');
+
+const crosswalk = loadCrosswalk();
 const {
   getMappings,
   getAnilistMalId,
@@ -230,19 +233,29 @@ async function resolveTitleId(titleId) {
   if (!match) return null;
   const [, prefix, raw] = match;
   const id = Number.parseInt(raw, 10);
-  if (prefix === 'mal') return { malId: id, kitsuId: null };
+  if (prefix === 'mal') {
+    const record = crosswalk.byMalId(id);
+    return { malId: id, kitsuId: record ? record.kitsuId : null };
+  }
   if (prefix === 'anidb') {
-    // No AniDB lookup on AniList/Kitsu (verified: AniList GraphQL has no
-    // idAnidb, Kitsu rejects external-id filters) — Yuna relations is the
-    // crosswalk, same service the upstream anime-kitsu addon relies on.
+    // Local Fribb crosswalk first, then Yuna relations (AniList GraphQL
+    // has no idAnidb and Kitsu rejects external-id filters — verified).
+    const record = crosswalk.byAnidbId(id);
+    if (record && record.malId) return { malId: record.malId, kitsuId: record.kitsuId };
     return getByAnidbId(id);
   }
   if (prefix === 'kitsu') {
+    const record = crosswalk.byKitsuId(id);
+    if (record && record.malId) return { malId: record.malId, kitsuId: id };
     const mappings = await getMappings(id);
     if (mappings && mappings.malId) return { malId: mappings.malId, kitsuId: id };
     const relations = await getRelations('kitsu', id, 'myanimelist');
     const malId = relations && Number.parseInt(relations.myanimelist, 10);
     return malId > 0 ? { malId, kitsuId: id } : null;
+  }
+  const anilistRecord = crosswalk.byAnilistId(id);
+  if (anilistRecord && anilistRecord.malId) {
+    return { malId: anilistRecord.malId, kitsuId: anilistRecord.kitsuId };
   }
   const malId = await getAnilistMalId(id);
   if (malId) return { malId, kitsuId: null };
@@ -309,7 +322,7 @@ const server = http.createServer(async (req, res) => {
     const segments = pathname.split('/').filter(Boolean).map(decodeURIComponent);
 
     if (req.method === 'GET' && pathname === '/health') {
-      return sendJson(res, 200, { status: 'ok', name: 'anime-meta' });
+      return sendJson(res, 200, { status: 'ok', name: 'anime-meta', crosswalkEntries: crosswalk.entries });
     }
     if (req.method === 'GET' && pathname === '/manifest.json') {
       return sendJson(res, 200, MANIFEST);
