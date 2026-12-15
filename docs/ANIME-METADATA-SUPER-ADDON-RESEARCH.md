@@ -105,3 +105,39 @@ instead of failing the meta.
   not adopted.
 - **cedya77/anime-offline-database** (ODbL/DbCL) and **Fribb** remain
   the two drop-in datasets; Fribb is the adopted one per above.
+
+## Addendum 2026-12-14 (2) — multi-outlet comparison: Kometa, AniBridge, Jellyfin, HAMA
+
+Compared how other outlets solve anime IDs/numbering, to keep our logic
+the leanest that still works everywhere (primary sources fetched unless
+marked UNVERIFIED):
+
+- **Kometa-Team/Anime-IDs (MIT, fetched):** daily AniDB-keyed JSON from
+  Anime-Lists + cedya77 + AnimeAggregations, with a committed hand-edits
+  overlay (`anime_id_edits.json`) and multi-value comma-separated IDs for
+  merged/split shows. Adopted pattern: hand-edits overlay (below).
+  Multi-value IDs themselves noted only — exceeds our 1:1 tuple model.
+- **anibridge/anibridge-mappings (MIT, fetched):** episode-level ranges
+  across AniDB/AniList/MAL/TMDB/TVDB/IMDb, daily releases. Verified asset
+  sizes: `mappings.min.json` 9,360,672 bytes, `.zst` 1,708,850 bytes,
+  full JSON 14,912,330 bytes. **Rejected for bundling** — ~10x our 960KB
+  crosswalk and episode granularity doesn't fit show-level tuples. A
+  runtime download-and-cache (like Jellyfin's AniDB plugin) stays a
+  possible future, only with explicit opt-in.
+- **Jellyfin (search snippets, UNVERIFIED):** its AniDB plugin applies
+  user overrides > AniBridge > Anime-Lists — the same precedence shape we
+  now use. Shokofin renumbers episodes gap-free per season; **rejected
+  for our Stremio videos** because stream matching keys on episode
+  numbers (our synthesized fallback is already gap-free).
+- **Plex HAMA (search snippets, UNVERIFIED):** AniDB vs TVDB numbering
+  modes and `[anidb-]`-style folder tags that force an ID. Our analogue
+  is the profile preset (pinned first) plus ID-prefix routing; nothing
+  to adopt for the web player.
+
+Implemented from this comparison: a hand-edits overlay in
+`docker/anime-meta/scripts/merge-crosswalk.py`
+(`docker/anime-meta/data/crosswalk-edits.json`, seeded empty). Precedence
+is now hand edits > Fribb > Otaku-Mappings at image-build time only —
+zero runtime cost, output unchanged while the file is empty
+(36,356 entries). Otaku-Mappings remains bundled under the owner's
+explicit authorization (2026-12-14); its repo carries no license.

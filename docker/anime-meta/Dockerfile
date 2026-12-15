@@ -15,10 +15,11 @@ RUN git init fribb && cd fribb && git remote add origin https://github.com/Fribb
     git fetch --depth=1 origin "$FRIBB_REF" && git checkout --detach FETCH_HEAD && rm -rf .git
 COPY scripts/extract-crosswalk.js ./extract-crosswalk.js
 COPY scripts/merge-crosswalk.py ./merge-crosswalk.py
+COPY data/crosswalk-edits.json ./crosswalk-edits.json
 RUN git init otaku && cd otaku && git remote add origin https://github.com/Goldenfreddy0703/Otaku-Mappings.git && \
     git fetch --depth=1 origin "$OTAKU_REF" && git checkout --detach FETCH_HEAD && rm -rf .git
 RUN node extract-crosswalk.js fribb/anime-list-full.json fribb-tuples.json \
-    && python3 merge-crosswalk.py fribb-tuples.json otaku/anime_mappings.db crosswalk.json
+    && python3 merge-crosswalk.py fribb-tuples.json otaku/anime_mappings.db crosswalk.json crosswalk-edits.json
 
 FROM alpine:3.22
 LABEL org.opencontainers.image.title="anime-meta" \

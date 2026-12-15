@@ -24,9 +24,10 @@ def nz(value):
 
 
 def main(argv):
-    if len(argv) != 4:
-        raise SystemExit("usage: merge-crosswalk.py <fribb-tuples.json> <anime_mappings.db> <crosswalk.json>")
+    if len(argv) not in (4, 5):
+        raise SystemExit("usage: merge-crosswalk.py <fribb-tuples.json> <anime_mappings.db> <crosswalk.json> [crosswalk-edits.json]")
     fribb_path, db_path, out_path = argv[1:4]
+    edits_path = argv[4] if len(argv) > 4 else None
 
     with open(fribb_path, encoding="utf-8") as fh:
         fribb = json.load(fh)
@@ -73,10 +74,49 @@ def main(argv):
         merged.append(row)
         appended += 1
 
+    # Hand edits win over both sources (the Kometa/AniBridge edits-overlay
+    # pattern): data/crosswalk-edits.json maps "<mal_id>" to axis fixes.
+    # A positive int sets an axis, null/anything else clears it; imdb_id
+    # takes a "tt..." string or null. Seeded empty upstream.
+    edited = 0
+    if edits_path:
+        with open(edits_path, encoding="utf-8") as fh:
+            hand_edits = json.load(fh)
+        for row in merged:
+            change = hand_edits.get(str(row[0])) if row[0] else None
+            if not change:
+                continue
+            for idx, key in ((1, "anilist_id"), (2, "kitsu_id"), (3, "anidb_id")):
+                if key in change:
+                    row[idx] = nz(change[key])
+            if "imdb_id" in change:
+                value = change["imdb_id"]
+                row[4] = value.strip() if isinstance(value, str) and value.strip() else None
+            edited += 1
+        seen = {row[0] for row in merged if row[0]}
+        for mal_text, change in hand_edits.items():
+            try:
+                mal = int(mal_text)
+            except (TypeError, ValueError):
+                continue
+            if mal <= 0 or mal in seen:
+                continue
+            imdb_value = change.get("imdb_id")
+            row = [
+                mal,
+                nz(change.get("anilist_id")),
+                nz(change.get("kitsu_id")),
+                nz(change.get("anidb_id")),
+                imdb_value.strip() if isinstance(imdb_value, str) and imdb_value.strip() else None,
+            ]
+            if row[1] or row[2] or row[3] or row[4]:
+                merged.append(row)
+                edited += 1
+
     with open(out_path, "w", encoding="utf-8") as fh:
         json.dump(merged, fh, separators=(",", ":"))
 
-    print(f"fribb={len(fribb)} otaku={len(otaku)} appended={appended} total={len(merged)}")
+    print(f"fribb={len(fribb)} otaku={len(otaku)} appended={appended} total={len(merged)} edits={edited}")
 
 
 if __name__ == "__main__":
