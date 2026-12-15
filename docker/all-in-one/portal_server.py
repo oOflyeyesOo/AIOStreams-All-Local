@@ -547,6 +547,7 @@ INTERNAL_SERVICE_TARGETS = {
     "bttrsubs": ("bttrsubs", 7000, 7000),
     "lumiere-db": ("lumiere-db", 8000, 8000),
     "jikan-api": ("jikan-api", 8080, 8001),
+    "anime-meta": ("anime-meta", 7006, 7006),
 }
 
 def get_service_fallback_url(url):
