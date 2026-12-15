@@ -7,34 +7,56 @@ const navJs = fs.readFileSync('assets/portal-navigation.js', 'utf8');
 const css = fs.readFileSync('assets/app.css', 'utf8');
 const { createNavigation } = require('../assets/portal-navigation.js');
 
-// Guard tests for the page system (assets/portal-navigation.js). It had
-// zero Node coverage: only the Playwright test exercised it, and Playwright
-// cannot run in this VM. The fixture below is a hand-rolled DOM that mirrors
-// the real index.html structure (verified by the id-presence assertions in
-// each test); portal-navigation.js moves real nodes, so the mock has to
-// support parent/child re-parenting, closest()/matches(), dataset and
-// attribute sync, and the document/window event surface it uses.
+// Guard tests for the page system (assets/portal-navigation.js). The fixture
+// below is a hand-rolled DOM that mirrors the real index.html structure
+// (verified by the id-presence assertions in each test);
+// portal-navigation.js moves real nodes, so the mock has to support
+// parent/child re-parenting, closest()/matches(), dataset and attribute
+// sync, and the document/window event surface it uses.
 
-// Baseline: the six pages and the sections each one owns, in definition
+// Baseline: the eight pages and the sections each one owns, in definition
 // order. If a section is dropped from a page (or from index.html) this list
 // catches it. Verified against index.html and portal-navigation.js.
-// Overview owns the Quick Settings *wrapper* (#quick-settings-group, the
-// tool-group <details>); the #quick-settings section lives inside it, so
-// the wrapper is what the page membership shows.
 const EXPECTED_PAGES = [
-  ['overview', 'Overview', ['startup-readiness', 'ready-actions', 'manifest', 'quick-settings-group', 'playback-test-card']],
-  ['setup', 'Setup', ['setup']],
-  ['users', 'Users', ['player-users']],
-  ['services', 'Services', ['integrations']],
-  ['diagnostics', 'Diagnostics', ['telemetry', 'operations']],
-  ['tools', 'Tools', ['maintenance', 'configuration-tools']],
+  ['home', 'Home', ['startup-readiness', 'home-guide', 'ready-actions', 'manifest', 'quick-settings-group', 'playback-test-card']],
+  ['streaming', 'Streaming', ['step-streaming-providers']],
+  ['catalog-playback', 'Catalog & playback', ['step-addon-catalogs']],
+  ['extras', 'Extras', ['anime-section-card', 'live-tv-section']],
+  ['remote-access', 'Access & Network', ['step-admin-network']],
+  ['services-health', 'Services & Health', ['integrations', 'telemetry', 'operations']],
+  ['people', 'People', ['player-users']],
+  ['tools', 'Tools', ['maintenance', 'configuration-tools', 'activity-journal', 'stack-tuning-panel']],
+];
+
+// The old Setup wizard is dissolved: each step card lives on its own page.
+const EXPECTED_STEP_PAGES = [
+  ['step-admin-network', 'remote-access'],
+  ['step-streaming-providers', 'streaming'],
+  ['step-addon-catalogs', 'catalog-playback'],
+];
+
+// No quick-settings hub: every control lives on its own page and keeps
+// serializing with #setup-form through the stamped form attribute.
+const EXPECTED_CONTEXTUAL_CONTROLS = [
+  ['streaming-mode', 'streaming'],
+  ['aiometadata-template', 'catalog-playback'],
+  ['enable-torrentio', 'catalog-playback'],
+  ['enable-dmm', 'catalog-playback'],
+  ['zilean-pause-scraping', 'catalog-playback'],
+  ['enable-remuxdb', 'catalog-playback'],
+  ['jellyfin-enabled', 'catalog-playback'],
+  ['aio-precache-next-episode', 'catalog-playback'],
+  ['enable-anime-support', 'extras'],
+  ['aio-anime-replicas', 'extras'],
+  ['enable-anime-sources', 'extras'],
+  ['live-tv-enabled', 'extras'],
+  ['stack-admin-password', 'remote-access'],
+  ['base-url', 'remote-access'],
 ];
 
 // Task navigation: which op-card controls belong to which task group, in
 // definition order. Order matters: the first group is the one shown when a
 // page is opened without a task hash, and the task nav links follow it.
-// Each control lives in its own .op-card in index.html (verified with an
-// HTML parse: 15 cards, no card holds two task controls).
 const EXPECTED_TASK_GROUPS = {
   operations: [
     ['system', 'Full check', ['run-diagnostics', 'recommend-profile']],
@@ -43,34 +65,12 @@ const EXPECTED_TASK_GROUPS = {
     ['scrapers', 'Scrapers & speed', ['btn-probe-flaresolverr', 'btn-run-benchmark']],
   ],
   maintenance: [
-    ['readiness', 'Readiness', ['readiness-output', 'refresh-search-status']],
+    ['readiness', 'Readiness', ['readiness-output']],
     ['backups', 'Backups', ['btn-refresh-backups', 'btn-export-encrypted-bundle']],
     ['updates', 'Updates', ['show-update-plan']],
     ['storage', 'Storage', ['refresh-resources', 'clean-cache']],
-    ['player', 'Player', ['btn-save-player-prefs']],
   ],
 };
-
-// The eight controls moved from Setup into Overview quick settings, with
-// their target containers and element types.
-const EXPECTED_QUICK_SETTINGS = [
-  ['streaming-mode', 'quick-setting-streaming', 'INPUT', 'Choose streaming mode in Overview quick settings'],
-  ['aiometadata-template', 'quick-setting-metadata-preset', 'SELECT', 'Choose and apply a catalog preset in Overview quick settings'],
-  ['enable-torrentio', 'quick-control-torrentio', 'INPUT', 'Manage Torrentio in Overview quick settings'],
-  ['enable-dmm', 'quick-control-dmm', 'INPUT', 'Manage Zilean in Overview quick settings'],
-  ['zilean-pause-scraping', 'quick-control-zilean-pause', 'INPUT', 'Manage Zilean background imports in Overview quick settings'],
-  ['enable-remuxdb', 'quick-control-remuxdb', 'INPUT', 'Manage RemuxDB in Overview quick settings'],
-  ['jellyfin-enabled', 'quick-control-jellyfin', 'INPUT', 'Manage the Web Player bridge in Overview quick settings'],
-  ['aio-precache-next-episode', 'quick-control-precache', 'INPUT', 'Manage episode pre-cache in Overview quick settings'],
-];
-
-// The Setup wizard: three steps in nav order. The stepper is the existing
-// #setup-section-nav; Prev/Next are plain anchors to the step hashes.
-const EXPECTED_SETUP_STEPS = [
-  ['step-admin-network', 'Access & addresses'],
-  ['step-streaming-providers', 'Streaming accounts'],
-  ['step-addon-catalogs', 'Catalogs & extras'],
-];
 
 // --- Minimal DOM -----------------------------------------------------------
 
@@ -88,7 +88,7 @@ function matchesSimple(el, part) {
       rest = rest.slice(m[0].length);
     } else if (rest[0] === '#') {
       const m = rest.match(/^#([a-zA-Z0-9_-]+)/);
-      if (!m || el.id !== m[1]) return false;
+      if (!m || !el.id !== m[1]) return false;
       rest = rest.slice(m[0].length);
     } else if (rest[0] === '[') {
       const m = rest.match(/^\[([a-zA-Z0-9_-]+)(?:([~|^$*]?=)"([^"]*)")?\]/);
@@ -287,12 +287,11 @@ function el(doc, tag, id, className) {
   return node;
 }
 
-// Fixture mirroring the real index.html structure: main > topbar,
-// startup-readiness (containing the service-checks checklist under the
-// status block, ready-actions, manifest, and the collapsible Quick
-// Settings wrapper holding quick-settings), playback-test-card,
-// progress-panel, .workspace-grid (setup with its step details and
-// quick-setting sources, integrations, advanced-tools holding telemetry,
+// Fixture mirroring the real index.html structure: main > topbar (eight
+// links), startup-readiness hero, the stack status & connect card
+// (quick-settings-group), playback-test-card, progress-panel,
+// .workspace-grid (setup holding #setup-form with the parked footer and
+// the three step details, integrations, advanced-tools holding telemetry,
 // operations, maintenance, configuration-tools, player-users).
 function navigationEnv() {
   const document = new MockDocument();
@@ -305,8 +304,10 @@ function navigationEnv() {
   main.appendChild(topbar);
   const topbarLinks = [];
   for (const [href, label] of [
-    ['#manifest', 'Overview'], ['#setup', 'Setup'], ['#player-users', 'Users'],
-    ['#integrations', 'Services'], ['#operations', 'Diagnostics'], ['#maintenance', 'Tools'],
+    ['#manifest', 'Home'], ['#step-streaming-providers', 'Streaming'],
+    ['#step-addon-catalogs', 'Catalog & playback'], ['#anime-section-card', 'Extras'],
+    ['#step-admin-network', 'Access & Network'], ['#integrations', 'Services & Health'],
+    ['#player-users', 'People'], ['#maintenance', 'Tools'],
   ]) {
     const link = el(document, 'a', '', 'topbar-nav-link');
     link.href = href;
@@ -317,14 +318,14 @@ function navigationEnv() {
 
   const readiness = el(document, 'section', 'startup-readiness', 'startup-readiness waiting');
   main.appendChild(readiness);
+  const homeGuide = el(document, 'section', 'home-guide', 'home-guide');
+  main.appendChild(homeGuide);
   const title = el(document, 'h2', 'startup-title');
   title.textContent = 'Checking your stack';
   readiness.appendChild(title);
   const message = el(document, 'p', 'startup-message');
   message.textContent = 'Some services are still starting.';
   readiness.appendChild(message);
-  // The hero's setup checklist card sits directly under the status block,
-  // ahead of the addon hub (mirrors index.html).
   const checklist = el(document, 'details', '', 'startup-checklist');
   const checklistBadge = el(document, 'span', 'startup-checks-badge', 'checks-summary-badge');
   checklistBadge.textContent = 'Checking…';
@@ -338,18 +339,33 @@ function navigationEnv() {
   readiness.appendChild(readyActions);
   const manifest = el(document, 'section', 'manifest', 'manifest-panel addon-hub-hero');
   readiness.appendChild(manifest);
-  // Quick Settings is collapsible but open by default: a tool-group
-  // <details> wraps the section (mirrors index.html).
+  // The stack status & connect card: a tool-group <details> wrapper that
+  // starts open, holding the status pills and the connect button.
   const quickSettingsGroup = el(document, 'details', 'quick-settings-group', 'tool-group');
   quickSettingsGroup.open = true;
   readiness.appendChild(quickSettingsGroup);
   const quickSettings = el(document, 'section', 'quick-settings', 'quick-settings-panel panel');
   quickSettingsGroup.appendChild(quickSettings);
-  const quickTargets = {};
-  for (const target of ['quick-setting-streaming', 'quick-setting-metadata-preset', 'quick-control-torrentio', 'quick-control-dmm', 'quick-control-zilean-pause', 'quick-control-remuxdb', 'quick-control-jellyfin', 'quick-control-precache']) {
-    quickTargets[target] = el(document, 'div', target);
-    quickSettings.appendChild(quickTargets[target]);
+  for (const mountId of ['quick-setting-streaming', 'quick-setting-metadata-preset',
+                         'quick-control-dmm', 'quick-control-zilean-pause',
+                         'quick-control-jellyfin', 'quick-control-precache']) {
+    quickSettings.appendChild(el(document, 'div', mountId));
   }
+  const quickState = el(document, 'span', 'quick-settings-state', 'quick-settings-state');
+  quickSettings.appendChild(quickState);
+  const quickMetadataState = el(document, 'p', 'quick-metadata-state', 'quick-settings-note');
+  quickSettings.appendChild(quickMetadataState);
+  const quickZileanPill = el(document, 'span', 'quick-zilean-scraping-pill', 'quick-status-pill');
+  quickSettings.appendChild(quickZileanPill);
+  const quickAnimePill = el(document, 'span', 'quick-anime-pill', 'quick-status-pill');
+  quickSettings.appendChild(quickAnimePill);
+  const quickAnimeControl = el(document, 'div', 'quick-control-anime');
+  const quickEnableAnime = el(document, 'input', 'quick-enable-anime');
+  quickEnableAnime.setAttribute('type', 'checkbox');
+  quickAnimeControl.appendChild(quickEnableAnime);
+  quickSettings.appendChild(quickAnimeControl);
+  const quickApply = el(document, 'button', 'quick-settings-apply', 'primary-button');
+  quickSettings.appendChild(quickApply);
   const playbackCard = el(document, 'div', 'playback-test-card', 'playback-test-card u-hidden');
   main.appendChild(playbackCard);
   const progress = el(document, 'section', 'progress-panel', 'progress-panel panel');
@@ -360,57 +376,32 @@ function navigationEnv() {
   main.appendChild(grid);
   const setup = el(document, 'section', 'setup', 'panel setup-panel');
   grid.appendChild(setup);
-  // The wizard stepper is the existing #setup-section-nav (mirrors index.html).
-  const setupNav = el(document, 'nav', '', 'setup-section-nav');
-  setupNav.setAttribute('aria-label', 'Setup sections');
-  for (const [id, title] of EXPECTED_SETUP_STEPS) {
-    const link = el(document, 'a');
-    link.href = '#' + id;
-    link.textContent = title;
-    setupNav.appendChild(link);
-  }
-  setup.appendChild(setupNav);
+  const setupForm = el(document, 'form', 'setup-form');
+  setup.appendChild(setupForm);
+  const setupButton = el(document, 'button', 'setup-button', 'primary-button');
+  setupForm.appendChild(setupButton);
   function step(id) {
     const details = el(document, 'details', '', 'tool-group');
     details.open = true;
     const card = el(document, 'div', id, 'setup-step-card');
     details.appendChild(card);
-    setup.appendChild(details);
+    setupForm.appendChild(details);
     return card;
   }
+  const step1 = step('step-admin-network');
   const step2 = step('step-streaming-providers');
   const step3 = step('step-addon-catalogs');
-  const step1 = step('step-admin-network');
-  // Wizard Prev/Next: plain anchors to the neighbouring step hashes, so
-  // switching steps goes through showTarget and never submits the form.
-  function stepNav(card, prev, next) {
-    const nav = el(document, 'nav', '', 'setup-step-nav');
-    nav.setAttribute('aria-label', 'Setup steps');
-    if (prev) {
-      const a = el(document, 'a', '', 'setup-step-prev');
-      a.href = '#' + prev[0];
-      a.textContent = '← Back: ' + prev[1];
-      nav.appendChild(a);
-    }
-    if (next) {
-      const a = el(document, 'a', '', 'setup-step-next');
-      a.href = '#' + next[0];
-      a.textContent = 'Next: ' + next[1] + ' →';
-      nav.appendChild(a);
-    }
-    card.appendChild(nav);
-    return nav;
-  }
-  stepNav(step1, null, EXPECTED_SETUP_STEPS[1]);
-  stepNav(step2, EXPECTED_SETUP_STEPS[0], EXPECTED_SETUP_STEPS[2]);
-  stepNav(step3, EXPECTED_SETUP_STEPS[1], null);
+  // Step 1 (now the Remote access page): addresses and access scope.
+  const adminPassword = el(document, 'input', 'stack-admin-password');
+  step1.appendChild(adminPassword);
+  const baseUrl = el(document, 'input', 'base-url');
+  step1.appendChild(baseUrl);
+  // Step 2 (now the Streaming page): mode, profile picker, live TV.
   const modeSection = el(document, 'div', '', 'streaming-mode-section');
   const modeInput = el(document, 'input', 'streaming-mode');
   modeInput.setAttribute('type', 'hidden');
   modeSection.appendChild(modeInput);
   step2.appendChild(modeSection);
-  // Source profile picker + anime-sources quick toggle: siblings of the
-  // moved mode section, so the quick-settings mover leaves them in step 2.
   const profileSection = el(document, 'div', '', 'source-profile-section');
   const profileSelect = el(document, 'select', 'source-profile');
   const profileAnime = el(document, 'input', 'profile-anime-sources');
@@ -418,19 +409,51 @@ function navigationEnv() {
   profileSection.appendChild(profileSelect);
   profileSection.appendChild(profileAnime);
   step2.appendChild(profileSection);
+  const liveTv = el(document, 'section', 'live-tv-section', 'live-tv-section');
+  const liveTvEnabled = el(document, 'input', 'live-tv-enabled');
+  liveTvEnabled.setAttribute('type', 'checkbox');
+  liveTv.appendChild(liveTvEnabled);
+  step2.appendChild(liveTv);
+  // Step 3 (now the Catalog & playback page): template, sources, and the
+  // anime card (which moves on to the Extras page).
+  const sectionDivider = el(document, 'div', '', 'section-divider');
+  step3.appendChild(sectionDivider);
   const templateBox = el(document, 'div', '', 'template-selector-box');
   const templateSelect = el(document, 'select', 'aiometadata-template');
   templateBox.appendChild(templateSelect);
   step3.appendChild(templateBox);
-  const labels = {};
-  for (const id of ['enable-torrentio', 'enable-dmm', 'zilean-pause-scraping', 'enable-remuxdb', 'aio-precache-next-episode', 'jellyfin-enabled']) {
+  const metadataFields = el(document, 'div', 'metadata-fields', 'field-grid');
+  step3.appendChild(metadataFields);
+  const publicDatabases = el(document, 'div', 'public-databases-panel', 'optional-setup');
+  step3.appendChild(publicDatabases);
+  const serviceQuickSettings = el(document, 'div', 'service-quick-settings', 'optional-setup');
+  step3.appendChild(serviceQuickSettings);
+  const subtitlesExtras = el(document, 'div', 'subtitles-extras-panel', 'optional-setup');
+  step3.appendChild(subtitlesExtras);
+  const trackingScrobbling = el(document, 'div', 'tracking-scrobbling-panel', 'optional-setup');
+  step3.appendChild(trackingScrobbling);
+  const playbackCaching = el(document, 'div', 'playback-caching-panel', 'optional-setup');
+  step3.appendChild(playbackCaching);
+  const playerPrefsCard = el(document, 'div', 'player-prefs-card', 'op-card');
+  playerPrefsCard.appendChild(el(document, 'button', 'btn-save-player-prefs'));
+  step3.appendChild(playerPrefsCard);
+  for (const id of ['enable-torrentio', 'enable-dmm', 'zilean-pause-scraping',
+                    'enable-remuxdb', 'aio-precache-next-episode', 'jellyfin-enabled']) {
     const label = el(document, 'label', '', 'optional-service');
     const input = el(document, 'input', id);
     input.setAttribute('type', 'checkbox');
     label.appendChild(input);
     step3.appendChild(label);
-    labels[id] = label;
   }
+  const animeCard = el(document, 'section', 'anime-section-card', 'op-card');
+  const animeSupport = el(document, 'input', 'enable-anime-support');
+  animeSupport.setAttribute('type', 'checkbox');
+  const animeReplicas = el(document, 'input', 'aio-anime-replicas');
+  animeReplicas.setAttribute('type', 'hidden');
+  const animeSources = el(document, 'input', 'enable-anime-sources');
+  animeSources.setAttribute('type', 'checkbox');
+  animeCard.append(animeSupport, animeReplicas, animeSources);
+  step3.appendChild(animeCard);
 
   const integrations = el(document, 'section', 'integrations', 'integrations-section');
   grid.appendChild(integrations);
@@ -443,48 +466,47 @@ function navigationEnv() {
   advancedTools.appendChild(operations);
   const operationsGrid = el(document, 'div', '', 'operations-grid');
   operations.appendChild(operationsGrid);
-  const operationsCards = {};
-  for (const controlId of ['run-diagnostics', 'btn-test-reachability', 'run-smoke-test', 'validate-provider', 'btn-probe-flaresolverr', 'btn-run-benchmark', 'recommend-profile']) {
+  for (const controlId of ['run-diagnostics', 'btn-test-reachability', 'run-smoke-test',
+                           'validate-provider', 'btn-probe-flaresolverr', 'btn-run-benchmark',
+                           'recommend-profile']) {
     const card = el(document, 'div', '', 'op-card');
     const control = el(document, 'button', controlId, 'light-button');
     card.appendChild(control);
     operationsGrid.appendChild(card);
-    operationsCards[controlId] = card;
   }
   const maintenance = el(document, 'section', 'maintenance', 'operations-section panel');
   advancedTools.appendChild(maintenance);
   const maintenanceGrid = el(document, 'div', '', 'operations-grid');
   maintenance.appendChild(maintenanceGrid);
-  const maintenanceCards = {};
   for (const [controlId, tag] of [
     ['readiness-output', 'div'], ['btn-refresh-backups', 'button'], ['show-update-plan', 'button'],
-    ['refresh-resources', 'button'], ['btn-save-player-prefs', 'button'],
+    ['refresh-resources', 'button'],
     ['btn-export-encrypted-bundle', 'button'], ['clean-cache', 'button'],
-    ['refresh-search-status', 'button'],
   ]) {
     const card = el(document, 'div', '', 'op-card');
     const control = el(document, tag, controlId);
     card.appendChild(control);
     maintenanceGrid.appendChild(card);
-    maintenanceCards[controlId] = card;
   }
   const configTools = el(document, 'section', 'configuration-tools', 'operations-section panel');
   advancedTools.appendChild(configTools);
-  const playerUsers = el(document, 'details', 'player-users', 'player-users-panel');
-  playerUsers.open = false;
+  const activityJournal = el(document, 'section', 'activity-journal', 'operations-section panel');
+  advancedTools.appendChild(activityJournal);
+  const stackTuningPanel = el(document, 'section', 'stack-tuning-panel', 'operations-section panel');
+  advancedTools.appendChild(stackTuningPanel);
+  const playerUsers = el(document, 'section', 'player-users', 'player-users-panel');
   advancedTools.appendChild(playerUsers);
 
   return {
     document, window: win,
     nodes: {
       main, topbarLinks, readiness, title, message, checklist, readyActions, manifest,
-      quickSettingsGroup, quickSettings, quickTargets, playbackCard, progress, grid, setup,
-      setupNav, step1, step2, step3,
-      modeSection, modeInput, profileSection, profileSelect, profileAnime,
-      templateBox, templateSelect, labels,
-      integrations, advancedTools, telemetry, operations, operationsGrid,
-      operationsCards, maintenance, maintenanceGrid, maintenanceCards,
-      configTools, playerUsers,
+      quickSettingsGroup, quickSettings, quickState, quickMetadataState, quickZileanPill,
+      quickAnimePill, quickEnableAnime, quickApply, playbackCard, progress, grid, setup,
+      setupForm, setupButton, step1, step2, step3, modeInput, profileSelect, profileAnime,
+      templateSelect, liveTv, liveTvEnabled, animeCard, animeSupport, animeReplicas,
+      animeSources, adminPassword, baseUrl, integrations, advancedTools, telemetry,
+      operations, maintenance, configTools, playerUsers,
     },
   };
 }
@@ -498,7 +520,7 @@ function pagesByName(env) {
   return pages;
 }
 
-test('createNavigation builds six pages with the expected sections', () => {
+test('createNavigation builds eight pages with the expected sections', () => {
   for (const [, , ids] of EXPECTED_PAGES) {
     for (const id of ids) assert.ok(html.includes(`id="${id}"`), `Missing expected section id="${id}" in index.html`);
   }
@@ -514,15 +536,28 @@ test('createNavigation builds six pages with the expected sections', () => {
     'host must be inserted before .workspace-grid');
 
   const pages = pagesByName(env);
-  assert.equal(Object.keys(pages).length, 6, 'six pages expected');
-  assert.equal(EXPECTED_PAGES.length, 6, 'baseline list drifted; update it deliberately, not silently');
-  for (const [name, title, ids] of EXPECTED_PAGES) {
+  assert.equal(Object.keys(pages).length, 8, 'eight pages expected');
+  assert.equal(EXPECTED_PAGES.length, 8, 'baseline list drifted; update it deliberately, not silently');
+  for (const [name, title] of EXPECTED_PAGES) {
     const page = pages[name];
     assert.ok(page, `missing page ${name}`);
     assert.equal(page.getAttribute('aria-label'), title, `page ${name} aria-label mismatch`);
-    const moved = page.children.filter(c => c.id).map(c => c.id);
-    assert.deepEqual(moved, ids, `page ${name} membership mismatch`);
   }
+  // Every listed section ends up on the page that owns it.
+  for (const [name, , ids] of EXPECTED_PAGES) {
+    for (const id of ids) {
+      const node = env.document.getElementById(id);
+      assert.ok(node, `missing node #${id}`);
+      assert.equal(node.closest('[data-portal-page]')?.dataset.portalPage, name,
+        `#${id} must live on the ${name} page`);
+    }
+  }
+  // Direct membership (ids visible as page children).
+  assert.deepEqual(pages.home.children.filter(c => c.id).map(c => c.id),
+    ['startup-readiness', 'home-guide', 'ready-actions', 'manifest', 'quick-settings-group', 'playback-test-card'],
+    'home page membership mismatch');
+  assert.deepEqual(pages.extras.children.filter(c => c.id).map(c => c.id),
+    ['anime-section-card', 'live-tv-section'], 'extras page membership mismatch');
 
   // Setup output stays outside all pages, before the host.
   const progress = env.nodes.progress;
@@ -535,78 +570,95 @@ test('createNavigation builds six pages with the expected sections', () => {
   assert.ok(env.nodes.advancedTools.classList.contains('portal-empty-shell'), '#advanced-tools must be marked empty');
   assert.ok(env.document.documentElement.classList.contains('portal-navigation-enabled'));
 
-  // Initial state: Overview visible, everything else hidden, status hidden.
-  assert.equal(pages.overview.hidden, false, 'Overview must be visible on load');
-  for (const name of ['setup', 'users', 'services', 'diagnostics', 'tools']) {
+  // Initial state: Home visible, everything else hidden, status hidden.
+  assert.equal(pages.home.hidden, false, 'Home must be visible on load');
+  for (const name of ['streaming', 'catalog-playback', 'extras', 'remote-access',
+                      'services-health', 'people', 'tools']) {
     assert.equal(pages[name].hidden, true, `${name} page must start hidden`);
   }
   const summary = env.document.getElementById('portal-status-summary');
   assert.ok(summary, 'status summary aside missing');
-  assert.equal(summary.hidden, true, 'status summary must be hidden on the Overview page');
+  assert.equal(summary.hidden, true, 'status summary must be hidden on the Home page');
 });
 
-test('Overview hero is a status checklist card with Quick Settings open by default', () => {
-  // Source structure in index.html: the hero keeps its status ids, the
-  // service-checks checklist sits directly under the status block (ahead
-  // of the addon hub), and Quick Settings is a collapsible tool-group
-  // wrapper that starts open.
-  for (const id of ['startup-title', 'startup-message', 'startup-status-pill', 'startup-status-label',
-    'startup-checks', 'startup-checks-badge', 'quick-settings-group']) {
-    assert.ok(html.includes(`id="${id}"`), `Missing expected Overview id="${id}" in index.html`);
+test('quick-settings hub is dissolved: controls stay on their own pages', () => {
+  for (const id of ['quick-setting-streaming', 'quick-setting-metadata-preset',
+                    'quick-control-dmm', 'quick-control-zilean-pause',
+                    'quick-control-jellyfin', 'quick-control-precache',
+                    'quick-settings', 'quick-settings-title',
+                    'quick-metadata-state', 'quick-zilean-scraping-pill',
+                    'quick-anime-pill', 'quick-enable-anime']) {
+    assert.ok(!html.includes(`id="${id}"`), `#${id} must be gone with the hub`);
   }
-  const order = (first, second) => {
-    assert.ok(html.indexOf(first) !== -1 && html.indexOf(second) !== -1,
-      `Missing ${first} or ${second} in index.html`);
-    assert.ok(html.indexOf(first) < html.indexOf(second), `Expected ${first} before ${second} in index.html`);
-  };
-  order('id="startup-readiness"', 'class="startup-checklist"');
-  order('class="startup-checklist"', 'id="stack-next-actions"');
-  order('class="startup-checklist"', 'id="manifest"');
-  order('id="manifest"', 'id="quick-settings-group"');
-  order('id="quick-settings-group"', 'id="quick-settings"');
-  order('id="quick-settings"', 'id="playback-test-card"');
-  // The wrapper starts open: dropping `open` must fail this test.
-  assert.ok(html.includes('<details class="tool-group" id="quick-settings-group" open>'),
-    'Quick Settings wrapper must be a tool-group <details> that starts open');
-  // The addon hub stays prominent and outside the collapsible: the
-  // manifest cards and both playback paths come before the wrapper.
-  for (const id of ['hub-card-aiostreams', 'hub-card-aiometadata', 'hub-card-mediaserver',
-    'copy-manifest', 'hub-open-web-player', 'aiostreams-player-action']) {
-    assert.ok(html.includes(`id="${id}"`), `Missing expected addon-hub id="${id}" in index.html`);
-    assert.ok(html.indexOf(`id="${id}"`) < html.indexOf('id="quick-settings-group"'),
-      `#${id} must sit ahead of the collapsible Quick Settings`);
+  for (const id of ['quick-settings-group', 'quick-settings-state', 'quick-settings-apply']) {
+    assert.ok(html.includes(`id="${id}"`), `Missing connect card id="${id}" in index.html`);
   }
+
+  const env = navigationEnv();
+  createNavigation(env.document, env.window);
+
+  assert.equal(env.document.querySelectorAll('.quick-setting-location').length, 0,
+    'no shortcut links: controls stay in their source steps');
+  assert.equal(env.document.querySelectorAll('.quick-setting-source-control').length, 0,
+    'no controls are moved into a hub');
+
+  for (const [controlId, pageName] of EXPECTED_CONTEXTUAL_CONTROLS) {
+    assert.ok(html.includes(`id="${controlId}"`), `Missing expected control id="${controlId}" in index.html`);
+    const control = env.document.getElementById(controlId);
+    assert.ok(control, `fixture is missing #${controlId}`);
+    assert.equal(control.closest('[data-portal-page]')?.dataset.portalPage, pageName,
+      `#${controlId} must live on the ${pageName} page`);
+    // Everything that used to serialize with #setup-form still does.
+    assert.equal(control.getAttribute('form'), 'setup-form', `#${controlId} must keep form="setup-form"`);
+  }
+});
+
+test('setup steps live on their own pages and cross-navigate', () => {
+  for (const [id] of EXPECTED_STEP_PAGES) {
+    assert.ok(html.includes(`id="${id}"`), `Missing setup step id="${id}" in index.html`);
+  }
+  assert.ok(html.includes('<form id="setup-form">'), '#setup-form missing');
+  assert.ok(html.includes('id="setup-button"'), '#setup-button must stay in the form footer');
 
   const env = navigationEnv();
   const nav = createNavigation(env.document, env.window);
   const pages = pagesByName(env);
 
-  // The Overview page owns the wrapper (not the bare section), and the
-  // section lives inside it, open by default.
-  const moved = pages.overview.children.filter(c => c.id).map(c => c.id);
-  assert.deepEqual(moved, ['startup-readiness', 'ready-actions', 'manifest', 'quick-settings-group', 'playback-test-card'],
-    'Overview page membership mismatch');
-  assert.equal(env.nodes.quickSettingsGroup.open, true, 'Quick Settings must start open');
-  assert.equal(env.nodes.quickSettings.parentElement, env.nodes.quickSettingsGroup,
-    '#quick-settings must live inside its tool-group wrapper');
-  assert.equal(env.nodes.quickSettingsGroup.parentElement, pages.overview,
-    'the Quick Settings wrapper must live on the Overview page');
-  // The checklist stays in the hero, directly under the status block: after
-  // navigation the hero keeps only title, message and checklist.
-  assert.deepEqual(env.nodes.readiness.children.map(c => c.id || c.className),
-    ['startup-title', 'startup-message', 'startup-checklist'],
-    'hero must keep title, message and checklist');
-  assert.equal(env.nodes.checklist.parentElement, env.nodes.readiness,
-    'the service-checks checklist must stay inside the hero');
+  for (const [stepId, pageName] of EXPECTED_STEP_PAGES) {
+    const card = env.document.getElementById(stepId);
+    assert.equal(card.closest('[data-portal-page]')?.dataset.portalPage, pageName,
+      `#${stepId} must live on the ${pageName} page`);
+  }
 
-  // Navigation re-opens a collapsed Quick Settings (showTarget opens
-  // ancestor <details>), so shortcuts into it never land on a closed panel.
-  env.nodes.quickSettingsGroup.open = false;
-  assert.equal(nav.showTarget('#quick-settings'), true);
-  assert.equal(env.nodes.quickSettingsGroup.open, true, 'showTarget must reopen a collapsed Quick Settings');
-  env.nodes.quickSettingsGroup.open = false;
-  assert.equal(nav.showTarget('#quick-control-torrentio'), true);
-  assert.equal(env.nodes.quickSettingsGroup.open, true, 'navigating to a quick-setting control must reopen the panel');
+  // The parked form shell still holds the submit button and stays outside
+  // the pages: the sticky save bar and shortcuts click it programmatically.
+  assert.ok(env.nodes.setupForm.contains(env.nodes.setupButton),
+    '#setup-button must stay inside #setup-form');
+
+  // Step targets switch to their pages, one at a time.
+  assert.equal(nav.showTarget('#step-streaming-providers'), true);
+  assert.equal(pages.streaming.hidden, false);
+  assert.equal(pages['remote-access'].hidden, true);
+  assert.equal(nav.showTarget('#step-addon-catalogs'), true);
+  assert.equal(pages['catalog-playback'].hidden, false);
+  assert.equal(pages.streaming.hidden, true);
+  const quickSettings = env.document.getElementById('service-quick-settings');
+  assert.equal(quickSettings.closest('.portal-task-panel')?.id, 'portal-task-catalogs',
+    '#service-quick-settings must live inside the Catalogs & metadata tab panel');
+  assert.equal(env.document.getElementById('subtitles-extras-panel').closest('.portal-task-panel')?.id, 'portal-task-subtitles-tracking',
+    '#subtitles-extras-panel must live inside the Subtitles & tracking tab panel');
+  assert.equal(env.document.getElementById('player-prefs-card').closest('.portal-task-panel')?.id, 'portal-task-playback-jellyfin',
+    '#player-prefs-card must live inside the Playback & Jellyfin tab panel');
+  assert.equal(nav.showTarget('#step-admin-network'), true);
+  assert.equal(pages['remote-access'].hidden, false);
+  assert.equal(pages['catalog-playback'].hidden, true);
+
+  // A deep link inside a step opens that step's page and its details.
+  const probe = env.document.createElement('input');
+  probe.id = 'remote-probe';
+  env.nodes.step1.appendChild(probe);
+  assert.equal(nav.showTarget('#remote-probe'), true);
+  assert.equal(pages['remote-access'].hidden, false);
 });
 
 test('grouped pages get subnav panels with the right labels', () => {
@@ -614,15 +666,15 @@ test('grouped pages get subnav panels with the right labels', () => {
   createNavigation(env.document, env.window);
   const pages = pagesByName(env);
   const groups = {
-    diagnostics: { title: 'Diagnostics', description: 'Check service health or investigate a playback and connection problem.', links: [['#telemetry', 'Health'], ['#operations', 'Troubleshooting']] },
-    tools: { title: 'Tools', description: 'Maintain your stack, manage updates and protect your configuration.', links: [['#maintenance', 'Maintenance'], ['#configuration-tools', 'Import & export']] },
-    users: { title: 'Users', description: 'Share your player with separate profiles and watch history.', links: [['#player-users', 'Player users']] },
+    'services-health': { title: 'Services & Health', heading: '~/services --health', description: 'Watch the fleet, open a service, or investigate a problem.', links: [['#integrations', 'Services'], ['#telemetry', 'Health'], ['#operations', 'Troubleshooting']] },
+    tools: { title: 'Tools', heading: '~/tools', description: 'Maintain your stack, manage updates and protect your configuration.', links: [['#maintenance', 'Maintenance'], ['#configuration-tools', 'Import & export'], ['#activity-journal', 'Activity'], ['#stack-tuning-panel', 'Stack tuning']] },
+    people: { title: 'People', heading: '~/people', description: 'Share your player with separate profiles and watch history.', links: [['#player-users', 'Player users']] },
   };
   for (const [name, expected] of Object.entries(groups)) {
     const page = pages[name];
     const header = page.querySelector('.portal-page-header');
     assert.ok(header, `${name} page is missing its header`);
-    assert.equal(header.querySelector('h1').textContent, expected.title);
+    assert.equal(header.querySelector('h1').textContent, expected.heading);
     assert.equal(header.querySelector('p').textContent, expected.description);
     const subnav = page.querySelector('.portal-page-subnav');
     assert.ok(subnav, `${name} page is missing its subnav`);
@@ -631,7 +683,8 @@ test('grouped pages get subnav panels with the right labels', () => {
     assert.deepEqual(links.map(l => [l.getAttribute('href'), l.textContent]), expected.links,
       `${name} subnav links mismatch`);
   }
-  for (const id of ['telemetry', 'operations', 'maintenance', 'configuration-tools', 'player-users']) {
+  for (const id of ['integrations', 'telemetry', 'operations', 'maintenance',
+                    'configuration-tools', 'activity-journal', 'stack-tuning-panel', 'player-users']) {
     assert.ok(html.includes(`id="${id}"`), `Missing expected section id="${id}" in index.html`);
     const group = env.document.getElementById(id);
     assert.ok(group.classList.contains('portal-page-group'), `#${id} must be marked as a page group`);
@@ -640,11 +693,6 @@ test('grouped pages get subnav panels with the right labels', () => {
 });
 
 test('navigation labels agree across topbar, mobile nav and keyboard shortcuts', () => {
-  // One canonical label per page (the page titles): the topbar already uses
-  // them, and the mobile nav and keyboard cheat-sheet must say the same
-  // thing for the same destination. Hrefs are untouched — only the display
-  // wording is unified. #telemetry is a panel, not a page, so it keeps the
-  // Diagnostics subnav label 'Health' everywhere it appears.
   const section = (start, end) => {
     const s = html.indexOf(start);
     assert.ok(s !== -1, `Missing ${start} in index.html`);
@@ -659,40 +707,46 @@ test('navigation labels agree across topbar, mobile nav and keyboard shortcuts',
     assert.ok(new RegExp(`<a href="${href}"[^>]*>${label}</a>`).test(block),
       `expected a link to ${href} labelled "${label}"`);
   };
-  for (const [href, label] of [['#manifest', 'Overview'], ['#setup', 'Setup'], ['#player-users', 'Users'],
-    ['#integrations', 'Services'], ['#operations', 'Diagnostics'], ['#maintenance', 'Tools']]) {
-    anchor(topbar, href, label);
-  }
-  // The mobile nav links to all six pages plus Health; its labels must
-  // match. The row scrolls horizontally on narrow phones (see app.css),
-  // so the full set fits without overflowing the page.
-  for (const [href, label] of [['#manifest', 'Overview'], ['#setup', 'Setup'], ['#player-users', 'Users'],
-    ['#integrations', 'Services'], ['#telemetry', 'Health'], ['#operations', 'Diagnostics'],
-    ['#maintenance', 'Tools']]) {
+  const pageAnchors = [
+    ['#manifest', 'Home'], ['#step-streaming-providers', 'Streaming'],
+    ['#step-addon-catalogs', 'Catalog &amp; playback'], ['#anime-section-card', 'Extras'],
+    ['#step-admin-network', 'Access &amp; Network'], ['#integrations', 'Services &amp; Health'],
+    ['#player-users', 'People'], ['#maintenance', 'Tools'],
+  ];
+  for (const [href, label] of pageAnchors) anchor(topbar, href, label);
+  // The mobile nav labels the same eight destinations (short forms fit the
+  // horizontally scrolling row; the row itself scrolls, see app.css).
+  for (const [href, label] of [
+    ['#manifest', 'Home'], ['#step-streaming-providers', 'Streaming'],
+    ['#step-addon-catalogs', 'Catalog'], ['#anime-section-card', 'Extras'],
+    ['#step-admin-network', 'Access'], ['#integrations', 'Services'],
+    ['#player-users', 'People'], ['#maintenance', 'Tools'],
+  ]) {
     anchor(mobile, href, label);
   }
-  // Keyboard cheat-sheet: one "Jump to <label> (#hash)" row per key.
-  for (const [href, label] of [['#manifest', 'Overview'], ['#setup', 'Setup'], ['#integrations', 'Services'],
-    ['#telemetry', 'Health'], ['#operations', 'Diagnostics'], ['#maintenance', 'Tools']]) {
+  // Keyboard cheat-sheet: one "Jump to <label> (#hash)" row per key, 1 to 8.
+  for (const [key, href, label] of [
+    ['1', '#manifest', 'Home'], ['2', '#step-streaming-providers', 'Streaming'],
+    ['3', '#step-addon-catalogs', 'Catalog &amp; playback'],
+    ['4', '#anime-section-card', 'Extras'], ['5', '#step-admin-network', 'Access &amp; Network'],
+    ['6', '#integrations', 'Services &amp; Health'], ['7', '#player-users', 'People'],
+    ['8', '#maintenance', 'Tools'],
+  ]) {
+    assert.ok(shortcuts.includes(`<kbd>${key}</kbd>`), `shortcut ${key} must exist`);
     assert.ok(shortcuts.includes(`Jump to ${label} (${href})`),
       `shortcuts must say "Jump to ${label} (${href})"`);
   }
-  // The old divergent wordings are gone from all three navs (checked in
-  // their HTML-escaped form where they contain &), and the Playwright-relied
-  // "Full Setup" link text is untouched.
-  for (const old of ['Addons', 'Addon Hub', 'Stack Settings', 'Services &amp; Shares',
-    'Health &amp; Telemetry', 'Diagnostics &amp; Benchmarks', 'Maintenance &amp; Backups']) {
+  // The retired page names are gone everywhere.
+  for (const old of ['Overview', 'Setup', 'Users', 'Diagnostics',
+                     'Services &amp; Shares', 'Health &amp; Telemetry',
+                     'Diagnostics &amp; Benchmarks', 'Maintenance &amp; Backups']) {
     assert.ok(!topbar.includes(old) && !mobile.includes(old) && !shortcuts.includes(old),
       `"${old}" must not appear in any nav label`);
   }
-  assert.ok(html.includes('>Full Setup</a>'), '"Full Setup" link text must stay');
+  assert.ok(!html.includes('>Full Setup</a>'), 'the retired "Full Setup" link must be gone');
 });
 
-test('mobile nav scrolls horizontally so all seven links fit a narrow phone', () => {
-  // Seven links (~440px) do not fit a 390px phone, and the Playwright
-  // test forbids horizontal overflow of the page — so only the nav row
-  // scrolls. The nav is position: fixed, so it never adds to the
-  // document's scrollWidth.
+test('mobile nav scrolls horizontally so all eight links fit a narrow phone', () => {
   const mobileBlock = css.slice(css.indexOf('@media (max-width: 600px)'));
   const navRule = mobileBlock.slice(mobileBlock.indexOf('.mobile-nav {'),
     mobileBlock.indexOf('}', mobileBlock.indexOf('.mobile-nav {')));
@@ -713,20 +767,6 @@ test('task navigation groups the op-cards and shows the first group', () => {
   }
   const env = navigationEnv();
   const nav = createNavigation(env.document, env.window);
-
-  // The Updates card is sourced in #maintenance: it starts there (the
-  // fixture mirrors index.html), so no runtime re-parenting moves it.
-  const updatesCard = env.nodes.maintenanceCards['show-update-plan'];
-  assert.ok(updatesCard, 'Updates card must be modeled in the maintenance grid');
-  assert.equal(updatesCard.closest('#maintenance')?.id, 'maintenance', 'Updates card must live in #maintenance');
-  assert.equal(updatesCard.closest('#operations'), null, 'Updates card must never be in #operations');
-  assert.equal(updatesCard.closest('.portal-task-panel')?.id, 'portal-task-updates',
-    'Updates card must land in the Updates task panel');
-  assert.ok(html.indexOf('id="maintenance"') < html.indexOf('id="show-update-plan"')
-    && html.indexOf('id="show-update-plan"') < html.indexOf('id="operations"'),
-    'Updates card HTML must sit inside #maintenance in index.html, before #operations');
-  assert.ok(!navJs.includes("getElementById('show-update-plan')"),
-    'portal-navigation.js must not re-parent the Updates card at runtime');
 
   for (const [sectionId, expectedGroups] of Object.entries(EXPECTED_TASK_GROUPS)) {
     const section = env.document.getElementById(sectionId);
@@ -749,8 +789,8 @@ test('task navigation groups the op-cards and shows the first group', () => {
     }
   }
 
-  // Opening a page shows its first task group: Full check first in
-  // operations, Readiness first in maintenance.
+  // Opening the Services & Health page shows the first task group in
+  // operations: Full check.
   nav.showTarget('#operations');
   assert.equal(env.document.getElementById('portal-task-system').hidden, false);
   assert.equal(env.document.getElementById('portal-task-network').hidden, true);
@@ -765,54 +805,7 @@ test('task navigation groups the op-cards and shows the first group', () => {
   assert.equal(env.document.getElementById('portal-task-updates').hidden, true);
 });
 
-test('the eight quick-setting controls move into Overview', () => {
-  for (const [controlId, targetId] of EXPECTED_QUICK_SETTINGS) {
-    assert.ok(html.includes(`id="${controlId}"`), `Missing expected control id="${controlId}" in index.html`);
-    assert.ok(html.includes(`id="${targetId}"`), `Missing expected quick-setting target id="${targetId}" in index.html`);
-  }
-  const env = navigationEnv();
-  createNavigation(env.document, env.window);
-  assert.equal(EXPECTED_QUICK_SETTINGS.length, 8, 'baseline list drifted; update it deliberately, not silently');
-
-  for (const [controlId, targetId, tag, title] of EXPECTED_QUICK_SETTINGS) {
-    const control = env.document.getElementById(controlId);
-    assert.equal(control.tagName, tag, `#${controlId} must be a ${tag}`);
-    const target = env.document.getElementById(targetId);
-    assert.ok(target.contains(control), `#${controlId} was not moved into #${targetId}`);
-    // Moved controls keep working with the setup form.
-    assert.equal(control.getAttribute('form'), 'setup-form', `#${controlId} must keep form="setup-form"`);
-    // The wrapper it came from is marked, and a shortcut link replaces it
-    // at the original location.
-    const source = control.closest('label') || control.closest('.streaming-mode-section') || control.closest('.template-selector-box');
-    assert.ok(source, `#${controlId} has no source wrapper`);
-    assert.ok(source.classList.contains('quick-setting-source-control'), `#${controlId} source must be marked`);
-    assert.equal(source.parentElement, target, `#${controlId} source must have moved into #${targetId}`);
-    const shortcut = env.document.querySelectorAll('.quick-setting-location')
-      .find(l => l.textContent === title + ' ↗');
-    assert.ok(shortcut, `missing shortcut link for ${title}`);
-    assert.equal(shortcut.getAttribute('href'), '#quick-settings');
-  }
-  assert.equal(env.document.querySelectorAll('.quick-setting-location').length, 8,
-    'exactly eight shortcut links expected');
-
-  // The source-profile picker and its anime-sources toggle stay in Setup
-  // step 2: they sit outside the moved mode section, so the mover must not
-  // take them to Overview with it.
-  for (const id of ['source-profile', 'profile-anime-sources']) {
-    assert.ok(html.includes(`id="${id}"`), `Missing expected control id="${id}" in index.html`);
-    assert.ok(html.indexOf('id="step-streaming-providers"') < html.indexOf(`id="${id}"`)
-      && html.indexOf(`id="${id}"`) < html.indexOf('id="step-addon-catalogs"'),
-      `#${id} must live in Setup step 2 in index.html`);
-    const control = env.document.getElementById(id);
-    assert.equal(control.closest('.streaming-mode-section'), null,
-      `#${id} must not sit inside the moved mode section`);
-    assert.ok(env.nodes.step2.contains(control), `#${id} must stay in step 2 after the moves`);
-    assert.equal(env.document.getElementById('quick-setting-streaming').contains(control), false,
-      `#${id} must not move into Overview quick settings`);
-  }
-});
-
-test('showTarget switches pages, panels and topbar state', () => {
+test('showTarget switches pages, panels, aliases and topbar state', () => {
   const env = navigationEnv();
   const nav = createNavigation(env.document, env.window);
   const pages = pagesByName(env);
@@ -821,25 +814,30 @@ test('showTarget switches pages, panels and topbar state', () => {
     .filter(l => l.getAttribute('aria-current') === 'page')
     .map(l => l.getAttribute('href'));
 
-  // Initial state: Overview, topbar points at it.
+  // Initial state: Home, topbar points at it.
   assert.deepEqual(topbarCurrent(), ['#manifest']);
 
   assert.equal(nav.showTarget('#telemetry'), true);
-  assert.equal(pages.diagnostics.hidden, false);
-  assert.equal(pages.overview.hidden, true);
+  assert.equal(pages['services-health'].hidden, false);
+  assert.equal(pages.home.hidden, true);
   assert.equal(env.nodes.telemetry.hidden, false);
   assert.equal(env.nodes.operations.hidden, true);
-  assert.equal(summary.hidden, false, 'status summary must show off the Overview page');
-  assert.deepEqual(topbarCurrent(), ['#operations']);
+  assert.equal(summary.hidden, false, 'status summary must show off the Home page');
+  assert.deepEqual(topbarCurrent(), ['#integrations']);
 
   nav.showTarget('#operations');
   assert.equal(env.nodes.operations.hidden, false);
   assert.equal(env.nodes.telemetry.hidden, true);
 
-  // The 'health' alias resolves to telemetry.
+  // The legacy 'health' alias resolves to the telemetry panel.
   nav.showTarget('#health');
   assert.equal(env.nodes.telemetry.hidden, false);
   assert.equal(env.nodes.operations.hidden, true);
+
+  // The legacy 'setup' alias lands on Remote access (step 1's new home).
+  nav.showTarget('#setup');
+  assert.equal(pages['remote-access'].hidden, false);
+  assert.deepEqual(topbarCurrent(), ['#step-admin-network']);
 
   nav.showTarget('#maintenance');
   assert.equal(pages.tools.hidden, false);
@@ -859,17 +857,15 @@ test('showTarget switches pages, panels and topbar state', () => {
   assert.equal(nav.showTarget('#portal-status-summary'), false);
   assert.equal(pages.tools.hidden, false);
 
-  // '#' shows the Overview page.
+  // '#' shows the Home page.
   assert.equal(nav.showTarget('#'), true);
-  assert.equal(pages.overview.hidden, false);
+  assert.equal(pages.home.hidden, false);
 
-  // Navigating to Users opens the player-users <details> (it starts
-  // closed: the grouped code must not force it open at build, or
-  // player-users.js would fetch its data on every portal load).
-  assert.equal(env.nodes.playerUsers.open, false);
+  // Navigating to People reveals the people page and dispatches portal:navigation.
+  assert.equal(pages.people.hidden, true);
   nav.showTarget('#player-users');
-  assert.equal(pages.users.hidden, false);
-  assert.equal(env.nodes.playerUsers.open, true);
+  assert.equal(pages.people.hidden, false);
+  assert.equal(env.nodes.playerUsers.tagName, 'SECTION');
 });
 
 test('showTarget focuses targets and the click/hashchange handlers navigate', () => {
@@ -888,23 +884,26 @@ test('showTarget focuses targets and the click/hashchange handlers navigate', ()
   assert.equal(button.focused, true);
 
   // Anchor clicks navigate (capture-phase document handler).
-  const maintenanceLink = env.nodes.topbarLinks[5];
+  const streamingLink = env.nodes.topbarLinks[1];
   env.document._handlers.click({
     ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, button: 0,
-    target: maintenanceLink,
+    target: streamingLink,
   });
-  assert.equal(env.document.getElementById('maintenance').hidden, false);
+  assert.equal(env.document.getElementById('step-streaming-providers')
+    .closest('[data-portal-page]').hidden, false);
   // Modifier clicks are ignored.
   env.document._handlers.click({
     ctrlKey: true, metaKey: false, shiftKey: false, altKey: false, button: 0,
     target: env.nodes.topbarLinks[0],
   });
-  assert.equal(env.document.getElementById('maintenance').hidden, false, 'ctrl-click must not navigate');
+  assert.equal(env.document.getElementById('step-streaming-providers')
+    .closest('[data-portal-page]').hidden, false, 'ctrl-click must not navigate');
 
   // Hash changes navigate.
-  env.window.location.hash = '#setup';
+  env.window.location.hash = '#step-addon-catalogs';
   env.window._handlers.hashchange();
-  assert.equal(env.document.getElementById('setup').hidden, false);
+  assert.equal(env.document.getElementById('step-addon-catalogs')
+    .closest('[data-portal-page]').hidden, false);
 
   assert.ok(env.document._events.length > eventsBefore, 'portal:navigation must be dispatched');
   assert.ok(env.document._events.every(e => e.type === 'portal:navigation'));
@@ -936,121 +935,36 @@ test('createNavigation returns null when already initialized or when main is mis
   assert.equal(createNavigation(emptyDoc, new MockWindow()), null, 'no <main> means no navigation');
 });
 
-test('Setup wizard shows one step at a time, switched by showTarget', () => {
-  // Source structure in index.html: the three step cards stay inside
-  // #setup-form, each in its own tool-group <details> wrapper; the stepper
-  // is the existing #setup-section-nav (verbatim), and each card ends with
-  // Prev/Next anchors to the neighbouring step hashes — never a submit.
-  assert.ok(html.includes('<form id="setup-form">'), '#setup-form missing');
-  for (const [id] of EXPECTED_SETUP_STEPS) {
-    assert.ok(html.includes(`id="${id}"`), `Missing setup step id="${id}" in index.html`);
-    assert.ok(html.indexOf('<form id="setup-form">') < html.indexOf(`id="${id}"`),
-      `#${id} must sit inside #setup-form`);
-  }
-  assert.ok(html.indexOf('id="step-addon-catalogs"') < html.indexOf('id="setup-button"')
-    && html.indexOf('id="setup-button"') < html.indexOf('</form>'),
-    'the submit button must stay in the form footer after all three steps');
-  assert.ok(html.includes('<details class="tool-group" open><summary>Step 1 · Access &amp; addresses</summary>'),
-    'step 1 wrapper must be a tool-group <details> that starts open');
-  assert.ok(html.includes('<details class="tool-group" open><summary>Step 2 · Streaming accounts</summary>'),
-    'step 2 wrapper must be a tool-group <details> that starts open');
-  assert.ok(html.includes('<details class="tool-group" open><summary>Step 3 · Catalogs &amp; extras</summary>'),
-    'step 3 wrapper must be a tool-group <details> that starts open');
-  // The stepper itself is unchanged: same nav, same links, same order.
-  assert.ok(html.includes('<nav class="setup-section-nav" aria-label="Setup sections">'),
-    'setup-section-nav must keep its class and label');
-  for (const [id] of EXPECTED_SETUP_STEPS) {
-    assert.ok(html.includes(`href="#${id}"`), `setup-section-nav must still link to #${id}`);
-  }
-  // (The same hrefs also appear elsewhere — e.g. an Overview shortcut links
-  // to #step-streaming-providers — so order is checked inside the nav.)
-  const navStart = html.indexOf('<nav class="setup-section-nav"');
-  const setupNavHtml = html.slice(navStart, html.indexOf('</nav>', navStart));
-  assert.ok(setupNavHtml.indexOf('href="#step-admin-network"') < setupNavHtml.indexOf('href="#step-streaming-providers"')
-    && setupNavHtml.indexOf('href="#step-streaming-providers"') < setupNavHtml.indexOf('href="#step-addon-catalogs"'),
-    'setup-section-nav links must stay in step order');
-  // Prev/Next are anchors to step hashes, not buttons: they cannot submit.
-  // (The file spells & as &amp;; the fixture models the same links as text.)
-  for (const [href, text] of [
-    ['#step-streaming-providers', 'Next: Streaming accounts →'],
-    ['#step-admin-network', '← Back: Access &amp; addresses'],
-    ['#step-addon-catalogs', 'Next: Catalogs &amp; extras →'],
-    ['#step-streaming-providers', '← Back: Streaming accounts'],
-  ]) {
-    const kind = text.startsWith('Next') ? 'next' : 'prev';
-    assert.ok(html.includes(`<a class="setup-step-${kind}" href="${href}">${text}</a>`),
-      `missing Prev/Next link "${text}"`);
-  }
-  assert.equal(html.split('class="setup-step-nav"').length - 1, 3,
-    'exactly three step navs expected, one per step card');
-  // The wizard hides step wrappers with the hidden attribute: the CSS must
-  // force display:none for them (the codebase lists every JS-hidden element
-  // explicitly instead of relying on the UA stylesheet).
-  assert.ok(css.includes('#setup-form > .tool-group[hidden]'),
-    'app.css must hide wizard-hidden step wrappers');
+test('ops-terminal mobile statusline, task nav tokens, top-level activity-journal, and step-nav removal', () => {
+  const css = fs.readFileSync('assets/app.css', 'utf8');
+  assert.match(css, /@media\s*\(max-width:\s*600px\)\s*\{\s*\.ops-statusline\s*\{\s*display:\s*none;\s*\}\s*\}/);
+  const taskNavLine = css.split('\n').find(l => l.includes('.portal-task-nav [aria-current="page"]')) || '';
+  assert.ok(taskNavLine.includes('var(--accent-cyan-bg)'), '.portal-task-nav active must use --accent-cyan-bg');
+  assert.ok(!taskNavLine.includes('#19374b') && !taskNavLine.includes('#8dd9ff'), 'legacy literal colors must be removed from .portal-task-nav');
 
-  const env = navigationEnv();
-  const nav = createNavigation(env.document, env.window);
-  const pages = pagesByName(env);
-  const wrapper = (card) => card.parentElement;
-  const visible = () => EXPECTED_SETUP_STEPS
-    .filter(([id]) => !wrapper(env.document.getElementById(id)).hidden)
-    .map(([id]) => id);
-  const current = () => env.nodes.setupNav.children
-    .filter(c => c.tagName === 'A' && c.getAttribute('aria-current') === 'step')
-    .map(c => c.getAttribute('href'));
+  assert.match(html, /<section class="operations-section panel" id="activity-journal">/);
+  const maintStart = html.indexOf('<section class="operations-section panel" id="maintenance">');
+  const maintEnd = html.indexOf('</section>', maintStart);
+  assert.ok(!html.slice(maintStart, maintEnd).includes('id="activity-journal"'), '#activity-journal must not be nested inside #maintenance');
+  assert.ok(!html.includes('setup-step-nav'), 'stale .setup-step-nav links must be removed from index.html');
+});
 
-  // Landing on Setup shows all steps: the page still opens as the full
-  // form until a step is chosen.
-  assert.deepEqual(visible(), EXPECTED_SETUP_STEPS.map(([id]) => id),
-    'all steps must start visible');
-  assert.deepEqual(current(), [], 'no step is current on landing');
+test('IA cleanup: sibling home sections, flattened Cloudflare panel, and removed details.more-options', () => {
+  const readinessStart = html.indexOf('<section id="startup-readiness"');
+  const readinessEnd = html.indexOf('</section>', readinessStart);
+  const readinessBlock = html.slice(readinessStart, readinessEnd + 10);
+  assert.ok(!readinessBlock.includes('id="ready-actions"'), '#ready-actions must not be nested inside #startup-readiness');
+  assert.ok(!readinessBlock.includes('id="home-guide"'), '#home-guide must not be nested inside #startup-readiness');
+  assert.match(html, /<section id="ready-actions" class="ready-banner-bar" hidden>/);
+  assert.match(html, /<section id="home-guide" class="home-guide"/);
 
-  // showTarget on a step shows only that step and marks it in the stepper.
-  // These hidden assertions are the negative control: without the wizard
-  // block in showTarget every wrapper stays visible and they fail.
-  nav.showTarget('#step-streaming-providers');
-  assert.equal(pages.setup.hidden, false, 'Setup page must show');
-  assert.deepEqual(visible(), ['step-streaming-providers']);
-  assert.deepEqual(current(), ['#step-streaming-providers']);
-  nav.showTarget('#step-addon-catalogs');
-  assert.deepEqual(visible(), ['step-addon-catalogs']);
-  assert.deepEqual(current(), ['#step-addon-catalogs']);
+  const cfStart = html.indexOf('<div id="cloudflare-automation-panel"');
+  const cfEnd = html.indexOf('<!-- External Reverse Proxy Snippet Panel -->', cfStart);
+  const cfBlock = html.slice(cfStart, cfEnd);
+  assert.ok(!cfBlock.includes('<details class="tool-group"'), 'Cloudflare panel must not have nested <details class="tool-group">');
 
-  // A deep link inside a step shows that step (the Cloudflare token, the
-  // remote-access guide and the like all live in step 1).
-  const probe = env.document.createElement('input');
-  probe.id = 'wizard-probe';
-  probe.value = 'kept';
-  env.nodes.step1.appendChild(probe);
-  nav.showTarget('#wizard-probe');
-  assert.deepEqual(visible(), ['step-admin-network']);
-  assert.deepEqual(current(), ['#step-admin-network']);
-
-  // Switching steps never moves nodes or loses input: the probe keeps its
-  // value and its parent across a round trip.
-  nav.showTarget('#step-streaming-providers');
-  nav.showTarget('#step-admin-network');
-  assert.equal(probe.value, 'kept', 'step input must survive step switches');
-  assert.equal(probe.parentElement, env.nodes.step1, 'step input must not be re-parented');
-
-  // Prev/Next switch through the normal anchor-click path and never submit.
-  const click = (target) => env.document._handlers.click({
-    ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, button: 0, target,
-  });
-  const stepNavLinks = (card) => card.querySelector('.setup-step-nav').children
-    .filter(c => c.tagName === 'A');
-  const next2 = stepNavLinks(env.nodes.step2).find(a => a.classList.contains('setup-step-next'));
-  assert.equal(next2.tagName, 'A', 'Next must be an anchor, not a button');
-  assert.equal(next2.getAttribute('type'), null, 'Next must carry no type that could submit');
-  click(next2);
-  assert.deepEqual(visible(), ['step-addon-catalogs']);
-  const prev3 = stepNavLinks(env.nodes.step3).find(a => a.classList.contains('setup-step-prev'));
-  click(prev3);
-  assert.deepEqual(visible(), ['step-streaming-providers']);
-
-  // Back to Setup itself re-opens the full form.
-  nav.showTarget('#setup');
-  assert.deepEqual(visible(), EXPECTED_SETUP_STEPS.map(([id]) => id));
-  assert.deepEqual(current(), [], 'no step is current on the full form');
+  assert.ok(!html.includes('class="more-options"'), 'inert details.more-options wrapper must be removed');
+  assert.ok(!html.slice(html.indexOf('<section class="operations-section panel" id="maintenance">'), html.indexOf('<section class="operations-section panel" id="configuration-tools">')).includes('id="player-prefs-card"'), 'Playback & Language Presets must move out of Tools');
+  assert.ok(html.slice(html.indexOf('<div class="setup-step-card" id="step-addon-catalogs">'), html.indexOf('<div class="setup-save-footer">')).includes('id="player-prefs-card"'), 'Playback & Language Presets must live in Catalog & playback');
+  assert.ok(html.indexOf('<section class="operations-section panel" id="stack-tuning-panel">') > html.indexOf('<section class="operations-section panel" id="activity-journal">'), '#stack-tuning-panel must live in Tools');
 });

@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Daylight Swiss — Portal Mockup 4</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#EEF1F3;color:#111418;font:16px/1.45 "Helvetica Neue",Helvetica,Arial,"Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums lining-nums}
+.mono,code{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace}
+.topbar{height:64px;background:#fff;border-bottom:3px solid #111418;display:flex;align-items:center;gap:28px;padding:0 24px}
+.logo{width:36px;height:36px;background:#0B3DFF;color:#fff;display:grid;place-items:center;font-weight:700;font-size:20px;flex:none}
+.brand{font-weight:700;font-size:17px;letter-spacing:-.01em}
+.brand small{display:block;font-size:12px;font-weight:600;color:#545E68}
+nav{display:flex;gap:4px;margin-left:12px;flex-wrap:wrap}
+nav a{color:#111418;text-decoration:none;font-size:14px;font-weight:600;padding:8px 12px}
+nav a.on{background:#111418;color:#fff}
+.topright{margin-left:auto;font-size:12px;font-weight:600;color:#545E68;white-space:nowrap}
+main{max-width:1240px;margin:0 auto;padding:24px}
+.grid{display:grid;grid-template-columns:1fr 2fr;gap:24px}
+.block{background:#fff;border-top:3px solid #111418;padding:20px}
+.block h2{font-size:20px;font-weight:700;letter-spacing:-.01em;margin-bottom:12px}
+.label{font-size:13px;font-weight:600;margin-bottom:6px}
+.muted{color:#545E68;font-size:13px}
+.count{font-size:84px;font-weight:700;line-height:1;letter-spacing:-.03em;margin:8px 0 2px}
+.countrow{display:flex;justify-content:space-between;border-top:1px solid #B9C1C9;padding:10px 0;font-size:14px}
+.countrow b{font-size:18px}
+input,select{width:100%;height:44px;background:#EEF1F3;border:1px solid #707B85;border-bottom:2px solid #111418;padding:0 12px;font:inherit;font-size:15px;border-radius:0}
+.btn{min-height:44px;padding:0 18px;border:2px solid #111418;background:#fff;font:600 15px inherit;cursor:pointer;border-radius:0}
+.btn.primary{background:#0B3DFF;border-color:#0B3DFF;color:#fff}
+.btnrow{display:flex;gap:12px;margin-top:16px;flex-wrap:wrap}
+.url{background:#E3E7EB;border:1px solid #B9C1C9;border-bottom:2px solid #111418;padding:12px;font-size:13px;word-break:break-all}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-size:12px;font-weight:600;color:#545E68;border-bottom:2px solid #111418;padding:8px 10px}
+td{border-bottom:1px solid #B9C1C9;padding:10px}
+.st-ok{font-weight:700}.st-ok i{color:#007A45;font-style:normal}.st-warn{font-weight:700}.st-warn i{color:#8A5A00;font-style:normal}
+.actions button{min-height:36px;padding:0 10px;margin-right:6px;border:2px solid #111418;background:#fff;font:600 13px inherit;cursor:pointer}
+.stations{display:flex;align-items:flex-start;margin-top:18px}
+.station{flex:1;text-align:center;position:relative}
+.station .dot{width:18px;height:18px;border:3px solid #111418;background:#0B3DFF;margin:0 auto;position:relative;z-index:1}
+.station:last-child .dot{background:#fff}
+.station::before{content:"";position:absolute;top:9px;left:-50%;width:100%;height:3px;background:#111418;z-index:0}
+.station:first-child::before{display:none}
+.station span{display:block;margin-top:8px;font-size:12px;font-weight:600}
+.idx{display:inline-block;background:#0B3DFF;color:#fff;font-weight:700;font-size:13px;padding:2px 8px;margin-right:10px}
+h1{font-size:40px;font-weight:700;letter-spacing:-.02em;margin:4px 0 20px}
+.stack>*+*{margin-top:24px}
+.note{margin-top:28px;border-top:1px solid #707B85;padding-top:12px;font-size:13px;color:#545E68}
+@media(max-width:900px){.grid{grid-template-columns:1fr}.count{font-size:64px}}
+</style></head><body>
+<header class="topbar"><div class="logo">A</div><div class="brand">AIO Local<small>Home media stack portal</small></div>
+<nav><a class="on" href="#">Home</a><a href="#">Streaming</a><a href="#">Catalog</a><a href="#">Extras</a><a href="#">Remote</a><a href="#">Services</a><a href="#">People</a><a href="#">Tools</a></nav>
+<div class="topright">●&nbsp; Ready · 42 ms</div></header>
+<main>
+<h1>Stack status</h1>
+<div class="grid">
+<section class="block" aria-label="Stack health"><div class="label">Stack health</div>
+<div class="count" aria-label="11 of 12 services online">11<span style="font-size:34px;color:#545E68"> / 12</span></div>
+<div class="muted">services online · checked 18:04</div>
+<div class="countrow" style="margin-top:16px"><span>Needs attention</span><b style="color:#8A5A00">▲ 1</b></div>
+<div class="countrow"><span>Stopped</span><b>□ 0</b></div>
+<div class="countrow"><span>P95 response</span><b>42 ms</b></div>
+<div class="countrow"><span>Watchdog</span><b>Watching</b></div></section>
+<div class="stack">
+<section class="block"><h2>Quick settings</h2>
+<div class="label">Streaming mode</div><select><option>Auto (debrid + torrent)</option></select>
+<div class="label" style="margin-top:12px">Anime sources</div><select><option>On — local Jikan</option></select>
+<div class="btnrow"><button class="btn primary">Apply settings</button></div></section>
+<section class="block"><h2>Connect your player</h2>
+<div class="label">Your manifest address</div>
+<div class="url mono">http://127.0.0.1:13001/stremio/u/local/manifest.json</div>
+<div class="btnrow"><button class="btn primary">Copy address</button><button class="btn">Open in Stremio</button></div></section>
+<section class="block"><h2>Readiness</h2><table>
+<tr><td>Provider authentication</td><td class="st-ok"><i>■</i> Ready</td></tr>
+<tr><td>Stream resolution</td><td class="st-ok"><i>■</i> Ready</td></tr>
+<tr><td>Metadata</td><td class="st-ok"><i>■</i> Ready</td></tr>
+<tr><td>Jellyfin library</td><td class="st-warn"><i>▲</i> Slow — 1.2 s</td></tr></table>
+<div class="stations"><div class="station"><div class="dot"></div><span>1 Provider</span></div><div class="station"><div class="dot"></div><span>2 Streams</span></div><div class="station"><div class="dot"></div><span>3 Metadata</span></div><div class="station"><div class="dot"></div><span>4 Player</span></div></div>
+<div class="btnrow"><button class="btn">Run playback test</button></div></section>
+</div></div>
+<h1 style="font-size:28px;margin-top:40px"><span class="idx">06</span>Services &amp; Health</h1>
+<section class="block" style="padding:0"><table>
+<tr><th>Service</th><th>State</th><th>P95 render/response</th><th>Actions</th></tr>
+<tr><td><b>AIOStreams</b><br><span class="muted">Streaming core</span></td><td class="st-ok"><i>■</i> Online</td><td class="mono">42 ms</td><td class="actions"><button>Open</button><button>Logs</button><button>Restart</button></td></tr>
+<tr><td><b>AIOMetadata</b><br><span class="muted">Catalogs &amp; artwork</span></td><td class="st-ok"><i>■</i> Online</td><td class="mono">89 ms</td><td class="actions"><button>Open</button><button>Logs</button><button>Restart</button></td></tr>
+<tr><td><b>Prowlarr</b><br><span class="muted">Torrent indexers</span></td><td class="st-warn"><i>▲</i> Attention — Cloudflare challenges</td><td class="mono">1.2 s</td><td class="actions"><button>Open</button><button>Logs</button><button>Restart</button></td></tr>
+<tr><td><b>Zilean</b><br><span class="muted">Streaming index</span></td><td class="st-ok"><i>■</i> Online</td><td class="mono">61 ms</td><td class="actions"><button>Open</button><button>Logs</button><button>Restart</button></td></tr>
+<tr><td><b>Pictorium</b><br><span class="muted">Poster artwork</span></td><td class="st-ok"><i>■</i> Online</td><td class="mono">18 ms</td><td class="actions"><button>Open</button><button>Logs</button><button>Restart</button></td></tr>
+<tr><td><b>BttrSubs</b><br><span class="muted">Synced subtitles</span></td><td class="st-ok"><i>■</i> Online</td><td class="mono">24 ms</td><td class="actions"><button>Open</button><button>Logs</button><button>Restart</button></td></tr>
+</table></section>
+<p class="note">Direction 4 — Daylight Swiss: cool sheet, ink rules, one signal blue, giant tabular count as the only display moment. Fleet data as a timetable, playback as a transit line. Light-only reskin; numbers first, decoration rationed.</p>
+</main></body></html>

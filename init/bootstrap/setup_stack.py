@@ -5,8 +5,8 @@ Automates zero-touch configuration across all stack services upon launch:
 1. Prowlarr: Registers FlareSolverr Cloudflare bypass and auto-seeds top public torrent trackers.
 2. Usenet: Synchronizes native Usenet provider credentials with AIOStreams.
 3. AIOStreams: Automatically compiles and registers our ready-to-stream 'All-Local Self-Hosted'
-   template (Prowlarr, Knaben, Torrentio, AIOMetadata, SubSense,
-   and StremThru Store) with Debrid & Usenet credentials, mapped to alias '/stremio/u/local/manifest.json'.
+   template (Prowlarr, Knaben, Torrentio, AIOMetadata, BttrSubs,
+   and the native Library) with Debrid & Usenet credentials, mapped to alias '/stremio/u/local/manifest.json'.
 4. Diagnostic Verification: Tests manifest and stream resolution on the internal Stremio engine.
 """
 import os
@@ -20,6 +20,7 @@ import re
 import urllib.request
 import urllib.error
 import urllib.parse
+import http.cookiejar
 import tempfile
 import copy
 import socket
@@ -94,7 +95,7 @@ def _collect_secret_values():
         if not isinstance(value, str) or not value:
             continue
         upper_name = name.upper()
-        if not (upper_name == "STREMTHRU_AUTH" or any(part in upper_name for part in _SECRET_KEY_PARTS)):
+        if not any(part in upper_name for part in _SECRET_KEY_PARTS):
             continue
         if len(value) >= 4:
             secrets.add(value)
@@ -240,7 +241,7 @@ def is_dns_error(exc):
 def get_service_fallback_url(url):
     """
     If url targets a known container name, generate the mapped localhost fallback URL.
-    E.g. http://postersplus:8000/... -> http://127.0.0.1:9039/...
+    E.g. http://pictorium:8080/... -> http://127.0.0.1:8090/...
          http://aiometadata:4005/... -> http://127.0.0.1:4005/...
     """
     if not url:
@@ -261,12 +262,12 @@ def get_service_fallback_url(url):
 
 PROWLARR_URL = os.environ.get("PROWLARR_URL", "http://prowlarr:9696").rstrip("/")
 ZILEAN_URL = os.environ.get("ZILEAN_URL", "http://zilean:8181").rstrip("/")
-PROWLARR_API_KEY = os.environ.get("PROWLARR_API_KEY", "prowlarr_internal_secret_key_99")
+PROWLARR_API_KEY = os.environ.get("PROWLARR_API_KEY", "")
 FLARESOLVERR_URL = os.environ.get("FLARESOLVERR_URL", "http://flaresolverr:8191").rstrip("/")
 AIOSTREAMS_URL = os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/")
 AIOMETADATA_URL = os.environ.get("AIOMETADATA_URL", "http://aiometadata:4005").rstrip("/")
-POSTERSPLUS_URL = os.environ.get("POSTERSPLUS_URL", "http://postersplus:8000").rstrip("/")
-STREMTHRU_URL = os.environ.get("STREMTHRU_URL", "http://stremthru:8080").rstrip("/")
+PICTORIUM_URL = os.environ.get("PICTORIUM_URL", "http://pictorium:8080").rstrip("/")
+BTTRSUBS_URL = os.environ.get("BTTRSUBS_URL", "http://bttrsubs:7000").rstrip("/")
 BASE_URL = os.environ.get("BASE_URL", "http://localhost:3001").rstrip("/")
 
 AIOMETADATA_HOST = os.environ.get("AIOMETADATA_HOST", "").rstrip("/")
@@ -315,8 +316,8 @@ def ensure_aiometadata_host():
             if not update_env_file("AIOMETADATA_HOST", derived_aiom_url):
                 print("[Setup] ERROR: could not persist AIOMETADATA_HOST to .env; the install may not remember the metadata host.", flush=True)
 
-ADDON_PASSWORD = os.environ.get("ADDON_PASSWORD") or "admin"
-SECRET_KEY = os.environ.get("SECRET_KEY", "e2c019d4536f9a039b56f8f1dfba8919634e2c8846bb1999252c79213bc01b09")
+ADDON_PASSWORD = os.environ.get("ADDON_PASSWORD") or ""
+SECRET_KEY = os.environ.get("SECRET_KEY", "")
 PREMIUMIZE_API_KEY = os.environ.get("PREMIUMIZE_API_KEY", "")
 REALDEBRID_API_KEY = os.environ.get("REALDEBRID_API_KEY", "")
 ALLDEBRID_API_KEY = os.environ.get("ALLDEBRID_API_KEY", "")
@@ -407,6 +408,46 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
 _NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirectHandler())
 
 
+def _fallback_url_for_error(url, exc, allow_fallback):
+    """Return a localhost fallback URL when a container-hostname request fails on DNS/connect."""
+    if not allow_fallback:
+        return None
+    reason = getattr(exc, "reason", None)
+    is_conn_err = isinstance(reason, (ConnectionRefusedError, OSError)) or isinstance(exc, (ConnectionRefusedError, OSError))
+    if not (is_dns_error(exc) or is_conn_err):
+        return None
+    fallback_url = get_service_fallback_url(url)
+    return fallback_url if (fallback_url and fallback_url != url) else None
+
+
+def _follow_redirect(url, exc, method, data, headers, timeout, max_redirects, allow_fallback):
+    """Follow an HTTP 3xx redirect while stripping sensitive headers on cross-origin hops."""
+    redirect_url = urllib.parse.urljoin(url, exc.headers.get("Location"))
+    try:
+        exc.close()
+    except Exception:
+        pass
+    if urllib.parse.urlsplit(redirect_url).scheme.lower() not in ("http", "https"):
+        return {"error": exc.code, "message": "Blocked redirect to unsupported scheme"}
+    next_headers = dict(headers) if headers else None
+    if next_headers and _origin_key(url) != _origin_key(redirect_url):
+        next_headers = {
+            k: v for k, v in next_headers.items()
+            if k.lower() not in _CROSS_ORIGIN_SENSITIVE_HEADERS
+        }
+    next_method = "GET" if exc.code == 303 else method
+    next_data = None if exc.code == 303 else data
+    return make_request(
+        redirect_url,
+        method=next_method,
+        data=next_data,
+        headers=next_headers,
+        timeout=timeout,
+        max_redirects=max_redirects - 1,
+        allow_fallback=allow_fallback,
+    )
+
+
 def make_request(url, method="GET", data=None, headers=None, timeout=12, max_redirects=5, allow_fallback=True):
     default_headers = {
         "Content-Type": "application/json",
@@ -431,63 +472,26 @@ def make_request(url, method="GET", data=None, headers=None, timeout=12, max_red
             return {"status": resp.status, "text": content}
     except urllib.error.HTTPError as e:
         if e.code in (301, 302, 303, 307, 308) and e.headers.get("Location") and max_redirects > 0:
-            redirect_url = urllib.parse.urljoin(url, e.headers.get("Location"))
-            try:
-                e.close()
-            except Exception:
-                pass
-            if urllib.parse.urlsplit(redirect_url).scheme.lower() not in ("http", "https"):
-                return {"error": e.code, "message": "Blocked redirect to unsupported scheme"}
-            next_headers = dict(headers) if headers else None
-            if next_headers and _origin_key(url) != _origin_key(redirect_url):
-                next_headers = {
-                    k: v for k, v in next_headers.items()
-                    if k.lower() not in _CROSS_ORIGIN_SENSITIVE_HEADERS
-                }
-            next_method = "GET" if e.code == 303 else method
-            next_data = None if e.code == 303 else data
-            return make_request(
-                redirect_url,
-                method=next_method,
-                data=next_data,
-                headers=next_headers,
-                timeout=timeout,
-                max_redirects=max_redirects - 1,
-                allow_fallback=allow_fallback,
-            )
-        err_msg = ""
+            return _follow_redirect(url, e, method, data, headers, timeout, max_redirects, allow_fallback)
         try:
             err_msg = e.read().decode("utf-8", errors="ignore")
         except Exception:
             err_msg = str(e)
         return {"error": e.code, "message": err_msg}
-    except urllib.error.URLError as e:
-        if allow_fallback:
-            reason = getattr(e, "reason", None)
-            is_conn_err = isinstance(reason, (ConnectionRefusedError, OSError)) or isinstance(e, (ConnectionRefusedError, OSError))
-            if is_dns_error(e) or is_conn_err:
-                fallback_url = get_service_fallback_url(url)
-                if fallback_url and fallback_url != url:
-                    try:
-                        return make_request(fallback_url, method=method, data=data, headers=headers, timeout=timeout, max_redirects=max_redirects, allow_fallback=False)
-                    except Exception:
-                        pass
-        reason = getattr(e, "reason", e)
-        return {"error": -1, "message": f"Connection failed ({reason})"}
     except (TimeoutError, socket.timeout) as e:
         return {"error": -1, "message": f"Request timed out after {timeout}s: {e}"}
     except Exception as e:
-        if allow_fallback:
-            reason = getattr(e, "reason", None)
-            is_conn_err = isinstance(reason, (ConnectionRefusedError, OSError)) or isinstance(e, (ConnectionRefusedError, OSError))
-            if is_dns_error(e) or is_conn_err:
-                fallback_url = get_service_fallback_url(url)
-                if fallback_url and fallback_url != url:
-                    try:
-                        return make_request(fallback_url, method=method, data=data, headers=headers, timeout=timeout, max_redirects=max_redirects, allow_fallback=False)
-                    except Exception:
-                        pass
+        fallback_url = _fallback_url_for_error(url, e, allow_fallback)
+        if fallback_url:
+            try:
+                return make_request(fallback_url, method=method, data=data, headers=headers, timeout=timeout, max_redirects=max_redirects, allow_fallback=False)
+            except Exception:
+                pass
+        if isinstance(e, urllib.error.URLError):
+            reason = getattr(e, "reason", e)
+            return {"error": -1, "message": f"Connection failed ({reason})"}
         return {"error": -1, "message": str(e)}
+
 
 def is_url_reachable(url, timeout=2.0, allow_fallback=True):
     if not url or not isinstance(url, str):
@@ -497,14 +501,37 @@ def is_url_reachable(url, timeout=2.0, allow_fallback=True):
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.status in (200, 301, 302)
     except Exception as e:
-        if allow_fallback:
-            reason = getattr(e, "reason", None)
-            is_conn_err = isinstance(reason, (ConnectionRefusedError, OSError)) or isinstance(e, (ConnectionRefusedError, OSError))
-            if is_dns_error(e) or is_conn_err:
-                fallback_url = get_service_fallback_url(url)
-                if fallback_url and fallback_url != url:
-                    return is_url_reachable(fallback_url, timeout=timeout, allow_fallback=False)
+        fallback_url = _fallback_url_for_error(url, e, allow_fallback)
+        if fallback_url:
+            return is_url_reachable(fallback_url, timeout=timeout, allow_fallback=False)
         return False
+
+
+def _poll_until(
+    start_msg,
+    max_attempts,
+    interval,
+    probe_fn,
+    *,
+    early_abort_at=None,
+    early_abort_url=None,
+    unreachable_msg=None,
+    timeout_msg=None,
+):
+    """Poll probe_fn(attempt) up to max_attempts times with optional early-abort reachability check."""
+    print(start_msg, flush=True)
+    for attempt in range(1, max_attempts + 1):
+        if probe_fn(attempt):
+            return True
+        if early_abort_at is not None and attempt >= early_abort_at and early_abort_url:
+            if not is_url_reachable(early_abort_url, timeout=1.0):
+                if unreachable_msg:
+                    print(unreachable_msg, flush=True)
+                return False
+        time.sleep(interval)
+    if timeout_msg:
+        print(timeout_msg, flush=True)
+    return False
 
 DEFAULT_JIKAN_URL = "https://api.tenrai.org/v4"
 LOCAL_JIKAN_URL = "http://jikan-api:8080/v4"
@@ -526,26 +553,33 @@ JIKAN_API_BASE = os.environ.get("JIKAN_API_BASE") or DEFAULT_JIKAN_URL
 # ==============================================================================
 def wait_for_prowlarr(max_attempts=20, interval=2):
     global PROWLARR_URL
-    print(f"[Prowlarr Setup] Waiting for Prowlarr at {PROWLARR_URL}...", flush=True)
     headers = {"X-Api-Key": PROWLARR_API_KEY}
-    for attempt in range(1, max_attempts + 1):
+
+    def _probe(attempt):
+        global PROWLARR_URL
         res = make_request(f"{PROWLARR_URL}/api/v1/system/status", headers=headers, timeout=2)
         if isinstance(res, dict) and "version" in res:
             print(f"[Prowlarr Setup] ✓ Prowlarr v{res.get('version')} is online! (attempt {attempt})", flush=True)
             return True
-        if not (isinstance(res, dict) and "version" in res) and not PROWLARR_URL.endswith("/service-proxy/prowlarr"):
+        if not PROWLARR_URL.endswith("/service-proxy/prowlarr"):
             probe_url = f"{PROWLARR_URL}/service-proxy/prowlarr"
             probe_res = make_request(f"{probe_url}/api/v1/system/status", headers=headers, timeout=2)
             if isinstance(probe_res, dict) and "version" in probe_res:
                 print(f"[Prowlarr Setup] ✓ Prowlarr v{probe_res.get('version')} is online with urlBase at {probe_url}! (attempt {attempt})", flush=True)
                 PROWLARR_URL = probe_url
                 return True
-        if attempt >= 8 and not is_url_reachable(PROWLARR_URL, timeout=1.0):
-            print("[Prowlarr Setup] ℹ️ Prowlarr is unreachable. Check its container, selected Compose profile, and Docker network. Indexer setup was not completed.", flush=True)
-            return False
-        time.sleep(interval)
-    print("[Prowlarr Setup] ⚠️ Timed out waiting for Prowlarr. Continuing...", flush=True)
-    return False
+        return False
+
+    return _poll_until(
+        f"[Prowlarr Setup] Waiting for Prowlarr at {PROWLARR_URL}...",
+        max_attempts,
+        interval,
+        _probe,
+        early_abort_at=8,
+        early_abort_url=PROWLARR_URL,
+        unreachable_msg="[Prowlarr Setup] ℹ️ Prowlarr is unreachable. Check its container, selected Compose profile, and Docker network. Indexer setup was not completed.",
+        timeout_msg="[Prowlarr Setup] ⚠️ Timed out waiting for Prowlarr. Continuing...",
+    )
 
 def setup_prowlarr_auth():
     headers = {"X-Api-Key": PROWLARR_API_KEY}
@@ -567,14 +601,14 @@ def setup_prowlarr_auth():
         print(f"[Prowlarr Setup] Note on auth bypass check: {e}", flush=True)
 
 def setup_prowlarr_flaresolverr():
-    """Byparr uses Prowlarr's FlareSolverr API and requires matching routing tags."""
+    """Reclassified FlareSolverr uses Prowlarr's FlareSolverr API and requires matching routing tags."""
     headers = {"X-Api-Key": PROWLARR_API_KEY}
     proxies = make_request(f"{PROWLARR_URL}/api/v1/indexerproxy", headers=headers)
     if not isinstance(proxies, list):
         print("[Prowlarr Setup] Could not read proxy configuration; leaving it unchanged.", flush=True)
         return None
     compatible = [p for p in proxies if isinstance(p, dict) and p.get('implementation', '').lower() == 'flaresolverr']
-    managed = next((p for p in compatible if p.get('name') in ('FlareSolverr Local', 'Byparr Local')
+    managed = next((p for p in compatible if p.get('name') in ('FlareSolverr Local', 'Byparr Local', 'Solverr Local', 'Reclassified Local')
                     and any(f.get('name') == 'host' and str(f.get('value', '')).rstrip('/') == FLARESOLVERR_URL
                             for f in p.get('fields', []) if isinstance(f, dict))), None)
     if compatible and managed is None:
@@ -590,37 +624,194 @@ def setup_prowlarr_flaresolverr():
         return None
     tag_id = tag['id']
     payload = dict(managed) if managed else {
-        'name': 'Byparr Local', 'implementation': 'FlareSolverr',
+        'name': 'Reclassified Local', 'implementation': 'FlareSolverr',
         'configContract': 'FlareSolverrSettings', 'enable': True,
-        'fields': [{'name': 'host', 'value': FLARESOLVERR_URL}, {'name': 'requestTimeout', 'value': 60}],
+        'fields': [{'name': 'host', 'value': FLARESOLVERR_URL}, {'name': 'requestTimeout', 'value': 120}],
     }
     # Preserve existing timeout, enabled state and unrelated tags/settings.
-    payload['name'] = 'Byparr Local'
+    # Stack-managed proxies (Byparr/Solverr/Reclassified Local) get a 120s floor: real
+    # Cloudflare solves routinely exceed the old 60s default.
+    if managed and managed.get('name') in ('Byparr Local', 'Solverr Local', 'Reclassified Local'):
+        for f in payload.get('fields') or []:
+            if isinstance(f, dict) and f.get('name') == 'requestTimeout':
+                try:
+                    if int(f.get('value') or 0) < 120:
+                        f['value'] = 120
+                except (TypeError, ValueError):
+                    f['value'] = 120
+    payload['name'] = 'Reclassified Local'
     payload['tags'] = list(dict.fromkeys([*(payload.get('tags') or []), tag_id]))
+    # Prowlarr's indexerproxy objects carry no 'enable' field in API
+    # responses (verified on 3.1.0.5799): an existing managed proxy is
+    # enabled by virtue of existing, unless a payload explicitly disables it.
     if managed and payload == managed:
-        return tag_id if managed.get('enable', False) else None
+        return None if managed.get('enable') is False else tag_id
     suffix = f"/{managed['id']}" if managed else ''
     response = make_request(f"{PROWLARR_URL}/api/v1/indexerproxy{suffix}",
                             method='PUT' if managed else 'POST', data=payload, headers=headers)
-    if isinstance(response, dict) and response.get('id') and payload.get('enable'):
-        print("[Prowlarr Setup] Byparr proxy routing is configured.", flush=True)
+    if isinstance(response, dict) and response.get('id') and payload.get('enable') is not False:
+        print("[Prowlarr Setup] Reclassified proxy routing is configured.", flush=True)
         return tag_id
-    print("[Prowlarr Setup] Byparr routing was not enabled; check the proxy in Prowlarr.", flush=True)
+    print("[Prowlarr Setup] Reclassified routing was not enabled; check the proxy in Prowlarr.", flush=True)
     return None
+
+_ANIME_INDEXER_TARGETS = (
+    "subsplease",
+    "animetosho-xyz",
+    "anibt",
+    "mikan",
+    "nekobt",
+    "dmhy",
+    "shana-project",
+    "anirena",
+    "bakabt",
+)
+
+_INDEXER_ALIASES = {
+    "animetosho": "animetosho-xyz",
+    "anime tosho": "animetosho-xyz",
+    "animetosho-xyz": "animetosho-xyz",
+    "tokyotoshokan": "tokyotosho",
+    "tokyo toshokan": "tokyotosho",
+    "thepiratebay": "thepiratebay",
+    "the pirate bay": "thepiratebay",
+    "tpb": "thepiratebay",
+    "nyaa": "nyaasi",
+    "nyaa.si": "nyaasi",
+    "subsplease": "subsplease",
+    "subs please": "subsplease",
+    "anibt": "anibt",
+    "ani bt": "anibt",
+    "mikan": "mikan",
+    "mikanani": "mikan",
+    "nekobt": "nekobt",
+    "neko bt": "nekobt",
+    "dmhy": "dmhy",
+    "shana-project": "shana-project",
+    "shana project": "shana-project",
+    "anirena": "anirena",
+    "ani rena": "anirena",
+    "bakabt": "bakabt",
+    "baka bt": "bakabt",
+}
+
+
+def _collect_existing_indexer_definitions(existing_indexers):
+    definitions = set()
+    if not isinstance(existing_indexers, list):
+        return definitions
+    for idx in existing_indexers:
+        if not isinstance(idx, dict):
+            continue
+        for key in ("definitionName", "name"):
+            val = str(idx.get(key) or "").lower()
+            if val:
+                definitions.add(val)
+    return definitions
+
+
+def _build_target_indexer_list():
+    extra_raw = os.environ.get("PROWLARR_EXTRA_INDEXERS", "")
+    extras = [x.strip() for x in extra_raw.split(",") if x.strip()]
+    target_list = list(TARGET_INDEXERS)
+    seen_lower = {t.lower() for t in target_list}
+    for candidate in (*extras, *_ANIME_INDEXER_TARGETS):
+        lowered = candidate.lower()
+        if lowered not in seen_lower:
+            seen_lower.add(lowered)
+            target_list.append(candidate)
+    return target_list
+
+
+def _tag_existing_prowlarr_indexer(existing_indexers, target_lower, target_lookup, proxy_tag, headers):
+    if not proxy_tag or not isinstance(existing_indexers, list):
+        return
+    for existing in existing_indexers:
+        if not isinstance(existing, dict) or not existing.get("id"):
+            continue
+        names = {str(existing.get(k, "")).lower() for k in ("definitionName", "name")}
+        if not names.intersection({target_lower, target_lookup}) or proxy_tag in (existing.get("tags") or []):
+            continue
+        # Keep disabled indexers disabled and preserve custom settings.
+        updated = dict(existing, tags=[*(existing.get("tags") or []), proxy_tag])
+        put_res = make_request(f"{PROWLARR_URL}/api/v1/indexer/{existing['id']}", method="PUT", data=updated, headers=headers, timeout=180)
+        if not isinstance(put_res, dict) or put_res.get("error") or "id" not in put_res:
+            label = existing.get("name") or existing.get("definitionName")
+            print(f"[Prowlarr Setup] WARNING: could not tag indexer '{label}' (id {existing['id']}) for Reclassified routing: {put_res}", flush=True)
+
+
+def _find_matching_indexer_schema(schemas, target_lower, target_lookup):
+    candidates = {target_lower, target_lookup}
+    for schema in schemas:
+        if not isinstance(schema, dict):
+            continue
+        s_def = schema.get("definitionName", "").lower()
+        s_name = schema.get("name", "").lower()
+        if s_def in candidates or s_name in candidates:
+            return schema
+    return None
+
+
+def _provision_public_indexer(matched_schema, target, proxy_tag, headers):
+    missing_credentials = [
+        str(field.get("name") or "").lower()
+        for field in matched_schema.get("fields", [])
+        if isinstance(field, dict)
+        and str(field.get("name") or "").lower() in ("username", "password")
+        and not str(field.get("value") or "").strip()
+    ]
+    if missing_credentials:
+        print(
+            f"[Prowlarr Setup] Skipping {matched_schema.get('name', target)}: "
+            "username/password fields are blank; configure them manually in Prowlarr if needed.",
+            flush=True,
+        )
+        return False
+    indexer_payload = dict(matched_schema)
+    indexer_payload["enable"] = True
+    indexer_payload["priority"] = 25
+    indexer_payload["appProfileId"] = 1
+    if proxy_tag:
+        indexer_payload["tags"] = list(dict.fromkeys([*(indexer_payload.get("tags") or []), proxy_tag]))
+
+    res = make_request(f"{PROWLARR_URL}/api/v1/indexer", method="POST", data=indexer_payload, headers=headers, timeout=180)
+    if isinstance(res, dict) and "id" in res:
+        print(f"[Prowlarr Setup] ✓ Successfully provisioned public indexer: {matched_schema.get('name')}", flush=True)
+        return True
+    print(f"[Prowlarr Setup] WARNING: could not provision indexer '{matched_schema.get('name')}': {res}", flush=True)
+    return False
+
+
+def _provision_zilean_torznab(schemas, headers):
+    torznab_schema = next((s for s in schemas if isinstance(s, dict) and s.get("implementation") == "Torznab"), None)
+    if not torznab_schema:
+        return False
+    z_payload = dict(torznab_schema)
+    z_payload["name"] = "Zilean DMM (Local)"
+    # AIOStreams queries Zilean directly; keep disabled in Prowlarr to avoid duplicate scraping
+    z_payload["enable"] = False
+    z_payload["priority"] = 1
+    z_payload["appProfileId"] = 1
+    field_values = {
+        "baseUrl": f"{ZILEAN_URL}/torznab",
+        "apiPath": "/api",
+        "apiKey": PROWLARR_API_KEY,
+    }
+    for f in z_payload.get("fields", []):
+        if isinstance(f, dict) and f.get("name") in field_values:
+            f["value"] = field_values[f["name"]]
+    res = make_request(f"{PROWLARR_URL}/api/v1/indexer", method="POST", data=z_payload, headers=headers)
+    if isinstance(res, dict) and "id" in res:
+        print("[Prowlarr Setup] ✓ Successfully provisioned Zilean DMM local Torznab indexer.", flush=True)
+        return True
+    print(f"[Prowlarr Setup] WARNING: could not provision Zilean DMM local Torznab indexer: {res}", flush=True)
+    return False
+
 
 def setup_prowlarr_indexers(proxy_tag=None):
     headers = {"X-Api-Key": PROWLARR_API_KEY}
     existing_indexers = make_request(f"{PROWLARR_URL}/api/v1/indexer", headers=headers)
-    existing_definitions = set()
-    if isinstance(existing_indexers, list):
-        for idx in existing_indexers:
-            if isinstance(idx, dict):
-                def_name = idx.get("definitionName", "").lower()
-                name = idx.get("name", "").lower()
-                if def_name:
-                    existing_definitions.add(def_name)
-                if name:
-                    existing_definitions.add(name)
+    existing_definitions = _collect_existing_indexer_definitions(existing_indexers)
 
     print(f"[Prowlarr Setup] Currently active indexers in Prowlarr: {len(existing_indexers) if isinstance(existing_indexers, list) else 0}", flush=True)
     schemas = make_request(f"{PROWLARR_URL}/api/v1/indexer/schema", headers=headers, timeout=60)
@@ -629,137 +820,20 @@ def setup_prowlarr_indexers(proxy_tag=None):
         return
 
     added_count = 0
-    extra_indexers_raw = os.environ.get("PROWLARR_EXTRA_INDEXERS", "")
-    extra_indexers = [x.strip() for x in extra_indexers_raw.split(",") if x.strip()]
-    target_list = list(TARGET_INDEXERS)
-    for extra in extra_indexers:
-        if extra.lower() not in [t.lower() for t in target_list]:
-            target_list.append(extra)
-
-    # Top anime trackers to register and seed if available in Prowlarr schemas
-    anime_targets = [
-        "subsplease",
-        "animetosho-xyz",
-        "anibt",
-        "mikan",
-        "nekobt",
-        "dmhy",
-        "shana-project",
-        "anirena",
-        "bakabt",
-    ]
-    for at in anime_targets:
-        if at.lower() not in [t.lower() for t in target_list]:
-            target_list.append(at)
-
-    indexer_aliases = {
-        "animetosho": "animetosho-xyz",
-        "anime tosho": "animetosho-xyz",
-        "animetosho-xyz": "animetosho-xyz",
-        "tokyotoshokan": "tokyotosho",
-        "tokyo toshokan": "tokyotosho",
-        "thepiratebay": "thepiratebay",
-        "the pirate bay": "thepiratebay",
-        "tpb": "thepiratebay",
-        "nyaa": "nyaasi",
-        "nyaa.si": "nyaasi",
-        "subsplease": "subsplease",
-        "subs please": "subsplease",
-        "anibt": "anibt",
-        "ani bt": "anibt",
-        "mikan": "mikan",
-        "mikanani": "mikan",
-        "nekobt": "nekobt",
-        "neko bt": "nekobt",
-        "dmhy": "dmhy",
-        "shana-project": "shana-project",
-        "shana project": "shana-project",
-        "anirena": "anirena",
-        "ani rena": "anirena",
-        "bakabt": "bakabt",
-        "baka bt": "bakabt",
-    }
-
-    for target in target_list:
+    for target in _build_target_indexer_list():
         target_lower = target.lower().strip()
-        target_lookup = indexer_aliases.get(target_lower, target_lower)
+        target_lookup = _INDEXER_ALIASES.get(target_lower, target_lower)
         if any(target_lower in d or target_lookup in d for d in existing_definitions):
-            if proxy_tag and isinstance(existing_indexers, list):
-                for existing in existing_indexers:
-                    if not isinstance(existing, dict) or not existing.get('id'):
-                        continue
-                    names = {str(existing.get(k, '')).lower() for k in ('definitionName', 'name')}
-                    if names.intersection({target_lower, target_lookup}) and proxy_tag not in (existing.get('tags') or []):
-                        # Keep disabled indexers disabled and preserve custom settings.
-                        updated = dict(existing, tags=[*(existing.get('tags') or []), proxy_tag])
-                        put_res = make_request(f"{PROWLARR_URL}/api/v1/indexer/{existing['id']}", method='PUT', data=updated, headers=headers)
-                        if not isinstance(put_res, dict) or put_res.get("error") or "id" not in put_res:
-                            print(f"[Prowlarr Setup] WARNING: could not tag indexer '{existing.get('name') or existing.get('definitionName')}' (id {existing['id']}) for Byparr routing: {put_res}", flush=True)
+            _tag_existing_prowlarr_indexer(existing_indexers, target_lower, target_lookup, proxy_tag, headers)
             continue
-
-        matched_schema = None
-        for schema in schemas:
-            if not isinstance(schema, dict):
-                continue
-            s_def = schema.get("definitionName", "").lower()
-            s_name = schema.get("name", "").lower()
-            if s_def in (target_lower, target_lookup) or s_name in (target_lower, target_lookup):
-                matched_schema = schema
-                break
-
-        if matched_schema:
-            missing_credentials = [
-                str(field.get("name") or "").lower()
-                for field in matched_schema.get("fields", [])
-                if isinstance(field, dict)
-                and str(field.get("name") or "").lower() in ("username", "password")
-                and not str(field.get("value") or "").strip()
-            ]
-            if missing_credentials:
-                print(
-                    f"[Prowlarr Setup] Skipping {matched_schema.get('name', target)}: "
-                    "username/password fields are blank; configure them manually in Prowlarr if needed.",
-                    flush=True,
-                )
-                continue
-            indexer_payload = dict(matched_schema)
-            indexer_payload["enable"] = True
-            indexer_payload["priority"] = 25
-            indexer_payload["appProfileId"] = 1
-            if proxy_tag:
-                indexer_payload["tags"] = list(dict.fromkeys([*(indexer_payload.get('tags') or []), proxy_tag]))
-
-            res = make_request(f"{PROWLARR_URL}/api/v1/indexer", method="POST", data=indexer_payload, headers=headers)
-            if isinstance(res, dict) and "id" in res:
-                print(f"[Prowlarr Setup] ✓ Successfully provisioned public indexer: {matched_schema.get('name')}", flush=True)
-                added_count += 1
-            else:
-                print(f"[Prowlarr Setup] WARNING: could not provision indexer '{matched_schema.get('name')}': {res}", flush=True)
+        matched_schema = _find_matching_indexer_schema(schemas, target_lower, target_lookup)
+        if matched_schema and _provision_public_indexer(matched_schema, target, proxy_tag, headers):
+            added_count += 1
 
     # Ensure Zilean local DMM Torznab indexer is provisioned for instant debrid cache hits
     if not any("zilean" in d for d in existing_definitions):
-        torznab_schema = next((s for s in schemas if isinstance(s, dict) and s.get("implementation") == "Torznab"), None)
-        if torznab_schema:
-            z_payload = dict(torznab_schema)
-            z_payload["name"] = "Zilean DMM (Local)"
-            # AIOStreams queries Zilean directly; keep disabled in Prowlarr to avoid duplicate scraping
-            z_payload["enable"] = False
-            z_payload["priority"] = 1
-            z_payload["appProfileId"] = 1
-            for f in z_payload.get("fields", []):
-                if isinstance(f, dict):
-                    if f.get("name") == "baseUrl":
-                        f["value"] = f"{ZILEAN_URL}/torznab"
-                    elif f.get("name") == "apiPath":
-                        f["value"] = "/api"
-                    elif f.get("name") == "apiKey":
-                        f["value"] = PROWLARR_API_KEY
-            res = make_request(f"{PROWLARR_URL}/api/v1/indexer", method="POST", data=z_payload, headers=headers)
-            if isinstance(res, dict) and "id" in res:
-                print("[Prowlarr Setup] ✓ Successfully provisioned Zilean DMM local Torznab indexer.", flush=True)
-                added_count += 1
-            else:
-                print(f"[Prowlarr Setup] WARNING: could not provision Zilean DMM local Torznab indexer: {res}", flush=True)
+        if _provision_zilean_torznab(schemas, headers):
+            added_count += 1
 
     print(f"[Prowlarr Setup] Prowlarr indexer provisioning complete. Added {added_count} new indexers.", flush=True)
 
@@ -822,9 +896,42 @@ def tune_prowlarr_indexers():
             updated = True
         if updated and "id" in idx:
             try:
-                make_request(f"{PROWLARR_URL}/api/v1/indexer/{idx['id']}", method="PUT", data=idx, headers=headers)
-            except Exception:
-                pass
+                res = make_request(f"{PROWLARR_URL}/api/v1/indexer/{idx['id']}", method="PUT", data=idx, headers=headers, timeout=180)
+                if isinstance(res, dict) and res.get("error"):
+                    print(f"[Prowlarr Setup] WARNING: could not tune indexer '{idx.get('name')}' (id {idx['id']}): {res}", flush=True)
+            except Exception as e:
+                print(f"[Prowlarr Setup] WARNING: could not tune indexer '{idx.get('name')}' (id {idx['id']}): {e}", flush=True)
+
+def _indexer_field(item, name):
+    if not isinstance(item, dict):
+        return None
+    return next((entry.get('value') for entry in item.get('fields', []) if isinstance(entry, dict) and entry.get('name') == name), None)
+
+
+def _find_newznab_schema(schemas, base_url):
+    domain = urllib.parse.urlsplit(base_url).netloc.lower().split(':')[0]
+    for prefix in ('api.', 'www.', 'nzb.'):
+        if domain.startswith(prefix):
+            domain = domain[len(prefix):]
+    slug = domain.split('.')[0]
+    newznab_schemas = [s for s in schemas if isinstance(s, dict) and s.get('implementation') == 'Newznab']
+    if slug and len(slug) >= 3:
+        matched = next(
+            (s for s in newznab_schemas if slug in s.get('definitionName', '').lower() or slug in s.get('name', '').lower()),
+            None,
+        )
+        if matched is not None:
+            return matched
+    matched = next(
+        (s for s in newznab_schemas if 'generic' in s.get('name', '').lower() or s.get('definitionName', '').lower() == 'newznab'),
+        None,
+    )
+    if matched is not None:
+        return matched
+    if newznab_schemas:
+        return newznab_schemas[0]
+    raise RuntimeError('Prowlarr Newznab support is unavailable')
+
 
 def setup_usenet_indexer():
     active = os.environ.get('USENET_ENABLED', 'false') == 'true'
@@ -842,11 +949,6 @@ def setup_usenet_indexer():
     errors = 0
     keep = set()
 
-    def field(item, name):
-        if not isinstance(item, dict):
-            return None
-        return next((entry.get('value') for entry in item.get('fields', []) if isinstance(entry, dict) and entry.get('name') == name), None)
-
     for row in rows:
         if not isinstance(row, dict):
             continue
@@ -857,37 +959,19 @@ def setup_usenet_indexer():
         base = row.get('url', '')
         api_key = row.get('apiKey', '')
         duplicate = next((item for item in indexers
-                          if item is not prior and str(field(item, 'baseUrl') or '').rstrip('/').lower() == base.lower()
+                          if item is not prior and str(_indexer_field(item, 'baseUrl') or '').rstrip('/').lower() == base.lower()
                           and item.get('enable') and item.get('name') not in owned), None)
         if duplicate:
             print('[Usenet Setup] NZB address already registered in Prowlarr; keeping its settings.', flush=True)
             continue
-        if prior and not prior.get('enable') and field(prior, 'baseUrl') == base and field(prior, 'apiKey') == api_key:
+        if prior and not prior.get('enable') and _indexer_field(prior, 'baseUrl') == base and _indexer_field(prior, 'apiKey') == api_key:
             continue
         if prior is None:
             if schemas is None:
                 schemas = make_request(endpoint + '/schema', headers=headers)
                 if not isinstance(schemas, list):
                     raise RuntimeError('Prowlarr Newznab support is unavailable')
-            domain = urllib.parse.urlsplit(base).netloc.lower().split(':')[0]
-            for prefix in ('api.', 'www.', 'nzb.'):
-                if domain.startswith(prefix):
-                    domain = domain[len(prefix):]
-            slug = domain.split('.')[0]
-            matched = None
-            if slug and len(slug) >= 3:
-                matched = next((s for s in schemas if isinstance(s, dict) and s.get('implementation') == 'Newznab' and (
-                    slug in s.get('definitionName', '').lower() or slug in s.get('name', '').lower()
-                )), None)
-            if matched is None:
-                matched = next((s for s in schemas if isinstance(s, dict) and s.get('implementation') == 'Newznab' and (
-                    'generic' in s.get('name', '').lower() or s.get('definitionName', '').lower() == 'newznab'
-                )), None)
-            if matched is None:
-                matched = next((s for s in schemas if isinstance(s, dict) and s.get('implementation') == 'Newznab'), None)
-            if matched is None:
-                raise RuntimeError('Prowlarr Newznab support is unavailable')
-            schema = matched
+            schema = _find_newznab_schema(schemas, base)
         payload = copy.deepcopy(prior or schema)
         # NZB indexers run as direct Newznab presets in AIOStreams for sub-second resolution.
         # Keep them disabled in Prowlarr so Prowlarr queries strictly torrents.
@@ -1037,8 +1121,8 @@ def sync_aiostreams_native_usenet():
         return False
 
 
-def _postersplus_response_is_healthy(res):
-    """True only for a genuinely successful Posters+ response.
+def _pictorium_response_is_healthy(res):
+    """True only for a genuinely successful Pictorium response.
 
     make_request returns {"error": ...} for HTTP/connection failures and
     the parsed body otherwise. The old check also accepted any body that
@@ -1056,39 +1140,54 @@ def _postersplus_response_is_healthy(res):
     return True
 
 
-def wait_for_postersplus(max_attempts=20, interval=2):
-    print(f"[Posters+ Setup] Waiting for Posters+ at {POSTERSPLUS_URL}...", flush=True)
-    for attempt in range(1, max_attempts + 1):
-        res = make_request(f"{POSTERSPLUS_URL}/?access_key={ADDON_PASSWORD}", timeout=2)
-        if _postersplus_response_is_healthy(res):
-            print(f"[Posters+ Setup] ✓ Posters+ is online and ready! (attempt {attempt})", flush=True)
+def wait_for_pictorium(max_attempts=45, interval=2):
+    def _probe(attempt):
+        # Pictorium answers /api/health?probe=1 without credentials; that is
+        # the availability signal. Its keys are instance env, applied at
+        # render time, so a failed probe here must never gate the profile.
+        res = make_request(f"{PICTORIUM_URL}/api/health?probe=1", timeout=2)
+        if _pictorium_response_is_healthy(res) and res.get("status") in ("ok", "healthy", "alive"):
+            print(f"[Pictorium Setup] ✓ Pictorium is online and ready! (attempt {attempt})", flush=True)
             return True
-        if attempt >= 8 and not is_url_reachable(POSTERSPLUS_URL, timeout=1.0):
-            print(f"[Posters+ Setup] ℹ️ Posters+ is unreachable at {POSTERSPLUS_URL}. Check its container, selected Compose profile, and Docker network.", flush=True)
-            return False
-        time.sleep(interval)
-    print(f"[Posters+ Setup] ℹ️ Posters+ timed out while starting up at {POSTERSPLUS_URL}; continuing without optional rating posters.", flush=True)
-    return False
+        return False
+
+    # A freshly recreated container can need a minute or more before
+    # its HTTP API answers, even after the Docker healthcheck passes;
+    # only a sustained unreachable window is treated as fatal.
+    return _poll_until(
+        f"[Pictorium Setup] Waiting for Pictorium at {PICTORIUM_URL}...",
+        max_attempts,
+        interval,
+        _probe,
+        early_abort_at=35,
+        early_abort_url=f"{PICTORIUM_URL}/api/health?probe=1",
+        unreachable_msg=f"[Pictorium Setup] ℹ️ Pictorium is unreachable at {PICTORIUM_URL}. Check its container, selected Compose profile, and Docker network.",
+        timeout_msg=f"[Pictorium Setup] ℹ️ Pictorium timed out while starting up at {PICTORIUM_URL}; continuing without optional rating posters.",
+    )
+
 
 def wait_for_aiometadata(max_attempts=30, interval=2):
-    print(f"[AIOMetadata Setup] Waiting for AIOMetadata at {AIOMETADATA_URL}...", flush=True)
-    for attempt in range(1, max_attempts + 1):
+    def _probe(attempt):
         res = make_request(f"{AIOMETADATA_URL}/manifest.json", timeout=2)
         if isinstance(res, dict) and not res.get("error") and res.get("id"):
             print(f"[AIOMetadata Setup] ✓ AIOMetadata is online and ready! (attempt {attempt})", flush=True)
             return True
-        if attempt >= 8 and not is_url_reachable(AIOMETADATA_URL, timeout=1.0):
-            print(f"[AIOMetadata Setup] ℹ️ AIOMetadata is unreachable at {AIOMETADATA_URL}. Check its container, selected Compose profile, and Docker network.", flush=True)
-            return False
-        time.sleep(interval)
-    print(f"[AIOMetadata Setup] ℹ️ AIOMetadata timed out while starting up at {AIOMETADATA_URL}; continuing without optional metadata.", flush=True)
-    return False
+        return False
 
-def setup_aiometadata_tamtaro():
-    global TMDB_API_KEY, TVDB_API_KEY, MDBLIST_API_KEY, RPDB_API_KEY, FANART_API_KEY, GEMINI_API_KEY, SIMKL_CLIENT_ID, ANILIST_TOKEN
-    template_path = resolve_aiometadata_template_path()
-    template_name = os.path.basename(template_path)
-    print(f"[AIOMetadata Setup] Configuring Tamtaro AIOMetadata profile ({template_name}) with Posters+ integration...", flush=True)
+    # Same warm-up rule as Pictorium: recreated containers may be
+    # unreachable for a while; only a sustained outage is fatal.
+    return _poll_until(
+        f"[AIOMetadata Setup] Waiting for AIOMetadata at {AIOMETADATA_URL}...",
+        max_attempts,
+        interval,
+        _probe,
+        early_abort_at=16,
+        early_abort_url=AIOMETADATA_URL,
+        unreachable_msg=f"[AIOMetadata Setup] ℹ️ AIOMetadata is unreachable at {AIOMETADATA_URL}. Check its container, selected Compose profile, and Docker network.",
+        timeout_msg=f"[AIOMetadata Setup] ℹ️ AIOMetadata timed out while starting up at {AIOMETADATA_URL}; continuing without optional metadata.",
+    )
+
+def _load_aiometadata_template(template_path):
     config = {}
     if os.path.exists(template_path):
         try:
@@ -1098,57 +1197,199 @@ def setup_aiometadata_tamtaro():
         except Exception as e:
             print(f"[AIOMetadata Setup] Note loading AIOMetadata template: {e}", flush=True)
 
-    if not config:
-        config = {
-            "language": "en-US",
-            "apiKeys": {},
-            "artProviders": {
-                "movie": {"poster": "custom", "background": "meta", "logo": "meta"},
-                "series": {"poster": "custom", "background": "meta", "logo": "meta"},
-                "anime": {"poster": "custom", "background": "meta", "logo": "meta"}
-            }
+    if config:
+        return config
+    return {
+        "language": "en-US",
+        "apiKeys": {},
+        "artProviders": {
+            "movie": {"poster": "custom", "background": "meta", "logo": "meta"},
+            "series": {"poster": "custom", "background": "meta", "logo": "meta"},
+            "anime": {"poster": "custom", "background": "meta", "logo": "meta"}
         }
+    }
+
+
+def _merge_existing_aiometadata_profile(existing_profile, config, template_name):
+    load_url = f"{AIOMETADATA_URL}/api/config/load/{existing_profile}"
+    credentials = {"password": ADDON_PASSWORD, "addonPassword": ADDON_PASSWORD}
+    loaded = make_request(load_url, method="POST", data=credentials)
+    previous_password = os.environ.get("AIO_PASSWORD_PREVIOUS")
+    if previous_password and isinstance(loaded, dict) and loaded.get("error") == 401:
+        old_profile = make_request(load_url, method="POST",
+                                   data={**credentials, "password": previous_password})
+        if isinstance(old_profile, dict) and old_profile.get("success"):
+            reset = make_request(
+                f"{AIOMETADATA_URL}/api/admin/users/{existing_profile}/reset-password",
+                method="POST", headers={"X-Admin-Key": SECRET_KEY},
+                data={"newPassword": ADDON_PASSWORD},
+            )
+            if not isinstance(reset, dict) or not reset.get("success"):
+                raise RuntimeError("AIOMetadata could not change the saved profile password")
+            loaded = make_request(load_url, method="POST", data=credentials)
+    if not isinstance(loaded, dict) or not loaded.get("success") or not isinstance(loaded.get("config"), dict):
+        raise RuntimeError("Existing metadata profile could not be loaded; refusing to overwrite linked accounts.")
+
+    existing_cfg = loaded["config"]
+    existing_keys = existing_cfg.get("apiKeys", {}) if isinstance(existing_cfg, dict) else {}
+    if isinstance(existing_keys, dict):
+        template_keys = config.setdefault("apiKeys", {})
+        for k, v in existing_keys.items():
+            # Exported templates contain blank key placeholders. They must
+            # not erase keys configured directly in the saved profile.
+            if "Token" in k or "token" in k or "Account" in k or "oauth" in k or not str(template_keys.get(k) or "").strip():
+                template_keys[k] = v
+    for field in ("tokens", "accounts", "oauth", "linkedAccounts"):
+        if field in existing_cfg:
+            config[field] = existing_cfg[field]
+    saved_tmpl = os.environ.get("AIOMETADATA_TEMPLATE")
+    if not saved_tmpl or saved_tmpl == template_name:
+        if "catalogs" in config and not previous_password:
+            existing_cfg["catalogs"] = config["catalogs"]
+        if isinstance(config.get("apiKeys"), dict):
+            for k, v in config.get("apiKeys", {}).items():
+                existing_cfg.setdefault("apiKeys", {})[k] = v
+        return existing_cfg
+    return config
+
+
+def _configure_aiometadata_art_and_posters(config, api_keys, pictorium_available):
+    # Pictorium is an enhancement, never a gate: when it is unreachable the
+    # profile is still created with standard TMDB/Fanart posters. AIOMetadata
+    # 4.2.3 reads customPosterUrlPattern only with posterRatingProvider
+    # "custom" ({shape} also derives the landscape variant automatically).
+    if pictorium_available:
+        config["usePosterProxy"] = True
+        config["posterRatingProvider"] = "custom"
+        internal_poster_base = os.environ.get("PICTORIUM_CONTAINER_URL") or "http://pictorium:8080"
+        if "127.0.0.1" not in PICTORIUM_URL and "localhost" not in PICTORIUM_URL:
+            internal_poster_base = PICTORIUM_URL
+        config["customPosterUrlPattern"] = f"{internal_poster_base}/api/poster/{{type}}/{{tmdb_id|imdb_id}}?shape={{shape}}"
+        config["enableRatingPostersForLibrary"] = True
+    else:
+        config["posterRatingProvider"] = "none"
+        config.pop("customPosterUrlPattern", None)
+        print("[AIOMetadata Setup] Pictorium unavailable; using standard TMDB/Fanart posters.", flush=True)
+    config.pop("customPosterUrl", None)
+    config.pop("customArt", None)
+
+    # Fanart is optional, but AIOMetadata requires its key if any slot selects it.
+    art_source = "fanart" if str(api_keys.get("fanart") or "").strip() else "tmdb"
+    art_providers = config.setdefault("artProviders", {})
+    for kind in ("movie", "series", "anime"):
+        kind_cfg = art_providers.get(kind)
+        if not isinstance(kind_cfg, dict):
+            kind_cfg = art_providers[kind] = {}
+        kind_cfg["logo"] = art_source
+        kind_cfg["background"] = art_source
+        kind_cfg["poster"] = "custom" if pictorium_available else art_source
+
+
+def _configure_aiometadata_tvdb_fallback(config):
+    # TVDB is optional; without TVDB_API_KEY, AIOMetadata logs thousands of missing-key errors
+    # per hour on series/anime lookups, so fall back to TMDB/MAL unless TVDB is configured.
+    for catalog in (config.get("catalogs", []) if isinstance(config.get("catalogs"), list) else ()):
+        if isinstance(catalog, dict):
+            src_id = str(catalog.get("source") or catalog.get("id") or "").lower()
+            if src_id.startswith("tvdb"):
+                catalog["enabled"] = False
+    meta_providers = config.get("providers")
+    if not isinstance(meta_providers, dict):
+        meta_providers = config["providers"] = {}
+    # AIOMetadata defaults an absent series provider to TVDB.
+    if str(meta_providers.get("series") or "tvdb").lower() == "tvdb":
+        meta_providers["series"] = "tmdb"
+    if str(meta_providers.get("anime") or "").lower() == "tvdb":
+        meta_providers["anime"] = "mal"
+    search_cfg = config.get("search")
+    if not isinstance(search_cfg, dict):
+        search_cfg = config["search"] = {}
+    search_providers = search_cfg.get("providers")
+    if not isinstance(search_providers, dict):
+        search_providers = search_cfg["providers"] = {}
+    if str(search_providers.get("series") or "tvdb.search").lower() == "tvdb.search":
+        search_providers["series"] = "tmdb.search"
+    engine_enabled = search_cfg.get("engineEnabled")
+    if not isinstance(engine_enabled, dict):
+        engine_enabled = search_cfg["engineEnabled"] = {}
+    # Missing flags enable these engines in AIOMetadata's manifest builder.
+    engine_enabled["tvdb.search"] = False
+    engine_enabled["tvdb.collections.search"] = False
+
+
+def _save_aiometadata_profile(config):
+    save_payload = {
+        "config": config,
+        "password": ADDON_PASSWORD,
+        "addonPassword": ADDON_PASSWORD
+    }
+    existing_profile = os.environ.get("AIOMETADATA_PROFILE_UUID")
+    endpoint = f"{AIOMETADATA_URL}/api/config/update/{existing_profile}" if existing_profile else f"{AIOMETADATA_URL}/api/config/save"
+    res = make_request(endpoint, method="PUT" if existing_profile else "POST", data=save_payload)
+    if isinstance(res, dict) and res.get("success"):
+        return res, True
+
+    status = res.get("error") if isinstance(res, dict) else None
+    detail = {
+        -1: "Could not reach AIOMetadata while saving the profile.",
+        401: "AIOMetadata refused the password. Verify that the stack password matches the addon and any existing profile.",
+        403: "AIOMetadata denied permission to save this profile.",
+        409: "The AIOMetadata profile changed during setup. Reload it and try again.",
+    }.get(status) if isinstance(status, int) else None
+    if status == 400:
+        try:
+            error_body = json.loads(res.get("message", ""))
+        except (ValueError, TypeError):
+            error_body = {}
+        missing = error_body.get("missingKeys") if isinstance(error_body, dict) else None
+        keys = [label for key, label in (("tmdb", "TMDB"), ("fanart", "Fanart")) if isinstance(missing, list) and key in missing]
+        if keys:
+            # A missing API key for this OPTIONAL section is a degraded success,
+            # not a section failure: skip it and continue with AIOStreams providers only.
+            print(f"[AIOMetadata Setup] ⚠️ AIOMetadata needs an API key for {', '.join(keys)}. Skipping optional metadata; continuing with AIOStreams providers only.", flush=True)
+            return None, False
+        if isinstance(error_body, dict) and "maxCatalogs" in error_body:
+            detail = "AIOMetadata rejected the preset because it exceeds the enabled catalog limit."
+    if not detail:
+        detail = f"AIOMetadata rejected the profile (HTTP {status})." if isinstance(status, int) and 400 <= status <= 599 else "AIOMetadata did not confirm that it saved the profile."
+    raise RuntimeError(detail)
+
+
+def _resolve_saved_aiometadata_manifest_url(res):
+    manifest_url = f"{AIOMETADATA_URL}/manifest.json"
+    if not isinstance(res, dict):
+        print(f"[AIOMetadata Setup] Response from AIOMetadata: {res}", flush=True)
+        return manifest_url
+    uuid = res.get("userUUID") or res.get("uuid") or res.get("id")
+    comp = res.get("compressedConfig") or res.get("config")
+    if res.get("installUrl"):
+        install_path = urllib.parse.urlsplit(res["installUrl"]).path
+        manifest_url = f"{AIOMETADATA_URL}{install_path}"
+        print("[AIOMetadata Setup] Personalized metadata manifest generated.", flush=True)
+    elif uuid and comp:
+        manifest_url = f"{AIOMETADATA_URL}/stremio/{uuid}/{comp}/manifest.json"
+        print(f"[AIOMetadata Setup] ✓ Tamtaro + Pictorium manifest generated: {manifest_url}", flush=True)
+    elif uuid:
+        manifest_url = f"{AIOMETADATA_URL}/stremio/{uuid}/manifest.json"
+        print(f"[AIOMetadata Setup] ✓ Tamtaro + Pictorium manifest generated: {manifest_url}", flush=True)
+    elif "manifestUrl" in res:
+        manifest_url = res["manifestUrl"]
+        print(f"[AIOMetadata Setup] ✓ Tamtaro + Pictorium manifest generated: {manifest_url}", flush=True)
+    else:
+        print(f"[AIOMetadata Setup] Config saved. Default manifest: {manifest_url}", flush=True)
+    return manifest_url
+
+
+def setup_aiometadata_tamtaro(pictorium_available=True):
+    global TMDB_API_KEY, TVDB_API_KEY, MDBLIST_API_KEY, RPDB_API_KEY, FANART_API_KEY, GEMINI_API_KEY, SIMKL_CLIENT_ID, ANILIST_TOKEN
+    template_path = resolve_aiometadata_template_path()
+    template_name = os.path.basename(template_path)
+    print(f"[AIOMetadata Setup] Configuring Tamtaro AIOMetadata profile ({template_name}) with Pictorium integration...", flush=True)
+    config = _load_aiometadata_template(template_path)
 
     existing_profile = os.environ.get("AIOMETADATA_PROFILE_UUID")
     if existing_profile:
-        load_url = f"{AIOMETADATA_URL}/api/config/load/{existing_profile}"
-        credentials = {"password": ADDON_PASSWORD, "addonPassword": ADDON_PASSWORD}
-        loaded = make_request(load_url, method="POST", data=credentials)
-        previous_password = os.environ.get("AIO_PASSWORD_PREVIOUS")
-        if previous_password and isinstance(loaded, dict) and loaded.get("error") == 401:
-            old_profile = make_request(load_url, method="POST",
-                                       data={**credentials, "password": previous_password})
-            if isinstance(old_profile, dict) and old_profile.get("success"):
-                reset = make_request(
-                    f"{AIOMETADATA_URL}/api/admin/users/{existing_profile}/reset-password",
-                    method="POST", headers={"X-Admin-Key": SECRET_KEY},
-                    data={"newPassword": ADDON_PASSWORD},
-                )
-                if not isinstance(reset, dict) or not reset.get("success"):
-                    raise RuntimeError("AIOMetadata could not change the saved profile password")
-                loaded = make_request(load_url, method="POST", data=credentials)
-        if not isinstance(loaded, dict) or not loaded.get("success") or not isinstance(loaded.get("config"), dict):
-            raise RuntimeError("Existing metadata profile could not be loaded; refusing to overwrite linked accounts.")
-        existing_cfg = loaded["config"]
-        existing_keys = existing_cfg.get("apiKeys", {}) if isinstance(existing_cfg, dict) else {}
-        if isinstance(existing_keys, dict):
-            template_keys = config.setdefault("apiKeys", {})
-            for k, v in existing_keys.items():
-                # Exported templates contain blank key placeholders. They must
-                # not erase keys configured directly in the saved profile.
-                if "Token" in k or "token" in k or "Account" in k or "oauth" in k or not str(template_keys.get(k) or "").strip():
-                    template_keys[k] = v
-        for field in ("tokens", "accounts", "oauth", "linkedAccounts"):
-            if field in existing_cfg:
-                config[field] = existing_cfg[field]
-        saved_tmpl = os.environ.get("AIOMETADATA_TEMPLATE")
-        if not saved_tmpl or saved_tmpl == template_name:
-            if "catalogs" in config and not previous_password:
-                existing_cfg["catalogs"] = config["catalogs"]
-            if isinstance(config.get("apiKeys"), dict):
-                for k, v in config.get("apiKeys", {}).items():
-                    existing_cfg.setdefault("apiKeys", {})[k] = v
-            config = existing_cfg
+        config = _merge_existing_aiometadata_profile(existing_profile, config, template_name)
 
     # Refresh environment variables
     load_env_file()
@@ -1159,7 +1400,6 @@ def setup_aiometadata_tamtaro():
     fanart_key = os.environ.get("FANART_API_KEY") or FANART_API_KEY
     gemini_key = os.environ.get("GEMINI_API_KEY") or GEMINI_API_KEY
     simkl_key = os.environ.get("SIMKL_CLIENT_ID") or SIMKL_CLIENT_ID
-    anilist_key = os.environ.get("ANILIST_TOKEN") or ANILIST_TOKEN
 
     # Community presets include dozens of MDBList catalogs. Enable these only
     # when a key is supplied, instead of adding slow, unusable catalog requests.
@@ -1172,97 +1412,27 @@ def setup_aiometadata_tamtaro():
         if not simkl_key and "simkl" in src_id and "personal" in src_id:
             catalog["enabled"] = False
 
-    # Inject user API keys
+    # Inject user API keys (account token-record IDs are created by OAuth, never client IDs)
     api_keys = config.setdefault("apiKeys", {})
-    if tmdb_key:
-        api_keys["tmdb"] = tmdb_key
-    if tvdb_key:
-        api_keys["tvdb"] = tvdb_key
-    if mdblist_key:
-        api_keys["mdblist"] = mdblist_key
-    if rpdb_key:
-        api_keys["rpdb"] = rpdb_key
-    if fanart_key:
-        api_keys["fanart"] = fanart_key
-    if gemini_key:
-        api_keys["gemini"] = gemini_key
-    # Account token-record IDs are created by AIOMetadata OAuth, never client IDs
-    # or raw access tokens. Keep existing linked records loaded above.
+    for cfg_key, val in (
+        ("tmdb", tmdb_key), ("tvdb", tvdb_key), ("mdblist", mdblist_key),
+        ("rpdb", rpdb_key), ("fanart", fanart_key), ("gemini", gemini_key),
+    ):
+        if val:
+            api_keys[cfg_key] = val
 
-    # Configure Posters+ Rating Poster Provider with multi-shape support
-    config["usePosterProxy"] = True
-    config["posterRatingProvider"] = "customArt"
-    poster_key = os.environ.get("POSTERSPLUS_ACCESS_KEY") or os.environ.get("ADDON_PASSWORD") or "admin"
-    internal_poster_base = os.environ.get("POSTERSPLUS_CONTAINER_URL") or "http://postersplus:8000"
-    if "127.0.0.1" not in POSTERSPLUS_URL and "localhost" not in POSTERSPLUS_URL:
-        internal_poster_base = POSTERSPLUS_URL
-    poster_url = f"{internal_poster_base}/poster?stremio_id={{id}}&type={{type}}&shape={{shape}}"
-    if poster_key:
-        poster_url += '&access_key=' + urllib.parse.quote(poster_key, safe='')
-    config["customPosterUrl"] = poster_url
-    config["enableRatingPostersForLibrary"] = True
-    config.setdefault("customArt", {})["posterUrl"] = poster_url
-    config["customArt"]["proxy"] = True
-
-    # Fanart is optional, but AIOMetadata requires its key if any slot selects it.
-    art_source = "fanart" if str(api_keys.get("fanart") or "").strip() else "tmdb"
-    art_providers = config.setdefault("artProviders", {})
-    for kind in ("movie", "series", "anime"):
-        kind_cfg = art_providers.get(kind)
-        if not isinstance(kind_cfg, dict):
-            kind_cfg = {}
-            art_providers[kind] = kind_cfg
-        kind_cfg["logo"] = art_source
-        kind_cfg["background"] = art_source
-        kind_cfg["poster"] = "custom"
-
-    # TVDB is optional; without TVDB_API_KEY, AIOMetadata logs thousands of missing-key errors
-    # per hour on series/anime lookups, so fall back to TMDB/MAL unless TVDB is configured.
+    _configure_aiometadata_art_and_posters(config, api_keys, pictorium_available)
     if not str(api_keys.get("tvdb") or "").strip():
-        # Use the effective key, including one supplied by the selected config,
-        # consistently for catalogs, metadata and search.
-        for catalog in (config.get("catalogs", []) if isinstance(config.get("catalogs"), list) else ()):
-            if isinstance(catalog, dict):
-                src_id = str(catalog.get("source") or catalog.get("id") or "").lower()
-                if src_id.startswith("tvdb"):
-                    catalog["enabled"] = False
-        meta_providers = config.get("providers")
-        if not isinstance(meta_providers, dict):
-            meta_providers = config["providers"] = {}
-        # AIOMetadata defaults an absent series provider to TVDB.
-        if str(meta_providers.get("series") or "tvdb").lower() == "tvdb":
-            meta_providers["series"] = "tmdb"
-        if str(meta_providers.get("anime") or "").lower() == "tvdb":
-            meta_providers["anime"] = "mal"
-        search_cfg = config.get("search")
-        if not isinstance(search_cfg, dict):
-            search_cfg = config["search"] = {}
-        search_providers = search_cfg.get("providers")
-        if not isinstance(search_providers, dict):
-            search_providers = search_cfg["providers"] = {}
-        if str(search_providers.get("series") or "tvdb.search").lower() == "tvdb.search":
-            search_providers["series"] = "tmdb.search"
-        engine_enabled = search_cfg.get("engineEnabled")
-        if not isinstance(engine_enabled, dict):
-            engine_enabled = search_cfg["engineEnabled"] = {}
-        # Missing flags enable these engines in AIOMetadata's manifest builder.
-        engine_enabled["tvdb.search"] = False
-        engine_enabled["tvdb.collections.search"] = False
+        _configure_aiometadata_tvdb_fallback(config)
 
     config["castCount"] = 15
     config["animeEpisodeDates"] = "earliest"
     config.setdefault("search", {})["ai_enabled"] = bool(str(api_keys.get("gemini") or "").strip())
-    config["traktWatchTracking"] = True
-    config["simklWatchTracking"] = True
-    config["anilistWatchTracking"] = True
-    config["malWatchTracking"] = True
-    config["mdblistWatchTracking"] = True
+    for tracking_key in ("traktWatchTracking", "simklWatchTracking", "anilistWatchTracking", "malWatchTracking", "mdblistWatchTracking"):
+        config[tracking_key] = True
     config["watchTracking"] = {
-        "trakt": {"movie": True, "series": True},
-        "simkl": {"movie": True, "series": True},
-        "anilist": {"movie": True, "series": True},
-        "mal": {"movie": True, "series": True},
-        "mdblist": {"movie": True, "series": True}
+        k: {"movie": True, "series": True}
+        for k in ("trakt", "simkl", "anilist", "mal", "mdblist")
     }
 
     current_jikan = resolve_jikan_api_base(os.environ.get("JIKAN_API_BASE"))
@@ -1272,47 +1442,14 @@ def setup_aiometadata_tamtaro():
         print(f"[AIOMetadata Setup] Using cloud Jikan endpoint ({DEFAULT_JIKAN_URL}).", flush=True)
     config["jikanApiBase"] = current_jikan
     config["jikanUrl"] = current_jikan
+    # Persist the resolved base: the AIOMetadata container honours its
+    # JIKAN_API_BASE/JIKAN_API_URL env over the profile value.
+    update_env_file("JIKAN_API_BASE", current_jikan)
+    update_env_file("JIKAN_API_URL", current_jikan)
 
-    # Register configuration in AIOMetadata
-    save_payload = {
-        "config": config,
-        "password": ADDON_PASSWORD,
-        "addonPassword": ADDON_PASSWORD
-    }
-    existing_profile = os.environ.get("AIOMETADATA_PROFILE_UUID")
-    endpoint = f"{AIOMETADATA_URL}/api/config/update/{existing_profile}" if existing_profile else f"{AIOMETADATA_URL}/api/config/save"
-    res = make_request(endpoint, method="PUT" if existing_profile else "POST", data=save_payload)
-    if not isinstance(res, dict) or not res.get("success"):
-        status = res.get("error") if isinstance(res, dict) else None
-        detail = {
-            -1: "Could not reach AIOMetadata while saving the profile.",
-            401: "AIOMetadata refused the password. Verify that the stack password matches the addon and any existing profile.",
-            403: "AIOMetadata denied permission to save this profile.",
-            409: "The AIOMetadata profile changed during setup. Reload it and try again.",
-        }.get(status) if isinstance(status, int) else None
-        if status == 400:
-            try:
-                error_body = json.loads(res.get("message", ""))
-            except (ValueError, TypeError):
-                error_body = {}
-            missing = error_body.get("missingKeys") if isinstance(error_body, dict) else None
-            keys = [label for key, label in (("tmdb", "TMDB"), ("fanart", "Fanart")) if isinstance(missing, list) and key in missing]
-            if keys:
-                detail = f"AIOMetadata needs an API key for {', '.join(keys)}."
-                # A missing API key for this OPTIONAL section is a degraded
-                # success, not a section failure: AIOMetadata cannot be
-                # configured without the key, so skip it and continue with
-                # AIOStreams providers only (the same outcome as when the
-                # service is unreachable). Real save errors still raise
-                # below: unreachable (-1), 401/403/409, maxCatalogs, and
-                # any other HTTP rejection.
-                print(f"[AIOMetadata Setup] ⚠️ {detail} Skipping optional metadata; continuing with AIOStreams providers only.", flush=True)
-                return None
-            elif isinstance(error_body, dict) and "maxCatalogs" in error_body:
-                detail = "AIOMetadata rejected the preset because it exceeds the enabled catalog limit."
-        if not detail:
-            detail = f"AIOMetadata rejected the profile (HTTP {status})." if isinstance(status, int) and 400 <= status <= 599 else "AIOMetadata did not confirm that it saved the profile."
-        raise RuntimeError(detail)
+    res, saved = _save_aiometadata_profile(config)
+    if not saved:
+        return None
     aiometadata_env_updates = [
         ("AIOMETADATA_TEMPLATE", template_name),
         ("AIOMETADATA_APPLIED_TEMPLATE", template_name),
@@ -1322,56 +1459,43 @@ def setup_aiometadata_tamtaro():
     failed_aiom_env = [key for key, value in aiometadata_env_updates if not update_env_file(key, value)]
     if failed_aiom_env:
         print(f"[AIOMetadata Setup] WARNING: could not persist {', '.join(failed_aiom_env)} to .env; the template state may not survive a restart.", flush=True)
-    manifest_url = f"{AIOMETADATA_URL}/manifest.json"
-
-    if isinstance(res, dict):
-        uuid = res.get("userUUID") or res.get("uuid") or res.get("id")
-        comp = res.get("compressedConfig") or res.get("config")
-        if res.get("installUrl"):
-            install_path = urllib.parse.urlsplit(res["installUrl"]).path
-            manifest_url = f"{AIOMETADATA_URL}{install_path}"
-            print("[AIOMetadata Setup] Personalized metadata manifest generated.", flush=True)
-        elif uuid and comp:
-            manifest_url = f"{AIOMETADATA_URL}/stremio/{uuid}/{comp}/manifest.json"
-            print(f"[AIOMetadata Setup] ✓ Tamtaro + Posters+ manifest generated: {manifest_url}", flush=True)
-        elif uuid:
-            manifest_url = f"{AIOMETADATA_URL}/stremio/{uuid}/manifest.json"
-            print(f"[AIOMetadata Setup] ✓ Tamtaro + Posters+ manifest generated: {manifest_url}", flush=True)
-        elif "manifestUrl" in res:
-            manifest_url = res["manifestUrl"]
-            print(f"[AIOMetadata Setup] ✓ Tamtaro + Posters+ manifest generated: {manifest_url}", flush=True)
-        else:
-            print(f"[AIOMetadata Setup] Config saved. Default manifest: {manifest_url}", flush=True)
-    else:
-        print(f"[AIOMetadata Setup] Response from AIOMetadata: {res}", flush=True)
-
-    return manifest_url
+    return _resolve_saved_aiometadata_manifest_url(res)
 
 
 def setup_optional_metadata():
     """Configure the metadata addon only when its profile services are ready."""
     rotating_saved_profile = os.environ.get("AIO_PASSWORD_PREVIOUS") and os.environ.get("AIOMETADATA_PROFILE_UUID")
-    if not rotating_saved_profile and not wait_for_postersplus():
-        print("[AIOMetadata Setup] ℹ️ Posters+ is unavailable; continuing without optional metadata.", flush=True)
-        return None
+    # Pictorium enhances posters; it must never gate the whole metadata
+    # profile. When it is unreachable, create the profile with standard
+    # TMDB/Fanart posters instead of skipping metadata entirely.
+    pictorium_available = True
+    if not rotating_saved_profile:
+        pictorium_available = wait_for_pictorium()
+        if not pictorium_available:
+            print("[AIOMetadata Setup] ℹ️ Pictorium is unavailable; continuing with standard posters.", flush=True)
     if not wait_for_aiometadata():
         print("[AIOMetadata Setup] ℹ️ AIOMetadata is unavailable; continuing without optional metadata.", flush=True)
         return None
-    return setup_aiometadata_tamtaro()
+    return setup_aiometadata_tamtaro(pictorium_available=pictorium_available)
 
 # ==============================================================================
 # 4. AIOSTREAMS DEFAULT TEMPLATE & ADDON AUTO-CONFIGURATION
 # ==============================================================================
 def wait_for_aiostreams(max_attempts=30, interval=2):
-    print(f"[AIOStreams Setup] Waiting for AIOStreams at {AIOSTREAMS_URL}...", flush=True)
-    for attempt in range(1, max_attempts + 1):
+    def _probe(attempt):
         res = make_request(f"{AIOSTREAMS_URL}/api/v1/status")
         if isinstance(res, dict) and not res.get("error") and ("status" in res or "version" in res or res.get("success")):
             print(f"[AIOStreams Setup] ✓ AIOStreams is online and ready! (attempt {attempt})", flush=True)
             return True
-        time.sleep(interval)
-    print("[AIOStreams Setup] ⚠️ Timed out waiting for AIOStreams. Provisioning is blocked; check the container and Docker network before retrying.", flush=True)
-    return False
+        return False
+
+    return _poll_until(
+        f"[AIOStreams Setup] Waiting for AIOStreams at {AIOSTREAMS_URL}...",
+        max_attempts,
+        interval,
+        _probe,
+        timeout_msg="[AIOStreams Setup] ⚠️ Timed out waiting for AIOStreams. Provisioning is blocked; check the container and Docker network before retrying.",
+    )
 
 DEPRECATED_PRESET_TARGETS = (
     "comet", "sootio", "debrid-search", "mediaflow", "mediafusion", "slicksync", "nuvio", "stremio-web", "bitmagnet"
@@ -1577,32 +1701,18 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
             }
         },
         {
-            "type": "stremthruTorz",
-            "instanceId": "stremthru-local",
-            "enabled": False,
-            "options": {
-                "name": "StremThru Torz (Local)",
-                "url": f"{STREMTHRU_URL}/stremio/torz/",
-                "timeout": 3000,
-                "resources": ["stream"],
-                "mediaTypes": [],
-                "includeP2P": False,
-                "useMultipleInstances": False
-            }
-        },
-        {
-            "type": "stremthruStore",
-            "instanceId": "stremthru-store-local",
+            "type": "library",
+            "instanceId": "library-local",
             "enabled": True,
             "options": {
-                "name": "StremThru Store (Local)",
-                "url": f"{STREMTHRU_URL}/stremio/store/",
-                "timeout": 3000,
-                "resources": ["catalog", "meta", "stream"],
+                "name": "Library",
+                "timeout": 4000,
+                "resources": ["stream", "catalog", "meta"],
                 "mediaTypes": [],
+                "showRefreshActions": ["catalog"],
+                "skipProcessing": False,
                 "hideStreams": False,
-                "webDl": False,
-                "usenet": False
+                "useMultipleInstances": False
             }
         },
         {
@@ -1632,15 +1742,15 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
         },
         {
             "type": "custom",
-            "instanceId": "subsense-local",
+            "instanceId": "bttrsubs-local",
             "enabled": True,
             "options": {
-                "name": "SubSense Subtitles (Local)",
-                "manifestUrl": "http://subsense:3100/manifest.json",
+                "name": "BttrSubs (Local)",
+                "manifestUrl": "http://bttrsubs:7000/manifest.json",
                 "libraryAddon": False,
                 "resultPassthrough": False,
                 "forceToTop": False,
-                "timeout": 10000
+                "timeout": 11000
             }
         },
         {
@@ -1656,20 +1766,6 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
                 "timeout": 8000
             }
         },
-        {
-            "type": "custom",
-            "instanceId": "bento-anime",
-            "enabled": True,
-            "options": {
-                "name": "Bento (Unified Anime)",
-                "manifestUrl": os.environ.get("BENTO_MANIFEST_URL", "https://bento.tweakapps.uk/eyJzb3VyY2VzIjp7Im55YWEiOnRydWUsImFuaWJ0Ijp0cnVlLCJhbmltZXRvc2hvIjpmYWxzZSwiYW5pcmVuYSI6ZmFsc2UsInNlYWRleCI6dHJ1ZSwidHN1a2loaW1lIjpmYWxzZSwidG9ycmVudGNsYXciOmZhbHNlLCJ0b2t5b3Rvc2hvIjpmYWxzZSwic3Vic3BsZWFzZSI6dHJ1ZSwibmVrb2J0IjpmYWxzZSwia25hYmVuIjp0cnVlLCJtaWthbiI6ZmFsc2UsImhpdmVpbmRleCI6dHJ1ZX19/manifest.json"),
-                "libraryAddon": False,
-                "resultPassthrough": False,
-                "forceToTop": False,
-                "mediaTypes": ["anime"],
-                "timeout": 4000
-            }
-        }
     ])
 
     removed_preset_ids = set()
@@ -1852,23 +1948,6 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
             }
         })
 
-    # Ensure Bento (Unified Anime) preset is present
-    bento_manifest_default = "https://bento.tweakapps.uk/eyJzb3VyY2VzIjp7Im55YWEiOnRydWUsImFuaWJ0Ijp0cnVlLCJhbmltZXRvc2hvIjpmYWxzZSwiYW5pcmVuYSI6ZmFsc2UsInNlYWRleCI6dHJ1ZSwidHN1a2loaW1lIjpmYWxzZSwidG9ycmVudGNsYXciOmZhbHNlLCJ0b2t5b3Rvc2hvIjpmYWxzZSwic3Vic3BsZWFzZSI6dHJ1ZSwibmVrb2J0IjpmYWxzZSwia25hYmVuIjp0cnVlLCJtaWthbiI6ZmFsc2UsImhpdmVpbmRleCI6dHJ1ZX19/manifest.json"
-    bento_manifest = os.environ.get("BENTO_MANIFEST_URL", bento_manifest_default)
-    if not any(p.get("instanceId") == "bento-anime" for p in presets):
-        presets.append({
-            "type": "custom",
-            "instanceId": "bento-anime",
-            "enabled": True,
-            "options": {
-                "name": "Bento (Unified Anime)",
-                "manifestUrl": bento_manifest,
-                "libraryAddon": False,
-                "resultPassthrough": False,
-                "forceToTop": False,
-                "timeout": 4000
-            }
-        })
 
     # Live TV (optional, portal-managed): public M3U playlists and/or an
     # Xtream login, as upstream builtin presets. Verified against the live
@@ -1947,20 +2026,20 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
             t["options"]["name"] for t in live_tv_targets), flush=True)
 
     if any(s.get('enabled') and s.get('id') not in ('aiostreams', 'easynews') for s in services):
-        if not any(p.get("type") == "stremthruStore" for p in presets):
+        if not any(p.get("type") == "library" for p in presets):
             presets.append({
-                "type": "stremthruStore",
-                "instanceId": "stremthru-store-local",
+                "type": "library",
+                "instanceId": "library-local",
                 "enabled": True,
                 "options": {
-                    "name": "StremThru Store (Local)",
-                    "url": f"{STREMTHRU_URL}/stremio/store/",
-                    "timeout": 3000,
-                    "resources": ["catalog", "meta", "stream"],
+                    "name": "Library",
+                    "timeout": 4000,
+                    "resources": ["stream", "catalog", "meta"],
                     "mediaTypes": [],
+                    "showRefreshActions": ["catalog"],
+                    "skipProcessing": False,
                     "hideStreams": False,
-                    "webDl": False,
-                    "usenet": False
+                    "useMultipleInstances": False
                 }
             })
         if not any(p.get("type") == "zilean" for p in presets):
@@ -1978,25 +2057,25 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
                 }
             })
 
-    subtitle_config = {"languages": ["eng"]}
-    for env_key, config_key in (
-        ("SUBDL_API_KEY", "subdlApiKey"),
-        ("SUBSOURCE_API_KEY", "subsourceApiKey"),
-        ("WYZIE_API_KEY", "wyzieApiKey"),
-        ("OPENSUBTITLES_API_KEY", "openSubtitlesApiKey"),
-    ):
-        if os.environ.get(env_key):
-            subtitle_config[config_key] = os.environ[env_key]
-    # SubSense serves subtitle resources only beneath a configuration segment.
-    subtitle_public = urllib.parse.quote(json.dumps({"languages": ["eng"]}), safe='')
-    subtitle_url = f"http://subsense:3100/{subtitle_public}/manifest.json"
-    if probe_services and reachable("http://subsense:3100/manifest.json", timeout=1.0):
-        try:
-            encrypted = make_request("http://subsense:3100/api/config/encrypt", method="POST", data={"config": subtitle_config})
-            if isinstance(encrypted, dict) and encrypted.get("encrypted"):
-                subtitle_url = f"http://subsense:3100/{urllib.parse.quote(encrypted['encrypted'], safe='')}/manifest.json"
-        except Exception as e:
-            print(f"[AIOStreams Setup] Note encrypting subtitle config: {e}", flush=True)
+    # BttrSubs serves subtitles beneath a per-configuration install URL
+    # created once in its /configure page (per-person keys live encrypted
+    # server-side there, not in this stack's env). Until the operator sets
+    # BTTRSUBS_MANIFEST_URL, the preset is omitted with guidance below.
+    subtitle_url = (os.environ.get("BTTRSUBS_MANIFEST_URL") or "").strip()
+    if not any(p.get("instanceId") == "bttrsubs-local" for p in presets):
+        presets.append({
+            "type": "custom",
+            "instanceId": "bttrsubs-local",
+            "enabled": True,
+            "options": {
+                "name": "BttrSubs (Local)",
+                "manifestUrl": subtitle_url or "http://bttrsubs:7000/manifest.json",
+                "libraryAddon": False,
+                "resultPassthrough": False,
+                "forceToTop": False,
+                "timeout": 11000
+            }
+        })
 
 
     # Post-process presets: verify reachability for custom manifests to prevent
@@ -2048,9 +2127,14 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
                 if not any(s.get('enabled') and s.get('id') not in ('aiostreams', 'easynews') for s in services):
                     continue
                 opts.setdefault("name", "Prowlarr Torrents")
-                opts.setdefault("url", PROWLARR_URL)
-                opts.setdefault("prowlarrUrl", PROWLARR_URL)
-                opts.setdefault("prowlarrApiKey", PROWLARR_API_KEY)
+                # Templates carry empty strings (no literals in source); fill
+                # empties explicitly because setdefault no-ops on "" keys.
+                if not opts.get("url"):
+                    opts["url"] = PROWLARR_URL
+                if not opts.get("prowlarrUrl"):
+                    opts["prowlarrUrl"] = PROWLARR_URL
+                if not opts.get("prowlarrApiKey"):
+                    opts["prowlarrApiKey"] = PROWLARR_API_KEY
                 opts["sources"] = ["torrent"]
                 opts["timeout"] = int(opts.get("timeout") or SCRAPER_TIMEOUT_MS)
                 p["enabled"] = True
@@ -2072,8 +2156,10 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
                     continue
                 p["enabled"] = True
                 opts.setdefault("name", "Usenet (Prowlarr → AIOStreams)")
-                opts.setdefault("prowlarrUrl", PROWLARR_URL)
-                opts.setdefault("prowlarrApiKey", PROWLARR_API_KEY)
+                if not opts.get("prowlarrUrl"):
+                    opts["prowlarrUrl"] = PROWLARR_URL
+                if not opts.get("prowlarrApiKey"):
+                    opts["prowlarrApiKey"] = PROWLARR_API_KEY
                 opts.setdefault("services", ["aiostreams"])
                 opts.setdefault("sources", ["usenet"])
                 opts["timeout"] = int(opts.get("timeout") or SCRAPER_TIMEOUT_MS)
@@ -2095,20 +2181,33 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
                 removed_preset_ids.add(pid)
             continue
         elif ptype == "stremthruStore":
-            if not any(s.get('enabled') and s.get('id') not in ('aiostreams', 'easynews') for s in services):
+            # Superseded by the native library preset (same debrid-cloud
+            # browsing, no companion container). Strip on sight.
+            if pid:
+                removed_preset_ids.add(pid)
+            continue
+        elif ptype == "library":
+            # Native debrid-library browsing: select the configured debrid
+            # services the library preset supports and serve all resources.
+            compatible = {'alldebrid', 'debrider', 'debridlink', 'easydebrid',
+                          'offcloud', 'premiumize', 'pikpak', 'realdebrid',
+                          'torbox', 'torrin', 'nzbdav', 'altmount'}
+            selected = [s['id'] for s in services
+                        if s.get('enabled') and s.get('id') in compatible]
+            if not selected:
+                print("[AIOStreams Setup] ℹ️ Library preset has no configured debrid service; omitting.", flush=True)
                 if pid:
                     removed_preset_ids.add(pid)
                 continue
-            opts["timeout"] = 2500
-            if reachable(f"{STREMTHRU_URL}/stremio/store/manifest.json", timeout=1.0):
-                p["enabled"] = True
-                print("[AIOStreams Setup] ✓ StremThru Store (Debrid Cloud Library) is online and active.", flush=True)
-                validated_presets.append(p)
-            else:
-                p["enabled"] = False
-                print("[AIOStreams Setup] ℹ️ StremThru Store is unreachable; preset omitted. Check its container and Docker network.", flush=True)
-                if pid:
-                    removed_preset_ids.add(pid)
+            opts["services"] = selected
+            opts["resources"] = ["stream", "catalog", "meta"]
+            try:
+                opts["timeout"] = int(opts.get("timeout"))
+            except (TypeError, ValueError):
+                opts["timeout"] = 4000
+            p["enabled"] = True
+            print(f"[AIOStreams Setup] ✓ Library (Debrid Cloud) is online and active for: {', '.join(selected)}.", flush=True)
+            validated_presets.append(p)
         elif ptype == "easynews-search":
             p["enabled"] = bool(EASYNEWS_USER and EASYNEWS_PASSWORD)
             # Direct EasyNews delivery owns this account.
@@ -2208,21 +2307,47 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
                     continue
                 opts["manifestUrl"] = effective_aiom_manifest
                 opts["resources"] = ["catalog", "meta"]
-                if reachable(effective_aiom_manifest, timeout=1.0):
+                # A brand-new profile manifest is cold-compiled by AIOMetadata
+                # on first hit and can take well over a second; a single-shot
+                # probe dropped the preset (and all 85 catalogs) on every
+                # fresh apply. Retry with a sustained-outage window instead.
+                try:
+                    aiom_probe_attempts = max(1, min(60, int(os.environ.get("AIO_AIOMETADATA_PROBE_ATTEMPTS") or 30)))
+                except (TypeError, ValueError):
+                    aiom_probe_attempts = 30
+                aiom_reachable = False
+                for attempt in range(1, aiom_probe_attempts + 1):
+                    if reachable(effective_aiom_manifest, timeout=2.0):
+                        aiom_reachable = True
+                        break
+                    if attempt < aiom_probe_attempts:
+                        time.sleep(2)
+                if aiom_reachable:
                     p["enabled"] = True
                     print(f"[AIOStreams Setup] ✓ AIOMetadata (Local) is online and active: {effective_aiom_manifest}", flush=True)
                     validated_presets.append(p)
                 else:
                     print(f"[AIOStreams Setup] ℹ️ AIOMetadata manifest not reachable ({effective_aiom_manifest}); omitting from active presets.", flush=True)
             elif pid == "subsense-local":
+                # Superseded by BttrSubs; template-carried copies are stripped.
+                removed_preset_ids.add(pid)
+                continue
+            elif pid == "bttrsubs-local":
                 opts["manifestUrl"] = subtitle_url
                 opts["resources"] = ["subtitles"]
-                if reachable(subtitle_url, timeout=1.0):
+                opts["timeout"] = 11000
+                if subtitle_url and reachable(subtitle_url, timeout=2.0):
                     p["enabled"] = True
-                    print(f"[AIOStreams Setup] ✓ SubSense Subtitles (Local) is online and active.", flush=True)
+                    print(f"[AIOStreams Setup] ✓ BttrSubs (Local) is online and active.", flush=True)
                     validated_presets.append(p)
+                elif not subtitle_url:
+                    print(f"[AIOStreams Setup] ℹ️ BttrSubs is not configured yet; create a configuration at its /configure page and set BTTRSUBS_MANIFEST_URL. Omitting preset.", flush=True)
+                    if pid:
+                        removed_preset_ids.add(pid)
                 else:
-                    print(f"[AIOStreams Setup] ℹ️ SubSense is unreachable; omitting from active presets. Check its container and Docker network.", flush=True)
+                    print(f"[AIOStreams Setup] ℹ️ BttrSubs manifest unreachable ({subtitle_url}); omitting from active presets.", flush=True)
+                    if pid:
+                        removed_preset_ids.add(pid)
             elif pid == "anime-kitsu-local":
                 opts["resources"] = ["catalog", "meta"]
                 murl = opts.get("manifestUrl", "http://anime-kitsu:7000/manifest.json")
@@ -2233,23 +2358,9 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
                 else:
                     print(f"[AIOStreams Setup] ℹ️ Anime Kitsu not reachable; omitting from active presets.", flush=True)
             elif pid == "bento-anime" or "bento" in pid:
-                murl = opts.get("manifestUrl") or bento_manifest
-                opts["manifestUrl"] = murl
-                opts["resources"] = ["stream"]
-                opts["resultPassthrough"] = False
-                opts["mediaTypes"] = ["anime"]
-                enable_bento = os.environ.get("ENABLE_BENTO", "true").lower() != "false"
-                has_debrid = any(s.get('enabled') and s.get('id') not in ('aiostreams', 'easynews') for s in services)
-                if not enable_bento:
-                    print(f"[AIOStreams Setup] ℹ️ Bento Anime Indexer disabled via configuration.", flush=True)
-                elif not has_debrid:
-                    print(f"[AIOStreams Setup] ℹ️ Bento Anime Indexer requires debrid services; omitting preset.", flush=True)
-                elif reachable(murl, timeout=2.0):
-                    p["enabled"] = True
-                    print(f"[AIOStreams Setup] ✓ Bento Anime Indexer is online and active.", flush=True)
-                    validated_presets.append(p)
-                else:
-                    print(f"[AIOStreams Setup] ℹ️ Bento Anime Indexer manifest unreachable ({murl}); omitting from active presets.", flush=True)
+                # Bento removed; template-carried and saved-config copies are stripped.
+                removed_preset_ids.add(pid)
+                continue
             else:
                 murl = opts.get("manifestUrl")
                 if murl and reachable(murl, timeout=1.0):
@@ -2319,7 +2430,7 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
 
     config["addonName"] = "AIOStreams (All-Local Self-Hosted - Tamtaro SEL)"
     config["accessKey"] = os.environ.get("CONFIG_ACCESS_KEY") or ADDON_PASSWORD
-    config["addonDescription"] = "Unified all-in-one local scraper & debrid super-addon powered by Tamtaro SEL sorting, Vidhin regexes, Seadex, Posters+, and local containers."
+    config["addonDescription"] = "Unified all-in-one local scraper & debrid super-addon powered by Tamtaro SEL sorting, Vidhin regexes, Seadex, Pictorium, and local containers."
     config["services"] = services
     config["presets"] = validated_presets
 
@@ -2585,7 +2696,6 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
             with open(prefs_path, "r", encoding="utf-8") as pf:
                 prefs_data = json.load(pf)
                 user_audio = prefs_data.get("audioLanguage") or prefs_data.get("audio_language")
-                user_sub = prefs_data.get("subtitleLanguage") or prefs_data.get("subtitle_language")
                 aiostreams_lang_map = {
                     "english": "English", "eng": "English", "en": "English",
                     "japanese": "Japanese", "jpn": "Japanese", "ja": "Japanese",
@@ -2641,10 +2751,9 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
                     matched_audio = aiostreams_lang_map.get(user_audio.strip().lower())
                     if matched_audio:
                         config["preferredLanguages"] = [matched_audio]
-                if user_sub and isinstance(user_sub, str):
-                    matched_sub = aiostreams_lang_map.get(user_sub.strip().lower())
-                    if matched_sub:
-                        config["preferredSubtitleLanguages"] = [matched_sub]
+                # Subtitle language intentionally not merged: AIOStreams
+                # v2.39.x userData has no such field (unknown keys are
+                # stripped on PUT); subtitle prefs stay portal-local.
         except Exception:
             pass
 
@@ -2669,7 +2778,7 @@ def get_aiostreams_auth_headers(base_url=None):
             cookie_parts = [c.split(";")[0] for c in set_cookies if c]
             if cookie_parts:
                 headers["Cookie"] = "; ".join(cookie_parts)
-    except Exception:
+    except (urllib.error.URLError, TimeoutError, socket.timeout, OSError, ValueError):
         pass
     return headers
 
@@ -2681,7 +2790,7 @@ def aiostreams_profile_headers(uuid, password):
 def unlock_aiostreams_profile(uuid, encrypted_password):
     endpoint = f"{AIOSTREAMS_URL}/api/v1/user"
     previous = os.environ.get("AIO_PASSWORD_PREVIOUS")
-    candidates = dict.fromkeys(filter(None, (ADDON_PASSWORD, previous, "admin_local_secret")))
+    candidates = dict.fromkeys(filter(None, (ADDON_PASSWORD, previous)))
     for password in candidates:
         headers = aiostreams_profile_headers(uuid, password)
         response = make_request(endpoint, headers=headers)
@@ -2763,163 +2872,274 @@ def preserve_player_users(config, headers, saved=None):
     return config
 
 
+def auto_configure_bttrsubs(uuid, profile_password):
+    """Auto-generate a BttrSubs manifest URL via /configure when credentials are present."""
+    existing = (os.environ.get("BTTRSUBS_MANIFEST_URL") or "").strip()
+    if existing:
+        return existing
+    if not uuid or not profile_password:
+        return None
+    if not is_url_reachable(f"{BTTRSUBS_URL}/", timeout=2.0):
+        return None
+    try:
+        jar = http.cookiejar.CookieJar()
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+        addon_password = os.environ.get("ADDON_PASSWORD") or ADDON_PASSWORD
+        if addon_password:
+            login_body = urllib.parse.urlencode({"password": addon_password, "next": "/configure"}).encode("utf-8")
+            login_req = urllib.request.Request(
+                f"{BTTRSUBS_URL}/login",
+                data=login_body,
+                headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
+                method="POST",
+            )
+            with opener.open(login_req, timeout=5) as resp:
+                if resp.status >= 400:
+                    return None
+        def _create(payload):
+            cfg_req = urllib.request.Request(
+                f"{BTTRSUBS_URL}/configure",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json", "Accept": "application/json"},
+                method="POST",
+            )
+            with opener.open(cfg_req, timeout=10) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            return (data.get("manifestUrl") or "").strip() if isinstance(data, dict) else ""
+
+        # Enriched payload mirroring the /configure wizard's own POST body
+        # (verified live against BttrSubs: field names and the "English Dub" /
+        # "English Subtitles" chip values are the server's ConfigureInput).
+        enriched = {
+            "aiostreamsAddress": AIOSTREAMS_URL,
+            "aiostreamsId": uuid,
+            "aiostreamsPassword": profile_password,
+            "languages": ["English Dub", "English Subtitles"],
+            "subsource": (os.environ.get("SUBSOURCE_API_KEY") or "").strip(),
+            "subdl": (os.environ.get("SUBDL_API_KEY") or "").strip(),
+            "wyzie": (os.environ.get("WYZIE_API_KEY") or "").strip(),
+            "opensubtitles": bool((os.environ.get("OPENSUBTITLES_API_KEY") or "").strip()),
+            "thesubtitledb": True,
+            "gestdown": True,
+        }
+        try:
+            manifest_url = _create(enriched)
+        except Exception:
+            manifest_url = ""
+        if not manifest_url:
+            # Server rejected the enriched shape (e.g. a future BttrSubs
+            # version tightened validation): retry minimal before giving up
+            # to manual configuration.
+            manifest_url = _create({
+                "aiostreamsAddress": AIOSTREAMS_URL,
+                "aiostreamsId": uuid,
+                "aiostreamsPassword": profile_password,
+                "languages": ["English"],
+                "opensubtitles": enriched["opensubtitles"],
+            })
+        if manifest_url:
+            return manifest_url
+    except Exception as e:
+        print(f"[AIOStreams Setup] ℹ️ BttrSubs auto-configuration skipped ({e}); configure manually at /configure.", flush=True)
+    return None
+
+
+def _install_record_paths():
+    return [
+        os.path.join(DATA_AIOSTREAMS, "aiostreams_install.json"),
+        "/data/aiostreams_install.json",
+        "/data/aiostreams/aiostreams_install.json",
+    ]
+
+
+def _extract_profiles_list(response):
+    if isinstance(response, list):
+        return response
+    if not isinstance(response, dict):
+        return []
+    d_val = response.get("data")
+    if isinstance(d_val, dict):
+        return d_val.get("profiles", [])
+    return d_val if isinstance(d_val, list) else []
+
+
+def _discover_aiostreams_user(auth_headers):
+    for candidate in _install_record_paths():
+        if not os.path.isfile(candidate):
+            continue
+        try:
+            with open(candidate, "r", encoding="utf-8") as f:
+                cdata = json.load(f)
+            enc_cand = cdata.get("encrypted_password") or cdata.get("encryptedPassword")
+            if cdata.get("uuid") and enc_cand:
+                return cdata.get("uuid"), enc_cand
+        except (OSError, ValueError, TypeError):
+            pass
+
+    existing_profiles = make_request(f"{AIOSTREAMS_URL}/api/v1/profiles", headers=auth_headers)
+    for p in _extract_profiles_list(existing_profiles):
+        if isinstance(p, dict) and p.get("uuid"):
+            return p.get("uuid"), None
+    return None, None
+
+
+def _create_aiostreams_user(auth_headers, aiometadata_manifest, profile_password):
+    effective_manifest = aiometadata_manifest or resolve_existing_aiometadata_manifest()
+    config = build_default_config(aiometadata_manifest=effective_manifest)
+    create_payload = {"config": config, "password": profile_password}
+
+    res = make_request(f"{AIOSTREAMS_URL}/api/v1/user", method="POST", data=create_payload, headers=auth_headers)
+    if isinstance(res, dict) and res.get("success") and isinstance(res.get("data"), dict):
+        uuid = res["data"].get("uuid")
+        enc = res["data"].get("encryptedPassword") or res["data"].get("encrypted_password")
+        print("[AIOStreams Setup] ✓ Default user configuration registered successfully!", flush=True)
+        print(f"[AIOStreams Setup]   UUID: {uuid}", flush=True)
+        return uuid, enc
+
+    err = res.get("message", res) if isinstance(res, dict) else res
+    print(f"[AIOStreams Setup] Note registering default user: {err}. Attempting fallback registration with standard tamtaro formatter...", flush=True)
+    config["formatter"] = {"id": "tamtaro"}
+    create_payload["config"] = config
+    res2 = make_request(f"{AIOSTREAMS_URL}/api/v1/user", method="POST", data=create_payload, headers=auth_headers)
+    if isinstance(res2, dict) and res2.get("success") and isinstance(res2.get("data"), dict):
+        uuid = res2["data"].get("uuid")
+        enc = res2["data"].get("encryptedPassword") or res2["data"].get("encrypted_password")
+        print("[AIOStreams Setup] ✓ Fallback user configuration registered successfully!", flush=True)
+        print(f"[AIOStreams Setup]   UUID: {uuid}", flush=True)
+        return uuid, enc
+    print(f"[AIOStreams Setup] ⚠️ User registration failed: {res2}", flush=True)
+    return None, None
+
+
+def _update_existing_aiostreams_user(uuid, encrypted_password, aiometadata_manifest):
+    try:
+        print("[AIOStreams Setup] Updating existing user configuration with 20s scraper timeouts and service keys...", flush=True)
+        profile_password, encrypted_password = unlock_aiostreams_profile(uuid, encrypted_password)
+        u_headers = aiostreams_profile_headers(uuid, profile_password)
+        saved_user_data = fetch_aiostreams_user_data(u_headers)
+        effective_manifest = aiometadata_manifest or resolve_existing_aiometadata_manifest(saved_user_data)
+        config = build_default_config(aiometadata_manifest=effective_manifest)
+        config = preserve_player_users(config, u_headers, saved=saved_user_data)
+        u_res = make_request(f"{AIOSTREAMS_URL}/api/v1/user", method="PUT", data={"config": config}, headers=u_headers)
+        if isinstance(u_res, dict) and u_res.get("success"):
+            print("[AIOStreams Setup] ✓ User configuration successfully updated with 20s timeouts!", flush=True)
+            return profile_password, encrypted_password, True
+        print(f"[AIOStreams Setup] Note on updating user config: {u_res}", flush=True)
+        return profile_password, encrypted_password, False
+    except Exception as e:
+        print(f"[AIOStreams Setup] Note updating existing user: {e}", flush=True)
+        return ADDON_PASSWORD, encrypted_password, False
+
+
+def _ensure_local_profile_alias(uuid, profile_password, auth_headers):
+    existing_profiles = make_request(f"{AIOSTREAMS_URL}/api/v1/profiles", headers=auth_headers)
+    prof_id = None
+    current_alias = None
+    for p in _extract_profiles_list(existing_profiles):
+        if isinstance(p, dict) and p.get("uuid") == uuid:
+            prof_id = p.get("id")
+            current_alias = p.get("alias")
+            break
+
+    if not prof_id:
+        profile_payload = {
+            "uuid": uuid,
+            "password": profile_password,
+            "label": "All-Local Default"
+        }
+        p_res = make_request(f"{AIOSTREAMS_URL}/api/v1/profiles", method="POST", data=profile_payload, headers=auth_headers)
+        if isinstance(p_res, dict) and isinstance(p_res.get("data"), dict):
+            prof_id = p_res["data"].get("profile", {}).get("id")
+        elif isinstance(p_res, dict) and p_res.get("id"):
+            prof_id = p_res.get("id")
+
+    if prof_id and current_alias != "local":
+        patch_res = make_request(
+            f"{AIOSTREAMS_URL}/api/v1/profiles/{prof_id}",
+            method="PATCH",
+            data={"alias": "local"},
+            headers=auth_headers
+        )
+        if isinstance(patch_res, dict) and patch_res.get("error"):
+            print(f"[AIOStreams Setup] WARNING: could not link alias 'local' on profile {prof_id}: {patch_res}", flush=True)
+        else:
+            print(f"[AIOStreams Setup] ✓ Linked alias 'local' on profile {prof_id}: {patch_res}", flush=True)
+
+
+def _persist_aiostreams_install_state(uuid, encrypted_password):
+    alias_env_updates = [
+        ("ALIASED_CONFIGURATIONS", f"local:{uuid}:{encrypted_password}"),
+        ("DEFAULT_AIO_UUID", uuid),
+        ("DEFAULT_AIO_ENCRYPTED_PASSWORD", encrypted_password),
+    ]
+    failed_alias_env = [key for key, value in alias_env_updates if not update_env_file(key, value)]
+    if failed_alias_env:
+        print(f"[AIOStreams Setup] ERROR: could not persist {', '.join(failed_alias_env)} to .env; player links may not survive a restart.", flush=True)
+    install_record = {
+        "uuid": uuid,
+        "encrypted_password": encrypted_password,
+        "encryptedPassword": encrypted_password,
+        "alias": "local",
+        "base_url": BASE_URL
+    }
+    persisted_any = False
+    for path in _install_record_paths():
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(install_record, f, indent=2)
+            print(f"[AIOStreams Setup] ✓ Persisted install metadata to {path}", flush=True)
+            persisted_any = True
+        except OSError:
+            pass
+    if not persisted_any:
+        print("[AIOStreams Setup] Note: could not write aiostreams_install.json to any data directory.", flush=True)
+
+
+def _wire_bttrsubs_into_aiostreams(uuid, profile_password, aiometadata_manifest):
+    bttr_manifest = auto_configure_bttrsubs(uuid, profile_password)
+    if not bttr_manifest:
+        return
+    os.environ["BTTRSUBS_MANIFEST_URL"] = bttr_manifest
+    update_env_file("BTTRSUBS_MANIFEST_URL", bttr_manifest)
+    try:
+        u_headers = aiostreams_profile_headers(uuid, profile_password)
+        saved_user_data = fetch_aiostreams_user_data(u_headers)
+        effective_manifest = aiometadata_manifest or resolve_existing_aiometadata_manifest(saved_user_data)
+        config = build_default_config(aiometadata_manifest=effective_manifest)
+        config = preserve_player_users(config, u_headers, saved=saved_user_data)
+        u_res = make_request(f"{AIOSTREAMS_URL}/api/v1/user", method="PUT", data={"config": config}, headers=u_headers)
+        if isinstance(u_res, dict) and u_res.get("success"):
+            print("[AIOStreams Setup] ✓ Auto-configured BttrSubs and wired manifest into AIOStreams.", flush=True)
+    except Exception as e:
+        print(f"[AIOStreams Setup] ℹ️ BttrSubs manifest generated ({bttr_manifest}) but AIOStreams update failed: {e}", flush=True)
+
+
 def setup_aiostreams_default_user(aiometadata_manifest=None):
     print("[AIOStreams Setup] Configuring default out-of-the-box configuration with Tamtaro & Debrid...", flush=True)
 
     auth_headers = get_aiostreams_auth_headers()
-
-    uuid = None
-    encrypted_password = None
     profile_password = ADDON_PASSWORD
+    uuid, encrypted_password = _discover_aiostreams_user(auth_headers)
 
-    # Check candidates for existing install info
-    for candidate in [
-        os.path.join(DATA_AIOSTREAMS, "aiostreams_install.json"),
-        "/data/aiostreams_install.json",
-        "/data/aiostreams/aiostreams_install.json"
-    ]:
-        if os.path.isfile(candidate):
-            try:
-                with open(candidate, "r", encoding="utf-8") as f:
-                    cdata = json.load(f)
-                    enc_cand = cdata.get("encrypted_password") or cdata.get("encryptedPassword")
-                    if cdata.get("uuid") and enc_cand:
-                        uuid = cdata.get("uuid")
-                        encrypted_password = enc_cand
-                        break
-            except Exception:
-                pass
-
-    if not uuid:
-        # Check existing profiles in AIOStreams session
-        existing_profiles = make_request(f"{AIOSTREAMS_URL}/api/v1/profiles", headers=auth_headers)
-        p_list = []
-        if isinstance(existing_profiles, dict):
-            d_val = existing_profiles.get("data")
-            p_list = d_val.get("profiles", []) if isinstance(d_val, dict) else (d_val if isinstance(d_val, list) else [])
-        elif isinstance(existing_profiles, list):
-            p_list = existing_profiles
-
-        for p in p_list:
-            if isinstance(p, dict) and p.get("uuid"):
-                uuid = p.get("uuid")
-                break
-
-    # If still no user, create a new user configuration
     if not uuid or not encrypted_password:
-        effective_manifest = aiometadata_manifest or resolve_existing_aiometadata_manifest()
-        config = build_default_config(aiometadata_manifest=effective_manifest)
-        create_payload = {
-            "config": config,
-            "password": profile_password
-        }
-
-        res = make_request(f"{AIOSTREAMS_URL}/api/v1/user", method="POST", data=create_payload, headers=auth_headers)
-        if isinstance(res, dict) and res.get("success") and isinstance(res.get("data"), dict):
-            uuid = res["data"].get("uuid")
-            encrypted_password = res["data"].get("encryptedPassword") or res["data"].get("encrypted_password")
-            print(f"[AIOStreams Setup] ✓ Default user configuration registered successfully!", flush=True)
-            print(f"[AIOStreams Setup]   UUID: {uuid}", flush=True)
-        else:
-            err = res.get("message", res) if isinstance(res, dict) else res
-            print(f"[AIOStreams Setup] Note registering default user: {err}. Attempting fallback registration with standard tamtaro formatter...", flush=True)
-            config["formatter"] = {"id": "tamtaro"}
-            create_payload["config"] = config
-            res2 = make_request(f"{AIOSTREAMS_URL}/api/v1/user", method="POST", data=create_payload, headers=auth_headers)
-            if isinstance(res2, dict) and res2.get("success") and isinstance(res2.get("data"), dict):
-                uuid = res2["data"].get("uuid")
-                encrypted_password = res2["data"].get("encryptedPassword") or res2["data"].get("encrypted_password")
-                print(f"[AIOStreams Setup] ✓ Fallback user configuration registered successfully!", flush=True)
-                print(f"[AIOStreams Setup]   UUID: {uuid}", flush=True)
-            else:
-                print(f"[AIOStreams Setup] ⚠️ User registration failed: {res2}", flush=True)
+        created_uuid, created_enc = _create_aiostreams_user(auth_headers, aiometadata_manifest, profile_password)
+        uuid = created_uuid or uuid
+        encrypted_password = created_enc or encrypted_password
     else:
-        # Existing user detected: update configuration with latest 20s timeouts and service credentials
-        try:
-            print("[AIOStreams Setup] Updating existing user configuration with 20s scraper timeouts and service keys...", flush=True)
-            profile_password, encrypted_password = unlock_aiostreams_profile(uuid, encrypted_password)
-            u_headers = aiostreams_profile_headers(uuid, profile_password)
-            saved_user_data = fetch_aiostreams_user_data(u_headers)
-            effective_manifest = aiometadata_manifest or resolve_existing_aiometadata_manifest(saved_user_data)
-            config = build_default_config(aiometadata_manifest=effective_manifest)
-            config = preserve_player_users(config, u_headers, saved=saved_user_data)
-            u_res = make_request(f"{AIOSTREAMS_URL}/api/v1/user", method="PUT", data={"config": config}, headers=u_headers)
-            if isinstance(u_res, dict) and u_res.get("success"):
-                print("[AIOStreams Setup] ✓ User configuration successfully updated with 20s timeouts!", flush=True)
-            else:
-                print(f"[AIOStreams Setup] Note on updating user config: {u_res}", flush=True)
-                return {}
-        except Exception as e:
-            print(f"[AIOStreams Setup] Note updating existing user: {e}", flush=True)
+        profile_password, encrypted_password, updated = _update_existing_aiostreams_user(
+            uuid, encrypted_password, aiometadata_manifest
+        )
+        if not updated:
             return {}
 
-    # Ensure profile exists in session and has alias 'local'
     if uuid:
-        existing_profiles = make_request(f"{AIOSTREAMS_URL}/api/v1/profiles", headers=auth_headers)
-        p_list = []
-        if isinstance(existing_profiles, dict):
-            d_val = existing_profiles.get("data")
-            p_list = d_val.get("profiles", []) if isinstance(d_val, dict) else (d_val if isinstance(d_val, list) else [])
-        elif isinstance(existing_profiles, list):
-            p_list = existing_profiles
-
-        prof_id = None
-        current_alias = None
-        for p in p_list:
-            if isinstance(p, dict) and p.get("uuid") == uuid:
-                prof_id = p.get("id")
-                current_alias = p.get("alias")
-                break
-
-        if not prof_id:
-            profile_payload = {
-                "uuid": uuid,
-                "password": profile_password,
-                "label": "All-Local Default"
-            }
-            p_res = make_request(f"{AIOSTREAMS_URL}/api/v1/profiles", method="POST", data=profile_payload, headers=auth_headers)
-            if isinstance(p_res, dict) and "data" in p_res and isinstance(p_res["data"], dict):
-                prof_id = p_res["data"].get("profile", {}).get("id")
-            elif isinstance(p_res, dict) and p_res.get("id"):
-                prof_id = p_res.get("id")
-
-        if prof_id and current_alias != "local":
-            patch_res = make_request(
-                f"{AIOSTREAMS_URL}/api/v1/profiles/{prof_id}",
-                method="PATCH",
-                data={"alias": "local"},
-                headers=auth_headers
-            )
-            print(f"[AIOStreams Setup] ✓ Linked alias 'local' on profile {prof_id}: {patch_res}", flush=True)
+        _ensure_local_profile_alias(uuid, profile_password, auth_headers)
 
     if uuid and encrypted_password:
-        alias_env_updates = [
-            ("ALIASED_CONFIGURATIONS", f"local:{uuid}:{encrypted_password}"),
-            ("DEFAULT_AIO_UUID", uuid),
-            ("DEFAULT_AIO_ENCRYPTED_PASSWORD", encrypted_password),
-        ]
-        failed_alias_env = [key for key, value in alias_env_updates if not update_env_file(key, value)]
-        if failed_alias_env:
-            print(f"[AIOStreams Setup] ERROR: could not persist {', '.join(failed_alias_env)} to .env; player links may not survive a restart.", flush=True)
-        install_record = {
-            "uuid": uuid,
-            "encrypted_password": encrypted_password,
-            "encryptedPassword": encrypted_password,
-            "alias": "local",
-            "base_url": BASE_URL
-        }
-        for path in [
-            os.path.join(DATA_AIOSTREAMS, "aiostreams_install.json"),
-            "/data/aiostreams_install.json",
-            "/data/aiostreams/aiostreams_install.json"
-        ]:
-            try:
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                with open(path, "w", encoding="utf-8") as f:
-                    json.dump(install_record, f, indent=2)
-                print(f"[AIOStreams Setup] ✓ Persisted install metadata to {path}", flush=True)
-            except Exception:
-                pass
+        _persist_aiostreams_install_state(uuid, encrypted_password)
+        if not (os.environ.get("BTTRSUBS_MANIFEST_URL") or "").strip():
+            _wire_bttrsubs_into_aiostreams(uuid, profile_password, aiometadata_manifest)
 
     canonical_direct_manifest = f"{BASE_URL}/stremio/{uuid}/{encrypted_password}/manifest.json" if uuid and encrypted_password else None
     alias_manifest = f"{BASE_URL}/stremio/u/local/manifest.json"
@@ -2947,16 +3167,16 @@ def run_stream_diagnostics(config_info, aiometadata_manifest=None):
     print("   Running Verification Test On Internal Server   ", flush=True)
     print("==================================================", flush=True)
 
-    # 2. Test Posters+ Server
-    print(f"[Test 1/4] Testing Posters+ server ({POSTERSPLUS_URL})...", flush=True)
-    p_res = make_request(f"{POSTERSPLUS_URL}/?access_key={ADDON_PASSWORD}", timeout=2)
-    if isinstance(p_res, dict) and (not p_res.get("error") or p_res.get("status") in (200, 301, 302) or "access_key" in str(p_res.get("text", "")) or "detail" in p_res or "access_key" in str(p_res)):
-        print(f"[Test 1/4] ✓ Posters+ server is reachable and active!", flush=True)
+    # 2. Test Pictorium Server
+    print(f"[Test 1/4] Testing Pictorium server ({PICTORIUM_URL})...", flush=True)
+    p_res = make_request(f"{PICTORIUM_URL}/api/health?probe=1", timeout=2)
+    if isinstance(p_res, dict) and not p_res.get("error") and p_res.get("status") in ("ok", "healthy", 200):
+        print(f"[Test 1/4] ✓ Pictorium server is reachable and active!", flush=True)
     elif isinstance(p_res, dict) and p_res.get("error") == -1:
-        print(f"[Test 1/4] ℹ️ Posters+ server is starting up or unreachable (optional metadata badge provider).", flush=True)
+        print(f"[Test 1/4] ℹ️ Pictorium server is starting up or unreachable (optional metadata badge provider).", flush=True)
     else:
         err_msg = p_res.get("message", str(p_res)) if isinstance(p_res, dict) else str(p_res)
-        print(f"[Test 1/4] ℹ️ Posters+ server status: {err_msg} (optional service)", flush=True)
+        print(f"[Test 1/4] ℹ️ Pictorium server status: {err_msg} (optional service)", flush=True)
 
     # 3. Test AIOMetadata Manifest
     aiom_target = aiometadata_manifest or f"{AIOMETADATA_URL}/manifest.json"
@@ -3096,14 +3316,14 @@ def main(argv=None):
         section_failures.append("Usenet sync")
         print(f"[Usenet Setup] Note: {e}", flush=True)
 
-    # 3. Posters+ & AIOMetadata (Tamtaro + Posters+)
+    # 3. Pictorium & AIOMetadata (Tamtaro + Pictorium)
     aiometadata_manifest = None
     try:
         aiometadata_manifest = setup_optional_metadata()
     except Exception as e:
-        section_failures.append("Posters+/AIOMetadata")
-        print(f"[AIOMetadata/Posters+ Setup] Error: {e}", flush=True)
-        print("[AIOMetadata/Posters+ Setup] ℹ️ Continuing with AIOStreams providers only.", flush=True)
+        section_failures.append("Pictorium/AIOMetadata")
+        print(f"[AIOMetadata/Pictorium Setup] Error: {e}", flush=True)
+        print("[AIOMetadata/Pictorium Setup] ℹ️ Continuing with AIOStreams providers only.", flush=True)
 
     if os.environ.get("AIO_PASSWORD_PREVIOUS") and os.environ.get("AIOMETADATA_PROFILE_UUID") and not aiometadata_manifest:
         print("[Setup] ERROR: The saved AIOMetadata profile could not be updated. Check its setup output and retry the password change.", flush=True)

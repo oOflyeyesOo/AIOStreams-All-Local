@@ -20,10 +20,13 @@ class PackagedPortalTests(unittest.TestCase):
             command = config['services']['shared-postgres']['command']
             self.assertIn('synchronous_commit=on', str(command))
             self.assertNotIn('synchronous_commit=off', str(command))
-        for filename in ('docker-compose.yml', 'init/postgres/init-databases.sh'):
+        for filename in ('docker-compose.yml', 'compose.manager.yml'):
             contents = (ROOT / filename).read_text(encoding='utf-8')
-            self.assertIn("ALTER SYSTEM SET synchronous_commit = 'on'", contents)
-            self.assertNotIn("synchronous_commit = 'off'", contents)
+            self.assertIn('synchronous_commit=on', contents)
+            self.assertNotIn('synchronous_commit=off', contents)
+        contents = (ROOT / 'init/postgres/init-databases.sh').read_text(encoding='utf-8')
+        self.assertIn("ALTER SYSTEM SET synchronous_commit = 'on'", contents)
+        self.assertNotIn("synchronous_commit = 'off'", contents)
 
     def test_bitmagnet_is_decommissioned_from_compose(self):
         for filename in ('docker-compose.yml', 'compose.manager.yml'):
@@ -42,7 +45,7 @@ class PackagedPortalTests(unittest.TestCase):
                     self.assertEqual(service.get('profiles'), ['test'], label)
                 else:
                     self.assertNotIn('profiles', service, f'{label}:{name} should not define profiles')
-            for gated_anime in ('anime-kitsu', 'jikan-api', 'jikan-mongo'):
+            for gated_anime in ('anime-kitsu', 'jikan-api', 'jikan-mongo', 'jikan-typesense'):
                 self.assertEqual(config['services'][gated_anime]['deploy']['replicas'], '${AIO_ANIME_REPLICAS:-0}')
             self.assertEqual(config['services']['cloudflared']['deploy']['replicas'], '${AIO_TUNNEL_REPLICAS:-0}')
         self.assertIn('AIO_ANIME_REPLICAS=${AIO_ANIME_REPLICAS:-0}', manager['services']['portal']['environment'])
@@ -52,7 +55,8 @@ class PackagedPortalTests(unittest.TestCase):
             avail = subprocess.run(['docker', 'compose', 'version'], capture_output=True)
             if avail.returncode == 0:
                 gated = {'anime-kitsu': 'AIO_ANIME_REPLICAS', 'jikan-api': 'AIO_ANIME_REPLICAS',
-                         'jikan-mongo': 'AIO_ANIME_REPLICAS', 'cloudflared': 'AIO_TUNNEL_REPLICAS'}
+                         'jikan-mongo': 'AIO_ANIME_REPLICAS',
+                         'jikan-typesense': 'AIO_ANIME_REPLICAS', 'cloudflared': 'AIO_TUNNEL_REPLICAS'}
                 for flags, expected_replicas in (
                     ({'AIO_ANIME_REPLICAS': '0', 'AIO_TUNNEL_REPLICAS': '0'}, 0),
                     ({'AIO_ANIME_REPLICAS': '1', 'AIO_TUNNEL_REPLICAS': '1'}, 1),
@@ -113,6 +117,11 @@ class PackagedPortalTests(unittest.TestCase):
         self.assertIn('COPY tools/env_secrets.py /init/tools/env_secrets.py', packaged_dockerfile)
         controller_dockerfile = (ROOT / 'docker/controller/Dockerfile').read_text(encoding='utf-8')
         self.assertIn('COPY tools/env_secrets.py /tools/env_secrets.py', controller_dockerfile)
+        # tools/docker_transport.py is the in-container path for every docker
+        # call the controller-side endpoints serve; controller images must
+        # carry it even though only tools import it, so the copy stays pinned.
+        self.assertIn('COPY tools/docker_transport.py /tools/docker_transport.py', packaged_dockerfile)
+        self.assertIn('COPY tools/docker_transport.py /tools/docker_transport.py', controller_dockerfile)
 
     def test_replica_selection_survives_reseed_and_accepts_manager_override(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -234,8 +243,7 @@ class PackagedPortalTests(unittest.TestCase):
                 'SECRET_KEY=\n'
                 'POSTGRES_PASSWORD=\n'
                 'PROWLARR_API_KEY=\n'
-                'POSTERSPLUS_ACCESS_KEY=\n'
-                'STREMTHRU_AUTH=\n',
+                'PICTORIUM_ADMIN_TOKEN=\n',
                 encoding='utf-8',
             )
             target = root / 'config'

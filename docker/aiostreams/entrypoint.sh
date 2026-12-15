@@ -88,9 +88,12 @@ case "$ADDON_PASSWORD" in
   "'"*"'" ) ADDON_PASSWORD="${ADDON_PASSWORD%\'}"; ADDON_PASSWORD="${ADDON_PASSWORD#\'}" ;;
 esac
 if [ -z "$ADDON_PASSWORD" ]; then
-  export ADDON_PASSWORD="admin"
-else
-  export ADDON_PASSWORD="$ADDON_PASSWORD"
+  echo "ERROR: ADDON_PASSWORD is not set; refusing to start with a default password. Set it in .env." >&2
+  exit 1
+fi
+export ADDON_PASSWORD="$ADDON_PASSWORD"
+if [ "$ADDON_PASSWORD" = "admin" ]; then
+  echo "WARNING: ADDON_PASSWORD is the literal 'admin'; set a stronger password in .env." >&2
 fi
 
 # 4. Ensure AIOSTREAMS_AUTH & PERMISSIONS are set

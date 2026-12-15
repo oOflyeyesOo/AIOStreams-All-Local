@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Rack — Portal Mockup 6</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0A0C0E;color:#D3DCE3;font:14px/1.55 "Segoe UI",system-ui,sans-serif;padding:18px}
+.mono{font-family:ui-monospace,"Cascadia Code",Consolas,monospace;font-variant-numeric:tabular-nums}
+.silk{font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.11em;color:#C7D1D9}
+.screws{background-image:radial-gradient(circle at center,#57636E 0 2px,#14181D 3px,transparent 4px);background-size:7px 7px;background-repeat:no-repeat;background-position:6px 6px,calc(100% - 6px) 6px,6px calc(100% - 6px),calc(100% - 6px) calc(100% - 6px)}
+.rail{height:56px;background:linear-gradient(180deg,#1B2026,#14181D);border-top:1px solid #3C464F;border-bottom:1px solid #0B0E11;display:flex;align-items:center;gap:6px;padding:0 18px;position:relative}
+.rail::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,rgba(255,255,255,.028) 0 1px,transparent 1px 4px);pointer-events:none}
+.brand{font-weight:600;letter-spacing:-.01em;margin-right:14px}
+.slot{height:32px;display:flex;align-items:center;gap:7px;padding:0 12px;border-left:1px solid #0E1215;border-right:1px solid #3C464F;color:#B9C4CD;text-decoration:none;font-size:13px;position:relative;z-index:1}
+.slot.on{background:#10151A;box-shadow:inset 0 2px 5px rgba(0,0,0,.75),inset 0 -1px 0 #3C464F;color:#E6EDF2}
+.led{width:5px;height:5px;border-radius:50%;background:#58D6A6;flex:none}
+.led.cy{background:#6FE3FF}.led.am{background:#FFB020}.led.off{background:#39424A}
+.rail .right{margin-left:auto;font-size:11px;color:#97A3AE;position:relative;z-index:1;display:flex;gap:14px;align-items:center}
+main{max-width:1120px;margin:18px auto 0}
+.labelstrip{height:22px;background:linear-gradient(180deg,#333B43,#282F36);border:1px solid #14181D;box-shadow:inset 0 1px 0 #4C5761;display:flex;align-items:center;gap:10px;padding:0 12px}
+.panel{background:linear-gradient(180deg,#333B43,#282F36 55%,#222930);border:1px solid #14181D;border-radius:2px;box-shadow:inset 0 1px 0 #4C5761,inset 0 -1px 0 #070A0C,0 6px 14px rgba(0,0,0,.55);padding:16px;margin-top:14px}
+.bezel{background:#07090B;border:1px solid #14181D;box-shadow:inset 0 2px 6px #05070A,0 1px 0 #4C5761;padding:16px 20px;display:flex;gap:36px;align-items:flex-end;flex-wrap:wrap}
+.bezel .num{font-size:40px;line-height:1;color:#E6EDF2;text-shadow:0 0 6px rgba(111,227,255,.25)}
+.bezel .cap{margin-top:6px}
+.matrix{display:flex;gap:8px;margin-top:14px;align-items:center;flex-wrap:wrap}
+.matrix .led{width:9px;height:9px}
+.key{height:38px;padding:0 16px;background:#414C55;border:1px solid #74838F;border-radius:3px;color:#E6EDF2;font:600 13px inherit;box-shadow:inset 0 1px 0 #7A8A96,0 2px 0 #05070A;cursor:pointer}
+.key:active{transform:translateY(1px);box-shadow:inset 0 2px 4px rgba(0,0,0,.6)}
+.key.primary{border-color:#6FE3FF;color:#9BEAFF;box-shadow:inset 0 1px 0 #7A8A96,0 0 12px rgba(111,227,255,.18),0 2px 0 #05070A}
+.slotinput{background:#0B0F12;border:1px solid #14181D;box-shadow:inset 0 2px 4px rgba(0,0,0,.8),inset 0 -1px 0 #3A444D;color:#E6EDF2;padding:9px 10px;border-radius:2px;font:inherit}
+.check{width:16px;height:16px;border:1px solid #74838F;background:#0B0F12;display:inline-grid;place-items:center;flex:none}
+.check i{width:7px;height:7px;border-radius:50%;background:#6FE3FF;box-shadow:0 0 6px rgba(111,227,255,.8)}
+.ctl{display:flex;align-items:center;gap:12px;padding:9px 2px;border-bottom:1px solid #1B2127}
+.ctl:last-of-type{border-bottom:none}
+.muted{color:#97A3AE}.small{font-size:12px;color:#B9C4CD}
+.unit{background:linear-gradient(180deg,#333B43,#282F36 55%,#222930);border:1px solid #14181D;border-radius:2px;box-shadow:inset 0 1px 0 #4C5761,inset 0 -1px 0 #070A0C;padding:10px 34px;margin-top:8px;position:relative}
+.unit .frow{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.unit .name{font-size:15px;font-weight:600;letter-spacing:-.01em}
+.badge{display:inline-flex;align-items:center;gap:6px;border:1px solid rgba(88,214,166,.35);background:rgba(88,214,166,.10);color:#58D6A6;border-radius:2px;padding:2px 8px;font-size:11px;font-weight:600}
+.badge.warn{border-color:rgba(255,176,32,.35);background:rgba(255,176,32,.10);color:#FFB020}
+.badge.bad{border-color:rgba(255,122,133,.35);background:rgba(255,122,133,.10);color:#FF7A85}
+.vent{height:20px;margin:8px 2px 0;background:repeating-linear-gradient(90deg,#14181D 0 2px,transparent 2px 5px);opacity:.7}
+.detail{margin-top:8px;padding-top:8px;border-top:1px solid #1B2127;font-size:12px;color:#B9C4CD}
+.urlbox{flex:1;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.note{margin-top:20px;font-size:13px;color:#97A3AE}
+@media(max-width:860px){.rail{flex-wrap:wrap;height:auto;padding:10px}.bezel{gap:18px}}
+</style></head><body>
+<header class="rail screws">
+<span class="brand">aio local</span>
+<a class="slot on" href="#"><span class="led cy"></span>Home</a><a class="slot" href="#">Streaming</a><a class="slot" href="#">Catalog &amp; playback</a><a class="slot" href="#">Extras</a><a class="slot" href="#">Remote access</a><a class="slot" href="#">Services &amp; Health</a><a class="slot" href="#">People</a><a class="slot" href="#">Tools</a>
+<span class="right"><span><span class="led" style="display:inline-block"></span> READY</span><span class="mono">42 ms</span><span>LOCAL</span></span>
+</header>
+<main>
+<div class="labelstrip"><span class="silk">Stack</span><span class="led"></span><span class="small" style="color:#E6EDF2">READY — 20/20 ONLINE</span><span class="muted small" style="margin-left:auto">LAST APPLY 18:04</span></div>
+<section class="panel screws">
+<div class="bezel"><div><div class="num mono">20/20</div><div class="cap silk">Containers</div></div>
+<div><div class="num mono">42<span style="font-size:18px;color:#97A3AE"> ms</span></div><div class="cap silk">Latency</div></div>
+<div><div class="num mono">18:04</div><div class="cap silk">Last apply</div></div>
+<div style="margin-left:auto;text-align:right"><div class="small muted">readiness matrix</div>
+<div class="matrix" style="margin-top:8px"><span class="led" title="api"></span><span class="led" title="streams"></span><span class="led" title="metadata"></span><span class="led" title="debrid"></span><span class="led" title="indexers"></span><span class="led am" title="jellyfin slow"></span><span class="led" title="subtitles"></span><span class="led" title="posters"></span><span class="led" title="jikan"></span><span class="led" title="database"></span><span class="led" title="cache"></span><span class="led off" title="tunnel"></span></div></div></div>
+</section>
+<section class="panel"><div class="labelstrip" style="margin:-4px -4px 10px"><span class="silk">Panel: Stack controls</span><span class="badge" style="margin-left:auto"><span class="led"></span>APPLIED</span></div>
+<div class="ctl"><span class="check"><i></i></span><span class="silk" style="width:110px">Streaming</span><span class="small">Auto — debrid first, torrent fallback</span></div>
+<div class="ctl"><span class="check"></span><span class="silk" style="width:110px">Anime</span><span class="small muted">Offline — local Jikan ready, toggle to enable</span></div>
+<div class="ctl"><span class="check"></span><span class="silk" style="width:110px">Zilean</span><span class="small muted">Scraping paused</span></div>
+<div style="text-align:right;margin-top:12px"><button class="key primary">APPLY SETTINGS</button></div></section>
+<section class="panel"><div class="labelstrip" style="margin:-4px -4px 10px"><span class="silk">Panel: Connect</span></div>
+<div class="urlbox"><span class="silk">Manifest</span><input class="slotinput mono" style="flex:1;min-width:280px" value="http://127.0.0.1:13001/stremio/u/local/manifest.json" readonly><button class="key">COPY</button><button class="key">OPEN PLAYER</button></div></section>
+<section class="panel"><div class="labelstrip" style="margin:-4px -4px 10px"><span class="silk">Panel: Playback test</span></div>
+<div class="urlbox"><span class="badge warn"><span class="led am"></span>IDLE</span><span class="small muted">standby — last run none</span><span style="margin-left:auto"><button class="key">RUN TEST</button></span></div></section>
+
+<div class="labelstrip" style="margin-top:26px"><span class="silk">Service fleet — 20 units</span><span style="margin-left:auto;display:flex;gap:8px"><button class="key" style="height:26px;font-size:11px">All 20</button><button class="key" style="height:26px;font-size:11px">Online 18</button><button class="key" style="height:26px;font-size:11px">Attention 2</button></span></div>
+<div class="unit screws"><div class="frow"><span class="name">AIOSTREAMS</span><span class="badge"><span class="led"></span>ONLINE</span><span class="mono muted">12 ms</span><span class="mono muted">▸ 3.2 GB</span><span style="margin-left:auto"><button class="key">OPEN UI</button></span></div>
+<div class="detail">Streaming core · setup ready · uptime 4d 02:11 · :3000 <span style="float:right"><button class="key" style="height:28px;font-size:11px">LOGS</button> <button class="key" style="height:28px;font-size:11px">RESTART</button></span></div></div>
+<div class="unit screws"><div class="frow"><span class="name">AIOMETADATA</span><span class="badge"><span class="led"></span>ONLINE</span><span class="mono muted">89 ms</span><span class="mono muted">▸ 1.1 GB</span><span style="margin-left:auto"><button class="key">OPEN UI</button></span></div></div>
+<div class="vent"></div>
+<div class="unit screws"><div class="frow"><span class="name">PROWLARR</span><span class="badge warn"><span class="led am"></span>ATTENTION</span><span class="mono muted">1.2 s</span><span class="mono muted">▸ 96 MB</span><span style="margin-left:auto"><button class="key">OPEN UI</button></span></div>
+<div class="detail">Torrent indexers · 2 endpoints behind Cloudflare challenges — other indexers unaffected</div></div>
+<div class="unit screws"><div class="frow"><span class="name">ZILEAN</span><span class="badge"><span class="led"></span>ONLINE</span><span class="mono muted">61 ms</span><span class="mono muted">▸ 480 MB</span><span style="margin-left:auto"><button class="key">OPEN UI</button></span></div></div>
+<div class="unit screws"><div class="frow"><span class="name">PICTORIUM</span><span class="badge"><span class="led"></span>ONLINE</span><span class="mono muted">18 ms</span><span class="mono muted">▸ 252 MB</span><span style="margin-left:auto"><button class="key">OPEN UI</button></span></div></div>
+<div class="unit screws"><div class="frow"><span class="name">BTTRSUBS</span><span class="badge"><span class="led"></span>ONLINE</span><span class="mono muted">24 ms</span><span class="mono muted">▸ 31 MB</span><span style="margin-left:auto"><button class="key">OPEN UI</button></span></div></div>
+<p class="note">Direction 6 — The Rack: one manufactured object. Bevel + screws + vents repeat; services are stacked 1U units with aligned mono columns (state · latency · size · keys). Cold gunmetal only — the only warm element is the amber warn LED.</p>
+</main></body></html>

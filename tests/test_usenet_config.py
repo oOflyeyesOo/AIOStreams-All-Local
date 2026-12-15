@@ -1,5 +1,5 @@
 import base64,json,unittest
-from tools.usenet_config import form_updates,provider_config,public_settings
+from tools.usenet_config import backbone_warnings,form_updates,provider_config,public_settings
 
 class UsenetConfigTests(unittest.TestCase):
     def test_priorities_survive_saved_secret_edits_and_public_readback(self):
@@ -155,3 +155,114 @@ class UsenetConfigTests(unittest.TestCase):
             os.environ.pop('USENET_EXTRA_INDEXERS_B64', None)
             os.environ.pop('NZB_INDEXER_URL', None)
             os.environ.pop('NZB_INDEXER_API_KEY', None)
+
+    def _backbone_values(self, primary_host, backup_host, backup_only=True):
+        values = self.settings()
+        values['USENET_HOST'] = primary_host
+        values.update(form_updates({'USENET_EXTRA_SERVERS': [{
+            'host': backup_host, 'username': 'backup-user',
+            'password': 'backup-pass', 'backupOnly': backup_only}]}, values))
+        return values
+
+    def test_backup_on_same_backbone_warns_network_level(self):
+        values = self._backbone_values('news.newshosting.com', 'news.usenetserver.com')
+        warnings = backbone_warnings(values)
+        self.assertEqual(len(warnings), 1)
+        self.assertEqual(warnings[0]['level'], 'network')
+        self.assertEqual(warnings[0]['backupHost'], 'news.usenetserver.com')
+        self.assertIn('same backbone', warnings[0]['message'])
+
+    def test_backup_on_same_owner_warns_owner_level(self):
+        values = self._backbone_values('news.eweka.nl', 'news.easynews.com')
+        self.assertEqual([w['level'] for w in backbone_warnings(values)], ['owner'])
+
+    def test_backup_on_other_backbone_does_not_warn(self):
+        values = self._backbone_values('news.eweka.nl', 'reader.xsnews.nl')
+        self.assertEqual(backbone_warnings(values), [])
+
+    def test_provider_label_in_hostname_matches_backbone(self):
+        values = self._backbone_values('news.astraweb.com', 'news.usenetserver.com')
+        self.assertEqual([w['level'] for w in backbone_warnings(values)], ['network'])
+
+    def test_non_backup_extra_and_unknown_hosts_do_not_warn(self):
+        values = self._backbone_values('news.newshosting.com', 'news.usenetserver.com', backup_only=False)
+        self.assertEqual(backbone_warnings(values), [])
+        unknown = self._backbone_values('news.fixture.invalid', 'news.usenetserver.com')
+        self.assertEqual(backbone_warnings(unknown), [])
+        self.assertEqual(public_settings(unknown)['USENET_BACKBONE_WARNINGS'], [])
+
+    def test_embedded_apikey_in_nzb_url_and_extra_indexer_secret_query_stripping(self):
+        from tools.usenet_config import newznab_indexers
+        values = {
+            'NZB_INDEXER_URL': 'https://index.fixture.invalid/api?t=caps&apikey=embedded-secret',
+            'USENET_EXTRA_INDEXERS': [
+                {'id': 'ex1', 'url': 'https://extra.fixture.invalid/api?t=search&api_key=k1&key=k2&token=k3&access_token=k4', 'apiKey': 'row-key'},
+            ],
+        }
+        indexers = newznab_indexers(values)
+        self.assertEqual(indexers[0], {'id': '', 'url': 'https://index.fixture.invalid/api', 'apiKey': 'embedded-secret'})
+        self.assertEqual(indexers[1]['apiKey'], 'row-key')
+
+        # Explicit NZB_INDEXER_API_KEY overrides embedded query key
+        with_explicit = {**values, 'NZB_INDEXER_API_KEY': 'explicit-secret'}
+        self.assertEqual(newznab_indexers(with_explicit)[0]['apiKey'], 'explicit-secret')
+
+        pub = public_settings(values)
+        self.assertEqual(pub['NZB_INDEXER_URL'], 'https://index.fixture.invalid/api?t=caps')
+        self.assertTrue(pub['NZB_INDEXER_URL_SAVED'])
+        self.assertEqual(pub['USENET_EXTRA_INDEXERS'][0]['url'], 'https://extra.fixture.invalid/api?t=search')
+        self.assertNotIn('embedded-secret', json.dumps(pub))
+        self.assertNotIn('k1', json.dumps(pub))
+        self.assertNotIn('k4', json.dumps(pub))
+
+        # form_updates accepts NZB_INDEXER_URL with embedded apikey while still rejecting duplicates
+        clean_values = {
+            'NZB_INDEXER_URL': 'https://index.fixture.invalid/api?t=caps&apikey=embedded-secret',
+            'USENET_EXTRA_INDEXERS': [{'id': 'ex1', 'url': 'https://extra.fixture.invalid/api', 'apiKey': 'row-key'}],
+        }
+        updated = form_updates({'TMDB_API_KEY': 'tmdb-1'}, clean_values)
+        self.assertEqual(updated['TMDB_API_KEY'], 'tmdb-1')
+        with self.assertRaisesRegex(ValueError, 'appears more than once'):
+            form_updates({'USENET_EXTRA_INDEXERS': [{'url': 'https://index.fixture.invalid/api', 'apiKey': 'dup'}]}, clean_values)
+
+    def test_usenet_backbones_catalog_invariants(self):
+        from tools.usenet_backbones import NETWORKS, PROVIDERS
+        self.assertGreater(len(NETWORKS), 0)
+        for net_id, entry in NETWORKS.items():
+            self.assertIsInstance(net_id, str)
+            self.assertEqual(len(entry), 2)
+            self.assertTrue(entry[0].strip())
+            self.assertTrue(entry[1].strip())
+        seen_ids = set()
+        for pid, name, nets, host in PROVIDERS:
+            self.assertTrue(pid and pid not in seen_ids, f'duplicate or empty provider id: {pid!r}')
+            seen_ids.add(pid)
+            self.assertTrue(name.strip())
+            for net in nets:
+                self.assertIn(net, NETWORKS, f'provider {pid} references unknown network {net}')
+            self.assertIsInstance(host, str)
+
+    def test_backbone_warnings_owner_overlap_and_edge_cases(self):
+        from tools.usenet_config import _host_networks
+        # Same owning company (eweka), different backbone (omicron vs ewekais) -> owner warning
+        owner_values = self._backbone_values('news.eweka.nl', 'news.usenetserver.com')
+        self.assertEqual([w['level'] for w in backbone_warnings(owner_values)], ['owner'])
+
+        # Multi-backbone primary (newshosting: omicron + baseip) covers tweaknews (baseip) -> network warning
+        subset_values = self._backbone_values('news.newshosting.com', 'news.tweaknews.eu')
+        self.assertEqual([w['level'] for w in backbone_warnings(subset_values)], ['network'])
+
+        # Host normalization (uppercase, whitespace, trailing dot, brackets) and unknown host
+        nets, name = _host_networks('  [NEWS.EWEKA.NL.]  ')
+        self.assertEqual(nets, frozenset({'ewekais'}))
+        self.assertEqual(name, 'Eweka')
+        self.assertEqual(_host_networks(''), (frozenset(), ''))
+        self.assertEqual(_host_networks('news.unknown-provider.invalid'), (frozenset(), ''))
+
+        # Defensive handling for non-mapping, missing primary, or corrupt extra servers
+        self.assertEqual(backbone_warnings(None), [])
+        self.assertEqual(backbone_warnings({'USENET_HOST': ''}), [])
+        self.assertEqual(
+            backbone_warnings({'USENET_HOST': 'news.eweka.nl', 'USENET_EXTRA_SERVERS_B64': 'not-valid-b64!'}),
+            [],
+        )

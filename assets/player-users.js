@@ -14,6 +14,12 @@
   const searchClear = document.getElementById('player-users-search-clear');
   const filterCount = document.getElementById('player-users-filter-count');
   const copyOwnerUuidBtn = document.getElementById('player-users-copy-owner-uuid');
+  const peopleList = document.getElementById('people-list');
+  const peopleStatusEl = document.getElementById('people-status');
+  const peopleForm = document.getElementById('people-form');
+  const peopleNameInput = document.getElementById('people-name');
+  const peopleTierInput = document.getElementById('people-tier');
+  const peopleRefreshBtn = document.getElementById('people-refresh');
 
   let busy = false;
   let loaded = false;
@@ -57,6 +63,14 @@
     for (const el of form.querySelectorAll('input, button[type="submit"]')) el.disabled = value || !canInvite;
     if (searchInput) searchInput.disabled = value || currentUsers.length === 0;
     if (searchClear) searchClear.disabled = value || !searchQuery;
+  };
+  const isSectionVisible = () => {
+    if (section.hidden) return false;
+    const page = section.closest?.('[data-portal-page]');
+    if (page && page.hidden) return false;
+    const panel = section.closest?.('[data-page-panel]');
+    if (panel && panel.hidden) return false;
+    return true;
   };
   const clearStatus = () => {
     status.replaceChildren();
@@ -136,7 +150,7 @@
     } else {
       empty.append(
         node('strong', 'No extra player profiles yet', 'player-users-empty-title'),
-        node('p', 'Add a person above to generate an isolated Web Player link, one-time 8-digit PIN, and separate watch history using your shared catalogs.', 'field-help')
+        node('p', 'Add a name above. They get their own watch history and a one-time PIN.', 'field-help')
       );
     }
     list.append(empty);
@@ -252,7 +266,7 @@
       const manage = node('a', 'Manage catalogs and service accounts', 'text-button player-user-btn player-user-btn--link');
       manage.href = '#integrations';
       const configure = node('a', 'Configure player', 'text-button player-user-btn player-user-btn--link');
-      configure.href = '#quick-setting-jellyfin';
+      configure.href = '#jellyfin-enabled';
       access.append(manage, configure);
 
       row.append(meta, rowFeedback, actions, access);
@@ -269,6 +283,8 @@
     currentUsers = res.users;
     loaded = true;
     renderUsers(currentUsers);
+    if (Array.isArray(res.people)) renderPeople(res.people);
+    else if (peopleList) loadPeople();
   }
 
   async function loadUsers() {
@@ -309,7 +325,7 @@
       statusFeedback.setAttribute('role', 'status');
       statusFeedback.setAttribute('aria-live', 'polite');
       const invite = safeInvite(res.inviteUrl);
-      if (section.open && typeof res.pin === 'string' && /^\d{6,12}$/.test(res.pin)) {
+      if (isSectionVisible() && typeof res.pin === 'string' && /^\d{6,12}$/.test(res.pin)) {
         setStatusState('pin');
         status.append(node('span', 'PIN — copy it now: '), node('strong', res.pin, 'player-users-pin-value'));
         status.append(button('Copy PIN', e => copyValue(res.pin, 'Player PIN copied.', 'PIN copied ✓', e, statusFeedback), 'player-user-btn--primary'));
@@ -319,7 +335,7 @@
       } else {
         setStatusState('success');
         status.textContent = payload.action === 'remove' ? 'Player access removed. Existing sessions may take up to 30 seconds to stop working.' : 'Player access updated.';
-        if (section.open && invite) {
+        if (isSectionVisible() && invite) {
           status.append(button('Copy invite link', e => copyValue(invite, 'Player invite link copied.', 'Invite link copied ✓', e, statusFeedback), 'player-user-btn--primary'));
           status.append(statusFeedback);
         }
@@ -333,6 +349,105 @@
       status.textContent = (error.message || 'Could not update player access.') + ' Select Refresh before another change.';
     } finally { setBusy(false); }
   }
+
+  let peopleBusy = false;
+  let currentPeople = [];
+
+  function renderPeople(people) {
+    if (!peopleList) return;
+    currentPeople = (Array.isArray(people) ? people : []).filter(p => p && typeof p.id === 'string' && typeof p.name === 'string');
+    peopleList.replaceChildren();
+    if (!currentPeople.length) {
+      peopleList.append(node('p', 'No person profiles yet. Add one above to create a short /u/username link.', 'field-help'));
+      return;
+    }
+    for (const person of currentPeople) {
+      const row = node('div', undefined, 'player-user-row people-row');
+      row.append(node('strong', person.name, 'player-user-name'));
+      const meta = node('div', undefined, 'player-user-meta');
+      const tierBadge = node('span', person.tier === 'customizer' ? 'Customizer' : 'Locked', 'player-user-badge player-user-badge--type');
+      setData(tierBadge, 'kind', person.tier === 'customizer' ? 'customizer' : 'locked');
+      meta.append(tierBadge);
+      if (person.alias) meta.append(node('code', '/' + person.alias, 'player-user-id-chip'));
+      const feedback = node('span', '', 'player-user-copy-feedback');
+      feedback.setAttribute('role', 'status');
+      feedback.setAttribute('aria-live', 'polite');
+      const actions = node('div', undefined, 'player-user-actions');
+      const web = safeInvite(person.aliasWebPlayerUrl || person.webPlayerUrl);
+      const install = safeInvite(person.aliasManifestUrl || person.manifestUrl);
+      const configure = safeInvite(person.aliasConfigureUrl);
+      if (web) {
+        const openPlayer = node('a', 'Open Web Player ↗', 'player-user-btn player-user-btn--link');
+        openPlayer.href = web;
+        openPlayer.target = '_blank';
+        openPlayer.rel = 'noopener noreferrer';
+        actions.append(openPlayer);
+      }
+      if (install) {
+        actions.append(button(person.alias ? 'Copy short install link' : 'Copy install link', e => copyValue(install, 'Install link copied.', 'Install link copied ✓', e, feedback), 'player-user-btn--primary'));
+      }
+      if (configure) {
+        actions.append(button('Copy configure link', e => copyValue(configure, 'Configure link copied.', 'Configure link copied ✓', e, feedback), 'player-user-btn--secondary'));
+      } else if (safeInvite(person.webPlayerUrl)) {
+        actions.append(button('Copy web player link', e => copyValue(safeInvite(person.webPlayerUrl), 'Web player link copied.', 'Web player link copied ✓', e, feedback), 'player-user-btn--secondary'));
+      }
+      actions.append(button('Remove person', () => {
+        if (!peopleBusy && window.confirm(`Remove ${person.name}'s profile? Their links stop working.`)) {
+          return peopleMutate({action: 'delete', id: person.id});
+        }
+      }, 'player-user-btn--danger'));
+      row.append(meta, feedback, actions);
+      peopleList.append(row);
+    }
+  }
+
+  function setPeopleStatus(text, state) {
+    if (!peopleStatusEl) return;
+    peopleStatusEl.textContent = text || '';
+    setData(peopleStatusEl, 'state', state || null);
+  }
+
+  async function loadPeople() {
+    if (peopleBusy || !peopleList) return;
+    try {
+      const res = await api('/api/people');
+      if (res?.success !== true) throw new Error('Could not load people profiles. Complete setup, then refresh.');
+      renderPeople(res.people);
+    } catch (error) {
+      setPeopleStatus(error.message || 'Could not load people profiles.', 'error');
+    }
+  }
+
+  async function peopleMutate(payload) {
+    if (peopleBusy) return;
+    peopleBusy = true;
+    setPeopleStatus('Saving person profile…', 'loading');
+    try {
+      const res = await api('/api/people', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
+      });
+      if (res && Array.isArray(res.people)) renderPeople(res.people);
+      if (payload.action === 'create' && peopleNameInput) peopleNameInput.value = '';
+      setPeopleStatus(payload.action === 'delete' ? 'Person removed.' : 'Person profile ready — copy their install link.', 'success');
+    } catch (error) {
+      setPeopleStatus(error.message || 'Could not update person profile.', 'error');
+    } finally { peopleBusy = false; }
+  }
+
+  if (peopleForm) {
+    peopleForm.addEventListener('submit', event => {
+      event.preventDefault();
+      if (peopleBusy) return;
+      const name = (peopleNameInput?.value || '').trim();
+      if (!name || name.length > 32) {
+        setPeopleStatus('Enter a name between 1 and 32 characters.', 'error');
+        if (peopleNameInput) peopleNameInput.focus();
+        return;
+      }
+      return peopleMutate({action: 'create', name, tier: peopleTierInput?.value === 'customizer' ? 'customizer' : 'locked'});
+    });
+  }
+  if (peopleRefreshBtn) peopleRefreshBtn.addEventListener('click', loadPeople);
 
   form.addEventListener('submit', event => {
     event.preventDefault();
@@ -374,12 +489,20 @@
     });
   }
 
+  const syncVisibility = () => {
+    if (isSectionVisible()) {
+      if (!loaded) return loadUsers();
+    } else {
+      clearStatus();
+    }
+  };
   refresh.addEventListener('click', loadUsers);
-  section.addEventListener('toggle', () => {
-    if (!section.open) clearStatus();
-    else if (!loaded) return loadUsers();
+  document.addEventListener?.('portal:navigation', syncVisibility);
+  document.getElementById('open-player-users')?.addEventListener('click', () => {
+    if (!loaded) loadUsers();
   });
-  document.getElementById('open-player-users')?.addEventListener('click', () => { section.open = true; });
   setBusy(false);
-  if (section.open) loadUsers();
+  if (document.documentElement?.classList?.contains('portal-navigation-enabled') && isSectionVisible()) {
+    loadUsers();
+  }
 })();

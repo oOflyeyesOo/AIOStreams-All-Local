@@ -1,14 +1,4 @@
 services:
-  navigation-tests:
-    build:
-      context: .
-      dockerfile: tests/browser.Dockerfile
-      target: browser
-    working_dir: /app
-    volumes:
-      - ./:/app:ro
-    command: sh -c "node /app/tests/portal-navigation.browser.cjs && node /app/tests/setup-workspace.browser.cjs"
-
   browser-tests:
     image: node:26-alpine
     working_dir: /app

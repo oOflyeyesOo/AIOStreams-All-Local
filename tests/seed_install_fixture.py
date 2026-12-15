@@ -61,7 +61,7 @@ def main():
         print('PASS: credential-free native fixture created; restart AIOStreams to hydrate alias')
         return 0
     except Exception as error:
-        print('FAIL: fixture seed (' + type(error).__name__ + ')', file=sys.stderr)
+        print('FAIL: fixture seed (' + type(error).__name__ + ': ' + str(error) + ')', file=sys.stderr)
         return 1
 
 

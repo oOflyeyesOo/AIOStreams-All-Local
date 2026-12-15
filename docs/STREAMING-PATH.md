@@ -12,7 +12,7 @@ Stremio / web player
         +--> AIOStreams (manifest, stream search, optional player)
                     |
                     +--> configured providers and local services
-                    |      Prowlarr, Zilean, StremThru, anime sources, etc.
+                    |      Prowlarr, Zilean, Library, anime sources, etc.
                     |
                     +--> configured playback/proxy integrations
 ```

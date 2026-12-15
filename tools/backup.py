@@ -39,6 +39,19 @@ if sys.stderr and hasattr(sys.stderr, "reconfigure"):
     except Exception:
         pass
 
+
+def _docker_run(args, timeout=30, check=False, text=True, input=None):
+    """Run one docker command.
+
+    Host mode runs the CLI directly; inside the portal container the command
+    travels through the Compose controller (the portal has no Docker socket).
+    """
+    try:
+        from tools import docker_transport
+    except ImportError:
+        import docker_transport
+    return docker_transport.run(args, timeout=timeout, check=check, text=text, input=input)
+
 # Directories and patterns to exclude from backups (ephemeral/recreatable caches)
 EXCLUDE_PATTERNS = {
     "hashlists",
@@ -95,9 +108,9 @@ except ImportError:
             hostname = os.environ.get("HOSTNAME")
             if hostname:
                 try:
-                    inspect_res = subprocess.run(
+                    inspect_res = _docker_run(
                         ["docker", "inspect", hostname, "--format", '{{index .Config.Labels "com.docker.compose.project"}}'],
-                        capture_output=True, text=True, timeout=5
+                        timeout=5
                     )
                     if inspect_res.returncode == 0:
                         found = inspect_res.stdout.strip()
@@ -117,7 +130,7 @@ def postgres_container():
     else:
         root = get_project_root()
         command = ["docker", "compose", "--project-directory", str(root), *_compose_file_args(root), "ps", "-q", "shared-postgres"]
-    result = subprocess.run(command, capture_output=True, text=True, check=True, timeout=15)
+    result = _docker_run(command, timeout=15, check=True)
     containers = result.stdout.split()
     if len(containers) != 1:
         raise RuntimeError("Expected one database in this Compose project")
@@ -152,21 +165,22 @@ def copy_consistent(source, destination):
 
 def dump_postgres(dump_file: Path) -> bool:
     """Dump application databases without dropping/recreating the connected admin role."""
+    dump_file = Path(dump_file)
     try:
         container = postgres_container()
-        listing = subprocess.run(
+        listing = _docker_run(
             ["docker", "exec", container, "psql", "-U", "postgres", "-At", "-c",
              "SELECT datname FROM pg_database WHERE NOT datistemplate AND datname <> 'postgres' ORDER BY datname"],
-            capture_output=True, check=True, timeout=30)
-        databases = listing.stdout.decode().splitlines()
+            timeout=30, check=True, text=False)
+        databases = [d.strip() for d in listing.stdout.decode("utf-8", errors="replace").splitlines() if d.strip()]
         if not databases:
             return False
         chunks = []
         for database in databases:
-            result = subprocess.run(
+            result = _docker_run(
                 ["docker", "exec", container, "pg_dump", "-U", "postgres", "--clean", "--if-exists",
                  "--create", "--no-owner", "--no-privileges", "--dbname", database],
-                capture_output=True, check=True, timeout=600)
+                timeout=600, check=True, text=False)
             chunks.append(result.stdout)
         dump_file.parent.mkdir(parents=True, exist_ok=True)
         dump_file.write_bytes(b"\n".join(chunks))
@@ -188,16 +202,18 @@ def _with_force_drop_database(sql_data: bytes) -> bytes:
 
 def restore_postgres(dump_file: Path) -> bool:
     """Attempt to restore a pg_dump SQL dump into shared-postgres."""
+    dump_file = Path(dump_file)
     try:
         if not dump_file.is_file():
             return False
-        sql_data = _with_force_drop_database(dump_file.read_bytes())
-        res = subprocess.run(
+        raw_sql = dump_file.read_bytes()
+        if not raw_sql.strip():
+            print("[!] PostgreSQL restore skipped: SQL dump file is empty.", file=sys.stderr)
+            return False
+        sql_data = _with_force_drop_database(raw_sql)
+        res = _docker_run(
             ["docker", "exec", "-i", postgres_container(), "psql", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1"],
-            input=sql_data,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            timeout=600
+            timeout=600, text=False, input=sql_data
         )
         if res.returncode != 0:
             err_text = (res.stderr or b"").decode("utf-8", errors="replace").strip()
@@ -211,16 +227,62 @@ def restore_postgres(dump_file: Path) -> bool:
         return False
 
 
-def create_backup(output_dir: Path = None, root: Path = None, include_cache: bool = False, keep_last: int = 5) -> Path:
-    """Create a compressed .tar.gz backup archive."""
+def default_keep_last(root: Path = None) -> int:
+    """Resolve the default backup retention count from BACKUP_KEEP_LAST (1-100, default 7)."""
+    raw = os.environ.get("BACKUP_KEEP_LAST", "").strip()
+    if not raw:
+        env_path = (Path(root) if root is not None else get_project_root()) / ".env"
+        if env_path.is_file():
+            try:
+                try:
+                    from tools.env_secrets import parse_env_line
+                except ImportError:
+                    parse_env_line = None
+                for line in env_path.read_text(encoding="utf-8", errors="replace").splitlines():
+                    if parse_env_line is not None:
+                        parsed = parse_env_line(line)
+                        if parsed is not None and parsed[0] == "BACKUP_KEEP_LAST":
+                            raw = parsed[1].strip()
+                            break
+                    elif line.strip().startswith("BACKUP_KEEP_LAST="):
+                        raw = line.split("=", 1)[1].strip().strip('"').strip("'")
+                        break
+            except Exception:
+                raw = ""
+    if raw:
+        try:
+            val = int(raw)
+            if 1 <= val <= 100:
+                return val
+        except (TypeError, ValueError):
+            pass
+    return 7
+
+
+def create_backup(output_dir: Path = None, root: Path = None, include_cache: bool = False, keep_last: int = None, label: str = None) -> Path:
+    """Create a compressed .tar.gz backup archive.
+
+    `label` (e.g. "manual", "pre-update") is sanitized and embedded in
+    the archive name; labeled archives are protected from auto-prune so a
+    deliberate snapshot is never silently aged out.
+    """
     if root is None:
         root = get_project_root()
+    if keep_last is None:
+        keep_last = default_keep_last(root)
+    if keep_last < 0:
+        raise ValueError("keep_last must be non-negative")
     if output_dir is None:
         output_dir = root / "backups"
 
     output_dir.mkdir(parents=True, exist_ok=True)
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    archive_path = output_dir / f"aio-backup-{timestamp}-{uuid.uuid4().hex[:12]}.tar.gz"
+    label_part = "-"
+    if label:
+        safe_label = "".join(ch if ch.isalnum() or ch == "-" else "-" for ch in str(label).lower()).strip("-")[:24]
+        if safe_label:
+            label_part = f"-{safe_label}-"
+    archive_path = output_dir / f"aio-backup{label_part}{timestamp}-{uuid.uuid4().hex[:12]}.tar.gz"
 
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
@@ -251,16 +313,14 @@ def create_backup(output_dir: Path = None, root: Path = None, include_cache: boo
         items_to_backup = [
             ("aiostreams/db.sqlite", False),
             ("aiostreams/aiostreams_install.json", False),
+            ("aiostreams/people_registry.json", False),
             ("aiostreams/instance-id", False),
             ("player_preferences.json", False),
             ("prowlarr/config.xml", False),
             ("prowlarr/prowlarr.db", False),
-            ("postersplus", True),
-            ("subsense", True)
+            ("pictorium", True),
+            ("bttrsubs", True)
         ]
-
-        if include_cache:
-            items_to_backup.append(("stremthru/stremthru.db", False))
 
         for item_rel, is_dir in items_to_backup:
             src = data_dir / item_rel
@@ -325,13 +385,23 @@ def _newest_complete_archive(archives):
     return None
 
 
-def prune_backups(output_dir: Path = None, keep_last: int = 5, root: Path = None) -> dict:
+def _is_labeled_backup(name):
+    """Labeled archives (manual / pre-update) are prune-protected."""
+    return "-manual-" in name or "-pre-update-" in name
+
+
+def prune_backups(output_dir: Path = None, keep_last: int = None, root: Path = None) -> dict:
     """Prune older backups beyond keep_last, removing both the .tar.gz and .json metadata sidecars.
 
     The newest *complete* backup is always retained, even when newer partial
     backups (for example taken while Postgres was down) would push it past
     keep_last. Otherwise a run of partial backups could delete the last good one.
+    Labeled archives (manual / pre-update) are always retained.
     """
+    if keep_last is None:
+        keep_last = default_keep_last(root)
+    if keep_last < 0:
+        raise ValueError("keep_last must be non-negative")
     if output_dir is None:
         if root is None:
             root = get_project_root()
@@ -346,7 +416,7 @@ def prune_backups(output_dir: Path = None, keep_last: int = 5, root: Path = None
     pruned = []
 
     for i, archive in enumerate(archives):
-        if i < keep_last or archive == protected:
+        if i < keep_last or archive == protected or _is_labeled_backup(archive.name):
             retained.append(archive.name)
         else:
             pruned.append(archive.name)
@@ -432,6 +502,76 @@ def restore_file(source, destination):
     return shutil.copy2(source, destination)
 
 
+def preflight_restore(archive_path: Path) -> dict:
+    """Validate a backup archive without touching the live stack.
+
+    Mirrors restore_backup's safety checks (member types, escaping paths)
+    and additionally verifies the embedded manifest and reports what the
+    archive actually contains, so the portal can refuse a doomed restore
+    with a precise reason instead of failing halfway through.
+    """
+    archive_path = Path(archive_path)
+    report = {
+        "ok": False,
+        "archive": archive_path.name,
+        "errors": [],
+        "warnings": [],
+        "members": 0,
+        "hasEnv": False,
+        "hasPostgres": False,
+        "hasProfile": False,
+    }
+    if not archive_path.is_file():
+        report["errors"].append("Backup archive not found.")
+        return report
+    try:
+        with tarfile.open(archive_path, "r:gz") as tar:
+            members = tar.getmembers()
+            report["members"] = len(members)
+            sizes = {}
+            for member in members:
+                parts = re.split(r"[/\\]", member.name)
+                if (not (member.isfile() or member.isdir())
+                        or os.path.isabs(member.name)
+                        or member.name.startswith(("/", "\\"))
+                        or ".." in parts):
+                    report["errors"].append(f"Unsafe archive member: {member.name}")
+                    return report
+                sizes[member.name] = member.size
+            report["hasEnv"] = sizes.get(".env", 0) > 0
+            report["hasPostgres"] = sizes.get("postgres_cluster.sql", 0) > 0
+            report["hasProfile"] = all(
+                sizes.get("data/aiostreams/" + item, 0) > 0
+                for item in ("db.sqlite", "aiostreams_install.json")
+            )
+            manifest_member = tar.extractfile("backup-manifest.json") if "backup-manifest.json" in sizes else None
+            if manifest_member is None:
+                report["errors"].append("Backup manifest missing; archive was not created by this stack.")
+                return report
+            try:
+                manifest = json.loads(manifest_member.read().decode("utf-8"))
+            except (ValueError, UnicodeDecodeError):
+                report["errors"].append("Backup manifest is unreadable.")
+                return report
+            if manifest.get("format") != "aio-backup-v1":
+                report["errors"].append("Backup manifest format is not recognized (expected aio-backup-v1).")
+                return report
+    except tarfile.TarError:
+        report["errors"].append("Backup archive is corrupt or not a .tar.gz file.")
+        return report
+    except OSError as exc:
+        report["errors"].append(f"Backup archive could not be read: {exc}")
+        return report
+    if not report["hasPostgres"]:
+        report["warnings"].append("Archive has no PostgreSQL dump; databases will not be restored.")
+    if not report["hasProfile"]:
+        report["warnings"].append("Archive has no complete AIOStreams profile (db.sqlite + install record).")
+    if not report["hasEnv"]:
+        report["warnings"].append("Archive has no .env; current configuration will be kept.")
+    report["ok"] = True
+    return report
+
+
 def restore_backup(archive_path: Path, root: Path = None) -> bool:
     """Restore from a compressed .tar.gz backup archive."""
     if root is None:
@@ -443,25 +583,29 @@ def restore_backup(archive_path: Path, root: Path = None) -> bool:
 
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir).resolve()
-        with tarfile.open(archive_path, "r:gz") as tar:
-            members = tar.getmembers()
-            for member in members:
-                target = (tmp_path / member.name).resolve()
-                if (not (member.isfile() or member.isdir())
-                        or (target != tmp_path and tmp_path not in target.parents)):
-                    print(f"[!] Error: Unsafe archive member: {member.name}", file=sys.stderr)
-                    return False
-            destination = root.resolve()
-            for member in members:
-                target = (destination / member.name).resolve()
-                if target != destination and destination not in target.parents:
-                    print("[!] Error: Restore destination contains an escaping symbolic link.", file=sys.stderr)
-                    return False
-            root.mkdir(parents=True, exist_ok=True)
-            if hasattr(tarfile, "data_filter"):
-                tar.extractall(tmp_path, members=members, filter="data")
-            else:
-                tar.extractall(tmp_path, members=members)
+        try:
+            with tarfile.open(archive_path, "r:gz") as tar:
+                members = tar.getmembers()
+                for member in members:
+                    target = (tmp_path / member.name).resolve()
+                    if (not (member.isfile() or member.isdir())
+                            or (target != tmp_path and tmp_path not in target.parents)):
+                        print(f"[!] Error: Unsafe archive member: {member.name}", file=sys.stderr)
+                        return False
+                destination = root.resolve()
+                for member in members:
+                    target = (destination / member.name).resolve()
+                    if target != destination and destination not in target.parents:
+                        print("[!] Error: Restore destination contains an escaping symbolic link.", file=sys.stderr)
+                        return False
+                root.mkdir(parents=True, exist_ok=True)
+                if hasattr(tarfile, "data_filter"):
+                    tar.extractall(tmp_path, members=members, filter="data")
+                else:
+                    tar.extractall(tmp_path, members=members)
+        except (tarfile.TarError, OSError) as exc:
+            print(f"[!] Error: Failed to read backup archive: {exc}", file=sys.stderr)
+            return False
 
         # 1. Restore .env
         env_backup = tmp_path / ".env"
@@ -531,9 +675,9 @@ def main():
     group.add_argument("--dump-postgres", nargs="?", const="", metavar="SQL_FILE", help="Dump PostgreSQL databases cleanly to a standalone SQL file")
     group.add_argument("--restore-postgres", type=str, metavar="SQL_FILE", help="Restore a PostgreSQL SQL dump directly into running shared-postgres")
     group.add_argument("--list", action="store_true", help="List existing backups in backups/ folder")
-    group.add_argument("--prune", type=int, nargs="?", const=5, metavar="KEEP_N", help="Prune older backups keeping last N (default: 5)")
+    group.add_argument("--prune", type=int, nargs="?", const=-1, metavar="KEEP_N", help="Prune older backups keeping last N (default: BACKUP_KEEP_LAST or 7)")
     group.add_argument("--status", action="store_true", help="Show backup telemetry and retention status")
-    parser.add_argument("--keep-last", type=int, default=5, help="Number of backups to keep during auto-prune (default: 5, 0 to disable)")
+    parser.add_argument("--keep-last", type=int, default=None, help="Number of backups to keep during auto-prune (default: BACKUP_KEEP_LAST or 7, 0 to disable)")
     parser.add_argument("--include-cache", action="store_true", help="Include heavy proxy scrape caches (e.g. stremthru.db)")
     parser.add_argument("--output-dir", type=str, default=None, help="Directory to save the backup")
 
@@ -578,7 +722,7 @@ def main():
         list_backups(root)
 
     elif args.prune is not None:
-        keep = int(args.prune)
+        keep = default_keep_last(root) if args.prune == -1 else int(args.prune)
         print(f"[i] Pruning backups in {out_dir} (retaining last {keep})...", flush=True)
         result = prune_backups(out_dir, keep_last=keep, root=root)
         print(f"[✓] Prune completed. {len(result['retained'])} retained, {len(result['pruned'])} deleted.", flush=True)

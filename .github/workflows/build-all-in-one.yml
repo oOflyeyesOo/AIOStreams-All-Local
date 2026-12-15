@@ -66,6 +66,8 @@ jobs:
             org.opencontainers.image.title=AIOStreams All-In-One Appliance
             org.opencontainers.image.description=100% Self-Hosted Stremio Backend Stack in a Single Container
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha,scope=all-in-one
+          cache-to: type=gha,mode=max,scope=all-in-one
 
       - name: Test docker-run appliance networking and provisioning
         timeout-minutes: 35

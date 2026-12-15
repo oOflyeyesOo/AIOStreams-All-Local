@@ -7,26 +7,30 @@
 <meta name="theme-color" content="#1e293b">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="/assets/app.css?v=1.6.8"><link rel="stylesheet" href="/assets/accounts.css?v=1.6.8"><script src="/assets/portal-navigation.js?v=1.6.8" defer></script><script src="/assets/app.js?v=1.6.8" defer></script><script src="/assets/address-setup.js?v=1.6.8" defer></script><script src="/assets/player-users.js?v=1.6.8" defer></script>
+<script>(function(){try{var t=localStorage.getItem('aio-theme')||'system';var r=t==='system'?(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'):t;document.documentElement.dataset.theme=r;document.documentElement.dataset.themePref=t;}catch(e){}})();</script><link rel="stylesheet" href="/assets/app.css?v=1.6.9"><link rel="stylesheet" href="/assets/accounts.css?v=1.6.9"><script src="/assets/portal-navigation.js?v=1.6.9" defer></script><script src="/assets/app.js?v=1.6.9" defer></script><script src="/assets/address-setup.js?v=1.6.9" defer></script><script src="/assets/player-users.js?v=1.6.9" defer></script>
 </head>
 <body>
 <main>
-<header class="topbar" role="banner">
-  <a class="brand" href="/" aria-label="AIO Local home"><span class="brand-icon">a<span>i</span>o</span><span>AIO<span class="muted"> / LOCAL</span></span></a>
+<header class="topbar">
+  <a class="brand" href="/" aria-label="AIO Local home"><span class="brand-text">aio@local — portal</span></a>
+  <span id="topbar-session" class="topbar-session">session: home</span>
   <nav class="topbar-nav" aria-label="Main Navigation">
-    <a href="#manifest" class="topbar-nav-link">Overview</a>
-    <a href="#setup" class="topbar-nav-link">Setup</a>
-    <a href="#player-users" class="topbar-nav-link" id="open-player-users">Users</a>
-    <a href="#integrations" class="topbar-nav-link">Services</a>
-    <a href="#operations" class="topbar-nav-link">Diagnostics</a>
+    <a href="#manifest" class="topbar-nav-link">Home</a>
+    <a href="#step-streaming-providers" class="topbar-nav-link">Streaming</a>
+    <a href="#step-addon-catalogs" class="topbar-nav-link">Catalog &amp; playback</a>
+    <a href="#anime-section-card" class="topbar-nav-link">Extras</a>
+    <a href="#step-admin-network" class="topbar-nav-link">Access &amp; Network</a>
+    <a href="#integrations" class="topbar-nav-link">Services &amp; Health</a>
+    <a href="#player-users" class="topbar-nav-link" id="open-player-users">People</a>
     <a href="#maintenance" class="topbar-nav-link">Tools</a>
   </nav>
   <div class="topbar-actions">
     <a id="topbar-open-player" class="btn-primary topbar-action-btn u-hidden" href="#" target="_blank" rel="noopener noreferrer">Open Player ↗</a>
     <button type="button" id="topbar-copy-manifest" class="btn-secondary topbar-action-btn u-hidden" title="Copy primary manifest URL">Copy Manifest ⧉</button>
-    <span class="host-badge" id="topbar-health-badge"><span class="status-dot" id="topbar-status-dot"></span> <span id="topbar-health-text">LOCAL</span></span>
+    <span class="host-badge"><span class="status-dot" id="topbar-status-dot"></span> <span id="topbar-health-text">LOCAL</span></span>
     <span class="host-badge latency-badge" id="topbar-latency-badge" title="Live fleet ping latency"><span class="latency-dot"></span> <span id="topbar-latency-text">-- ms</span></span>
-    <button type="button" id="btn-shortcuts-help" class="icon-button topbar-shortcut-btn" title="Keyboard Shortcuts (?)">⌨</button>
+    <button type="button" id="btn-shortcuts-help" class="icon-button topbar-shortcut-btn" title="Keyboard Shortcuts (?)" aria-label="Keyboard Shortcuts (?)"><span aria-hidden="true">⌨</span></button>
+    <select id="theme-select" class="theme-select" title="Theme (saved in this browser only)" aria-label="Theme"><option value="system">System</option><option value="dark">Dark</option><option value="light">Light</option><option value="ocean">Ocean</option><option value="ember">Ember</option></select>
   </div>
 </header>
 <section id="startup-readiness" class="startup-readiness waiting" aria-labelledby="startup-title">
@@ -39,27 +43,76 @@
   </div>
   <details class="startup-checklist"><summary><span>Service checks</span><span id="startup-checks-badge" class="checks-summary-badge" data-state="waiting">Checking…</span></summary><pre id="startup-checks">Checking services…</pre></details>
   <div class="stack-actions" id="stack-next-actions">
-    <a class="text-button" id="open-stack-manifest" href="#manifest">Addon hub</a>
+    <a class="text-button" href="#manifest">Addon hub</a>
     <a class="text-button" id="open-stack-settings" href="#setup">Stack settings</a>
     <a class="text-button" id="open-stack-password" href="#stack-admin-password">Set admin password</a>
     <a class="text-button" href="#integrations">Manage services</a>
   </div>
-  <div id="ready-actions" class="ready-banner-bar" hidden>
-    <div class="stack-actions playback-actions">
-      <div class="playback-test-inputs">
-        <select id="playback-test-kind" aria-label="Playback test media type">
-          <option value="movie" selected>Movie</option>
-          <option value="series">Series</option>
-          <option value="anime">Anime</option>
-        </select>
-        <input id="playback-test-id" type="text" aria-label="Playback test content ID" placeholder="IMDb ID (default tt1375666)" title="Optional IMDb ID to test (defaults to tt1375666)" spellcheck="false">
-      </div>
-      <button type="button" id="btn-test-playback" disabled aria-describedby="startup-message" class="primary-button test-playback-btn"><span>Test my setup</span><span>▶</span></button>
-      <div id="deployment-players" class="player-showcase-bar">
-        <a id="aiostreams-player-action" class="light-button player-action-btn player-action-btn-highlight" href="#" target="_blank" rel="noopener noreferrer" style="display:none;">Open Web Player ▶</a>
-      </div>
+</section>
+<section id="ready-actions" class="ready-banner-bar" hidden>
+  <div class="stack-actions playback-actions">
+    <div class="playback-test-inputs">
+      <select id="playback-test-kind" aria-label="Playback test media type">
+        <option value="movie" selected>Movie</option>
+        <option value="series">Series</option>
+        <option value="anime">Anime</option>
+      </select>
+      <input id="playback-test-id" type="text" aria-label="Playback test content ID" placeholder="IMDb ID (default tt1375666)" title="Optional IMDb ID to test (defaults to tt1375666)" spellcheck="false">
+    </div>
+    <button type="button" id="btn-test-playback" disabled aria-describedby="startup-message" class="primary-button test-playback-btn"><span>Test my setup</span><span>▶</span></button>
+    <div id="deployment-players" class="player-showcase-bar">
+      <a id="aiostreams-player-action" class="light-button player-action-btn player-action-btn-highlight" href="#" target="_blank" rel="noopener noreferrer" style="display:none;">Open Web Player ▶</a>
     </div>
   </div>
+</section>
+
+<section id="home-guide" class="home-guide" aria-labelledby="home-guide-title" data-collapsed="false">
+    <div class="home-guide-head">
+      <div class="home-guide-head-text">
+        <h2 id="home-guide-title">Your path to playing</h2>
+        <p id="home-guide-summary" aria-live="polite">Four short steps, in order. Home always shows which step you are on.</p>
+      </div>
+      <button type="button" id="home-guide-toggle" class="text-button home-guide-toggle" aria-controls="home-guide-steps" aria-expanded="true">Hide steps</button>
+    </div>
+    <ol id="home-guide-steps" class="home-guide-steps">
+      <li class="home-guide-step" id="home-guide-step-keys" data-state="current" data-guide-index="1">
+        <span class="home-guide-node" aria-hidden="true">1</span>
+        <div class="home-guide-body">
+          <h3>Add your access keys</h3>
+          <p class="home-guide-desc">A debrid or Usenet account is what fetches your streams. Paste at least one key on the Streaming page; it is stored on this server only.</p>
+          <p class="home-guide-state" id="home-guide-keys-state" role="status">Checking your saved keys…</p>
+          <a class="text-button" href="#step-streaming-providers">Add your keys</a>
+        </div>
+      </li>
+      <li class="home-guide-step" id="home-guide-step-connect" data-state="upcoming" data-guide-index="2">
+        <span class="home-guide-node" aria-hidden="true">2</span>
+        <div class="home-guide-body">
+          <h3>Connect your stack</h3>
+          <p class="home-guide-desc">Applying your settings builds your player profile and starts every service. Nothing changes until you press this.</p>
+          <p class="home-guide-state" id="home-guide-connect-state" role="status">Available once your keys are saved.</p>
+          <a class="text-button" href="#quick-settings-apply">Go to Connect my stack</a>
+        </div>
+      </li>
+      <li class="home-guide-step" id="home-guide-step-player" data-state="upcoming" data-guide-index="3">
+        <span class="home-guide-node" aria-hidden="true">3</span>
+        <div class="home-guide-body">
+          <h3>Put your link in your player</h3>
+          <p class="home-guide-desc">One link works in Stremio, Nuvio, Jellyfin, and compatible players. Copy it from the Addon hub below.</p>
+          <p class="home-guide-state" id="home-guide-player-state" role="status">Your player link appears after you connect.</p>
+          <a class="text-button" href="#manifest">See my player link</a>
+        </div>
+      </li>
+      <li class="home-guide-step" id="home-guide-step-test" data-state="upcoming" data-guide-index="4">
+        <span class="home-guide-node" aria-hidden="true">4</span>
+        <div class="home-guide-body">
+          <h3>Test that it plays</h3>
+          <p class="home-guide-desc">A one-minute end-to-end check: your credentials, stream finding, and playback through your own stack.</p>
+          <p class="home-guide-state" id="home-guide-test-state" role="status">Available once your stack is ready.</p>
+          <a class="text-button" href="#btn-test-playback">Run the playback test</a>
+        </div>
+      </li>
+    </ol>
+  </section>
 
   <section class="manifest-panel addon-hub-hero" id="manifest" aria-labelledby="hub-heading">
     <div class="addon-hub-header">
@@ -75,7 +128,7 @@
 
     <div class="addon-hub-cards">
       <!-- Card 1: AIOStreams -->
-      <div class="addon-hub-card" id="hub-card-aiostreams">
+      <div class="addon-hub-card">
         <div class="hub-card-header">
           <div class="hub-card-title-group">
             <span class="hub-card-icon icon-aiostreams">⚡</span>
@@ -105,8 +158,10 @@
         </div>
       </div>
 
-      <!-- Card 2: AIOMetadata -->
-      <div class="addon-hub-card" id="hub-card-aiometadata">
+      <!-- Card 2: AIOMetadata (optional standalone; catalogs merge into AIOStreams) -->
+      <details class="hub-card-disclosure">
+        <summary>AIOMetadata <span class="hub-badge badge-metadata">OPTIONAL STANDALONE</span> <span id="hub-status-aiometadata" class="status-pill" data-state="pending">Pending setup</span></summary>
+      <div class="addon-hub-card">
         <div class="hub-card-header">
           <div class="hub-card-title-group">
             <span class="hub-card-icon icon-aiometadata">🎬</span>
@@ -115,15 +170,14 @@
               <span class="hub-badge badge-metadata">RICH CATALOGS &amp; POSTERS</span>
             </div>
           </div>
-          <span id="hub-status-aiometadata" class="status-pill" data-state="pending">Pending setup</span>
         </div>
-        <p class="hub-card-desc">Posters+, LumiereDB, and cross-platform scrobble sync for Trakt, Simkl, AniList, and MAL.</p>
+        <p class="hub-card-desc">Pictorium, LumiereDB, and cross-platform scrobble sync for Trakt, Simkl, AniList, and MAL. These catalogs are already included in your AIOStreams link above — install standalone only if you want direct access.</p>
         <div class="manifest-preview">
           <div class="code-label"><span>aiometadata · manifest.json</span><span class="code-dot">● ● ●</span></div>
           <code id="aiometa-manifest-url">Your AIOMetadata manifest will appear here after setup.</code>
         </div>
         <div class="manifest-client-hint">
-          <span>Add to <strong>Stremio</strong> or <strong>Nuvio</strong> for Posters+ &amp; rich catalogs.</span>
+          <span>Optional standalone install for <strong>Stremio</strong> or <strong>Nuvio</strong>.</span>
           <span id="aiometa-copy-feedback" class="manifest-copy-feedback" role="status" aria-live="polite"></span>
         </div>
         <div class="hub-card-actions">
@@ -133,6 +187,7 @@
           <a id="connect-tracking" class="subtle-link disabled" href="#" target="_blank" rel="noopener noreferrer">Tracking accounts ↗</a>
         </div>
       </div>
+      </details>
 
       <!-- Card 3: Media Server & Virtual Shares -->
       <div class="addon-hub-card" id="hub-card-mediaserver">
@@ -179,7 +234,7 @@
     </div>
 
     <!-- Bottom Toolbar: Quick Downloads / Tools bar -->
-    <div class="addon-hub-toolbar" id="share-export-menu">
+    <div class="addon-hub-toolbar">
       <div class="hub-toolbar-label">
         <span class="hub-toolbar-icon">🧰</span>
         <span>Quick Downloads &amp; Export Tools</span>
@@ -193,89 +248,27 @@
       </div>
     </div>
   </section>
-  <details class="tool-group" id="quick-settings-group" open><summary>Quick settings</summary>
-  <section id="quick-settings" class="quick-settings-panel panel" aria-labelledby="quick-settings-title">
+  <section class="panel quick-connect-card" id="quick-settings-group">
     <header class="quick-settings-header">
       <div>
-        <h2 id="quick-settings-title">Quick settings</h2>
-        <p>Common choices for streaming, catalogs, sources, and playback. Changes apply when you connect your stack.</p>
+        <h2>Connect my stack</h2>
+        <p>Stack status and the apply button live here; every setting has its own page.</p>
       </div>
       <span id="quick-settings-state" class="quick-settings-state" role="status" aria-live="polite">Loading saved settings…</span>
     </header>
-    <div class="quick-settings-grid">
-      <section class="quick-settings-group" aria-labelledby="quick-streaming-title">
-        <h3 id="quick-streaming-title">Streaming mode</h3>
-        <div id="quick-setting-streaming"></div>
-        <p>Provider credentials and server details stay in Setup.</p>
-        <a href="#step-streaming-providers">Manage provider accounts ↗</a>
-      </section>
-      <section class="quick-settings-group" aria-labelledby="quick-metadata-title">
-        <h3 id="quick-metadata-title">Catalog preset</h3>
-        <div id="quick-setting-metadata-preset"></div>
-        <p id="quick-metadata-state" class="quick-settings-note" role="status">Checking the last applied preset…</p>
-      </section>
-      <section class="quick-settings-group" aria-labelledby="quick-sources-title">
-        <h3 id="quick-sources-title">Search sources</h3>
-        <div class="quick-setting-row" id="quick-setting-torrentio">
-          <div><strong>Torrentio</strong><p>External source; enabling it sends your provider key to Torrentio.</p></div>
-          <div id="quick-control-torrentio"></div>
-        </div>
-        <div class="quick-setting-row" id="quick-setting-zilean">
-          <div>
-            <div class="quick-setting-title-row">
-              <strong>Zilean DMM</strong>
-              <span id="quick-zilean-scraping-pill" class="quick-status-pill" data-state="active">Scraping active</span>
-            </div>
-            <p>Search local results independently from background imports.</p>
-          </div>
-          <div class="quick-setting-controls"><div id="quick-control-dmm"></div><div id="quick-control-zilean-pause"></div></div>
-        </div>
-        <div class="quick-setting-row" id="quick-setting-remuxdb">
-          <div><strong>RemuxDB</strong><p>Use media probe data to improve stream sorting.</p></div>
-          <div id="quick-control-remuxdb"></div>
-        </div>
-        <div class="quick-setting-row" id="quick-setting-anime">
-          <div>
-            <div class="quick-setting-title-row">
-              <strong>Anime Support</strong>
-              <span id="quick-anime-pill" class="quick-status-pill" data-state="off">Off</span>
-            </div>
-            <p>Anime catalogs, native sources, and local Kitsu/Jikan metadata.</p>
-          </div>
-          <div id="quick-control-anime">
-            <label class="optional-service"><input id="quick-enable-anime" type="checkbox"> Enable Anime</label>
-          </div>
-        </div>
-      </section>
-      <section class="quick-settings-group" aria-labelledby="quick-playback-title">
-        <h3 id="quick-playback-title">Playback</h3>
-        <div class="quick-setting-row" id="quick-setting-jellyfin">
-          <div><strong>Web Player bridge</strong><p>Embedded Jellyfin-compatible player and external app endpoint.</p></div>
-          <div id="quick-control-jellyfin"></div>
-        </div>
-        <div class="quick-setting-row" id="quick-setting-precache">
-          <div><strong>Next episode pre-cache</strong><p>May increase background provider API requests.</p></div>
-          <div id="quick-control-precache"></div>
-        </div>
-      </section>
-    </div>
     <footer class="quick-settings-footer">
-      <p>Need credentials, addresses, or advanced options? Open full Setup.</p>
-      <div>
-        <a class="light-button" href="#setup">Full Setup</a>
-        <button type="button" id="quick-settings-apply" class="primary-button">Connect my stack <span>↗</span></button>
-      </div>
+      <a class="light-button" href="#step-admin-network">Access &amp; Network ↗</a>
+      <button type="button" id="quick-settings-apply" class="primary-button">Connect my stack <span>↗</span></button>
     </footer>
   </section>
-  </details>
-<section class="progress-panel panel" id="progress-panel" hidden><div><h3 id="progress-title">Setup progress</h3><p id="progress-description">Setup output will appear here when you connect your stack.</p><div class="progress-actions u-progress-actions" id="progress-actions"><button type="button" id="btn-toggle-setup-logs" class="mini-action-btn" hidden>View setup output ▾</button><button type="button" id="btn-inspect-container-logs" class="mini-action-btn">Inspect container logs ↓</button></div></div><details id="setup-details" class="setup-details-accordion" hidden><summary>Setup details</summary><pre id="setup-logs"></pre></details></section>
+<section class="progress-panel panel" id="progress-panel" hidden><div><h3 id="progress-title">Setup progress</h3><p id="progress-description" role="status" aria-live="polite">Setup output will appear here when you connect your stack.</p><div class="progress-actions u-progress-actions" id="progress-actions"><button type="button" id="btn-toggle-setup-logs" class="mini-action-btn" hidden>View setup output ▾</button><button type="button" id="btn-inspect-container-logs" class="mini-action-btn">Inspect container logs ↓</button></div></div><details id="setup-details" class="setup-details-accordion" hidden><summary>Setup details</summary><pre id="setup-logs"></pre></details></section>
 <div id="playback-test-card" class="playback-test-card u-hidden">
   <div class="op-card-header playback-test-header">
     <div>
       <h4>Live Playback Verification</h4>
       <p class="playback-test-subtitle">End-to-end credential, stream resolution, media read, and player preview check.</p>
     </div>
-    <span id="playback-test-status" class="playback-status-pill" data-state="running">Testing…</span>
+    <span id="playback-test-status" class="playback-status-pill" data-state="running" role="status" aria-live="polite">Testing…</span>
   </div>
   <div id="playback-test-steps">
     <div class="test-step" id="step-auth" data-step-state="pending">
@@ -312,21 +305,16 @@
   </div>
   <div class="u-hidden" id="playback-troubleshoot"></div>
 </div>
-</section>
 
 <div class="workspace-grid">
 <section class="panel setup-panel" id="setup">
-<header class="setup-page-heading"><div class="eyebrow">YOUR STACK</div><h2>Setup</h2><p>Connect your accounts, choose your catalogs, and make this stack your own.</p></header>
-<div id="setup-sync-status" class="setup-sync-bar"><span class="sync-dot" id="setup-sync-dot"></span><span id="setup-sync-text">Checking saved settings and service readiness…</span><span id="setup-sync-badge" class="setup-sync-badge" hidden>Saved</span></div>
-<nav class="setup-section-nav" aria-label="Setup sections"><a href="#step-admin-network"><strong>Access &amp; addresses</strong><span>Local network or remote access</span></a><a href="#step-streaming-providers"><strong>Streaming accounts</strong><span>Debrid, Usenet &amp; indexers</span></a><a href="#step-addon-catalogs"><strong>Catalogs &amp; extras</strong><span>Metadata and integrations</span></a><p>All changes apply together when you connect your stack.</p></nav>
 <form id="setup-form">
-<!-- STEP 1: Admin & Network Access -->
-<details class="tool-group" open><summary>Step 1 · Access &amp; addresses</summary>
+
+<details class="tool-group" open><summary>Access &amp; Network</summary>
 <div class="setup-step-card" id="step-admin-network">
   <div class="setup-step-header">
-    <div class="setup-step-badge"><span class="step-num">1</span></div>
     <div class="setup-step-title-group">
-      <h3 class="setup-step-title">Access &amp; addresses</h3>
+      <h2 class="setup-step-title">Access &amp; Network</h2>
       <p class="setup-step-subtitle">Set your admin password and choose how your devices connect.</p>
     </div>
   </div>
@@ -375,7 +363,7 @@
       <div><span class="field-label">Player address</span><code id="guide-player-preview">https://watch.yourdomain.com</code></div>
       <button type="button" class="light-button" id="btn-copy-guide-player-url">Copy address</button>
     </div>
-    <div class="integrated-proxy-card" id="proxy-config-details">
+    <div class="integrated-proxy-card">
       <div class="integrated-proxy-inputs">
         <div class="proxy-input-field">
           <label class="field-label" for="proxy-url">External Domain / Base URL</label>
@@ -396,7 +384,6 @@
 
       <!-- Cloudflare Zero-Trust & Host Connector Hub (Active when format === 'cloudflare') -->
       <div id="cloudflare-automation-panel" class="cf-dns-hub">
-      <details class="tool-group" open><summary>Cloudflare Tunnel &amp; DNS</summary>
         <div class="cf-hub-banner-title">
           <div class="cf-connector-header">
             <span class="cf-connector-title">Cloudflare connection</span>
@@ -428,22 +415,22 @@
         </div>
 
         <div class="field-grid u-mt-12">
-          <label>
+          <label for="cf-tunnel-token">
             <span class="field-label"><span class="field-title">Cloudflare Tunnel Token <span>DIRECT INPUT</span></span><small id="cf-tunnel-token-saved" class="saved-indicator" hidden></small><button type="button" id="cf-tunnel-token-remove" class="clear-key" hidden aria-label="Clear saved Cloudflare tunnel token">×</button></span>
             <input id="cf-tunnel-token" type="password" autocomplete="new-password" placeholder="eyJhIjoi... (paste token from Cloudflare Zero Trust)">
             <span class="field-help-inline">Choose Save token to apply this token. Leaving it blank keeps your saved token.</span>
           </label>
-          <label>
+          <label for="cf-zone-id">
             <span class="field-label">Cloudflare Zone ID (Optional) <span>ZONE ID</span></span>
             <input id="cf-zone-id" type="text" autocomplete="off" placeholder="Found on domain Overview page in Cloudflare">
             <span class="field-help-inline">Only needed for automated DNS record creation via API.</span>
           </label>
-          <label class="u-grid-full">
+          <label class="u-grid-full" for="cf-api-token">
             <span class="field-label"><span class="field-title">Cloudflare API Token (Optional) <span>AUTO-DNS ONLY</span></span><small id="cf-api-token-saved" class="saved-indicator" hidden></small></span>
             <input id="cf-api-token" type="password" autocomplete="new-password" placeholder="Cloudflare API Token with Zone.DNS:Edit permissions">
             <span class="field-help-inline">Leave blank if creating the CNAME record manually using the 1-click target above.</span>
           </label>
-          <label class="u-grid-full">
+          <label class="u-grid-full" for="cf-origin-preset">
             <span class="field-label">Cloudflare Origin Target <span>INGRESS SERVICE URL</span></span>
             <div class="cf-origin-controls">
               <select id="cf-origin-preset" aria-label="Preset Cloudflare origin target">
@@ -453,7 +440,7 @@
                 <option value="http://aiostreams:3000">http://aiostreams:3000 (Built-in aio-tunnel only)</option>
                 <option value="custom">Custom origin URL…</option>
               </select>
-              <input id="cf-origin-target" type="url" list="cf-origin-candidates" autocomplete="off" placeholder="http://host.docker.internal:3001" spellcheck="false">
+              <input id="cf-origin-target" type="url" list="cf-origin-candidates" autocomplete="off" placeholder="http://host.docker.internal:3001" aria-label="Custom Cloudflare origin target URL" spellcheck="false">
             </div>
             <datalist id="cf-origin-candidates"></datalist>
             <span class="field-help-inline">Use Auto unless your tunnel connector runs outside this stack. The suggested address depends on where the connector runs.</span>
@@ -476,7 +463,6 @@
 
         <div class="cf-dns-result-box" id="cf-dns-result" role="status" aria-live="polite"></div>
         <div id="cf-reachability-results" class="reachability-results-panel reachability-results u-hidden" aria-live="polite"></div>
-      </details>
       </div>
 
       <!-- External Reverse Proxy Snippet Panel -->
@@ -497,19 +483,15 @@
 
     <p class="field-help remote-access-note">A tunnel does not require router port forwarding. Keep service dashboards private; public access depends on the routes you configure.</p>
   </div>
-    <nav class="setup-step-nav" aria-label="Setup steps">
-      <a class="setup-step-next" href="#step-streaming-providers">Next: Streaming accounts →</a>
-    </nav>
 </div>
 </details>
 
-<!-- STEP 2: Streaming accounts -->
-<details class="tool-group" open><summary>Step 2 · Streaming accounts</summary>
+
+<details class="tool-group" open><summary>Streaming accounts</summary>
 <div class="setup-step-card" id="step-streaming-providers">
   <div class="setup-step-header">
-    <div class="setup-step-badge"><span class="step-num">2</span></div>
     <div class="setup-step-title-group">
-      <h3 class="setup-step-title">Streaming accounts</h3>
+      <h2 class="setup-step-title">Streaming accounts</h2>
       <p class="setup-step-subtitle">Add your debrid accounts, Usenet servers, or both.</p>
     </div>
   </div>
@@ -518,28 +500,17 @@
     <label class="field-label">Streaming provider mode <span>BACKEND</span></label>
     <div class="mode-selector-pills" role="radiogroup" aria-label="Streaming Provider Mode">
       <button type="button" class="mode-pill active" id="mode-debrid" data-mode="debrid" role="radio" aria-checked="true"><span class="mode-pill-icon">⚡</span><span class="mode-pill-title">Debrid (Default)</span><span class="mode-pill-desc">Real-Debrid, TorBox, PM, AllDebrid</span></button>
-      <button type="button" class="mode-pill" id="mode-usenet" data-mode="usenet" role="radio" aria-checked="false"><span class="mode-pill-icon">📰</span><span class="mode-pill-title">Usenet Only</span><span class="mode-pill-desc">NNTP &amp; NZB Indexers (No Debrid)</span></button>
+      <button type="button" class="mode-pill" data-mode="usenet" role="radio" aria-checked="false"><span class="mode-pill-icon">📰</span><span class="mode-pill-title">Usenet Only</span><span class="mode-pill-desc">NNTP &amp; NZB Indexers (No Debrid)</span></button>
       <button type="button" class="mode-pill" id="mode-hybrid" data-mode="hybrid" role="radio" aria-checked="false"><span class="mode-pill-icon">🔀</span><span class="mode-pill-title">Hybrid</span><span class="mode-pill-desc">Debrid + Usenet Failover</span></button>
     </div>
     <input type="hidden" id="streaming-mode" name="STREAMING_MODE" value="debrid">
   </div>
 
-  <div class="source-profile-section">
-    <label class="field-label" for="source-profile">Sources <span>PROFILE</span></label>
-    <select id="source-profile">
-      <option value="debrid">Debrid only</option>
-      <option value="usenet">Usenet only</option>
-      <option value="hybrid">Debrid + Usenet</option>
-    </select>
-    <p class="field-help">Switching sources reconfigures AIOStreams with the matching profile now — you will be asked to confirm first.</p>
-    <label class="optional-service"><input id="profile-anime-sources" type="checkbox"> Enable anime sources</label>
-    <p class="field-help">Anime Tosho, nekoBT &amp; TsukiHime as an add-on to the sources above. Applies immediately; turn it off again to remove them.</p>
-  </div>
 
   <div class="optional-setup" id="live-tv-section">
     <h3>Live TV · optional</h3>
     <p>Free-to-air live channels from a public M3U playlist (iptv-org) or your own Xtream login. Off by default; nothing is added to AIOStreams until you turn it on and pick a source.</p>
-    <label class="optional-service"><input id="live-tv-enabled" type="checkbox"> Enable Live TV (<code>AIO_LIVE_TV_ENABLED</code>)</label>
+    <label class="optional-service" for="live-tv-enabled"><input id="live-tv-enabled" type="checkbox"> Enable Live TV (<code>AIO_LIVE_TV_ENABLED</code>)</label>
     <div id="live-tv-fields" class="u-hidden">
       <label class="field-label" for="live-tv-preset">M3U playlist <span>PLAYLIST</span></label>
       <select id="live-tv-preset" aria-label="M3U playlist preset">
@@ -557,22 +528,20 @@
         <option value="custom">Custom URL…</option>
       </select>
       <p class="field-help">Public playlists from <a href="https://github.com/iptv-org/iptv" target="_blank" rel="noopener noreferrer">iptv-org</a>. Picking one fills the playlist address below; choose Custom URL to paste your own M3U playlist.</p>
-      <label class="field-label"><span class="field-label">M3U playlist address <span>PLAYLIST</span></span><input id="live-tv-m3u-url" type="url" placeholder="https://example.com/playlist.m3u" autocomplete="off"></label>
-      <label class="field-label"><span class="field-label">XMLTV / EPG guide address <span>OPTIONAL</span></span><input id="live-tv-xmltv-url" type="url" placeholder="https://example.com/guide.xml" autocomplete="off"></label>
+      <label class="field-label" for="live-tv-m3u-url"><span class="field-label">M3U playlist address <span>PLAYLIST</span></span><input id="live-tv-m3u-url" type="url" placeholder="https://example.com/playlist.m3u" autocomplete="off"></label>
+      <label class="field-label" for="live-tv-xmltv-url"><span class="field-label">XMLTV / EPG guide address <span>OPTIONAL</span></span><input id="live-tv-xmltv-url" type="url" placeholder="https://example.com/guide.xml" autocomplete="off"></label>
       <p class="field-help">Optional: a guide address in place of the playlist's own. Leave blank to use the guide the playlist already carries.</p>
       <div class="u-divider-top">
-        <h3 class="u-flex-title-row"><span>Xtream login · optional</span><span class="op-badge">IPTV SUBSCRIPTION</span></h3>
+        <h4 class="u-flex-title-row"><span>Xtream login · optional</span><span class="op-badge">IPTV SUBSCRIPTION</span></h4>
         <p class="field-help">If you have an IPTV subscription with Xtream login details, add them here instead of (or as well as) an M3U playlist.</p>
         <div class="field-grid">
-          <label><span class="field-label">Server <span>URL</span></span><input id="live-tv-xtream-server" type="url" placeholder="http://provider.example.com:8080" autocomplete="off"></label>
-          <label><span class="field-label">Username</span><input id="live-tv-xtream-username" autocomplete="off"></label>
-          <label><span class="field-label"><span class="field-title">Password</span><small id="live-tv-xtream-pass-saved" class="saved-indicator" hidden></small></span><input id="live-tv-xtream-password" type="password" autocomplete="off" placeholder="Xtream password"></label>
+          <label for="live-tv-xtream-server"><span class="field-label">Server <span>URL</span></span><input id="live-tv-xtream-server" type="url" placeholder="http://provider.example.com:8080" autocomplete="off"></label>
+          <label for="live-tv-xtream-username"><span class="field-label">Username</span><input id="live-tv-xtream-username" autocomplete="off"></label>
+          <label for="live-tv-xtream-password"><span class="field-label"><span class="field-title">Password</span><small id="live-tv-xtream-pass-saved" class="saved-indicator" hidden></small></span><input id="live-tv-xtream-password" type="password" autocomplete="off" placeholder="Xtream password"></label>
         </div>
       </div>
     </div>
   </div>
-  <p class="quick-setting-location"><a href="#quick-setting-streaming">Choose streaming mode in Overview quick settings ↗</a></p>
-
   <div id="debrid-provider-container">
     <div class="section-divider"><span>Primary Debrid Account <strong>(1 KEY NEEDED TO START)</strong></span><span class="optional u-gold-strong">HIGH-SPEED CLOUD CACHE</span></div>
     <div id="provider-fields" class="field-grid"></div>
@@ -582,34 +551,35 @@
     <div class="section-divider"><span>Primary Usenet Account <strong class="u-gold-strong">(1 SERVER NEEDED TO START)</strong></span></div>
     <div class="usenet-primary-card">
       <div class="u-row-between-mb-12">
-        <label class="optional-service u-m-0"><input id="enable-usenet" type="checkbox" checked> Enable Usenet on-demand streaming</label>
+        <label class="optional-service u-m-0" for="enable-usenet"><input id="enable-usenet" type="checkbox" checked> Enable Usenet on-demand streaming</label>
         <button type="button" id="test-saved-usenet-btn" class="mini-action-btn">Test saved primary server</button>
       </div>
       <h3>Primary Usenet server</h3>
       <div class="field-grid">
-        <label><span class="field-label">Server hostname <span>NNTP HOST</span></span><input id="usenet-host" placeholder="news.provider.com" autocomplete="off"></label>
-        <label><span class="field-label">Port <span>PORT</span></span><input id="usenet-port" type="number" min="1" max="65535" value="563"></label>
-        <label><span class="field-label">Username <span>USER</span></span><input id="usenet-user" autocomplete="off"></label>
-        <label><span class="field-label"><span class="field-title">Password <span>PASSWORD</span></span><small id="usenet-pass-saved" class="saved-indicator" hidden></small></span><input id="usenet-pass" type="password" autocomplete="off" placeholder="Usenet password"></label>
-        <label><span class="field-label">Connections <span>MAX</span></span><input id="usenet-connections" type="number" min="1" max="1000" value="10"></label><label><span class="field-label">Priority <span>LOWER FIRST</span></span><input id="usenet-priority" type="number" min="0" max="999" value="0" required></label>
-        <label class="optional-service" style="display:flex;align-items:center;gap:6px;margin-top:24px"><input id="usenet-tls" type="checkbox" checked> Use TLS encryption (Port 563)</label>
-        <label class="optional-service"><input id="usenet-par2-rebuild" type="checkbox"> Rebuild missing articles from PAR2 recovery data (<code>USENET_PAR2_REBUILD</code>)</label>
+        <label for="usenet-host"><span class="field-label">Server hostname <span>NNTP HOST</span></span><input id="usenet-host" placeholder="news.provider.com" autocomplete="off"></label>
+        <label for="usenet-port"><span class="field-label">Port <span>PORT</span></span><input id="usenet-port" type="number" min="1" max="65535" value="563"></label>
+        <label for="usenet-user"><span class="field-label">Username <span>USER</span></span><input id="usenet-user" autocomplete="off"></label>
+        <label for="usenet-pass"><span class="field-label"><span class="field-title">Password <span>PASSWORD</span></span><small id="usenet-pass-saved" class="saved-indicator" hidden></small></span><input id="usenet-pass" type="password" autocomplete="off" placeholder="Usenet password"></label>
+        <label for="usenet-connections"><span class="field-label">Connections <span>MAX</span></span><input id="usenet-connections" type="number" min="1" max="1000" value="10"></label><label for="usenet-priority"><span class="field-label">Priority <span>LOWER FIRST</span></span><input id="usenet-priority" type="number" min="0" max="999" value="0" required></label>
+        <label class="optional-service" for="usenet-tls" style="display:flex;align-items:center;gap:6px;margin-top:24px"><input id="usenet-tls" type="checkbox" checked> Use TLS encryption (Port 563)</label>
+        <label class="optional-service" for="usenet-par2-rebuild"><input id="usenet-par2-rebuild" type="checkbox"> Rebuild missing articles from PAR2 recovery data (<code>USENET_PAR2_REBUILD</code>)</label>
         <p class="field-help">When a check or playback finds articles missing and the release has enough recovery data, the Usenet engine rebuilds the lost pieces from the PAR2 files posted with the release, so it plays without gaps. Each rebuild downloads at least the full size of the release, so it is off by default. Setting it here locks the field read-only in the AIOStreams dashboard (Settings → Usenet).</p>
       </div>
       <div id="extra-usenet-servers"></div>
       <button type="button" id="add-usenet-server" class="text-button">+ Add Usenet server</button>
+      <p id="usenet-backbone-warning" class="field-help" hidden></p>
       <template id="usenet-server-row">
         <fieldset class="usenet-source-row">
           <legend>Additional Usenet server</legend>
           <div class="field-grid">
-            <label>Hostname <input data-source-field="host" autocomplete="off" required></label>
-            <label>Port <input data-source-field="port" type="number" min="1" max="65535" value="563" required></label>
-            <label>Username <input data-source-field="username" autocomplete="off" required></label>
-            <label>Password <input data-source-field="password" type="password" autocomplete="new-password"></label>
-            <label>Connections <input data-source-field="connections" type="number" min="1" max="1000" value="10" required></label>
-            <label class="optional-service"><input data-source-field="tls" type="checkbox" checked> Use TLS</label>
+            <label>Hostname <input data-source-field="host" aria-label="Additional Usenet server hostname" autocomplete="off" required></label>
+            <label>Port <input data-source-field="port" aria-label="Additional Usenet server port" type="number" min="1" max="65535" value="563" required></label>
+            <label>Username <input data-source-field="username" aria-label="Additional Usenet server username" autocomplete="off" required></label>
+            <label>Password <input data-source-field="password" aria-label="Additional Usenet server password" type="password" autocomplete="new-password"></label>
+            <label>Connections <input data-source-field="connections" aria-label="Additional Usenet server connections" type="number" min="1" max="1000" value="10" required></label>
+            <label class="optional-service"><input data-source-field="tls" aria-label="Additional Usenet server use TLS" type="checkbox" checked> Use TLS</label>
           </div>
-          <label>Priority <input data-source-field="priority" type="number" min="0" max="999" value="0" required></label><p class="field-help">Lower numbers go first. Use the same number to share load. Backup-only servers are reserved for missing articles.</p><label class="optional-service"><input data-source-field="backupOnly" type="checkbox"> Backup only (optional)</label>
+          <label>Priority <input data-source-field="priority" aria-label="Additional Usenet server priority" type="number" min="0" max="999" value="0" required></label><p class="field-help">Lower numbers go first. Use the same number to share load. Backup-only servers are reserved for missing articles.</p><label class="optional-service"><input data-source-field="backupOnly" aria-label="Additional Usenet server backup only" type="checkbox"> Backup only (optional)</label>
           <button type="button" class="text-button" data-remove-source>Remove server</button>
         </fieldset>
       </template>
@@ -642,8 +612,8 @@
               </div>
             </div>
             <div class="field-grid">
-              <label>Newznab base address <input data-source-field="url" type="url" placeholder="https://drunkenslug.com or https://api.althub.co.za" required></label>
-              <label>API key <input data-source-field="apiKey" type="password" autocomplete="new-password" placeholder="API key or Saved · enter to replace" required></label>
+              <label>Newznab base address <input data-source-field="url" aria-label="Newznab base address" type="url" placeholder="https://drunkenslug.com or https://api.althub.co.za" required></label>
+              <label>API key <input data-source-field="apiKey" aria-label="NZB indexer API key" type="password" autocomplete="new-password" placeholder="API key or Saved · enter to replace" required></label>
             </div>
             <div class="indexer-status-detail u-hidden" data-indexer-feedback></div>
           </fieldset>
@@ -653,28 +623,23 @@
     </div>
   </div>
 
-  <div class="optional-setup u-mt-14" id="easynews-setup">
+  <div class="optional-setup u-mt-14" id="easynews-provider-container">
     <h3>EasyNews Direct Streaming · optional</h3>
     <p>Optional EasyNews credentials for direct Usenet web search &amp; streaming in AIOStreams.</p>
     <div class="field-grid">
-      <label><span class="field-label">EasyNews Username <span>EASYNEWS_USER</span></span><input id="easynews-user" name="EASYNEWS_USER" type="text" autocomplete="off" placeholder="Easynews username"></label>
-      <label><span class="field-label"><span class="field-title">EasyNews Password <span>EASYNEWS_PASSWORD</span></span><small id="easynews-pass-saved" class="saved-indicator" hidden></small><button type="button" id="easynews-pass-remove" class="clear-key" hidden aria-label="Clear saved EasyNews password">×</button></span><input id="easynews-pass" name="EASYNEWS_PASSWORD" type="password" autocomplete="new-password" placeholder="Easynews password"></label>
+      <label for="easynews-user"><span class="field-label">EasyNews Username <span>EASYNEWS_USER</span></span><input id="easynews-user" name="EASYNEWS_USER" type="text" autocomplete="off" placeholder="Easynews username"></label>
+      <label for="easynews-pass"><span class="field-label"><span class="field-title">EasyNews Password <span>EASYNEWS_PASSWORD</span></span><small id="easynews-pass-saved" class="saved-indicator" hidden></small><button type="button" id="easynews-pass-remove" class="clear-key" hidden aria-label="Clear saved EasyNews password">×</button></span><input id="easynews-pass" name="EASYNEWS_PASSWORD" type="password" autocomplete="new-password" placeholder="Easynews password"></label>
     </div>
   </div>
-  <nav class="setup-step-nav" aria-label="Setup steps">
-    <a class="setup-step-prev" href="#step-admin-network">← Back: Access &amp; addresses</a>
-    <a class="setup-step-next" href="#step-addon-catalogs">Next: Catalogs &amp; extras →</a>
-  </nav>
 </div>
 </details>
 
-<!-- STEP 3: Addon Enhancements & Catalogs -->
-<details class="tool-group" open><summary>Step 3 · Catalogs &amp; extras</summary>
+
+<details class="tool-group" open><summary>Catalogs, sources &amp; playback</summary>
 <div class="setup-step-card" id="step-addon-catalogs">
   <div class="setup-step-header">
-    <div class="setup-step-badge"><span class="step-num">3</span></div>
     <div class="setup-step-title-group">
-      <h3 class="setup-step-title">Catalogs &amp; extras</h3>
+      <h2 class="setup-step-title">Catalogs &amp; extras</h2>
       <p class="setup-step-subtitle">Metadata catalogs, anime auto-skip, watch tracking, and subtitle providers.</p>
     </div>
   </div>
@@ -687,14 +652,13 @@
         <button type="button" id="copy-template-json" class="mini-action-btn" title="Copy template JSON to clipboard">Copy JSON ⧉</button>
         <a id="download-template-json" class="mini-action-btn" href="/templates/aiometadata-configs/tamtaro-aiometadata-with-anime.json" download="tamtaro-aiometadata-with-anime.json" title="Download template JSON file">Download JSON ↓</a>
       </div>
-      <p class="quick-setting-location"><a href="#quick-setting-metadata-preset">Choose and apply a catalog preset in Overview quick settings ↗</a></p>
     </div>
     <select id="aiometadata-template" name="AIOMETADATA_TEMPLATE">
       <option value="tamtaro-aiometadata-with-anime.json" selected>Tamtaro Complete (with Anime Catalogs: Airing, Seasons, Studios, Rankings) [Recommended]</option>
       <option value="tamtaro-aiometadata-without-anime.json">Tamtaro Standard (Movies &amp; Series only, without Anime)</option>
       <option value="grabberhawk-aiometadata-config.json">Grabberhawk Metadata Preset</option>
     </select>
-    <p class="field-help" id="template-description">Includes 20+ Anime catalogs (Jikan MAL airing schedule, upcoming, seasons, studios, top rankings) mapped to TVDB/IMDb with Posters+ rating badges.</p>
+    <p class="field-help" id="template-description">Includes 20+ Anime catalogs (Jikan MAL airing schedule, upcoming, seasons, studios, top rankings) mapped to TVDB/IMDb with Pictorium rating badges.</p>
     <div class="template-profile-pill">
       <span><span>Profile identity:</span> <strong class="u-text-cyan u-muted-flex-6" id="aiom-profile-badge">UUID <span id="aiom-active-uuid">loading…</span></strong></span>
       <div class="u-flex-gap-6">
@@ -704,6 +668,25 @@
     </div>
   </div>
   <div id="metadata-fields" class="field-grid"></div>
+
+  <div class="optional-setup u-mt-14" id="service-quick-settings">
+    <h3>Playback, cache &amp; service tuning · quick settings</h3>
+    <p>Common service tuning without opening each service UI. Secrets are saved-only: blank preserves the stored value.</p>
+    <div class="field-grid">
+      <label class="optional-service" for="media-info-probe"><input id="media-info-probe" type="checkbox"> Probe media info (ffprobe) on first playback (<code>MEDIA_INFO_PROBE</code>)</label>
+      <label for="media-info-probe-on"><span class="field-label">Probe on <span>MEDIA_INFO_PROBE_ON</span></span><input id="media-info-probe-on" type="text" placeholder="stremio,jellyfin,library"></label>
+      <label for="stream-cache-ttl"><span class="field-label">Stream cache TTL (seconds) <span>STREAM_CACHE_TTL</span></span><input id="stream-cache-ttl" type="number" min="1" placeholder="1800"></label>
+      <label for="pipeline-cache-ttl"><span class="field-label">Pipeline cache TTL (seconds) <span>PIPELINE_CACHE_TTL</span></span><input id="pipeline-cache-ttl" type="number" min="1" placeholder="1800"></label>
+      <label class="optional-service" for="cache-warmup-on-startup"><input id="cache-warmup-on-startup" type="checkbox"> Warm AIOMetadata cache on startup (<code>CACHE_WARMUP_ON_STARTUP</code>)</label>
+      <label for="bttrsubs-public-url"><span class="field-label">BttrSubs public URL <span>BTTRSUBS_PUBLIC_URL</span></span><input id="bttrsubs-public-url" type="url" placeholder="http://bttrsubs:7000"></label>
+      <label for="pictorium-quality-source"><span class="field-label">Pictorium quality source <span>PICTORIUM_QUALITY_SOURCE</span></span><input id="pictorium-quality-source" type="text" placeholder="justwatch"></label>
+      <label for="flaresolverr-log-level"><span class="field-label">Solver log level <span>FLARESOLVERR_LOG_LEVEL</span></span><select id="flaresolverr-log-level"><option value="error">error</option><option value="warn" selected>warn</option><option value="info">info</option><option value="debug">debug</option></select></label>
+      <label class="optional-service" for="lumiere-suggest-enabled"><input id="lumiere-suggest-enabled" type="checkbox"> Lumiere search suggestions (<code>LUMIERE_SUGGEST_ENABLED</code>)</label>
+      <label for="prowlarr-extra-indexers"><span class="field-label">Extra Prowlarr indexers <span>PROWLARR_EXTRA_INDEXERS</span></span><input id="prowlarr-extra-indexers" type="text" placeholder="comma-separated slugs"></label>
+      <label for="jikan-api-base"><span class="field-label">Jikan API source <span>JIKAN_API_BASE</span></span><select id="jikan-api-base"><option value="https://api.tenrai.org/v4">Tenrai public mirror</option><option value="http://jikan-api:8080/v4">Local Jikan (this stack)</option></select></label>
+      <label for="port-pictorium"><span class="field-label">Pictorium host port <span>PORT_PICTORIUM</span></span><input id="port-pictorium" type="number" min="1" max="65535" placeholder="8090"></label>
+    </div>
+  </div>
 
   <div class="optional-setup anime-section-card" id="anime-section-card" data-anime-enabled="false">
     <div class="anime-section-header">
@@ -750,11 +733,16 @@
       </div>
       <div id="aniskip-test-results" class="aniskip-results"></div>
     </div>
+    <div class="field-grid u-mt-14">
+      <label for="jikan-rate-limit-requests"><span class="field-label">Jikan rate limit requests <span>JIKAN_RATE_LIMIT_REQUESTS</span></span><input id="jikan-rate-limit-requests" type="number" min="1" max="1000" value="60"></label>
+      <label for="jikan-rate-limit-duration"><span class="field-label">Jikan rate limit window (s) <span>JIKAN_RATE_LIMIT_DURATION</span></span><input id="jikan-rate-limit-duration" type="number" min="1" max="60" value="1"></label>
+      <label class="optional-service" for="jikan-micro-caching-enabled"><input id="jikan-micro-caching-enabled" type="checkbox" checked> Enable Jikan micro-caching (<code>JIKAN_MICRO_CACHING_ENABLED</code>)</label>
+      <label for="jikan-micro-caching-duration"><span class="field-label">Jikan micro-cache TTL (s) <span>JIKAN_MICRO_CACHING_DURATION</span></span><input id="jikan-micro-caching-duration" type="number" min="1" max="3600" value="10"></label>
+    </div>
   </div>
 
-  <details class="more-options"><summary>Optional Customizations (Subtitles, Scrobbling, Discord, Playback) · Defaults Active <span>+</span></summary>
-    <div class="optional-setup"><h3>Public &amp; Community Databases — optional</h3>
-      <label class="optional-service"><input id="enable-torrentio" type="checkbox" checked> Enable Torrentio (Public Index Database)</label>
+  <div class="optional-setup" id="public-databases-panel"><h3>Public &amp; Community Databases — optional</h3>
+      <label class="optional-service" for="enable-torrentio"><input id="enable-torrentio" type="checkbox" checked> Enable Torrentio (Public Index Database)</label>
       <div class="credential-sharing-notice notice-callout notice-callout-warning">
         <strong class="u-text-gold">Credential Sharing Notice:</strong> Torrentio operates as an external hosted index. When enabled in Debrid mode, your provider API key is passed to Torrentio so it can resolve and unrestrict cached cloud streams. If you prefer your debrid keys never leave your server, uncheck Torrentio to route search queries exclusively through your local scrapers (MediaFusion, Jackett, Prowlarr, TorBox/Real-Debrid direct).
       </div>
@@ -763,97 +751,108 @@
       </div>
       <p>Calls out to the public Torrentio index database (<code>https://torrentio.strem.fun</code>) over the internet to access millions of pre-indexed torrent releases in ~30ms without requiring a multi-year local crawler. <strong>Privacy protection:</strong> All video streams are proxied through this server's IP address so your client IP is shielded and multiple devices won't trigger debrid provider bans.</p>
       <div class="field-grid u-mt-10">
-        <label><span class="field-label">Custom Torrentio endpoint (optional)</span><input id="torrentio-url" placeholder="https://torrentio.strem.fun (default)" autocomplete="off"></label>
+        <label for="torrentio-url"><span class="field-label">Custom Torrentio endpoint (optional)</span><input id="torrentio-url" placeholder="https://torrentio.strem.fun (default)" autocomplete="off"></label>
       </div>
 
       <div class="u-mt-16">
-        <label class="optional-service"><input id="enable-dmm" type="checkbox" checked> Use Zilean search (DMM releases)</label>
+        <label class="optional-service" for="enable-dmm"><input id="enable-dmm" type="checkbox" checked> Use Zilean search (DMM releases)</label>
         <p>Search releases stored in your local Zilean database. Background updates collect new releases from community Debrid Media Manager lists.</p>
         <div class="u-mt-10-pl-24">
-          <label class="optional-service"><input id="zilean-pause-scraping" type="checkbox"> Pause Zilean background updates; keep searches available</label>
+          <label class="optional-service" for="zilean-pause-scraping"><input id="zilean-pause-scraping" type="checkbox"> Pause Zilean background updates; keep searches available</label>
           <p>After you apply settings, stops automatic imports while searches use releases already collected. Keep DMM enabled above to use these results. New releases will not be collected until updates resume; a fresh database needs an initial import.</p>
         </div>
       </div>
 
       <div class="u-mt-16">
-        <label class="optional-service"><input id="enable-remuxdb" type="checkbox" checked> Enable RemuxDB (MediaInfo &amp; Codec Probes)</label>
+        <label class="optional-service" for="enable-remuxdb"><input id="enable-remuxdb" type="checkbox" checked> Enable RemuxDB (MediaInfo &amp; Codec Probes)</label>
         <p>Calls out to the public RemuxDB database over the internet to source accurate container probe data (TrueHD 7.1 Atmos, DTS-HD MA, and Dolby Vision / HDR10+ profiles), enabling high-precision ranking and filtering for 4K Remux releases.</p>
       </div>
     </div>
 
-    <div class="optional-setup" id="stack-tuning-panel">
-      <div class="tuning-panel-header">
-        <div>
-          <h3>Stack tuning &amp; service controls</h3>
-          <p>Tune Zilean runtime/schedule settings and restart services directly from Settings. Saving <code>.env</code> values requires a container restart (or <strong>Connect my stack</strong>) before running services pick them up.</p>
-        </div>
-        <span class="op-badge">COMPOSE &amp; RUNTIME</span>
-      </div>
-      <div class="step-settings-grid tuning-fields-grid">
-        <label><span class="field-label">Zilean batch size <span>ZILEAN_BATCH_SIZE</span></span><input id="zilean-batch-size" type="number" min="100" max="20000" step="100" value="5000"><span class="field-help-inline">Items per DB batch (100–20000). Higher reduces IMDb index rebuilds.</span></label>
-        <label><span class="field-label">Zilean CPU threads <span>ZILEAN_THREADS</span></span><input id="zilean-threads" type="number" min="1" max="16" step="1" value="2"><span class="field-help-inline">Concurrent .NET processor threads (1–16).</span></label>
-        <label><span class="field-label">Zilean .NET GC mode <span>ZILEAN_GC_SERVER</span></span>
-          <select id="zilean-gc-server">
-            <option value="0">0 — Workstation GC (lower RAM, tighter search latency)</option>
-            <option value="1">1 — Server GC (higher throughput)</option>
-          </select>
-        </label>
-        <label><span class="field-label">Zilean scrape schedule <span>ZILEAN_SCRAPE_SCHEDULE</span></span><input id="zilean-scrape-schedule" type="text" placeholder="0 6 * * *" value="0 6 * * *" autocomplete="off"><span class="field-help-inline">5-field cron expression in stack timezone (default <code>0 6 * * *</code>).</span></label>
-        <label><span class="field-label">Stack timezone <span>TZ</span></span><input id="stack-tz" type="text" placeholder="UTC" value="UTC" autocomplete="off"><span class="field-help-inline">IANA timezone (e.g. <code>UTC</code>, <code>America/New_York</code>).</span></label>
-      </div>
-      <div class="tuning-zilean-check-bar">
-        <button type="button" id="btn-test-zilean-search" class="mini-action-btn">Test Zilean Search ⚡</button>
-        <button type="button" id="btn-zilean-logs" class="mini-action-btn">View Zilean Logs</button>
-        <a id="zilean-diagnostics-link" href="#zilean-cache-card" class="mini-action-btn">Zilean Health &amp; Diagnostics ↗</a>
-        <span id="zilean-test-status" class="tuning-inline-status" role="status" aria-live="polite"></span>
-      </div>
-      <div class="tuning-service-controls">
-        <div class="tuning-service-row">
-          <select id="restart-service-select" aria-label="Service to restart">
-            <option value="">All stack services</option>
-            <option value="aiostreams">aiostreams</option>
-            <option value="zilean">zilean</option>
-            <option value="prowlarr">prowlarr</option>
-            <option value="aiometadata">aiometadata</option>
-            <option value="subsense">subsense</option>
-            <option value="cloudflared">cloudflared</option>
-            <option value="shared-postgres">shared-postgres</option>
-            <option value="shared-redis">shared-redis</option>
-          </select>
-          <button type="button" id="btn-save-and-restart-service" class="light-button tuning-save-restart-btn">Save &amp; Restart Service ⚡</button>
-          <button type="button" id="btn-restart-service" class="light-button">Restart service ↻</button>
-        </div>
-        <p id="restart-service-hint" class="field-help tuning-restart-hint">Use <strong>Save &amp; Restart Service</strong> to write the tuning values above to <code>.env</code> and immediately restart the selected service.</p>
-        <span id="restart-service-status" class="field-help tuning-restart-status" role="status" aria-live="polite"></span>
-      </div>
-    </div>
-
-    <div class="optional-setup"><h3>Watch tracking &amp; scrobbling (Trakt · Simkl · AniList · MAL) · optional</h3><p>AIOMetadata automatically syncs your watch history, progress, and personal lists in real time across Trakt, Simkl, AniList, and MyAnimeList. 1-click OAuth sign-in is built-in; you can also specify your own custom developer app keys below if preferred.</p><div class="u-m-12-0-16"><a id="setup-connect-tracking" class="light-button disabled" href="#" target="_blank" rel="noopener noreferrer"><span>Sign in &amp; link tracking accounts in AIOMetadata</span><span>↗</span></a></div><div id="tracking-fields" class="field-grid"></div><div><label class="field-label u-divider-top" for="discord-webhook-url">Simulcast airing alert webhook (Discord / Apprise) <span>OPTIONAL</span></label><div><input class="u-flex-1 u-flex-gap-8-mt-6" id="discord-webhook-url" name="DISCORD_WEBHOOK_URL" type="url" placeholder="https://discord.com/api/webhooks/..." autocomplete="off"><button type="button" id="test-webhook-btn" class="mini-action-btn u-nowrap">Test Webhook ↗</button></div><p class="field-help">Dispatches instant notifications the moment new seasonal anime episodes air with verified debrid streams.</p></div></div>
-    <div class="optional-setup"><h3>Subtitles &amp; extra accounts · optional</h3><p>Configure OpenSubtitles, SubDL, SubSource, or Wyzie for subtitle fetching, or off-cloud storage providers.</p><div id="extra-fields" class="field-grid"></div></div>
-    <div class="optional-setup" style="border-bottom:none"><h3>Playback, media server &amp; caching · optional</h3>
-      <label class="optional-service"><input id="aio-precache-next-episode" type="checkbox"> Pre-cache next episode streams in AIOStreams (<code>AIO_PRECACHE_NEXT_EPISODE</code>)</label>
+    <div class="optional-setup" id="tracking-scrobbling-panel"><h3>Watch tracking &amp; scrobbling (Trakt · Simkl · AniList · MAL) · optional</h3><p>AIOMetadata automatically syncs your watch history, progress, and personal lists in real time across Trakt, Simkl, AniList, and MyAnimeList. 1-click OAuth sign-in is built-in; you can also specify your own custom developer app keys below if preferred.</p><div class="u-m-12-0-16"><a id="setup-connect-tracking" class="light-button disabled" href="#" target="_blank" rel="noopener noreferrer"><span>Sign in &amp; link tracking accounts in AIOMetadata</span><span>↗</span></a></div><div id="tracking-fields" class="field-grid"></div><div><label class="field-label u-divider-top" for="discord-webhook-url">Simulcast airing alert webhook (Discord / Apprise) <span>OPTIONAL</span></label><div><input class="u-flex-1 u-flex-gap-8-mt-6" id="discord-webhook-url" name="DISCORD_WEBHOOK_URL" type="url" placeholder="https://discord.com/api/webhooks/..." autocomplete="off"><button type="button" id="test-webhook-btn" class="mini-action-btn u-nowrap">Test Webhook ↗</button></div><p class="field-help">Dispatches instant notifications the moment new seasonal anime episodes air with verified debrid streams.</p></div></div>
+    <div class="optional-setup" id="subtitles-extras-panel"><h3>Subtitles &amp; extra accounts · optional</h3><p>Configure OpenSubtitles, SubDL, SubSource, Wyzie, or BttrSubs for subtitle fetching, or off-cloud storage providers.</p><div id="extra-fields" class="field-grid"></div></div>
+    <div class="optional-setup" id="playback-caching-panel" style="border-bottom:none"><h3>Playback, media server &amp; caching · optional</h3>
+      <label class="optional-service" for="aio-precache-next-episode"><input id="aio-precache-next-episode" type="checkbox"> Pre-cache next episode streams in AIOStreams (<code>AIO_PRECACHE_NEXT_EPISODE</code>)</label>
       <p>Prefetches the next episode stream in the background for instant binge-watching transitions (increases background provider API calls).</p>
-      <label class="optional-service"><input id="aio-precache-failover" type="checkbox"> Apply failover while pre-caching the next episode (<code>AIO_PRECACHE_FAILOVER</code>)</label>
+      <label class="optional-service" for="aio-precache-failover"><input id="aio-precache-failover" type="checkbox"> Apply failover while pre-caching the next episode (<code>AIO_PRECACHE_FAILOVER</code>)</label>
       <p>Also tries the next result while background pre-caching the next episode, so a dead pre-cached link is replaced before you reach it. Off by default (the upstream default); only applies when pre-caching is on.</p>
-      <label class="optional-service"><input id="aio-auto-remove-downloads" type="checkbox"> Auto-remove downloads from the debrid service once AIOStreams creates a playback link (<code>AIO_AUTO_REMOVE_DOWNLOADS</code>)</label>
+      <label class="optional-service" for="aio-auto-remove-downloads"><input id="aio-auto-remove-downloads" type="checkbox"> Auto-remove downloads from the debrid service once AIOStreams creates a playback link (<code>AIO_AUTO_REMOVE_DOWNLOADS</code>)</label>
       <p>Deletes the torrent or NZB from your debrid service after the stream link is ready, so finished downloads do not pile up in the service.</p>
-      <label class="optional-service"><input id="aio-preload-streams" type="checkbox"> Preload the top 2 streams in the background (<code>AIO_PRELOAD_STREAMS</code>)</label>
+      <label class="optional-service" for="aio-preload-streams"><input id="aio-preload-streams" type="checkbox"> Preload the top 2 streams in the background (<code>AIO_PRELOAD_STREAMS</code>)</label>
       <p>Opens the first two results in the background once a list is ready, so playback starts faster. Same background-download family as pre-caching.</p>
-      <label class="optional-service">Auto-play the next episode (<code>AIO_AUTOPLAY_METHOD</code>) <select id="aio-autoplay-method" aria-label="Auto-play method"><option value="matchingFile">Matching file</option><option value="matchingIndex">Matching index</option><option value="firstFile">First file</option><option value="off">Off</option></select></label>
+      <label class="optional-service" for="aio-autoplay-method">Auto-play the next episode (<code>AIO_AUTOPLAY_METHOD</code>) <select id="aio-autoplay-method" aria-label="Auto-play method"><option value="matchingFile">Matching file</option><option value="matchingIndex">Matching index</option><option value="firstFile">First file</option><option value="off">Off</option></select></label>
       <p>Picks the next episode's stream automatically: the same file, the same position in the list, or the first file. Off disables binge auto-play. In Stremio, its own auto-play setting has to be on too.</p>
-      <label class="optional-service"><input id="aio-are-you-still-there" type="checkbox"> Pause binge-watching with an "Are you still there?" check — after <input id="aio-ayst-episodes" type="number" min="1" value="3" aria-label="Episodes before check"> episodes within <input id="aio-ayst-cooldown-minutes" type="number" min="1" value="60" aria-label="Cooldown in minutes"> minutes (<code>AIO_ARE_YOU_STILL_THERE</code> / <code>AIO_AYST_EPISODES</code> / <code>AIO_AYST_COOLDOWN_MINUTES</code>)</label>
+      <div class="optional-service"><label for="aio-are-you-still-there"><input id="aio-are-you-still-there" type="checkbox"> Pause binge-watching with an "Are you still there?" check</label> — after <input id="aio-ayst-episodes" type="number" min="1" value="3" aria-label="Episodes before check"> episodes within <input id="aio-ayst-cooldown-minutes" type="number" min="1" value="60" aria-label="Cooldown in minutes"> minutes (<code>AIO_ARE_YOU_STILL_THERE</code> / <code>AIO_AYST_EPISODES</code> / <code>AIO_AYST_COOLDOWN_MINUTES</code>)</div>
       <p>Stops auto-playing the next episode after the set number of episodes watched within the cooldown window (defaults 3 episodes / 60 minutes). Only used when the check is on. Stremio only.</p>
-      <label class="optional-service">Result limits (<code>AIO_RESULT_LIMIT_GLOBAL</code> / <code>AIO_RESULT_LIMIT_RESOLUTION</code>) — global <input id="aio-result-limit-global" type="number" min="1" placeholder="50" aria-label="Global result limit"> · per resolution <input id="aio-result-limit-resolution" type="number" min="1" placeholder="20" aria-label="Per-resolution result limit"></label>
+      <div class="optional-service">Result limits (<code>AIO_RESULT_LIMIT_GLOBAL</code> / <code>AIO_RESULT_LIMIT_RESOLUTION</code>) — global <input id="aio-result-limit-global" type="number" min="1" placeholder="50" aria-label="Global result limit"> · per resolution <input id="aio-result-limit-resolution" type="number" min="1" placeholder="20" aria-label="Per-resolution result limit"></div>
       <p>Cap how many results AIOStreams keeps, overall and per resolution. Leave blank for uncapped (the upstream default); 50 / 20 are the recommended values. Failover in its default position only sees the results left after limits.</p>
-      <label class="optional-service">Prefer this resolution first (<code>AIO_PREFERRED_RESOLUTION</code>) <select id="aio-preferred-resolution" aria-label="Preferred resolution first"><option value="2160p">2160p</option><option value="1440p">1440p</option><option value="1080p">1080p</option><option value="720p">720p</option></select></label>
+      <label class="optional-service" for="aio-preferred-resolution">Prefer this resolution first (<code>AIO_PREFERRED_RESOLUTION</code>) <select id="aio-preferred-resolution" aria-label="Preferred resolution first"><option value="2160p">2160p</option><option value="1440p">1440p</option><option value="1080p">1080p</option><option value="720p">720p</option></select></label>
       <p>Reorders the preferred-resolution list so the chosen resolution sorts first; the rest keep their order. Full sort-key editing stays in AIOStreams' Configure page.</p>
-      <label class="optional-service"><input id="jellyfin-enabled" type="checkbox" checked> Enable embedded Jellyfin server &amp; Web Player bridge (<code>JELLYFIN_ENABLED</code>)</label>
+      <label class="optional-service" for="jellyfin-enabled"><input id="jellyfin-enabled" type="checkbox" checked> Enable embedded Jellyfin server &amp; Web Player bridge (<code>JELLYFIN_ENABLED</code>)</label>
       <p>Exposes the built-in Jellyfin-compatible server endpoint for external TV apps and the embedded Web Player.</p>
+      <label class="optional-service" for="jellyfin-pin-sign-in"><input id="jellyfin-pin-sign-in" type="checkbox" checked> PIN sign-in for shared profiles (<code>JELLYFIN_PIN_SIGN_IN</code>)</label>
+      <p>When off, profiles in the embedded player sign in without a PIN.</p>
+      <label class="optional-service" for="aio-root-redirect-to-player"><input id="aio-root-redirect-to-player" type="checkbox" checked> Redirect root URL to embedded Web Player (<code>AIO_ROOT_REDIRECT_TO_PLAYER</code>)</label>
+      <p>When enabled with Jellyfin active, visiting the AIOStreams root URL redirects directly to the Web Player instead of the configure page.</p>
     </div>
-  </details>
-  <nav class="setup-step-nav" aria-label="Setup steps">
-    <a class="setup-step-prev" href="#step-streaming-providers">← Back: Streaming accounts</a>
-  </nav>
+    <div class="op-card" id="player-prefs-card">
+      <div class="op-card-header">
+        <div class="op-card-title-group">
+          <span class="op-badge">PLAYER</span>
+          <h3>Playback &amp; Language Presets</h3>
+        </div>
+        <span class="op-status-dot"></span>
+      </div>
+      <p class="op-card-desc">Default audio language syncs into your AIOStreams addons; subtitle and rendering presets stay portal-local.</p>
+      <div class="op-card-inputs">
+        <div class="op-input-group">
+          <label class="field-label" for="player-pref-audio-lang">Preferred Audio</label>
+          <select id="player-pref-audio-lang">
+            <option value="eng" selected>English (eng)</option>
+            <option value="jpn">Japanese (jpn)</option>
+            <option value="fre">French (fre)</option>
+            <option value="ger">German (ger)</option>
+            <option value="spa">Spanish (spa)</option>
+            <option value="ita">Italian (ita)</option>
+          </select>
+        </div>
+        <div class="op-input-group">
+          <label class="field-label" for="player-pref-sub-lang">Preferred Subtitle</label>
+          <select id="player-pref-sub-lang">
+            <option value="eng" selected>English (eng)</option>
+            <option value="fre">French (fre)</option>
+            <option value="ger">German (ger)</option>
+            <option value="spa">Spanish (spa)</option>
+            <option value="ita">Italian (ita)</option>
+          </select>
+        </div>
+        <div class="op-input-group">
+          <label class="field-label" for="player-pref-sub-mode">Subtitle Mode</label>
+          <select id="player-pref-sub-mode">
+            <option value="forced" selected>Forced Foreign Only</option>
+            <option value="always">Always On (Full)</option>
+            <option value="sdh">SDH / Hearing Impaired</option>
+            <option value="none">Disabled</option>
+          </select>
+        </div>
+        <div class="op-input-group">
+          <label class="field-label" for="player-pref-font-scale">Font Scaling</label>
+          <select id="player-pref-font-scale">
+            <option value="80">80% Compact</option>
+            <option value="100" selected>100% Normal</option>
+            <option value="120">120% Large</option>
+            <option value="140">140% Extra Large</option>
+          </select>
+        </div>
+      </div>
+      <div class="op-card-actions">
+        <button type="button" id="btn-save-player-prefs" class="light-button">Save Player Presets 💾</button>
+      </div>
+      <div class="op-console">
+        <div class="op-console-header"><span>player · presets</span><span class="code-dot">● ● ●</span></div>
+        <pre id="player-prefs-output" aria-live="polite">Defaults loaded.</pre>
+      </div>
+    </div>
 </div>
 </details>
 <div class="setup-save-footer">
@@ -871,15 +870,22 @@
 </section>
 
 </div>
-<section id="integrations" class="integrations-section"><div class="integrations-heading"><div><div class="eyebrow">SERVICE FLEET &amp; DASHBOARDS</div><h2>Manage services</h2></div><div class="service-toolbar"><button type="button" id="open-service-logs" class="text-button">View logs</button><button type="button" id="refresh-services" class="text-button">Refresh status ↻</button></div></div><p class="section-description">Open a service UI to customize it, inspect live logs, or restart individual services. Service dashboards open through the portal; their individual ports do not need to be exposed.</p><div class="service-summary-bar"><div class="service-summary"><span class="status-dot" id="services-summary-dot" aria-hidden="true"></span><span id="services-summary">Checking your local services…</span><span id="services-online-pill" class="services-online-pill" data-state="checking">-- / -- Online</span></div><div id="service-filter-bar" class="service-filter-bar" role="group" aria-label="Filter services by status"><button type="button" id="filter-services-all" class="service-filter-pill is-active" data-service-filter="all" aria-pressed="true">All <span class="service-filter-count" id="filter-count-all">0</span></button><button type="button" id="filter-services-online" class="service-filter-pill" data-service-filter="online" aria-pressed="false">Online <span class="service-filter-count" id="filter-count-online">0</span></button><button type="button" id="filter-services-attention" class="service-filter-pill" data-service-filter="attention" aria-pressed="false">Attention / Stopped <span class="service-filter-count" id="filter-count-attention">0</span></button></div></div><div id="service-grid" class="service-grid"></div></section>
+<section id="integrations" class="integrations-section"><div class="integrations-heading"><div><div class="eyebrow">SERVICE FLEET &amp; DASHBOARDS</div><h2>Manage services</h2></div><div class="service-toolbar"><button type="button" id="open-service-logs" class="text-button">View logs</button><button type="button" id="refresh-services" class="text-button">Refresh status ↻</button></div></div><p class="section-description">Open a service UI to customize it, inspect live logs, or restart individual services. Service dashboards open through the portal; their individual ports do not need to be exposed.</p><div class="service-summary-bar"><div class="service-summary"><span class="status-dot" id="services-summary-dot" aria-hidden="true"></span><span id="services-summary">Checking your local services…</span><span id="services-online-pill" class="services-online-pill" data-state="checking">-- / -- Online</span></div><div id="service-filter-bar" class="service-filter-bar" role="group" aria-label="Filter services by status"><button type="button" id="filter-services-all" class="service-filter-pill is-active" data-service-filter="all" aria-pressed="true">All <span class="service-filter-count" id="filter-count-all">0</span></button><button type="button" id="filter-services-online" class="service-filter-pill" data-service-filter="online" aria-pressed="false">Online <span class="service-filter-count" id="filter-count-online">0</span></button><button type="button" id="filter-services-attention" class="service-filter-pill" data-service-filter="attention" aria-pressed="false">Attention / Stopped <span class="service-filter-count" id="filter-count-attention">0</span></button></div></div><div id="service-status-strip" class="service-status-strip" role="status" aria-label="Request flow"></div><div id="log-alerts-card" class="log-alerts-card" hidden><div class="log-alerts-head"><span class="log-alerts-title">Recent warnings &amp; errors</span><span id="log-alerts-count" class="log-alerts-count"></span><button type="button" id="log-alerts-clear" class="text-button">Dismiss</button></div><div id="log-alerts-list"></div></div><div id="service-grid" class="service-grid"></div>
+    <div class="integrations-heading" id="service-infra-heading">
+      <div>
+        <div class="eyebrow">INFRASTRUCTURE</div>
+        <h2>$ infrastructure --more</h2>
+      </div>
+    </div>
+    <div id="service-infra-grid" class="service-grid service-infra-grid"></div></section>
 <details class="panel advanced-tools" id="advanced-tools"><summary>System Diagnostics, Backups &amp; Maintenance (Optional)</summary>
 <details class="tool-group"><summary>Health and telemetry</summary>
-<section class="operations-section panel" id="telemetry"><div class="integrations-heading"><div><div class="eyebrow">LIVE TELEMETRY &amp; SELF-HEALING</div><h2>Stack Health &amp; Watchdog.</h2></div><div class="telemetry-controls"><span id="health-last-updated" class="telemetry-updated-badge" data-state="idle" title="Last telemetry update">Updated: --</span><select id="auto-refresh-select" class="subtle-select" aria-label="Telemetry auto-refresh interval"><option value="0">Auto-refresh: Off</option><option value="5000">Auto-refresh: 5s</option><option value="10000" selected>Auto-refresh: 10s</option><option value="30000">Auto-refresh: 30s</option></select><button type="button" id="refresh-health" class="light-button">Refresh Health ↻</button><button type="button" id="run-watchdog-probe" class="light-button">Run Probe 🛡️</button></div></div><p class="section-description">Real-time resource telemetry across your active containers, self-healing endpoint watchdog status, and automated backup rotation.</p><div class="telemetry-grid"><div class="telemetry-card"><div class="stat-label">Active Containers</div><div class="stat-val text-green" id="health-fleet-count">-- / --</div><div class="stat-sub" id="health-fleet-status">All containers monitored</div></div><div class="telemetry-card"><div class="stat-label">Stack Memory</div><div class="stat-val" id="health-mem-used">-- GB</div><div class="stat-sub" id="health-mem-host">of -- GB Host (--%)</div><div class="stat-bar"><div class="stat-fill u-width-0" id="health-mem-fill" data-level="ok"></div></div></div><div class="telemetry-card"><div class="stat-label">Stack CPU Load</div><div class="stat-val text-blue" id="health-cpu-load">--%</div><div class="stat-sub" id="health-cpu-sub">Across active containers</div><div class="stat-bar"><div class="stat-fill u-width-0" id="health-cpu-fill" data-level="ok"></div></div></div><div class="telemetry-card"><div class="stat-label">Watchdog &amp; Backups</div><div class="stat-val text-green" id="health-watchdog-state">-- / -- Online</div><div class="stat-sub" id="health-backup-summary">Checking storage…</div></div><div class="telemetry-card" id="zilean-cache-card"><div class="telemetry-card-head"><div class="stat-label">Zilean DMM Cache</div><span id="zilean-scraping-badge" class="telemetry-status-pill" data-state="active">Scraping active</span></div><div class="stat-val text-green" id="zilean-dmm-availability">Checking…</div><div class="stat-sub" id="zilean-torrent-hash-count">Cached Hashes: --</div><div class="stat-sub" id="zilean-last-sync-status">Last Sync: Checking…</div><div class="stat-sub telemetry-schedule-hint" id="zilean-schedule-hint">Schedule: 0 6 * * * (UTC)</div></div></div><details id="fleet-details" class="fleet-details">
+<section class="operations-section panel" id="telemetry"><div class="integrations-heading"><div><div class="eyebrow">LIVE TELEMETRY &amp; SELF-HEALING</div><h2>Stack Health &amp; Watchdog.</h2></div><div class="telemetry-controls"><span id="health-last-updated" class="telemetry-updated-badge" data-state="idle" title="Last telemetry update">Updated: --</span><select id="auto-refresh-select" class="subtle-select" aria-label="Telemetry auto-refresh interval"><option value="0">Auto-refresh: Off</option><option value="5000">Auto-refresh: 5s</option><option value="10000" selected>Auto-refresh: 10s</option><option value="30000">Auto-refresh: 30s</option></select><button type="button" id="refresh-health" class="light-button">Refresh Health ↻</button><button type="button" id="run-watchdog-probe" class="light-button">Run Probe 🛡️</button></div></div><p class="section-description">Real-time resource telemetry across your active containers, self-healing endpoint watchdog status, and automated backup rotation.</p><div class="telemetry-grid"><div class="telemetry-card"><div class="stat-label">Active Containers</div><div class="stat-val text-green" id="health-fleet-count">-- / --</div><div class="stat-sub">All containers monitored</div></div><div class="telemetry-card"><div class="stat-label">Stack Memory</div><div class="stat-val" id="health-mem-used">-- GB</div><div class="stat-sub" id="health-mem-host">of -- GB Host (--%)</div><div class="stat-bar"><div class="stat-fill u-width-0" id="health-mem-fill" data-level="ok"></div></div></div><div class="telemetry-card"><div class="stat-label">Stack CPU Load</div><div class="stat-val text-blue" id="health-cpu-load">--%</div><div class="stat-sub" id="health-cpu-sub">Across active containers</div><div class="stat-bar"><div class="stat-fill u-width-0" id="health-cpu-fill" data-level="ok"></div></div></div><div class="telemetry-card"><div class="stat-label">Watchdog &amp; Backups</div><div class="stat-val text-green" id="health-watchdog-state">-- / -- Online</div><div class="stat-sub" id="health-backup-summary">Checking storage…</div></div><div class="telemetry-card"><div class="stat-label">AIOStreams Engine</div><div class="stat-val" id="engine-status-val">--</div><div class="stat-sub" id="engine-status-sub">Checking engine…</div></div><div class="telemetry-card" id="zilean-cache-card"><div class="telemetry-card-head"><div class="stat-label">Zilean DMM Cache</div><span id="zilean-scraping-badge" class="telemetry-status-pill" data-state="active">Scraping active</span></div><div class="stat-val text-green" id="zilean-dmm-availability">Checking…</div><div class="stat-sub" id="zilean-torrent-hash-count">Cached Hashes: --</div><div class="stat-sub" id="zilean-last-sync-status">Last Sync: Checking…</div><div class="stat-sub telemetry-schedule-hint" id="zilean-schedule-hint">Schedule: 0 6 * * * (UTC)</div></div></div><details id="fleet-details" class="fleet-details">
 <summary>
   <span>Per-container fleet metrics (CPU, RAM, Net I/O) ▾</span>
   <span class="fleet-summary-hint">Click to expand</span>
 </summary>
-<div class="fleet-controls"><h4 class="fleet-controls-title">Container Fleet Telemetry</h4><div class="fleet-actions"><button type="button" class="subtle-link" data-download-backup="true">Download Backup (Keep 5) ↓</button><label for="backup-schedule-select" class="fleet-schedule-label">Schedule:<select id="backup-schedule-select" class="subtle-select"><option value="daily" selected>Daily (Keep 5)</option><option value="weekly">Weekly (Keep 5)</option><option value="off">Manual Only</option></select></label><button type="button" id="btn-prune-backups" class="subtle-link fleet-prune-btn">Prune Old Backups ⤓</button></div></div><div class="telemetry-table-wrapper"><table class="telemetry-table"><thead><tr><th>Container</th><th>CPU %</th><th>RAM Used / Limit</th><th>RAM %</th><th>Net I/O</th><th>Status</th></tr></thead><tbody id="telemetry-table-body"><tr><td colspan="6" class="telemetry-empty-cell">Loading live container metrics…</td></tr></tbody></table></div>
+<div class="fleet-controls"><h3 class="fleet-controls-title">Container Fleet Telemetry</h3><div class="fleet-actions"><button type="button" class="subtle-link" data-download-backup="true">Download Backup (Keep 7) ↓</button><label for="backup-schedule-select" class="fleet-schedule-label">Schedule:<select id="backup-schedule-select" class="subtle-select"><option value="daily" selected>Daily (Keep 7)</option><option value="weekly">Weekly (Keep 7)</option><option value="off">Manual Only</option></select></label><button type="button" id="btn-prune-backups" class="subtle-link fleet-prune-btn">Prune Old Backups ⤓</button></div></div><div class="telemetry-table-wrapper"><table class="telemetry-table"><thead><tr><th>Container</th><th>CPU %</th><th>RAM Used / Limit</th><th>RAM %</th><th>Net I/O</th><th>Status</th></tr></thead><tbody id="telemetry-table-body"><tr><td colspan="6" class="telemetry-empty-cell">Loading live container metrics…</td></tr></tbody></table></div>
 </details></section>
 </details>
 <details class="tool-group"><summary>Backups and maintenance</summary>
@@ -956,7 +962,8 @@
           <label class="field-label" for="backup-keep-last" style="margin:0;white-space:nowrap;">Keep last</label>
           <select id="backup-keep-last" aria-label="Number of backup archives to keep">
             <option value="3">3 archives</option>
-            <option value="5" selected>5 archives</option>
+            <option value="5">5 archives</option>
+            <option value="7" selected>7 archives</option>
             <option value="10">10 archives</option>
             <option value="15">15 archives</option>
             <option value="30">30 archives</option>
@@ -1008,7 +1015,7 @@
     </div>
   </div>
 
-  <div class="op-card">
+  <div class="op-card" id="card-resource-use">
     <div class="op-card-header">
       <div class="op-card-title-group">
         <span class="op-badge">MEMORY</span>
@@ -1019,7 +1026,7 @@
         <span class="op-status-dot"></span>
       </div>
     </div>
-    <p class="op-card-desc">Inspects memory consumption and active threads across container processes.</p>
+    <p class="op-card-desc">Inspects memory consumption across containers and sets bounded per-service RAM limits.</p>
     <div class="op-card-actions">
       <button type="button" id="refresh-resources" class="light-button">Check resource use 📊</button>
     </div>
@@ -1027,64 +1034,151 @@
       <div class="op-console-header"><span>resources · monitor</span><span class="code-dot">● ● ●</span></div>
       <pre id="resources-output" aria-live="polite">Not checked yet.</pre>
     </div>
-  </div>
-
-  <div class="op-card" id="card-player-preferences">
-    <div class="op-card-header">
-      <div class="op-card-title-group">
-        <span class="op-badge">PLAYER</span>
-        <h3>Playback &amp; Language Presets</h3>
+    <div class="mem-limits-section" id="mem-limits-section">
+      <div class="mem-limits-head">
+        <div>
+          <h4>Per-service memory limits</h4>
+          <p class="mem-limits-hint">Quick host-RAM presets fill safe limits; save and restart services to apply.</p>
+        </div>
+        <div class="mem-preset-bar" role="group" aria-label="Host RAM presets">
+          <button type="button" class="light-button mem-preset-btn" data-mem-preset="auto">Auto</button>
+          <button type="button" class="light-button mem-preset-btn" data-mem-preset="4gb">4GB</button>
+          <button type="button" class="light-button mem-preset-btn" data-mem-preset="8gb">8GB</button>
+          <button type="button" class="light-button mem-preset-btn" data-mem-preset="16gb">16GB+</button>
+        </div>
       </div>
-      <span class="op-status-dot"></span>
-    </div>
-    <p class="op-card-desc">Default audio, subtitle language, and rendering presets auto-applied in the embedded player.</p>
-    <div class="op-card-inputs">
-      <div class="op-input-group">
-        <label class="field-label" for="player-pref-audio-lang">Preferred Audio</label>
-        <select id="player-pref-audio-lang">
-          <option value="eng" selected>English (eng)</option>
-          <option value="jpn">Japanese (jpn)</option>
-          <option value="fre">French (fre)</option>
-          <option value="ger">German (ger)</option>
-          <option value="spa">Spanish (spa)</option>
-          <option value="ita">Italian (ita)</option>
-        </select>
+      <div class="mem-limits-grid">
+        <div class="op-input-group">
+          <label class="field-label" for="zilean-mem-limit">Zilean</label>
+          <select id="zilean-mem-limit" aria-label="Zilean memory limit">
+            <option value="512m">512m</option>
+            <option value="1024m">1024m</option>
+            <option value="1536m">1536m</option>
+            <option value="2048m">2048m</option>
+            <option value="3072m" selected>3072m (Default)</option>
+            <option value="4096m">4096m</option>
+            <option value="6144m">6144m</option>
+            <option value="8192m">8192m</option>
+          </select>
+        </div>
+        <div class="op-input-group">
+          <label class="field-label" for="flaresolverr-mem-limit">FlareSolverr</label>
+          <select id="flaresolverr-mem-limit" aria-label="FlareSolverr memory limit">
+            <option value="512m">512m</option>
+            <option value="768m">768m</option>
+            <option value="1024m">1024m</option>
+            <option value="1536m">1536m</option>
+            <option value="2048m" selected>2048m (Default)</option>
+            <option value="3072m">3072m</option>
+            <option value="4096m">4096m</option>
+          </select>
+        </div>
+        <div class="op-input-group">
+          <label class="field-label" for="aiometadata-mem-limit">AIOMetadata</label>
+          <select id="aiometadata-mem-limit" aria-label="AIOMetadata memory limit">
+            <option value="256m">256m</option>
+            <option value="384m">384m</option>
+            <option value="512m" selected>512m (Default)</option>
+            <option value="768m">768m</option>
+            <option value="1024m">1024m</option>
+            <option value="1536m">1536m</option>
+            <option value="2048m">2048m</option>
+          </select>
+        </div>
+        <div class="op-input-group">
+          <label class="field-label" for="aiostreams-mem-limit">AIOStreams</label>
+          <select id="aiostreams-mem-limit" aria-label="AIOStreams memory limit">
+            <option value="384m">384m</option>
+            <option value="512m">512m</option>
+            <option value="768m">768m</option>
+            <option value="1024m" selected>1024m (Default)</option>
+            <option value="1536m">1536m</option>
+            <option value="2048m">2048m</option>
+            <option value="3072m">3072m</option>
+            <option value="4096m">4096m</option>
+          </select>
+        </div>
+        <div class="op-input-group">
+          <label class="field-label" for="postgres-mem-limit">PostgreSQL</label>
+          <select id="postgres-mem-limit" aria-label="PostgreSQL memory limit">
+            <option value="256m">256m</option>
+            <option value="512m">512m</option>
+            <option value="768m">768m</option>
+            <option value="1024m" selected>1024m (Default)</option>
+            <option value="1536m">1536m</option>
+            <option value="2048m">2048m</option>
+            <option value="3072m">3072m</option>
+            <option value="4096m">4096m</option>
+          </select>
+        </div>
+        <div class="op-input-group">
+          <label class="field-label" for="pictorium-mem-limit">Pictorium</label>
+          <select id="pictorium-mem-limit" aria-label="Pictorium memory limit">
+            <option value="256m">256m</option>
+            <option value="384m">384m</option>
+            <option value="512m" selected>512m (Default)</option>
+            <option value="768m">768m</option>
+            <option value="1024m">1024m</option>
+            <option value="1536m">1536m</option>
+            <option value="2048m">2048m</option>
+          </select>
+        </div>
+        <div class="op-input-group">
+          <label class="field-label" for="prowlarr-mem-limit">Prowlarr</label>
+          <select id="prowlarr-mem-limit" aria-label="Prowlarr memory limit">
+            <option value="128m">128m</option>
+            <option value="256m">256m</option>
+            <option value="384m" selected>384m (Default)</option>
+            <option value="512m">512m</option>
+            <option value="768m">768m</option>
+            <option value="1024m">1024m</option>
+          </select>
+        </div>
+        <div class="op-input-group">
+          <label class="field-label" for="bttrsubs-mem-limit">BttrSubs</label>
+          <select id="bttrsubs-mem-limit" aria-label="BttrSubs memory limit">
+            <option value="128m">128m</option>
+            <option value="256m" selected>256m (Default)</option>
+            <option value="384m">384m</option>
+            <option value="512m">512m</option>
+            <option value="768m">768m</option>
+          </select>
+        </div>
+        <div class="op-input-group">
+          <label class="field-label" for="kitsu-mem-limit">Anime Kitsu</label>
+          <select id="kitsu-mem-limit" aria-label="Anime Kitsu memory limit">
+            <option value="128m">128m</option>
+            <option value="256m" selected>256m (Default)</option>
+            <option value="384m">384m</option>
+            <option value="512m">512m</option>
+            <option value="768m">768m</option>
+          </select>
+        </div>
+        <div class="op-input-group">
+          <label class="field-label" for="lumiere-mem-limit">LumiereDB</label>
+          <select id="lumiere-mem-limit" aria-label="LumiereDB memory limit">
+            <option value="256m">256m</option>
+            <option value="384m">384m</option>
+            <option value="512m" selected>512m (Default)</option>
+            <option value="768m">768m</option>
+            <option value="1024m">1024m</option>
+          </select>
+        </div>
+        <div class="op-input-group">
+          <label class="field-label" for="redis-mem-limit">Redis</label>
+          <select id="redis-mem-limit" aria-label="Redis memory limit">
+            <option value="128m">128m</option>
+            <option value="256m" selected>256m (Default)</option>
+            <option value="384m">384m</option>
+            <option value="512m">512m</option>
+            <option value="768m">768m</option>
+          </select>
+        </div>
       </div>
-      <div class="op-input-group">
-        <label class="field-label" for="player-pref-sub-lang">Preferred Subtitle</label>
-        <select id="player-pref-sub-lang">
-          <option value="eng" selected>English (eng)</option>
-          <option value="fre">French (fre)</option>
-          <option value="ger">German (ger)</option>
-          <option value="spa">Spanish (spa)</option>
-          <option value="ita">Italian (ita)</option>
-        </select>
+      <div class="mem-limits-actions">
+        <button type="button" id="save-mem-limits" class="light-button">Save memory limits</button>
+        <span id="mem-limits-status" class="mem-limits-status" role="status" aria-live="polite"></span>
       </div>
-      <div class="op-input-group">
-        <label class="field-label" for="player-pref-sub-mode">Subtitle Mode</label>
-        <select id="player-pref-sub-mode">
-          <option value="forced" selected>Forced Foreign Only</option>
-          <option value="always">Always On (Full)</option>
-          <option value="sdh">SDH / Hearing Impaired</option>
-          <option value="none">Disabled</option>
-        </select>
-      </div>
-      <div class="op-input-group">
-        <label class="field-label" for="player-pref-font-scale">Font Scaling</label>
-        <select id="player-pref-font-scale">
-          <option value="80">80% Compact</option>
-          <option value="100" selected>100% Normal</option>
-          <option value="120">120% Large</option>
-          <option value="140">140% Extra Large</option>
-        </select>
-      </div>
-    </div>
-    <div class="op-card-actions">
-      <button type="button" id="btn-save-player-prefs" class="light-button">Save Player Presets 💾</button>
-    </div>
-    <div class="op-console">
-      <div class="op-console-header"><span>player · presets</span><span class="code-dot">● ● ●</span></div>
-      <pre id="player-prefs-output" aria-live="polite">Defaults loaded.</pre>
     </div>
   </div>
 
@@ -1106,7 +1200,7 @@
     <div class="op-card-actions op-actions-split">
       <button type="button" id="btn-export-encrypted-bundle" class="light-button">Export Encrypted Bundle 🔒</button>
       <button type="button" id="btn-import-encrypted-bundle" class="light-button btn-warning-outline">Import Bundle 🔓</button>
-      <input class="u-hidden" type="file" id="bundle-file-input" accept=".json">
+      <input class="u-hidden" type="file" id="bundle-file-input" accept=".json" aria-label="Import encrypted settings bundle JSON file">
     </div>
     <div class="op-console">
       <div class="op-console-header"><span>bundle · aes-256-gcm</span><span class="code-dot">● ● ●</span></div>
@@ -1170,12 +1264,12 @@
           <span id="cache-status-pill" class="tools-status-pill" data-state="idle" aria-live="polite">Idle</span>
         </div>
         <p class="op-card-desc">Preview temporary files and their size before clearing them. Saved profiles, credentials and databases are kept.</p>
-        <label class="optional-service u-m-0-fs-13"><input type="checkbox" id="clean-cache-posters" aria-label="Include Posters+ Image Cache"> Include Posters+ Image Cache</label>
+        <label class="optional-service u-m-0-fs-13" for="clean-cache-posters"><input type="checkbox" id="clean-cache-posters" aria-label="Include Pictorium Image Cache"> Include Pictorium Image Cache</label>
         <div class="op-card-actions op-actions-split">
           <button type="button" id="preview-cache" class="light-button" aria-label="Preview recoverable temporary cache">Preview Cache 🔍</button>
           <button type="button" id="clean-cache" class="light-button btn-danger-action" aria-label="Clear temporary cache">Clear temporary cache 🧹</button>
         </div>
-        <p class="op-danger-note">Clearing deletes cached temporary files (and Posters+ images if checked). Use Preview Cache first to inspect recoverable space.</p>
+        <p class="op-danger-note">Clearing deletes cached temporary files (and Pictorium images if checked). Use Preview Cache first to inspect recoverable space.</p>
         <div class="op-console">
           <div class="op-console-header"><span>cache · flush</span><span class="code-dot">● ● ●</span></div>
           <pre id="cache-output" aria-live="polite">No cleanup requested.</pre>
@@ -1184,30 +1278,10 @@
     </div>
   </div>
 
-  <div class="op-card">
-    <div class="op-card-header">
-      <div class="op-card-title-group">
-        <span class="op-badge">METRICS</span>
-        <h3>Search requests</h3>
-      </div>
-      <div class="op-header-meta">
-        <span id="search-status-pill" class="tools-status-pill" data-state="idle">Idle</span>
-        <span class="op-status-dot"></span>
-      </div>
-    </div>
-    <p class="op-card-desc">Live request counts and response latency across internal search brokers.</p>
-    <div class="op-card-actions">
-      <button type="button" id="refresh-search-status" class="light-button">Check search activity 📈</button>
-    </div>
-    <div class="op-console">
-      <div class="op-console-header"><span>broker · activity</span><span class="code-dot">● ● ●</span></div>
-      <pre id="search-status-output" aria-live="polite">Not checked yet.</pre>
-    </div>
-  </div>
 </div>
 </section>
 </details>
-<details id="operations-details" class="tool-group">
+<details class="tool-group">
 <summary>Diagnostics and benchmarks</summary>
 <section class="operations-section panel" id="operations">
 <div class="integrations-heading">
@@ -1325,16 +1399,16 @@
     <div class="op-card-header">
       <div class="op-card-title-group">
         <span class="op-badge">BYPASS</span>
-        <h3>Byparr connection check</h3>
+        <h3>Reclassified (FlareSolverr) connection check</h3>
       </div>
       <div class="op-card-status">
         <span id="flaresolverr-state-pill" class="op-state-pill" data-state="idle">Idle</span>
         <span class="op-status-dot"></span>
       </div>
     </div>
-    <p class="op-card-desc">Checks Byparr through its FlareSolverr-compatible API. Individual indexers can still reject requests.</p>
+    <p class="op-card-desc">Checks Reclassified through its FlareSolverr-compatible API. Individual indexers can still reject requests.</p>
     <div class="op-card-actions">
-      <button type="button" id="btn-probe-flaresolverr" class="light-button">Check Byparr</button>
+      <button type="button" id="btn-probe-flaresolverr" class="light-button">Check Reclassified</button>
     </div>
     <div class="op-console">
       <div class="op-console-header"><span>flaresolverr · session</span><span class="code-dot">● ● ●</span></div>
@@ -1455,23 +1529,104 @@
   </div>
 </section>
 </details>
+<section class="operations-section panel" id="activity-journal">
+  <div class="integrations-heading">
+    <div>
+      <div class="eyebrow">JOURNAL</div>
+      <h2>Activity Journal</h2>
+    </div>
+    <button type="button" class="subtle-link" id="btn-refresh-activity">Refresh ↻</button>
+  </div>
+  <p class="section-description">Backups, prunes, and restores recorded by the portal, newest first. Stored on disk, so it survives restarts.</p>
+  <div id="activity-journal-list" class="backup-archives-list" aria-live="polite">Loading activity…</div>
+</section>
+<section class="operations-section panel" id="stack-tuning-panel">
+  <div class="tuning-panel-header">
+    <div>
+      <h3>Stack tuning &amp; service controls</h3>
+      <p>Tune scraper timeouts, LumiereDB, and Zilean runtime/schedule settings, or restart services directly from Tools. Saving <code>.env</code> values requires a container restart (or <strong>Connect my stack</strong>) before running services pick them up.</p>
+    </div>
+    <span class="op-badge">COMPOSE &amp; RUNTIME</span>
+  </div>
+  <div class="step-settings-grid tuning-fields-grid">
+    <label for="zilean-batch-size"><span class="field-label">Zilean batch size <span>ZILEAN_BATCH_SIZE</span></span><input id="zilean-batch-size" type="number" min="100" max="20000" step="100" value="5000"><span class="field-help-inline">Items per DB batch (100–20000). Higher reduces IMDb index rebuilds.</span></label>
+    <label for="zilean-threads"><span class="field-label">Zilean CPU threads <span>ZILEAN_THREADS</span></span><input id="zilean-threads" type="number" min="1" max="16" step="1" value="2"><span class="field-help-inline">Concurrent .NET processor threads (1–16).</span></label>
+    <label for="zilean-gc-server"><span class="field-label">Zilean .NET GC mode <span>ZILEAN_GC_SERVER</span></span>
+      <select id="zilean-gc-server">
+        <option value="0">0 — Workstation GC (lower RAM, tighter search latency)</option>
+        <option value="1">1 — Server GC (higher throughput)</option>
+      </select>
+    </label>
+    <label for="zilean-scrape-schedule"><span class="field-label">Zilean scrape schedule <span>ZILEAN_SCRAPE_SCHEDULE</span></span><input id="zilean-scrape-schedule" type="text" placeholder="0 6 * * *" value="0 6 * * *" autocomplete="off"><span class="field-help-inline">5-field cron expression in stack timezone (default <code>0 6 * * *</code>).</span></label>
+    <label for="stack-tz"><span class="field-label">Stack timezone <span>TZ</span></span><input id="stack-tz" type="text" placeholder="UTC" value="UTC" autocomplete="off"><span class="field-help-inline">IANA timezone (e.g. <code>UTC</code>, <code>America/New_York</code>).</span></label>
+    <label for="scraper-timeout-ms"><span class="field-label">Scraper timeout (ms) <span>SCRAPER_TIMEOUT_MS</span></span><input id="scraper-timeout-ms" type="number" min="500" max="60000" step="100" value="3000"><span class="field-help-inline">Timeout for built-in scrapers in milliseconds (default <code>3000</code>).</span></label>
+    <label for="builtin-default-zilean-timeout"><span class="field-label">Zilean local timeout (ms) <span>BUILTIN_DEFAULT_ZILEAN_TIMEOUT</span></span><input id="builtin-default-zilean-timeout" type="number" min="500" max="60000" step="100" value="5000"><span class="field-help-inline">Fast local timeout for Zilean requests in ms (default <code>5000</code>).</span></label>
+    <label for="lumiere-search-result-limit"><span class="field-label">Lumiere search limit <span>LUMIERE_SEARCH_RESULT_LIMIT</span></span><input id="lumiere-search-result-limit" type="number" min="1" max="50" step="1" value="12"><span class="field-help-inline">Max search results returned by LumiereDB (1–50, default <code>12</code>).</span></label>
+    <label for="lumiere-search-timeout-ms"><span class="field-label">Lumiere search timeout (ms) <span>LUMIERE_SEARCH_TIMEOUT_MS</span></span><input id="lumiere-search-timeout-ms" type="number" min="500" max="60000" step="100" value="5000"><span class="field-help-inline">LumiereDB search query timeout in ms (default <code>5000</code>).</span></label>
+    <label for="lumiere-search-ttl-seconds"><span class="field-label">Lumiere search TTL (s) <span>LUMIERE_SEARCH_TTL_SECONDS</span></span><input id="lumiere-search-ttl-seconds" type="number" min="60" max="604800" step="60" value="86400"><span class="field-help-inline">Cache duration for LumiereDB search results in seconds (default <code>86400</code>).</span></label>
+    <label for="etl-poll-interval"><span class="field-label">Lumiere ETL poll interval <span>ETL_POLL_INTERVAL</span></span><input id="etl-poll-interval" type="text" placeholder="12h" value="12h" autocomplete="off"><span class="field-help-inline">How often LumiereDB polls for dataset updates (default <code>12h</code>).</span></label>
+    <label for="etl-rebuild-window"><span class="field-label">Lumiere ETL rebuild window <span>ETL_REBUILD_WINDOW</span></span><input id="etl-rebuild-window" type="text" placeholder="03:00-05:00" value="03:00-05:00" autocomplete="off"><span class="field-help-inline">Daily UTC window for index rebuilds (default <code>03:00-05:00</code>).</span></label>
+    <label for="zilean-cpu-limit"><span class="field-label">Zilean CPU limit <span>ZILEAN_CPU_LIMIT</span></span><input id="zilean-cpu-limit" type="number" min="0.25" max="16" step="0.25" value="1.0"><span class="field-help-inline">Total CPU cap for Zilean container (default <code>1.0</code>).</span></label>
+    <label for="zilean-cpu-shares"><span class="field-label">Zilean CPU shares <span>ZILEAN_CPU_SHARES</span></span><input id="zilean-cpu-shares" type="number" min="64" max="2048" step="64" value="256"><span class="field-help-inline">Relative CPU scheduling weight (default <code>256</code>).</span></label>
+    <label for="zilean-use-lucene"><span class="field-label">Zilean Lucene index <span>ZILEAN_USE_LUCENE</span></span>
+      <select id="zilean-use-lucene">
+        <option value="false" selected>false — Disabled (faster batch rebuilds)</option>
+        <option value="true">true — Enabled</option>
+      </select>
+    </label>
+    <label for="lumiere-suggest-timeout-ms"><span class="field-label">Lumiere suggest timeout (ms) <span>LUMIERE_SUGGEST_TIMEOUT_MS</span></span><input id="lumiere-suggest-timeout-ms" type="number" min="200" max="10000" step="100" value="1500"><span class="field-help-inline">Timeout for LumiereDB search suggestions in ms (default <code>1500</code>).</span></label>
+    <label for="watchdog-interval"><span class="field-label">Watchdog interval (s) <span>WATCHDOG_INTERVAL</span></span><input id="watchdog-interval" type="number" min="15" max="3600" step="5" value="60"><span class="field-help-inline">Seconds between health watchdog checks (default <code>60</code>).</span></label>
+  </div>
+  <div class="tuning-zilean-check-bar">
+    <button type="button" id="btn-test-zilean-search" class="mini-action-btn">Test Zilean Search ⚡</button>
+    <button type="button" id="btn-zilean-logs" class="mini-action-btn">View Zilean Logs</button>
+    <a id="zilean-diagnostics-link" href="#zilean-cache-card" class="mini-action-btn">Zilean Health &amp; Diagnostics ↗</a>
+    <span id="zilean-test-status" class="tuning-inline-status" role="status" aria-live="polite"></span>
+  </div>
+  <div class="tuning-service-controls">
+    <div class="tuning-service-row">
+      <select id="restart-service-select" aria-label="Service to restart">
+        <option value="">All stack services</option>
+        <option value="aiostreams">aiostreams</option>
+        <option value="zilean">zilean</option>
+        <option value="prowlarr">prowlarr</option>
+        <option value="flaresolverr">flaresolverr</option>
+        <option value="aiometadata">aiometadata</option>
+        <option value="pictorium">pictorium</option>
+        <option value="bttrsubs">bttrsubs</option>
+        <option value="lumiere-db">lumiere-db</option>
+        <option value="anime-kitsu">anime-kitsu</option>
+        <option value="jikan-api">jikan-api</option>
+        <option value="jikan-mongo">jikan-mongo</option>
+        <option value="jikan-typesense">jikan-typesense</option>
+        <option value="cloudflared">cloudflared</option>
+        <option value="shared-postgres">shared-postgres</option>
+        <option value="shared-redis">shared-redis</option>
+      </select>
+      <button type="button" id="btn-save-and-restart-service" class="light-button tuning-save-restart-btn">Save &amp; Restart Service ⚡</button>
+      <button type="button" id="btn-restart-service" class="light-button">Restart service ↻</button>
+    </div>
+    <p class="field-help tuning-restart-hint">Use <strong>Save &amp; Restart Service</strong> to write the tuning values above to <code>.env</code> and immediately restart the selected service.</p>
+    <span id="restart-service-status" class="field-help tuning-restart-status" role="status" aria-live="polite"></span>
+  </div>
+</section>
 </details>
-<details id="player-users" class="player-users-panel">
-  <summary>
+<section id="player-users" class="player-users-panel" aria-labelledby="player-users-title">
+  <div class="player-users-header">
     <span class="player-users-summary-main">
-      <span class="player-users-title">Users</span>
-      <span class="field-help player-users-subtitle">Share your player with separate profiles</span>
+      <span id="player-users-title" class="player-users-title">Users</span>
+      <span class="field-help player-users-subtitle">Shared profiles · own AIOStreams profiles</span>
     </span>
     <span id="player-users-count-badge" class="player-users-count-badge" data-state="idle">Open to load</span>
-  </summary>
-  <p class="field-help player-users-intro">New invitations use your providers and catalogs with separate watch history. Access &amp; privacy lets you explicitly share owner history when appropriate. Invite links open only that person's profile; they do not grant portal or configuration access.</p>
+  </div>
+  <p class="field-help player-users-intro">Shared profiles use your main AIOStreams with separate watch history. <strong>Needed:</strong> a name. A PIN is shown once, right after creating. Invites never grant portal access.</p>
   <form id="player-users-form" class="player-users-form">
     <div class="player-users-form-field">
       <label for="player-user-name">Name</label>
       <input id="player-user-name" maxlength="32" required autocomplete="off" placeholder="e.g. Alex">
     </div>
     <div class="player-users-form-actions">
-      <button type="submit" class="light-button player-users-submit-btn">Add person</button>
+      <button type="submit" class="light-button player-users-submit-btn">Add shared profile</button>
       <button type="button" id="player-users-refresh" class="text-button player-user-btn">Refresh</button>
     </div>
   </form>
@@ -1484,13 +1639,36 @@
     <span id="player-users-filter-count" class="field-help player-users-filter-count" aria-live="polite"></span>
   </div>
   <div id="player-users-list"></div>
+  <div id="people-configs" class="people-configs">
+    <h2 class="people-configs-title">People with their own AIOStreams</h2>
+    <p class="field-help people-configs-intro">Short links only — <code>your-server/alex</code> opens their web player, <code>/u/alex/manifest.json</code> is their install link. <strong>Needed:</strong> a name and an access level. <strong>Locked</strong> people only change their own languages/quality/tags inside their AIOStreams. <strong>Customizer</strong> people may also add addons and change layout. Nobody gets portal access.</p>
+    <form id="people-form" class="player-users-form">
+      <div class="player-users-form-field">
+        <label for="people-name">Person name</label>
+        <input id="people-name" maxlength="32" required autocomplete="off" placeholder="e.g. Alex">
+      </div>
+      <div class="player-users-form-field">
+        <label for="people-tier">Access level</label>
+        <select id="people-tier">
+          <option value="locked" selected>Locked — own languages &amp; quality only</option>
+          <option value="customizer">Customizer — may add own addons &amp; layout</option>
+        </select>
+      </div>
+      <div class="player-users-form-actions">
+        <button type="submit" class="light-button player-users-submit-btn">Add person profile</button>
+        <button type="button" id="people-refresh" class="text-button player-user-btn">Refresh people</button>
+      </div>
+    </form>
+    <div id="people-status" role="status" aria-live="polite"></div>
+    <div id="people-list"></div>
+  </div>
   <div id="player-users-pairing-callout" class="player-users-pairing-callout" aria-labelledby="player-users-pairing-title">
     <div class="player-pairing-header">
       <div>
-        <span class="player-pairing-eyebrow">CLIENT PAIRING &amp; QUICK CONNECT</span>
-        <h3 id="player-users-pairing-title">How Player Users connect across apps</h3>
+        <span class="player-pairing-eyebrow">Player apps</span>
+        <h3 id="player-users-pairing-title">How people connect in their apps</h3>
       </div>
-      <a href="#quick-setting-jellyfin" class="player-user-btn player-user-btn--link">Configure Player ↗</a>
+      <a href="#jellyfin-enabled" class="player-user-btn player-user-btn--link">Configure Player ↗</a>
     </div>
     <div class="player-pairing-grid">
       <div class="player-pairing-card">
@@ -1523,24 +1701,24 @@
       </div>
     </div>
   </div>
-  <p class="field-help player-users-footer-note">Links remain valid until replaced or access is removed. PIN resets and access removal can take up to 30 seconds to sign devices out. Replacing a link does not sign out devices already connected. Never send your owner manifest or admin password as an invitation.</p>
-</details>
-<footer role="contentinfo"><span class="brand-small">AIO / LOCAL</span></footer>
-<dialog id="service-log-dialog" class="service-log-dialog" aria-labelledby="service-log-title" aria-modal="true">
+  <p class="field-help player-users-footer-note">Links stay valid until replaced or removed. PIN resets and removal can take up to 30 seconds to sign devices out; replacing a link does not sign out connected devices. Never send your owner manifest or admin password as an invitation.</p>
+</section>
+<footer><span class="brand-small">aio@local</span></footer>
+<dialog id="service-log-dialog" class="service-log-dialog" role="dialog" aria-labelledby="service-log-title" aria-modal="true">
   <div class="log-dialog-header">
     <h2 id="service-log-title">Service logs</h2>
     <form method="dialog"><button type="button" id="close-log-dialog" class="text-button log-dialog-close-btn" aria-label="Close service logs dialog">Close ✕</button></form>
   </div>
   <div class="log-dialog-toolbar">
     <label for="logs-container-select">Service</label>
-    <select id="logs-container-select" aria-label="Select container service to inspect"><option value="aiostreams" selected>AIOStreams (Aggregator)</option><option value="prowlarr">Prowlarr (Indexers)</option><option value="flaresolverr">Byparr (Indexer support)</option><option value="zilean">Zilean (DMM Indexer)</option><option value="aiometadata">AIOMetadata (Metadata)</option><option value="anime-kitsu">Anime Kitsu (Metadata)</option><option value="jikan-api">Jikan API (MAL Metadata)</option><option value="postersplus">Posters+ (Metadata)</option><option value="subsense">SubSense (Subtitles)</option><option value="stremthru">StremThru (Proxy &amp; Store)</option><option value="lumiere-db">LumiereDB (IMDb Search)</option><option value="shared-postgres">Shared PostgreSQL (Database)</option><option value="shared-redis">Shared Redis (Cache)</option><option value="portal">Portal Server</option><option value="controller">Controller &amp; Watchdog</option><option value="setup">Stack Setup (Provisioner)</option></select>
+    <select id="logs-container-select" aria-label="Select container service to inspect"><option value="aiostreams" selected>AIOStreams (Aggregator)</option><option value="prowlarr">Prowlarr (Indexers)</option><option value="flaresolverr">Reclassified (FlareSolverr)</option><option value="zilean">Zilean (DMM Indexer)</option><option value="aiometadata">AIOMetadata (Metadata)</option><option value="anime-kitsu">Anime Kitsu (Metadata)</option><option value="jikan-api">Jikan API (MAL Metadata)</option><option value="jikan-typesense">Jikan Typesense (Search)</option><option value="pictorium">Pictorium (Metadata)</option><option value="bttrsubs">BttrSubs (Subtitles)</option><option value="lumiere-db">LumiereDB (IMDb Search)</option><option value="shared-postgres">Shared PostgreSQL (Database)</option><option value="shared-redis">Shared Redis (Cache)</option><option value="portal">Portal Server</option><option value="controller">Controller &amp; Watchdog</option><option value="setup">Stack Setup (Provisioner)</option></select>
     <button type="button" id="btn-fetch-logs" class="text-button">Refresh</button>
     <button type="button" id="copy-service-logs" class="text-button" disabled>Copy logs</button>
   </div>
   <p id="service-log-status" role="status" aria-live="polite"></p>
   <pre id="container-logs-output" tabindex="0" aria-label="Service log output">Select a service to see its recent output.</pre>
 </dialog>
-<dialog id="service-frame-modal" class="service-frame-dialog" aria-labelledby="service-frame-title" aria-modal="true">
+<dialog id="service-frame-modal" class="service-frame-dialog" role="dialog" aria-labelledby="service-frame-title" aria-modal="true">
   <div class="service-frame-header">
     <button type="button" id="service-frame-back" class="service-frame-back-btn" aria-label="Back to Portal">← Back to Portal</button>
     <div class="service-frame-title-group">
@@ -1563,21 +1741,20 @@
   </div>
   <div class="service-frame-body">
     <div id="player-stats-hud" class="player-stats-hud" style="display:none;">
-      <div class="stats-hud-header"><span>📊 Playback Diagnostics (Stats for Geeks)</span><button type="button" id="btn-close-stats-hud" class="stats-hud-close">✕</button></div>
+      <div class="stats-hud-header"><span>📊 Playback Diagnostics (Stats for Geeks)</span><button type="button" id="btn-close-stats-hud" class="stats-hud-close" aria-label="Close Stats HUD">✕</button></div>
       <div class="stats-hud-grid">
-        <div>Resolution: <strong id="hud-stat-resolution">Auto (Direct Play)</strong></div>
-        <div>FPS / Codec: <strong id="hud-stat-codec">HEVC / Main 10</strong></div>
-        <div>Audio: <strong id="hud-stat-audio">TrueHD Atmos (Direct)</strong></div>
-        <div>Debrid CDN Latency: <strong id="hud-stat-latency">-- ms</strong></div>
-        <div>Buffer Health: <strong id="hud-stat-buffer">-- s</strong></div>
-        <div>Delivery Mode: <strong id="hud-stat-delivery">Zero-Transcode Passthrough</strong></div>
+        <div>Resolution: <strong id="hud-stat-resolution">—</strong></div>
+        <div>FPS / Codec: <strong id="hud-stat-codec">—</strong></div>
+        <div>Audio: <strong id="hud-stat-audio">—</strong></div>
+        <div>Dropped frames: <strong id="hud-stat-latency">—</strong></div>
+        <div>Buffer Health: <strong id="hud-stat-buffer">—</strong></div>
+        <div>Delivery Mode: <strong id="hud-stat-delivery">—</strong></div>
       </div>
     </div>
-
     <iframe id="service-frame-iframe" class="service-frame-iframe" src="about:blank" title="Embedded Service Viewer" referrerpolicy="same-origin" allow="fullscreen; clipboard-read; clipboard-write"></iframe>
   </div>
 </dialog>
-<dialog id="lumiere-stats-dialog" class="service-log-dialog" aria-labelledby="lumiere-stats-title" aria-modal="true">
+<dialog id="lumiere-stats-dialog" class="service-log-dialog" role="dialog" aria-labelledby="lumiere-stats-title" aria-modal="true">
   <div class="log-dialog-header">
     <h2 id="lumiere-stats-title">LumiereDB Database Statistics</h2>
     <form method="dialog"><button type="button" id="close-lumiere-stats-dialog" class="text-button log-dialog-close-btn" aria-label="Close LumiereDB statistics dialog">Close ✕</button></form>
@@ -1595,13 +1772,13 @@
       <span class="u-muted-xs">Real-time Pebble LSM queries</span>
     </div>
     <form class="u-flex-form-row" id="lumiere-sandbox-form">
-      <input type="text" id="lumiere-test-input" placeholder="Test title search (e.g. Inception, Breaking Bad)…" class="field-input" style="flex:1;padding:0.4rem 0.6rem;font-size:0.82rem;" />
+      <input type="text" id="lumiere-test-input" aria-label="Test title search" placeholder="Test title search (e.g. Inception, Breaking Bad)…" class="field-input" style="flex:1;padding:0.4rem 0.6rem;font-size:0.82rem;" />
       <button type="submit" id="btn-lumiere-test-search" class="btn btn-secondary u-btn-compact">Search ⚡</button>
     </form>
     <div id="lumiere-test-results" class="lumiere-test-results"></div>
   </div>
 </dialog>
-<dialog id="shortcuts-modal" class="service-log-dialog" aria-labelledby="shortcuts-modal-title" aria-modal="true">
+<dialog id="shortcuts-modal" class="service-log-dialog" role="dialog" aria-labelledby="shortcuts-modal-title" aria-modal="true">
   <div class="log-dialog-header">
     <h2 id="shortcuts-modal-title">⌨️ Keyboard Navigation Shortcuts</h2>
     <form method="dialog"><button type="button" id="close-shortcuts-modal" class="text-button log-dialog-close-btn" aria-label="Close shortcuts dialog">Close ✕</button></form>
@@ -1612,20 +1789,22 @@
     <div><kbd>F</kbd></div><div>Toggle fullscreen on active viewer</div>
     <div><kbd>G</kbd></div><div>Toggle "Stats for Geeks" diagnostics HUD</div>
     <div><kbd>R</kbd></div><div>Refresh stack health and watchdog telemetry</div>
-    <div><kbd>1</kbd></div><div>Jump to Overview (#manifest)</div>
-    <div><kbd>2</kbd></div><div>Jump to Setup (#setup)</div>
-    <div><kbd>3</kbd></div><div>Jump to Services (#integrations)</div>
-    <div><kbd>4</kbd></div><div>Jump to Health (#telemetry)</div>
-    <div><kbd>5</kbd></div><div>Jump to Diagnostics (#operations)</div>
-    <div><kbd>6</kbd></div><div>Jump to Tools (#maintenance)</div>
+    <div><kbd>1</kbd></div><div>Jump to Home (#manifest)</div>
+    <div><kbd>2</kbd></div><div>Jump to Streaming (#step-streaming-providers)</div>
+    <div><kbd>3</kbd></div><div>Jump to Catalog &amp; playback (#step-addon-catalogs)</div>
+    <div><kbd>4</kbd></div><div>Jump to Extras (#anime-section-card)</div>
+    <div><kbd>5</kbd></div><div>Jump to Access &amp; Network (#step-admin-network)</div>
+    <div><kbd>6</kbd></div><div>Jump to Services &amp; Health (#integrations)</div>
+    <div><kbd>7</kbd></div><div>Jump to People (#player-users)</div>
+    <div><kbd>8</kbd></div><div>Jump to Tools (#maintenance)</div>
   </div>
 </dialog>
 </main>
-<div id="sticky-save-bar" class="sticky-save-bar" hidden>
+<div id="sticky-save-bar" class="sticky-save-bar" role="status" aria-live="polite" hidden>
   <div class="sticky-save-content">
     <div class="sticky-save-text">
       <span class="save-status-dot"></span>
-      <span id="save-status-label">Unsaved changes detected</span>
+      <span>Unsaved changes detected</span>
     </div>
     <div class="sticky-save-actions">
       <button type="button" id="btn-discard-changes" class="btn-secondary">Discard</button>
@@ -1634,13 +1813,22 @@
   </div>
 </div>
 <nav class="mobile-nav" aria-label="Mobile Navigation">
-  <a href="#manifest" class="mobile-nav-link">Overview</a>
-  <a href="#setup" class="mobile-nav-link">Setup</a>
-  <a href="#player-users" class="mobile-nav-link">Users</a>
+  <a href="#manifest" class="mobile-nav-link">Home</a>
+  <a href="#step-streaming-providers" class="mobile-nav-link">Streaming</a>
+  <a href="#step-addon-catalogs" class="mobile-nav-link">Catalog</a>
+  <a href="#anime-section-card" class="mobile-nav-link">Extras</a>
+  <a href="#step-admin-network" class="mobile-nav-link">Access</a>
   <a href="#integrations" class="mobile-nav-link">Services</a>
-  <a href="#telemetry" class="mobile-nav-link">Health</a>
-  <a href="#operations" class="mobile-nav-link">Diagnostics</a>
+  <a href="#player-users" class="mobile-nav-link">People</a>
   <a href="#maintenance" class="mobile-nav-link">Tools</a>
 </nav>
-<div id="toast-container" class="toast-container" aria-live="polite"></div>
+<div id="toast-container" class="toast-container" role="status" aria-live="polite"></div>
+<div id="ops-statusline" class="ops-statusline">
+  <span class="ops-statusline-brand">[aio]</span>
+  <span id="ops-statusline-page">home*</span>
+  <span class="ops-statusline-hint">? shortcuts</span>
+  <span class="ops-statusline-hint">R refresh</span>
+  <span class="ops-statusline-right"><span id="ops-statusline-up">— up</span><span id="ops-statusline-clock">--:--:--Z</span></span>
+</div>
 </body></html>
+

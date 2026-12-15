@@ -294,6 +294,131 @@ class BackupTests(unittest.TestCase):
                     backup.main()
                 mock_restore.assert_called_once_with(sql_file)
 
+    def test_labeled_backup_name_and_prune_protection(self):
+        import os
+        import time
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "source"
+            output = root / "backups"
+            (root / "data" / "aiostreams").mkdir(parents=True)
+            (root / ".env").write_text("ADDON_PASSWORD=test-only\n", encoding="utf-8")
+            (root / "data" / "aiostreams" / "db.sqlite").write_bytes(b"sqlite-fixture")
+
+            with patch.object(backup, "dump_postgres", return_value=False):
+                archive = backup.create_backup(output_dir=output, root=root, keep_last=0, label="manual")
+            self.assertTrue(archive.name.startswith("aio-backup-manual-"), archive.name)
+
+            # Fabricate an older unlabeled archive plus a newer one, then prune to 1:
+            # the labeled archive must survive despite being the oldest.
+            now = time.time()
+            fixtures = {
+                "aio-backup-20260101-000000-aaaaaaaaaaaa.tar.gz": now - 300,
+                "aio-backup-20260102-000000-bbbbbbbbbbbb.tar.gz": now - 200,
+                "aio-backup-20260103-000000-cccccccccccc.tar.gz": now - 100,
+            }
+            for name, mtime in fixtures.items():
+                path = output / name
+                path.write_bytes(b"fixture")
+                os.utime(path, (mtime, mtime))
+            os.utime(archive, (now - 400, now - 400))
+
+            result = backup.prune_backups(output, keep_last=1, root=root)
+            self.assertIn(archive.name, result["retained"])
+            self.assertIn("aio-backup-20260103-000000-cccccccccccc.tar.gz", result["retained"])
+            self.assertIn("aio-backup-20260101-000000-aaaaaaaaaaaa.tar.gz", result["pruned"])
+            self.assertTrue(archive.is_file())
+
+    def test_preflight_accepts_wellformed_archive_and_reports_contents(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "source"
+            (root / "data" / "aiostreams").mkdir(parents=True)
+            (root / ".env").write_text("ADDON_PASSWORD=test-only\n", encoding="utf-8")
+            (root / "data" / "aiostreams" / "db.sqlite").write_bytes(b"sqlite-fixture")
+            (root / "data" / "aiostreams" / "aiostreams_install.json").write_bytes(b"{}")
+
+            def fake_dump(path):
+                path.write_text("CREATE DATABASE zilean;\n", encoding="utf-8")
+                return True
+
+            with patch.object(backup, "dump_postgres", side_effect=fake_dump):
+                archive = backup.create_backup(root=root, keep_last=0)
+
+            report = backup.preflight_restore(archive)
+            self.assertTrue(report["ok"], report)
+            self.assertEqual(report["errors"], [])
+            self.assertTrue(report["hasEnv"])
+            self.assertTrue(report["hasPostgres"])
+            self.assertTrue(report["hasProfile"])
+
+    def test_preflight_refuses_missing_manifest_unsafe_member_and_missing_file(self):
+        import io
+
+        def build(folder, members):
+            archive = folder / "fixture.tar.gz"
+            with tarfile.open(archive, "w:gz") as tar:
+                for name, data in members:
+                    info = tarfile.TarInfo(name)
+                    info.size = len(data)
+                    tar.addfile(info, io.BytesIO(data))
+            return archive
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            folder = Path(temp_dir)
+            no_manifest = build(folder, [(".env", b"ADDON_PASSWORD=test-only\n")])
+            report = backup.preflight_restore(no_manifest)
+            self.assertFalse(report["ok"])
+            self.assertTrue(any("manifest" in e.lower() for e in report["errors"]), report)
+
+            unsafe = build(folder, [("../outside.txt", b"escape"), ("backup-manifest.json", b"{}")])
+            report = backup.preflight_restore(unsafe)
+            self.assertFalse(report["ok"])
+            self.assertTrue(any("Unsafe" in e for e in report["errors"]), report)
+
+            report = backup.preflight_restore(folder / "does-not-exist.tar.gz")
+            self.assertFalse(report["ok"])
+
+    def test_backup_includes_pictorium_and_excludes_postersplus_and_duplicate_bttrsubs(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / ".env").write_text("ADDON_PASSWORD=test-only\n", encoding="utf-8")
+            (root / "data" / "aiostreams").mkdir(parents=True)
+            (root / "data" / "aiostreams" / "db.sqlite").write_bytes(b"sqlite")
+            (root / "data" / "aiostreams" / "aiostreams_install.json").write_text('{"uuid":"u"}', encoding="utf-8")
+            (root / "data" / "pictorium").mkdir(parents=True)
+            (root / "data" / "pictorium" / "poster.png").write_bytes(b"png")
+            (root / "data" / "postersplus").mkdir(parents=True)
+            (root / "data" / "postersplus" / "stale.png").write_bytes(b"old")
+            (root / "data" / "bttrsubs").mkdir(parents=True)
+            (root / "data" / "bttrsubs" / "sub.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nhi\n", encoding="utf-8")
+
+            archive = backup.create_backup(output_dir=root / "backups", root=root, include_cache=True)
+            with tarfile.open(archive, "r:gz") as tar:
+                names = tar.getnames()
+            self.assertIn("data/pictorium/poster.png", names)
+            self.assertNotIn("data/postersplus/stale.png", names)
+            self.assertEqual(names.count("data/bttrsubs/sub.srt"), 1)
+
+    def test_restore_postgres_rejects_empty_sql_dump(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            sql_file = Path(temp_dir) / "empty.sql"
+            sql_file.write_text("   \n\t  ", encoding="utf-8")
+            with patch("tools.backup._docker_run") as mock_docker:
+                self.assertFalse(backup.restore_postgres(sql_file))
+                mock_docker.assert_not_called()
+
+    def test_prune_backups_rejects_negative_keep_last(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with self.assertRaises(ValueError):
+                backup.prune_backups(Path(temp_dir), keep_last=-1)
+
+    def test_restore_backup_handles_corrupt_archive_cleanly(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            bad_archive = root / "corrupt.tar.gz"
+            bad_archive.write_bytes(b"not a gzip archive")
+            self.assertFalse(backup.restore_backup(bad_archive, root=root))
+
 
 if __name__ == "__main__":
     unittest.main()

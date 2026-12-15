@@ -50,6 +50,8 @@ class PackagedBootstrapImportTests(unittest.TestCase):
                         flat / "service_inventory.py")
             shutil.copy(REPO_ROOT / "tools" / "usenet_config.py",
                         flat / "tools" / "usenet_config.py")
+            shutil.copy(REPO_ROOT / "tools" / "usenet_backbones.py",
+                        flat / "tools" / "usenet_backbones.py")
             shutil.copy(REPO_ROOT / "tools" / "env_secrets.py",
                         flat / "tools" / "env_secrets.py")
             self.assertFalse((flat / "init").exists())

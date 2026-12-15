@@ -33,7 +33,7 @@ p=importlib.util.module_from_spec(s); s.loader.exec_module(p)
 assert os.environ.get('COMPOSE_CONTROL_SOCKET') == '/runtime/control.sock'
 assert os.environ.get('AIO_STARTUP_ONLY') != 'true'
 assert os.path.realpath('/app/.env') == '/data/.env'
-for host in ('aiostreams', 'lumiere-db', 'aiometadata', 'postersplus', 'subsense', 'prowlarr', 'stremthru', 'zilean'):
+for host in ('aiostreams', 'lumiere-db', 'aiometadata', 'pictorium', 'bttrsubs', 'prowlarr', 'zilean'):
     try:
         socket.getaddrinfo(host, None)
     except socket.gaierror as exc:

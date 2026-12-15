@@ -10,7 +10,7 @@ This repository is a Docker Compose appliance rather than a conventional single-
 - **Configuration data:** `templates/` contains JSON setup profiles, formatters, filtering expressions, regex rankings, and metadata presets. Treat template IDs and manifest URLs as integration contracts.
 - **Frontend/player assets:** `index.html`, `dashboard.html`, `assets/` provide the setup UI and browser/player behavior. `docker-compose.aio.yml` is the separately packaged all-in-one image path.
 
-The public architecture intentionally exposes AIOStreams on port 3001 and AIOMetadata on port 4005. Internal scrapers, indexers, databases, proxies, and player services normally bind to `INTERNAL_BIND_IP` (default `127.0.0.1`) and communicate by Docker service name. PostgreSQL database creation is gated by `init-postgres`; Redis health gates dependent services.
+The public architecture intentionally exposes AIOStreams on port 3001 and AIOMetadata on port 4005. Internal scrapers, indexers, databases, proxies, and player services normally bind to `INTERNAL_BIND_IP` (default `127.0.0.1`) and communicate by Docker service name. PostgreSQL databases are created by `init/postgres/01-init-dbs.sql` on first volume initialization (the standalone `init-databases.sh` remains as a repeat-safe fallback used by the test compose); Redis health gates dependent services.
 
 ## Build, run, and validation commands
 

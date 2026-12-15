@@ -95,7 +95,7 @@ servers=(nntp,nzb,backup_nntp,second_nzb)
 for server in servers:threading.Thread(target=server.serve_forever,daemon=True).start()
 try:
     # Remove only stale indexers from this exact isolated fixture address.
-    indexer_headers={'X-Api-Key':'prowlarr_internal_secret_key_99'}
+    indexer_headers={'X-Api-Key':os.environ.get('PROWLARR_API_KEY','')}
     for item in request('http://prowlarr:9696/api/v1/indexer',headers=indexer_headers):
         if item.get('implementation')=='Newznab' and any(f.get('name')=='baseUrl' and f.get('value')=='http://portal:18884' for f in item.get('fields',[])):
             request('http://prowlarr:9696/api/v1/indexer/'+str(item['id']),headers=indexer_headers,method='DELETE')
@@ -138,7 +138,7 @@ try:
         assert test_res.get('data',{}).get('ok'),f"NNTP fixture authentication failed for {p['host']}:{p['port']}: {test_res}"
     assert counts['authenticated']>=2 and counts['rejected']==0
     print('PASS: AIOStreams native usenet engine authenticates both the pool and backup NNTP servers',flush=True)
-    def indexers():return request('http://prowlarr:9696/api/v1/indexer',headers={'X-Api-Key':'prowlarr_internal_secret_key_99'})
+    def indexers():return request('http://prowlarr:9696/api/v1/indexer',headers={'X-Api-Key':os.environ.get('PROWLARR_API_KEY','')})
     def matches(port=18884):
         return [x for x in indexers() if x.get('implementation')=='Newznab' and any(
             f.get('name')=='baseUrl' and f.get('value')==f'http://portal:{port}' for f in x.get('fields',[]))]

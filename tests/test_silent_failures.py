@@ -250,34 +250,34 @@ class ProwlarrFailureTests(SilentFailuresBase):
             self.assertIn("✓ Prowlarr authentication method updated", out.getvalue())
 
 
-class PostersPlusHealthTests(SilentFailuresBase):
+class PictoriumHealthTests(SilentFailuresBase):
     def test_error_bodies_are_not_healthy(self):
-        self.assertFalse(bootstrap._postersplus_response_is_healthy({"detail": "Invalid access key"}))
-        self.assertFalse(bootstrap._postersplus_response_is_healthy(
+        self.assertFalse(bootstrap._pictorium_response_is_healthy({"detail": "Invalid access key"}))
+        self.assertFalse(bootstrap._pictorium_response_is_healthy(
             {"error": 401, "message": "access_key invalid"}))
-        self.assertFalse(bootstrap._postersplus_response_is_healthy({"error": -1, "message": "down"}))
-        self.assertFalse(bootstrap._postersplus_response_is_healthy(None))
-        self.assertFalse(bootstrap._postersplus_response_is_healthy({"status": 404, "text": "not found"}))
+        self.assertFalse(bootstrap._pictorium_response_is_healthy({"error": -1, "message": "down"}))
+        self.assertFalse(bootstrap._pictorium_response_is_healthy(None))
+        self.assertFalse(bootstrap._pictorium_response_is_healthy({"status": 404, "text": "not found"}))
 
     def test_success_bodies_are_healthy(self):
-        self.assertTrue(bootstrap._postersplus_response_is_healthy({"status": "ok", "posters": []}))
-        self.assertTrue(bootstrap._postersplus_response_is_healthy({"status": 200, "text": "<html>"}))
-        self.assertTrue(bootstrap._postersplus_response_is_healthy({"posters": []}))
+        self.assertTrue(bootstrap._pictorium_response_is_healthy({"status": "ok", "posters": []}))
+        self.assertTrue(bootstrap._pictorium_response_is_healthy({"status": 200, "text": "<html>"}))
+        self.assertTrue(bootstrap._pictorium_response_is_healthy({"posters": []}))
 
     def test_wait_reports_auth_failure_instead_of_ready(self):
         with patch.object(bootstrap, "make_request",
                           return_value={"detail": "Invalid access key"}):
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
-                self.assertFalse(bootstrap.wait_for_postersplus(max_attempts=1, interval=0))
-            self.assertNotIn("✓ Posters+ is online and ready", out.getvalue())
+                self.assertFalse(bootstrap.wait_for_pictorium(max_attempts=1, interval=0))
+            self.assertNotIn("✓ Pictorium is online and ready", out.getvalue())
 
     def test_wait_reports_ready_on_success(self):
         with patch.object(bootstrap, "make_request", return_value={"status": "ok"}):
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
-                self.assertTrue(bootstrap.wait_for_postersplus(max_attempts=1, interval=0))
-            self.assertIn("✓ Posters+ is online and ready", out.getvalue())
+                self.assertTrue(bootstrap.wait_for_pictorium(max_attempts=1, interval=0))
+            self.assertIn("✓ Pictorium is online and ready", out.getvalue())
 
 
 class SectionSummaryTests(SilentFailuresBase):
@@ -395,6 +395,37 @@ class WatchdogEnvValueTests(unittest.TestCase):
             self.assertEqual(watchdog._env_file_value(env_file, "B11_WD_PLAIN"), "plain")
             self.assertEqual(watchdog._env_file_value(env_file, "B11_WD_MISSING"), "")
             self.assertEqual(watchdog._env_file_value(Path(tmp) / "missing.env", "B11_WD_PLAIN"), "")
+
+
+class BootstrapErrorSurfacingTests(SilentFailuresBase):
+    def test_tune_prowlarr_indexers_warns_on_put_error(self):
+        def fake_request(url, method="GET", data=None, headers=None, timeout=None):
+            if url.endswith("/api/v1/indexer") and method == "GET":
+                return [{"id": 12, "name": "Nyaa.si", "implementation": "Cardigann", "enable": False, "priority": 25}]
+            if "/api/v1/indexer/12" in url and method == "PUT":
+                return {"error": 500, "message": "fixture tune failure"}
+            return {}
+
+        with patch.object(bootstrap, "make_request", side_effect=fake_request):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                bootstrap.tune_prowlarr_indexers()
+            self.assertIn("WARNING: could not tune indexer 'Nyaa.si' (id 12)", out.getvalue())
+
+    def test_ensure_local_profile_alias_warns_on_patch_error(self):
+        def fake_request(url, method="GET", data=None, headers=None, timeout=None):
+            if url.endswith("/api/v1/profiles") and method == "GET":
+                return {"data": {"profiles": [{"uuid": "u1", "id": 9, "alias": ""}]}}
+            if url.endswith("/api/v1/profiles/9") and method == "PATCH":
+                return {"error": 409, "message": "alias conflict"}
+            return {}
+
+        with patch.object(bootstrap, "make_request", side_effect=fake_request):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                bootstrap._ensure_local_profile_alias("u1", "pw", {"X-Api-Key": "fixture"})
+            self.assertNotIn("✓ Linked alias 'local'", out.getvalue())
+            self.assertIn("WARNING: could not link alias 'local' on profile 9", out.getvalue())
 
 
 if __name__ == "__main__":

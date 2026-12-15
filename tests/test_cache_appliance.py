@@ -36,11 +36,11 @@ class ApplianceCacheTests(unittest.TestCase):
     def test_appliance_preview_and_cleanup_preserve_databases(self):
         self.link(self.workspace / "data", self.data)
         caches = [self.cache_file(self.data, path) for path in (
-            "stremthru/hashlists/hash.txt", "stremthru/imdb/title.tsv",
-            "stremthru/cache/query.json", "prowlarr/logs/log.txt",
-            "postersplus/logs/log.txt", "postersplus/poster.jpg",
+            "pictorium/cache/thumb-a.jpg", "pictorium/cache/thumb-b.webp",
+            "pictorium/cache/thumb-c.png", "prowlarr/logs/log.txt",
+            "pictorium/logs/log.txt", "pictorium/poster.jpg",
         )]
-        database = self.cache_file(self.data, "postersplus/cache.db")
+        database = self.cache_file(self.data, "pictorium/cache.db")
         credentials = self.cache_file(self.data, "prowlarr/config.xml")
         preview = clean_cache.clean_stack_cache(self.workspace, include_poster_cache=True, dry_run=True)
         self.assertTrue(preview["success"], preview["errors"])
@@ -56,7 +56,7 @@ class ApplianceCacheTests(unittest.TestCase):
 
     def test_arbitrary_workspace_data_link_remains_rejected(self):
         self.link(self.workspace / "data", self.outside)
-        sentinel = self.cache_file(self.outside, "stremthru/cache/keep.txt")
+        sentinel = self.cache_file(self.outside, "prowlarr/logs/keep.txt")
         result = clean_cache.clean_stack_cache(self.workspace)
         self.assertFalse(result["success"])
         self.assertEqual(result["total_files"], 0)
@@ -66,7 +66,7 @@ class ApplianceCacheTests(unittest.TestCase):
         self.link(self.workspace / "data", self.data)
         (self.data / "stremthru").mkdir()
         self.link(self.data / "stremthru/cache", self.outside)
-        self.link(self.data / "postersplus", self.outside)
+        self.link(self.data / "pictorium", self.outside)
         sentinel = self.cache_file(self.outside, "keep.jpg")
         result = clean_cache.clean_stack_cache(self.workspace, include_poster_cache=True)
         self.assertFalse(result["success"])

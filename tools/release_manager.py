@@ -185,7 +185,7 @@ def upgrade(args):
     check_pinned(args.current,args.allow_local);check_pinned(args.target,args.allow_local)
     portal=portal_id(args,args.current)
     directory=Path(args.backup_dir).resolve();directory.mkdir(parents=True,exist_ok=True)
-    code="import sys;sys.path.insert(0,'/app');from tools.backup import create_backup;print(create_backup().name)"
+    code="import sys;sys.path.insert(0,'/app');from tools.backup import create_backup;print(create_backup(label='pre-update').name)"
     name=command(['docker','exec',portal,'python3','-c',code]).strip().splitlines()[-1]
     if Path(name).name!=name or not re.fullmatch(r'aio-backup-[A-Za-z0-9.-]+\.tar\.gz',name):raise RuntimeError('Unexpected backup filename')
     archive=directory/name

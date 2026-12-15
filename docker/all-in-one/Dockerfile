@@ -9,9 +9,10 @@ LABEL virtual.port="8088"
 ENV PORT=8088
 ENV VIRTUAL_PORT=8088
 ENV DOCKER_TLS_CERTDIR=""
+ENV PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1
 
 # Install runtime dependencies and compatibility drivers
-RUN apk add --no-cache bash curl git jq python3 iptables && \
+RUN apk add --no-cache bash curl python3 && \
     (apk add --no-cache fuse-overlayfs || true)
 
 WORKDIR /app
@@ -37,12 +38,10 @@ RUN chmod +x /usr/local/bin/entrypoint.sh /app/setup.sh /app/docker/all-in-one/p
 # 8088: Appliance Web Portal & Setup
 # 3001: AIOStreams Super-Addon
 # 4005: AIOMetadata
-# 9039: Posters+
-# 3100: SubSense Subtitles
+# 7000: BttrSubs Subtitles
 # 7005: Anime Kitsu
 # 8181: Zilean
-# 8080: StremThru
 # 9696: Prowlarr
-EXPOSE 8088 3001 8086 4005 9039 3100 8000 7005 8181 9696 8080
+EXPOSE 8088 3001 8086 4005 7000 8000 7005 8181 9696
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

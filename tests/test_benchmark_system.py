@@ -59,7 +59,7 @@ class SystemBenchmarkTests(unittest.TestCase):
 
         allowed_hosts = {
             "portal", "aiostreams", "prowlarr", "flaresolverr", "zilean",
-            "aiometadata", "anime-kitsu", "postersplus", "subsense",
+            "aiometadata", "anime-kitsu", "pictorium", "subsense",
             "stremthru", "lumiere-db",
         }
         requested_hosts = {

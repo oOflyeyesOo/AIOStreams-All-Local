@@ -100,14 +100,12 @@ def check_postgres(env: dict) -> dict:
     in_docker = is_in_docker()
     host = "shared-postgres" if in_docker else "127.0.0.1"
     port = 5432
-    password = env.get("POSTGRES_PASSWORD", "postgres_supersecret_db_pass_2026")
 
     # First check socket / pg_isready
-    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    s.settimeout(2.0)
     try:
-        s.connect((host, port))
-        s.close()
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.settimeout(2.0)
+            s.connect((host, port))
         rtt = round((time.monotonic() - start) * 1000.0, 1)
     except Exception as e:
         # If not exposed on host, check container inspect
@@ -192,7 +190,7 @@ def check_debrid(env: dict) -> list:
                 "provider": label,
                 "configured": True,
                 "valid_format": valid_format,
-                "token_masked": val[:4] + "..." + val[-4:] if len(val) >= 8 else "***"
+                "token_masked": "***",
             })
     return results
 
@@ -321,11 +319,15 @@ def run_repair(diag: dict) -> None:
             init_sql = Path(__file__).resolve().parent.parent / "init/postgres/01-init-dbs.sql"
             if init_sql.is_file():
                 try:
-                    subprocess.run(
-                        ["docker", "exec", "-i", "shared-postgres", "psql", "-U", "postgres", "-f", "/docker-entrypoint-initdb.d/01-init-dbs.sql"],
+                    res = subprocess.run(
+                        ["docker", "exec", "shared-postgres", "psql", "-U", "postgres", "-f", "/docker-entrypoint-initdb.d/01-init-dbs.sql"],
                         capture_output=True, text=True, timeout=10
                     )
-                    print(" [✓] PostgreSQL init-dbs re-executed successfully.")
+                    if res.returncode == 0:
+                        print(" [✓] PostgreSQL init-dbs re-executed successfully.")
+                    else:
+                        detail = res.stderr.strip() or res.stdout.strip() or f"exit {res.returncode}"
+                        print(f" [✗] Failed to execute PostgreSQL init: {detail}")
                 except Exception as e:
                     print(f" [✗] Failed to execute PostgreSQL init: {e}")
     # 2. Container restarts for unhealthy containers
@@ -334,8 +336,12 @@ def run_repair(diag: dict) -> None:
     if unhealthy:
         print(f"[*] Unhealthy/stopped containers detected: {unhealthy}. Attempting restart...")
         try:
-            subprocess.run(["docker", "restart"] + unhealthy, capture_output=True, text=True, timeout=15)
-            print(" [✓] Container restart command dispatched.")
+            res = subprocess.run(["docker", "restart"] + unhealthy, capture_output=True, text=True, timeout=15)
+            if res.returncode == 0:
+                print(" [✓] Container restart command dispatched.")
+            else:
+                detail = res.stderr.strip() or res.stdout.strip() or f"exit {res.returncode}"
+                print(f" [✗] Failed to restart containers: {detail}")
         except Exception as e:
             print(f" [✗] Failed to restart containers: {e}")
     print("[✓] Repair routines finished.")

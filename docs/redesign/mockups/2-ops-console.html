@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mockup 2 — Ops Console · AIO Local</title>
+<style>
+  :root{
+    --bg:#05080C; --sunken:#080D13; --panel:#0C1218; --raised:#111A22; --line:#1D2A36; --line2:#2E4052;
+    --text:#DBE6EF; --muted:#7F92A3; --muted2:#93A6B7; --cyan:#22D3EE; --cyan-hover:#67E8F9;
+    --ok:#34D399; --warn:#FBBF24; --bad:#FB5C74;
+    --sans:-apple-system,"Segoe UI",system-ui,sans-serif;
+    --mono:ui-monospace,"Cascadia Mono",Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:13px/1.55 var(--sans);padding-bottom:28px}
+  .wrap{max-width:1240px;margin:0 auto;padding:0 20px 24px}
+  header.topbar{display:flex;align-items:center;gap:22px;height:48px;background:var(--sunken);border-bottom:1px solid var(--line);padding:0 20px;position:sticky;top:0}
+  .brand{font:600 13px var(--mono);letter-spacing:.06em;color:var(--text);text-decoration:none}
+  .brand b{color:var(--cyan)}
+  nav{display:flex;gap:4px}
+  nav a{color:var(--muted);text-decoration:none;font-size:12px;padding:4px 8px}
+  nav a.active{color:var(--cyan);box-shadow:inset 0 -2px var(--cyan)}
+  .top-right{margin-left:auto;display:flex;gap:8px;align-items:center}
+  .chip{font:10px var(--mono);letter-spacing:.08em;text-transform:uppercase;border:1px solid var(--line);border-radius:2px;padding:3px 8px;color:var(--muted2);background:var(--panel)}
+  .chip b{color:var(--ok);font-weight:400}
+  .statusband{margin-top:18px;display:flex;align-items:center;gap:14px;background:var(--sunken);border:1px solid var(--line);border-left:2px solid var(--ok);border-radius:4px;padding:10px 14px;font-family:var(--mono);font-size:12px}
+  .led{display:inline-block;width:6px;height:6px;border-radius:1px;background:var(--ok)}
+  .led.warn{background:var(--warn);box-shadow:0 0 8px rgba(251,191,36,.8)}
+  .statusband .grow{flex:1}
+  .statusband .muted{color:var(--muted)}
+  .eyebrow{display:flex;align-items:center;gap:10px;font:11px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted2);margin:26px 0 12px}
+  .eyebrow::after{content:"";flex:1;height:1px;background:var(--line)}
+  .grid2{display:grid;grid-template-columns:2fr 1fr;gap:12px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:12px 14px}
+  .panel:hover{border-color:var(--line2)}
+  .panel h3{margin:0 0 10px;font-size:12px;font-weight:600}
+  .field{margin-bottom:10px}
+  .field label{display:block;font:11px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted2);margin-bottom:4px}
+  .control{background:var(--sunken);border:1px solid var(--line);border-radius:3px;padding:6px 8px;font-family:var(--mono);font-size:12px;display:flex;justify-content:space-between;align-items:center}
+  .toggle{display:flex;justify-content:space-between;align-items:center;padding:6px 0;font-size:12.5px}
+  .switch{width:34px;height:18px;border-radius:2px;background:var(--cyan);position:relative;flex:none}
+  .switch::after{content:"";position:absolute;top:2px;right:2px;width:14px;height:14px;border-radius:1px;background:#03131A}
+  .switch.off{background:var(--line2)}
+  .switch.off::after{right:auto;left:2px;background:var(--muted)}
+  .btn{border-radius:3px;border:1px solid var(--line);padding:7px 12px;font:600 12px var(--sans);cursor:pointer;background:transparent;color:var(--text)}
+  .btn.primary{background:var(--cyan);border-color:var(--cyan);color:#03131A}
+  .btn.primary:hover{background:var(--cyan-hover)}
+  .btn.secondary:hover{border-color:var(--cyan);color:var(--cyan)}
+  .urlbox{font-family:var(--mono);font-size:12px;background:var(--sunken);border:1px solid var(--line);border-radius:3px;padding:8px 10px;word-break:break-all;margin-bottom:10px}
+  .meterrow{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+  .metric{background:var(--panel);border:1px solid var(--line);border-left:2px solid var(--cyan);border-radius:4px;padding:10px 12px}
+  .metric.ok{border-left-color:var(--ok)} .metric.warn{border-left-color:var(--warn)}
+  .metric .k{font:11px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted2)}
+  .metric .v{font:20px var(--mono);margin:2px 0 6px}
+  .bar{height:2px;background:var(--line)}
+  .bar i{display:block;height:100%;background:var(--cyan)}
+  .svc{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
+  .card{background:var(--panel);border:1px solid var(--line);border-left:2px solid var(--ok);border-radius:4px;padding:12px 14px}
+  .card.warn{border-left-color:var(--warn)}
+  .card:hover{border-color:var(--line2);background:var(--raised)}
+  .card .row1{display:flex;justify-content:space-between;align-items:center}
+  .card .name{font-weight:600;font-size:13px}
+  .badge{font:10px var(--mono);letter-spacing:.08em;text-transform:uppercase;border:1px solid rgba(52,211,153,.3);background:rgba(52,211,153,.08);color:var(--ok);border-radius:2px;padding:2px 7px;height:20px;display:inline-flex;align-items:center}
+  .badge.warn{border-color:rgba(251,191,36,.3);background:rgba(251,191,36,.08);color:var(--warn)}
+  .card .role{font:11px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted2);margin:2px 0 6px}
+  .card p{margin:0 0 10px;font-size:12px;color:var(--muted)}
+  .card .actions{display:flex;gap:14px;border-top:1px solid var(--line);padding-top:8px}
+  .card .actions a{color:var(--muted2);text-decoration:none;font-size:12px}
+  .card .actions a:hover{color:var(--cyan)}
+  .statusline{position:fixed;left:0;right:0;bottom:0;height:28px;background:var(--sunken);border-top:1px solid var(--line);display:flex;align-items:center;gap:18px;padding:0 20px;font:11px var(--mono);color:var(--muted2)}
+  .statusline b{color:var(--ok);font-weight:400}
+  .note{margin-top:18px;border:1px dashed var(--line2);border-radius:4px;padding:10px 14px;color:var(--muted2);font-size:12px}
+  .note strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="#">aio<b>://</b>local</a>
+  <nav>
+    <a class="active" href="#">Home</a><a href="#">Streaming</a><a href="#">Catalog &amp; playback</a><a href="#">Extras</a><a href="#">Remote access</a><a href="#">Services &amp; Health</a><a href="#">People</a><a href="#">Tools</a>
+  </nav>
+  <div class="top-right"><span class="chip">stack <b>ready 8/8</b></span><span class="chip">42ms</span><span class="chip">?</span></div>
+</header>
+<div class="wrap">
+  <div class="statusband">
+    <span class="led"></span><span>STACK READY — 8/8</span>
+    <span class="muted">latency 42ms</span><span class="muted">checked 13:04:33Z</span>
+    <span class="grow"></span>
+    <button class="btn secondary">Test setup</button>
+    <button class="btn primary">Apply</button>
+  </div>
+
+  <p class="eyebrow">Quick settings</p>
+  <div class="grid2">
+    <section class="panel">
+      <h3>Streaming &amp; sources</h3>
+      <div class="field"><label>Mode</label><div class="control"><span>Debrid + Usenet</span><span>▾</span></div></div>
+      <div class="field"><label>Debrid service</label><div class="control"><span>Premiumize</span><span>▾</span></div></div>
+      <div class="toggle"><span>Anime sources</span><span class="switch"></span></div>
+      <div class="toggle"><span>Anime catalogs (replicas)</span><span class="switch"></span></div>
+      <div class="toggle"><span>Premiumize library</span><span class="switch"></span></div>
+    </section>
+    <section class="panel">
+      <h3>Connect</h3>
+      <div class="urlbox">http://192.168.1.108:13001/stremio/u/local/manifest.json</div>
+      <button class="btn primary" style="width:100%">Copy install URL</button>
+      <p style="color:var(--muted);font-size:12px;margin:10px 0 0">One URL for Stremio, Jellyfin and every player. Keys never leave this host.</p>
+    </section>
+  </div>
+
+  <p class="eyebrow">Health</p>
+  <div class="meterrow">
+    <div class="metric ok"><div class="k">Containers</div><div class="v">14<span style="font-size:12px;color:var(--muted)">/14</span></div><div class="bar"><i style="width:100%;background:var(--ok)"></i></div></div>
+    <div class="metric"><div class="k">CPU</div><div class="v">18%</div><div class="bar"><i style="width:18%"></i></div></div>
+    <div class="metric warn"><div class="k">Memory</div><div class="v">61%</div><div class="bar"><i style="width:61%;background:var(--warn)"></i></div></div>
+    <div class="metric ok"><div class="k">Watchdog</div><div class="v">OK</div><div class="bar"><i style="width:100%;background:var(--ok)"></i></div></div>
+  </div>
+
+  <p class="eyebrow">Services &amp; Health</p>
+  <div class="svc">
+    <section class="card"><div class="row1"><span class="name">AIOStreams</span><span class="badge">OK</span></div><div class="role">Streaming endpoint · :13001</div><p>Single Stremio install URL. Manifest v2.39.0.</p><div class="actions"><a href="#">Open</a><a href="#">Logs</a><a href="#">Restart</a></div></section>
+    <section class="card"><div class="row1"><span class="name">AIOMetadata</span><span class="badge">OK</span></div><div class="role">Metadata · :14005</div><p>85 catalogs merged. Artwork via Pictorium proxy.</p><div class="actions"><a href="#">Open</a><a href="#">Logs</a><a href="#">Restart</a></div></section>
+    <section class="card warn"><div class="row1"><span class="name">Prowlarr</span><span class="badge warn">WARN</span></div><div class="role">Indexers · :9696</div><p>1337x / EZTV blocked by Cloudflare. 12 indexers OK.</p><div class="actions"><a href="#">Open</a><a href="#">Logs</a><a href="#">Restart</a></div></section>
+    <section class="card warn"><div class="row1"><span class="name">Zilean</span><span class="badge warn">INDEXING</span></div><div class="role">Usenet index · :8181</div><p>Season pack scrape in progress.</p><div class="actions"><a href="#">Open</a><a href="#">Logs</a><a href="#">Restart</a></div></section>
+    <section class="card"><div class="row1"><span class="name">Pictorium</span><span class="badge">OK</span></div><div class="role">Posters · :8090</div><p>Dynamic rating posters. Warm cache ~10ms.</p><div class="actions"><a href="#">Open</a><a href="#">Logs</a><a href="#">Restart</a></div></section>
+    <section class="card"><div class="row1"><span class="name">BttrSubs</span><span class="badge">OK</span></div><div class="role">Subtitles · :7000</div><p>Retimed subs for current file. 1 active track.</p><div class="actions"><a href="#">Open</a><a href="#">Logs</a><a href="#">Restart</a></div></section>
+  </div>
+
+  <div class="note"><strong>Direction 2 — Ops Console.</strong> Dense dark console: square LEDs, left state rails, mono data everywhere, tmux-style statusline pinned to the bottom. Built for scanning at a glance.</div>
+</div>
+<div class="statusline"><span>? shortcuts</span><span>R refresh</span><span>13:04:33Z</span><span><b>8/8 up</b></span><span style="margin-left:auto">aio-local · redesign/portal-shell</span></div>
+</body>
+</html>

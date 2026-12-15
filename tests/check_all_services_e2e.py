@@ -141,37 +141,26 @@ def test_aiometadata():
         record("9. AIOMetadata Rich Provider", False, str(e))
 
 
-def test_postersplus():
+def test_pictorium():
     try:
-        with urllib.request.urlopen("http://postersplus:8000/health", timeout=5) as resp:
+        with urllib.request.urlopen("http://pictorium:8080/api/health?probe=1", timeout=5) as resp:
             if resp.status == 200:
-                record("10. Posters+ Rating Badges", True, "Health check 200 OK (dynamic rating/HDR/4K badge engine active)")
+                record("10. Pictorium Posters", True, "Health check 200 OK (dynamic rating/HDR/4K badge engine active)")
             else:
-                record("10. Posters+ Rating Badges", False, f"Status code: {resp.status}")
+                record("10. Pictorium Posters", False, f"Status code: {resp.status}")
     except Exception as e:
-        record("10. Posters+ Rating Badges", False, str(e))
+        record("10. Pictorium Posters", False, str(e))
 
 
-def test_subsense():
+def test_bttrsubs():
     try:
-        with urllib.request.urlopen("http://subsense:3100/manifest.json", timeout=5) as resp:
-            m = json.load(resp)
-            name = m.get("name")
-
-        # Test encryption endpoint
-        enc_req = urllib.request.Request(
-            "http://subsense:3100/api/config/encrypt",
-            data=json.dumps({"config": {"languages": ["eng"]}}).encode(),
-            headers={"Content-Type": "application/json"}
-        )
-        with urllib.request.urlopen(enc_req, timeout=5) as enc_resp:
-            enc_data = json.load(enc_resp)
-            if enc_data.get("encrypted"):
-                record("11. SubSense Subtitles Hub", True, f"Manifest '{name}' OK, config encryption API functional")
+        with urllib.request.urlopen("http://bttrsubs:7000/", timeout=5) as resp:
+            if resp.status == 200:
+                record("11. BttrSubs Subtitles", True, "Web UI/configure reachable")
             else:
-                record("11. SubSense Subtitles Hub", False, "Missing encrypted token in response")
+                record("11. BttrSubs Subtitles", False, f"Status code: {resp.status}")
     except Exception as e:
-        record("11. SubSense Subtitles Hub", False, str(e))
+        record("11. BttrSubs Subtitles", False, str(e))
 
 
 def test_aiostreams_native_usenet():
@@ -200,17 +189,7 @@ def test_anime_kitsu():
 
 
 
-def test_stremthru():
-    try:
-        with urllib.request.urlopen("http://stremthru:8080/v0/health", timeout=5) as resp:
-            status = resp.status
-        with urllib.request.urlopen("http://stremthru:8080/stremio/store/manifest.json", timeout=5) as s_resp:
-            store_name = json.load(s_resp).get("name")
-        with urllib.request.urlopen("http://stremthru:8080/stremio/torz/manifest.json", timeout=5) as t_resp:
-            torz_name = json.load(t_resp).get("name")
-        record("16. StremThru Proxy & Store Router", True, f"Health OK, '{store_name}' & '{torz_name}' manifests verified")
-    except Exception as e:
-        record("16. StremThru Proxy & Store Router", False, str(e))
+
 
 
 
@@ -314,11 +293,10 @@ def main():
     test_flaresolverr()
     test_zilean()
     test_aiometadata()
-    test_postersplus()
-    test_subsense()
+    test_pictorium()
+    test_bttrsubs()
     test_aiostreams_native_usenet()
     test_anime_kitsu()
-    test_stremthru()
     test_lumiere_db()
     test_aiostreams_and_playback()
     test_portal()

@@ -16,7 +16,8 @@ const trackingKeys = [
   ['SIMKL_CLIENT_ID','Simkl client ID','SK'],
   ['SIMKL_CLIENT_SECRET','Simkl client secret','SK'],
   ['ANILIST_CLIENT_ID','AniList client ID','AL'],
-  ['ANILIST_CLIENT_SECRET','AniList client secret','AL']
+  ['ANILIST_CLIENT_SECRET','AniList client secret','AL'],
+  ['ANILIST_TOKEN','AniList access token','AL']
 ];
 const extras = [
   ['RPDB_API_KEY','Rating posters (RPDB)','RP'],
@@ -24,6 +25,7 @@ const extras = [
   ['SUBDL_API_KEY','SubDL subtitles','S'],
   ['SUBSOURCE_API_KEY','SubSource subtitles','SS'],
   ['WYZIE_API_KEY','Wyzie subtitles','W'],
+  ['BTTRSUBS_MANIFEST_URL','BttrSubs manifest URL','BS'],
   ['OFFCLOUD_API_KEY','Offcloud','O'],
   ['SEEDR_API_KEY','Seedr','S']
 ];
@@ -38,6 +40,27 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
+}
+
+function safeHttpUrl(value, allowRelative = true) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const isAbsoluteHttp = /^https?:\/\//i.test(trimmed);
+  if (!isAbsoluteHttp) {
+    if (!allowRelative || trimmed.startsWith('//')) return null;
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) return null;
+  }
+  try {
+    const base = typeof location !== 'undefined' && /^https?:\/\//i.test(location.origin || '')
+      ? location.origin
+      : 'http://localhost';
+    const parsed = new URL(trimmed, base);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return isAbsoluteHttp ? parsed.href : (parsed.pathname + parsed.search + parsed.hash);
+  } catch (_) {
+    return null;
+  }
 }
 
 // Shared UI helpers — single source of truth for status pills and
@@ -448,6 +471,19 @@ function compactUsenetSource(row, source, saved) {
   return { header, body, edit, title, detail, updateSummary, setEditing };
 }
 
+function renderUsenetBackboneWarnings(env) {
+  const el = document.getElementById('usenet-backbone-warning');
+  if (!el) return;
+  const warnings = (env && env.USENET_BACKBONE_WARNINGS) || [];
+  if (!warnings.length) {
+    el.hidden = true;
+    el.textContent = '';
+    return;
+  }
+  el.textContent = warnings.map(w => w.message).filter(Boolean).join(' ');
+  el.hidden = false;
+}
+
 function addUsenetSource(source, saved = {}) {
   const list = document.getElementById(source.list);
   const template = document.getElementById(source.template);
@@ -609,8 +645,12 @@ function loadExtraUsenetSources(settings) {
       const extraRows = settings[source.key] || [];
       if (settings.NZB_INDEXER_URL) {
         const primaryUrl = settings.NZB_INDEXER_URL.trim();
-        const hasNzbKey = (typeof savedKeys !== 'undefined' && savedKeys.has('NZB_INDEXER_API_KEY')) || (settings.configuredKeys && settings.configuredKeys.includes('NZB_INDEXER_API_KEY'));
-        addUsenetSource(source, { url: primaryUrl, secretSaved: !!hasNzbKey });
+        const hasNzbKey = Boolean(
+          settings.NZB_INDEXER_URL_SAVED ||
+          (typeof savedKeys !== 'undefined' && savedKeys.has('NZB_INDEXER_API_KEY')) ||
+          (settings.configuredKeys && settings.configuredKeys.includes('NZB_INDEXER_API_KEY'))
+        );
+        addUsenetSource(source, { url: primaryUrl, secretSaved: hasNzbKey });
         for (const row of extraRows) {
           if (row.url && row.url.trim().toLowerCase() === primaryUrl.toLowerCase()) continue;
           addUsenetSource(source, row);
@@ -716,6 +756,236 @@ let easynewsPasswordCleared = false;
 let cfTunnelTokenCleared = false;
 let liveTvXtreamPasswordSaved = false;
 
+const STACK_TUNING_FIELD_DEFS = [
+  { id: 'zilean-batch-size', key: 'ZILEAN_BATCH_SIZE', default: '5000' },
+  { id: 'zilean-threads', key: 'ZILEAN_THREADS', default: '2' },
+  { id: 'zilean-gc-server', key: 'ZILEAN_GC_SERVER', type: 'select', default: '0', readEnv: env => (env.ZILEAN_GC_SERVER === '1' ? '1' : '0') },
+  { id: 'zilean-scrape-schedule', key: 'ZILEAN_SCRAPE_SCHEDULE', default: '0 6 * * *' },
+  { id: 'stack-tz', key: 'TZ', default: 'UTC' },
+  { id: 'scraper-timeout-ms', key: 'SCRAPER_TIMEOUT_MS', default: '3000' },
+  { id: 'builtin-default-zilean-timeout', key: 'BUILTIN_DEFAULT_ZILEAN_TIMEOUT', default: '5000' },
+  { id: 'lumiere-search-result-limit', key: 'LUMIERE_SEARCH_RESULT_LIMIT', default: '12' },
+  { id: 'lumiere-search-timeout-ms', key: 'LUMIERE_SEARCH_TIMEOUT_MS', default: '5000' },
+  { id: 'lumiere-search-ttl-seconds', key: 'LUMIERE_SEARCH_TTL_SECONDS', default: '86400' },
+  { id: 'etl-poll-interval', key: 'ETL_POLL_INTERVAL', default: '12h' },
+  { id: 'etl-rebuild-window', key: 'ETL_REBUILD_WINDOW', default: '03:00-05:00' },
+  { id: 'zilean-cpu-limit', key: 'ZILEAN_CPU_LIMIT', default: '1.0' },
+  { id: 'zilean-cpu-shares', key: 'ZILEAN_CPU_SHARES', default: '256' },
+  { id: 'zilean-use-lucene', key: 'ZILEAN_USE_LUCENE', type: 'select', default: 'false', readEnv: env => (env.ZILEAN_USE_LUCENE === 'true' ? 'true' : 'false') },
+  { id: 'lumiere-suggest-timeout-ms', key: 'LUMIERE_SUGGEST_TIMEOUT_MS', default: '1500' },
+  { id: 'watchdog-interval', key: 'WATCHDOG_INTERVAL', default: '60' },
+  { id: 'backup-keep-last', key: 'BACKUP_KEEP_LAST', type: 'select', default: '7' },
+];
+
+const MEM_LIMIT_FIELD_DEFS = [
+  { id: 'zilean-mem-limit', key: 'ZILEAN_MEM_LIMIT', type: 'select', default: '3072m' },
+  { id: 'flaresolverr-mem-limit', key: 'FLARESOLVERR_MEM_LIMIT', type: 'select', default: '2048m' },
+  { id: 'aiometadata-mem-limit', key: 'AIOMETADATA_MEM_LIMIT', type: 'select', default: '512m' },
+  { id: 'aiostreams-mem-limit', key: 'AIOSTREAMS_MEM_LIMIT', type: 'select', default: '1024m' },
+  { id: 'postgres-mem-limit', key: 'POSTGRES_MEM_LIMIT', type: 'select', default: '1024m' },
+  { id: 'pictorium-mem-limit', key: 'PICTORIUM_MEM_LIMIT', type: 'select', default: '512m' },
+  { id: 'prowlarr-mem-limit', key: 'PROWLARR_MEM_LIMIT', type: 'select', default: '384m' },
+  { id: 'bttrsubs-mem-limit', key: 'BTTRSUBS_MEM_LIMIT', type: 'select', default: '256m' },
+  { id: 'kitsu-mem-limit', key: 'KITSU_MEM_LIMIT', type: 'select', default: '256m' },
+  { id: 'lumiere-mem-limit', key: 'LUMIERE_MEM_LIMIT', type: 'select', default: '512m' },
+  { id: 'redis-mem-limit', key: 'REDIS_MEM_LIMIT', type: 'select', default: '256m' },
+];
+
+const MEM_LIMIT_PRESETS = {
+  auto: {
+    ZILEAN_MEM_LIMIT: '3072m',
+    FLARESOLVERR_MEM_LIMIT: '2048m',
+    AIOMETADATA_MEM_LIMIT: '512m',
+    AIOSTREAMS_MEM_LIMIT: '1024m',
+    POSTGRES_MEM_LIMIT: '1024m',
+    PICTORIUM_MEM_LIMIT: '512m',
+    PROWLARR_MEM_LIMIT: '384m',
+    BTTRSUBS_MEM_LIMIT: '256m',
+    KITSU_MEM_LIMIT: '256m',
+    LUMIERE_MEM_LIMIT: '512m',
+    REDIS_MEM_LIMIT: '256m',
+  },
+  '4gb': {
+    ZILEAN_MEM_LIMIT: '1024m',
+    FLARESOLVERR_MEM_LIMIT: '768m',
+    AIOMETADATA_MEM_LIMIT: '256m',
+    AIOSTREAMS_MEM_LIMIT: '512m',
+    POSTGRES_MEM_LIMIT: '512m',
+    PICTORIUM_MEM_LIMIT: '256m',
+    PROWLARR_MEM_LIMIT: '256m',
+    BTTRSUBS_MEM_LIMIT: '128m',
+    KITSU_MEM_LIMIT: '128m',
+    LUMIERE_MEM_LIMIT: '256m',
+    REDIS_MEM_LIMIT: '128m',
+  },
+  '8gb': {
+    ZILEAN_MEM_LIMIT: '2048m',
+    FLARESOLVERR_MEM_LIMIT: '1536m',
+    AIOMETADATA_MEM_LIMIT: '512m',
+    AIOSTREAMS_MEM_LIMIT: '1024m',
+    POSTGRES_MEM_LIMIT: '768m',
+    PICTORIUM_MEM_LIMIT: '384m',
+    PROWLARR_MEM_LIMIT: '384m',
+    BTTRSUBS_MEM_LIMIT: '256m',
+    KITSU_MEM_LIMIT: '256m',
+    LUMIERE_MEM_LIMIT: '512m',
+    REDIS_MEM_LIMIT: '256m',
+  },
+  '16gb': {
+    ZILEAN_MEM_LIMIT: '4096m',
+    FLARESOLVERR_MEM_LIMIT: '2048m',
+    AIOMETADATA_MEM_LIMIT: '1024m',
+    AIOSTREAMS_MEM_LIMIT: '1536m',
+    POSTGRES_MEM_LIMIT: '1536m',
+    PICTORIUM_MEM_LIMIT: '768m',
+    PROWLARR_MEM_LIMIT: '512m',
+    BTTRSUBS_MEM_LIMIT: '384m',
+    KITSU_MEM_LIMIT: '384m',
+    LUMIERE_MEM_LIMIT: '768m',
+    REDIS_MEM_LIMIT: '384m',
+  },
+};
+
+const SETUP_ENV_FIELD_DEFS = [
+  { id: 'enable-torrentio', key: 'ENABLE_TORRENTIO', type: 'bool', default: 'true' },
+  {
+    id: 'enable-dmm',
+    key: 'ENABLE_DMM',
+    type: 'bool',
+    default: 'true',
+    readEnv: env => !['false', '0'].includes(String(env.ENABLE_DMM ?? 'true').toLowerCase()),
+  },
+  {
+    id: 'zilean-pause-scraping',
+    key: 'ZILEAN_ENABLE_SCRAPING',
+    type: 'inv-bool',
+    default: 'true',
+    readEnv: env => ['false', '0'].includes(String(env.ZILEAN_ENABLE_SCRAPING || env.ENABLE_DMM || 'true').toLowerCase()),
+  },
+  { id: 'enable-remuxdb', key: 'ENABLE_REMUXDB', type: 'bool', default: 'true' },
+  { id: 'aio-precache-next-episode', key: 'AIO_PRECACHE_NEXT_EPISODE', type: 'bool', default: 'false' },
+  { id: 'aio-precache-failover', key: 'AIO_PRECACHE_FAILOVER', type: 'bool', default: 'false' },
+  { id: 'live-tv-enabled', key: 'AIO_LIVE_TV_ENABLED', type: 'bool', default: 'false' },
+  { id: 'usenet-par2-rebuild', key: 'USENET_PAR2_REBUILD', type: 'bool', default: 'false' },
+  { id: 'aio-auto-remove-downloads', key: 'AIO_AUTO_REMOVE_DOWNLOADS', type: 'bool', default: 'false' },
+  { id: 'aio-preload-streams', key: 'AIO_PRELOAD_STREAMS', type: 'bool', default: 'false' },
+  { id: 'aio-autoplay-method', key: 'AIO_AUTOPLAY_METHOD', type: 'select', default: 'matchingFile', allowed: ['off', 'matchingFile', 'matchingIndex', 'firstFile'] },
+  { id: 'aio-are-you-still-there', key: 'AIO_ARE_YOU_STILL_THERE', type: 'bool', default: 'false' },
+  { id: 'aio-ayst-episodes', key: 'AIO_AYST_EPISODES', default: '3' },
+  { id: 'aio-ayst-cooldown-minutes', key: 'AIO_AYST_COOLDOWN_MINUTES', default: '60' },
+  { id: 'aio-result-limit-global', key: 'AIO_RESULT_LIMIT_GLOBAL', default: '' },
+  { id: 'aio-result-limit-resolution', key: 'AIO_RESULT_LIMIT_RESOLUTION', default: '' },
+  { id: 'aio-preferred-resolution', key: 'AIO_PREFERRED_RESOLUTION', type: 'select', default: '2160p', allowed: ['2160p', '1440p', '1080p', '720p'] },
+  { id: 'jellyfin-enabled', key: 'JELLYFIN_ENABLED', type: 'bool', default: 'true' },
+  { id: 'jellyfin-pin-sign-in', key: 'JELLYFIN_PIN_SIGN_IN', type: 'bool', default: 'true' },
+  { id: 'media-info-probe', key: 'MEDIA_INFO_PROBE', type: 'bool', default: 'false' },
+  { id: 'media-info-probe-on', key: 'MEDIA_INFO_PROBE_ON', default: 'stremio,jellyfin,library' },
+  { id: 'cache-warmup-on-startup', key: 'CACHE_WARMUP_ON_STARTUP', type: 'bool', default: 'false' },
+  { id: 'stream-cache-ttl', key: 'STREAM_CACHE_TTL', default: '1800' },
+  { id: 'pipeline-cache-ttl', key: 'PIPELINE_CACHE_TTL', default: '1800' },
+  { id: 'pictorium-quality-source', key: 'PICTORIUM_QUALITY_SOURCE', default: 'justwatch' },
+  { id: 'lumiere-suggest-enabled', key: 'LUMIERE_SUGGEST_ENABLED', type: 'bool', default: 'false' },
+  { id: 'prowlarr-extra-indexers', key: 'PROWLARR_EXTRA_INDEXERS', default: '' },
+  { id: 'flaresolverr-log-level', key: 'FLARESOLVERR_LOG_LEVEL', type: 'select', default: 'warn' },
+  { id: 'jikan-api-base', key: 'JIKAN_API_BASE', type: 'select', default: 'https://api.tenrai.org/v4' },
+  { id: 'bttrsubs-public-url', key: 'BTTRSUBS_PUBLIC_URL', default: '' },
+  { id: 'port-pictorium', key: 'PORT_PICTORIUM', default: '8090' },
+  { id: 'aio-root-redirect-to-player', key: 'AIO_ROOT_REDIRECT_TO_PLAYER', type: 'bool', default: 'true' },
+  { id: 'jikan-rate-limit-requests', key: 'JIKAN_RATE_LIMIT_REQUESTS', default: '60' },
+  { id: 'jikan-rate-limit-duration', key: 'JIKAN_RATE_LIMIT_DURATION', default: '1' },
+  { id: 'jikan-micro-caching-enabled', key: 'JIKAN_MICRO_CACHING_ENABLED', type: 'bool', default: 'true' },
+  { id: 'jikan-micro-caching-duration', key: 'JIKAN_MICRO_CACHING_DURATION', default: '10' },
+  ...STACK_TUNING_FIELD_DEFS,
+];
+
+function isValidMemLimit(value) {
+  return /^\d+[mgMG]$/.test(String(value || '').trim());
+}
+
+function ensureSelectOption(selectEl, value) {
+  if (!selectEl || !value || !selectEl.options) return;
+  const exists = Array.from(selectEl.options).some(opt => opt.value === value);
+  if (exists || typeof document?.createElement !== 'function') return;
+  const opt = document.createElement('option');
+  opt.value = value;
+  opt.textContent = value;
+  selectEl.appendChild(opt);
+}
+
+function normalizeEnvFieldValue(def, env) {
+  const source = env || {};
+  if (typeof def.readEnv === 'function') return def.readEnv(source);
+  if (def.type === 'bool') {
+    return def.default === 'true' ? source[def.key] !== 'false' : source[def.key] === 'true';
+  }
+  const raw = source[def.key];
+  if (def.allowed) {
+    return def.allowed.includes(raw) ? raw : def.default;
+  }
+  return raw || def.default;
+}
+
+function applyEnvFieldDefs(defs, env) {
+  for (const def of defs) {
+    const el = document.getElementById(def.id);
+    if (!el) continue;
+    const val = normalizeEnvFieldValue(def, env);
+    if (def.type === 'bool' || def.type === 'inv-bool') {
+      el.checked = Boolean(val);
+    } else {
+      const strVal = String(val);
+      if (def.type === 'select') ensureSelectOption(el, strVal);
+      el.value = strVal;
+    }
+  }
+}
+
+function collectEnvFieldDefs(defs) {
+  const out = {};
+  for (const def of defs) {
+    const el = document.getElementById(def.id);
+    if (def.type === 'bool') {
+      out[def.key] = el?.checked ? 'true' : 'false';
+    } else if (def.type === 'inv-bool') {
+      out[def.key] = el?.checked ? 'false' : 'true';
+    } else if (def.type === 'select') {
+      out[def.key] = el?.value || def.default;
+    } else {
+      out[def.key] = el?.value?.trim() || def.default;
+    }
+  }
+  return out;
+}
+
+function areEnvFieldDefsDirty(defs, env) {
+  const current = collectEnvFieldDefs(defs);
+  const source = env || {};
+  return defs.some(def => {
+    const expected = def.type === 'select' && typeof def.readEnv === 'function'
+      ? def.readEnv(source)
+      : String(source[def.key] || def.default);
+    return current[def.key] !== expected;
+  });
+}
+
+function applyMemLimitPreset(presetName) {
+  const preset = MEM_LIMIT_PRESETS[presetName];
+  if (!preset) return null;
+  applyEnvFieldDefs(MEM_LIMIT_FIELD_DEFS, preset);
+  for (const btn of (document.querySelectorAll ? document.querySelectorAll('.mem-preset-btn[data-mem-preset]') : [])) {
+    const active = btn.dataset?.memPreset === presetName;
+    btn.classList?.toggle?.('is-active', active);
+    if (typeof btn.setAttribute === 'function') btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+  const statusEl = document.getElementById('mem-limits-status');
+  if (statusEl) statusEl.textContent = `Applied ${presetName.toUpperCase()} preset — click Save memory limits to persist.`;
+  return { ...preset };
+}
+
+function getMemLimitsPayload() {
+  return collectEnvFieldDefs(MEM_LIMIT_FIELD_DEFS);
+}
+
 function migrateLegacyComposeProfilesValue(raw) {
   const parts = String(raw || '')
     .split('#', 1)[0]
@@ -742,10 +1012,8 @@ function syncAnimeControlsState() {
   const templateSelect = document.getElementById('aiometadata-template');
   const sourcesToggle = document.getElementById('enable-anime-sources');
   const masterToggle = document.getElementById('enable-anime-support');
-  const quickToggle = document.getElementById('quick-enable-anime');
   const card = document.getElementById('anime-section-card');
   const statusPill = document.getElementById('anime-status-pill');
-  const quickPill = document.getElementById('quick-anime-pill');
   const profileBadge = document.getElementById('anime-profile-badge');
   const catalogBadge = document.getElementById('anime-catalog-badge');
   const sourcesBadge = document.getElementById('anime-sources-badge');
@@ -767,11 +1035,6 @@ function syncAnimeControlsState() {
   const enabled = profileOn || sourcesOn;
 
   if (masterToggle) masterToggle.checked = enabled;
-  if (quickToggle) quickToggle.checked = enabled;
-  // The step-2 anime-sources checkbox is the sources flag itself (not the
-  // whole anime experience), so it follows sourcesOn, not the combined state.
-  const profileAnimeToggle = document.getElementById('profile-anime-sources');
-  if (profileAnimeToggle) profileAnimeToggle.checked = sourcesOn;
   if (card?.dataset) card.dataset.animeEnabled = enabled ? 'true' : 'false';
 
   if (statusPill) {
@@ -779,10 +1042,6 @@ function syncAnimeControlsState() {
       ? (profileOn ? 'Enabled · +~800 MiB RAM' : 'Partial · Catalogs/Sources only')
       : 'Off · Saves ~800 MiB RAM';
     if (statusPill.dataset) statusPill.dataset.state = enabled ? (profileOn ? 'ready' : 'partial') : 'off';
-  }
-  if (quickPill) {
-    quickPill.textContent = enabled ? (profileOn ? 'Enabled' : 'Partial') : 'Off';
-    if (quickPill.dataset) quickPill.dataset.state = enabled ? (profileOn ? 'ready' : 'partial') : 'off';
   }
   if (profileBadge) {
     profileBadge.textContent = profileOn ? 'Active' : 'Core only';
@@ -833,39 +1092,27 @@ async function loadSettings(options) {
   if (typeof window !== 'undefined') window.cachedEnv = env;
   const schedSelect = document.getElementById('backup-schedule-select');
   if (schedSelect && env.BACKUP_SCHEDULE) schedSelect.value = env.BACKUP_SCHEDULE;
-  // Simple settings: [element id, property, value from env]. One loop
-  // replaces the repeated getElementById + null-guard + assign blocks.
-  // The table lives inside loadSettings so the vm suites that extract
-  // this function carry it along.
-  const settingBindings = [
-    ['enable-torrentio', 'checked', env => env.ENABLE_TORRENTIO !== 'false'],
-    ['torrentio-url', 'value', env => env.TORRENTIO_URL || ''],
-    ['enable-dmm', 'checked', env => !['false', '0'].includes(String(env.ENABLE_DMM ?? 'true').toLowerCase())],
-    ['zilean-pause-scraping', 'checked', env => ['false', '0'].includes(String(env.ZILEAN_ENABLE_SCRAPING || env.ENABLE_DMM || 'true').toLowerCase())],
-    ['zilean-batch-size', 'value', env => env.ZILEAN_BATCH_SIZE || '5000'],
-    ['zilean-threads', 'value', env => env.ZILEAN_THREADS || '2'],
-    ['zilean-gc-server', 'value', env => env.ZILEAN_GC_SERVER === '1' ? '1' : '0'],
-    ['zilean-scrape-schedule', 'value', env => env.ZILEAN_SCRAPE_SCHEDULE || '0 6 * * *'],
-    ['stack-tz', 'value', env => env.TZ || 'UTC'],
-    ['enable-remuxdb', 'checked', env => env.ENABLE_REMUXDB !== 'false'],
-    ['aio-precache-next-episode', 'checked', env => env.AIO_PRECACHE_NEXT_EPISODE === 'true'],
-    ['aio-precache-failover', 'checked', env => env.AIO_PRECACHE_FAILOVER === 'true'],
-    ['live-tv-enabled', 'checked', env => env.AIO_LIVE_TV_ENABLED === 'true'],
-    ['usenet-par2-rebuild', 'checked', env => env.USENET_PAR2_REBUILD === 'true'],
-    ['aio-auto-remove-downloads', 'checked', env => env.AIO_AUTO_REMOVE_DOWNLOADS === 'true'],
-    ['aio-preload-streams', 'checked', env => env.AIO_PRELOAD_STREAMS === 'true'],
-    ['aio-autoplay-method', 'value', env => ['off', 'matchingFile', 'matchingIndex', 'firstFile'].includes(env.AIO_AUTOPLAY_METHOD) ? env.AIO_AUTOPLAY_METHOD : 'matchingFile'],
-    ['aio-are-you-still-there', 'checked', env => env.AIO_ARE_YOU_STILL_THERE === 'true'],
-    ['aio-ayst-episodes', 'value', env => env.AIO_AYST_EPISODES || '3'],
-    ['aio-ayst-cooldown-minutes', 'value', env => env.AIO_AYST_COOLDOWN_MINUTES || '60'],
-    ['aio-result-limit-global', 'value', env => env.AIO_RESULT_LIMIT_GLOBAL || ''],
-    ['aio-result-limit-resolution', 'value', env => env.AIO_RESULT_LIMIT_RESOLUTION || ''],
-    ['aio-preferred-resolution', 'value', env => ['2160p', '1440p', '1080p', '720p'].includes(env.AIO_PREFERRED_RESOLUTION) ? env.AIO_PREFERRED_RESOLUTION : '2160p'],
-    ['jellyfin-enabled', 'checked', env => env.JELLYFIN_ENABLED !== 'false'],
-  ];
-  for (const [id, prop, get] of settingBindings) {
+  if (typeof renderUsenetBackboneWarnings === 'function') renderUsenetBackboneWarnings(env);
+  // Populate simple settings & per-service memory limits from shared tables.
+  applyEnvFieldDefs(SETUP_ENV_FIELD_DEFS, env);
+  applyEnvFieldDefs(MEM_LIMIT_FIELD_DEFS, env);
+  // Secret-bearing URLs and Xtream username never travel back to the page:
+  // a SAVED flag keeps the field blank until the user enters a replacement.
+  for (const [id, savedKey, placeholder] of [
+    ['torrentio-url', 'TORRENTIO_URL_SAVED', 'Saved · paste to replace'],
+    ['live-tv-m3u-url', 'AIO_LIVE_TV_M3U_URL_SAVED', 'Saved · paste to replace'],
+    ['live-tv-xmltv-url', 'AIO_LIVE_TV_XMLTV_URL_SAVED', 'Saved · paste to replace'],
+    ['live-tv-xtream-username', 'AIO_LIVE_TV_XTREAM_USERNAME_SAVED', 'Saved · enter to replace'],
+  ]) {
     const el = document.getElementById(id);
-    if (el) el[prop] = get(env);
+    if (!el) continue;
+    el.value = '';
+    if (env[savedKey]) {
+      el.placeholder = placeholder;
+      if (el.dataset) el.dataset.saved = 'true';
+    } else if (el.dataset) {
+      delete el.dataset.saved;
+    }
   }
   const animeReplicasEl = document.getElementById('aio-anime-replicas');
   if (animeReplicasEl) {
@@ -875,17 +1122,8 @@ async function loadSettings(options) {
       : (env[legacyKey] ? migrateLegacyComposeProfilesValue(env[legacyKey]).AIO_ANIME_REPLICAS : '0');
     animeReplicasEl.value = isAnimeReplicasActive(rawAnime) ? '1' : '0';
   }
-  // Live TV (optional): playlist address, guide address and Xtream login.
-  // The password is never filled in from the server; the SAVED marker
-  // decides whether a blank field preserves it on submit.
-  const liveTvM3uEl = document.getElementById('live-tv-m3u-url');
-  if (liveTvM3uEl) liveTvM3uEl.value = env.AIO_LIVE_TV_M3U_URL || '';
-  const liveTvXmltvEl = document.getElementById('live-tv-xmltv-url');
-  if (liveTvXmltvEl) liveTvXmltvEl.value = env.AIO_LIVE_TV_XMLTV_URL || '';
   const liveTvXtreamServerEl = document.getElementById('live-tv-xtream-server');
   if (liveTvXtreamServerEl) liveTvXtreamServerEl.value = env.AIO_LIVE_TV_XTREAM_SERVER || '';
-  const liveTvXtreamUserEl = document.getElementById('live-tv-xtream-username');
-  if (liveTvXtreamUserEl) liveTvXtreamUserEl.value = env.AIO_LIVE_TV_XTREAM_USERNAME || '';
   liveTvXtreamPasswordSaved = !!env.AIO_LIVE_TV_XTREAM_PASSWORD_SAVED;
   const liveTvXtreamPassEl = document.getElementById('live-tv-xtream-password');
   if (liveTvXtreamPassEl) {
@@ -930,6 +1168,7 @@ async function loadSettings(options) {
   savedKeys.clear();
   for (const key of env.configuredKeys || []) savedKeys.add(key);
   if (env.OPENSUBTITLES_API_KEY_SAVED) savedKeys.add('OPENSUBTITLES_API_KEY');
+  if (env.BTTRSUBS_MANIFEST_URL_SAVED) savedKeys.add('BTTRSUBS_MANIFEST_URL');
   const easynewsUserEl = document.getElementById('easynews-user');
   if (easynewsUserEl) easynewsUserEl.value = env.EASYNEWS_USER || '';
   easynewsPasswordSaved = Boolean(env.EASYNEWS_PASSWORD_SAVED || savedKeys.has('EASYNEWS_PASSWORD'));
@@ -1113,8 +1352,7 @@ let manifestLoaded = false;
 async function loadManifest() {
   const info = await api('/api/manifest-info');
   cachedManifestInfo = info;
-  renderMetadataPresetStatus(info.aiometadataAppliedTemplate, info.aiometadataTemplate);
-  manifestLoaded = true;
+    manifestLoaded = true;
   const aioPort = (cachedEnv && cachedEnv.ports && cachedEnv.ports.aiostreams) || (cachedEnv && cachedEnv.PORT_AIOSTREAMS) || 3001;
   const aioBase = info.baseUrl || `${location.protocol}//${location.hostname}:${aioPort}`;
   const serverUrl = info.jellyfinServer || `${aioBase}/jellyfin`;
@@ -1133,14 +1371,32 @@ async function loadManifest() {
   const dashAio = document.getElementById('aiostreams-dashboard');
   const cfgAiom = document.getElementById('configure-aiometadata');
 
-  if (cfgAio && info.aiostreamsConfigure) cfgAio.href = info.aiostreamsConfigure;
-  if (dashAio && info.aiostreamsDashboard) dashAio.href = info.aiostreamsDashboard;
-  if (cfgAiom && info.aiometadataConfigure) cfgAiom.href = info.aiometadataConfigure;
-  if (customization && (info.aiostreamsConfigure || info.aiometadataConfigure)) {
+  const safeUrl = (value, allowRelative = true) => {
+    if (typeof safeHttpUrl === 'function') return safeHttpUrl(value, allowRelative);
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    const isAbs = /^https?:\/\//i.test(trimmed);
+    if (!isAbs && (!allowRelative || trimmed.startsWith('//') || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed))) return null;
+    try {
+      const base = typeof location !== 'undefined' && /^https?:\/\//i.test(location.origin || '') ? location.origin : 'http://localhost';
+      const parsed = new URL(trimmed, base);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+      return isAbs ? parsed.href : (parsed.pathname + parsed.search + parsed.hash);
+    } catch (_) { return null; }
+  };
+  const safeCfgAio = safeUrl(info.aiostreamsConfigure);
+  const safeDashAio = safeUrl(info.aiostreamsDashboard);
+  const safeCfgAiom = safeUrl(info.aiometadataConfigure);
+  if (cfgAio && safeCfgAio) cfgAio.href = safeCfgAio;
+  if (dashAio && safeDashAio) dashAio.href = safeDashAio;
+  if (cfgAiom && safeCfgAiom) cfgAiom.href = safeCfgAiom;
+  if (customization && (safeCfgAio || safeCfgAiom)) {
     customization.hidden = false;
   }
-  if (info.directManifest) {
-    currentManifest = info.aliasManifest || info.directManifest;
+  const safeDirectManifest = safeUrl(info.aliasManifest || info.directManifest);
+  if (info.directManifest && safeDirectManifest) {
+    currentManifest = safeDirectManifest;
     const manifestEl = document.getElementById('manifest-url');
     if (manifestEl) {
       manifestEl.textContent = currentManifest;
@@ -1150,14 +1406,16 @@ async function loadManifest() {
     const copyBtn = document.getElementById('copy-manifest');
     if (copyBtn) copyBtn.disabled = false;
     const install = document.getElementById('install-stremio');
-    install.href = currentManifest.replace(/^https?:/, 'stremio:');
-    install.classList.remove('disabled');
+    if (install) {
+      install.href = currentManifest.replace(/^https?:/, 'stremio:');
+      install.classList.remove('disabled');
+    }
     const installAioWeb = document.getElementById('install-aiostreams-web');
     if (installAioWeb) {
       installAioWeb.href = `https://web.aiostreams.org/#/server/add?serverUrl=${encodeURIComponent(serverUrl)}`;
     }
     const aioPort = (cachedEnv && cachedEnv.ports && cachedEnv.ports.aiostreams) || (cachedEnv && cachedEnv.PORT_AIOSTREAMS) || 3001;
-    const playerUrl = info.jellyfinWebPlayer || `${location.protocol}//${location.hostname}:${aioPort}/jellyfin/web/`;
+    const playerUrl = safeUrl(info.jellyfinWebPlayer) || `${location.protocol}//${location.hostname}:${aioPort}/jellyfin/web/`;
     const launchEmbedded = document.getElementById('btn-launch-embedded-player');
     if (launchEmbedded) {
       launchEmbedded.href = playerUrl;
@@ -1197,23 +1455,23 @@ async function loadManifest() {
     const profileBadge = document.getElementById('aiom-profile-badge');
     if (profileBadge) profileBadge.style.color = '#10b981';
   }
-  if (info.aiometadataConfigure) {
+  if (safeCfgAiom) {
     const quickLink = document.getElementById('quick-configure-aiometa');
-    if (quickLink) quickLink.href = info.aiometadataConfigure;
+    if (quickLink) quickLink.href = safeCfgAiom;
   }
-  if (info.aiometadataManifest) {
-    currentAiometaManifest = info.aiometadataManifest;
+  const safeAiomManifest = safeUrl(info.aiometadataManifest);
+  if (safeAiomManifest) {
+    currentAiometaManifest = safeAiomManifest;
     setHubCardStatus('hub-status-aiometadata', 'ready', 'Ready');
     const tracking = document.getElementById('connect-tracking');
     const setupTracking = document.getElementById('setup-connect-tracking');
-    if (info.aiometadataConfigure) {
-      const configureUrl = info.aiometadataConfigure;
+    if (safeCfgAiom) {
       if (tracking) {
-        tracking.href = configureUrl;
+        tracking.href = safeCfgAiom;
         tracking.classList.remove('disabled');
       }
       if (setupTracking) {
-        setupTracking.href = configureUrl;
+        setupTracking.href = safeCfgAiom;
         setupTracking.classList.remove('disabled');
       }
     }
@@ -1248,8 +1506,10 @@ function closeServiceViewer() {
     dialog.classList?.remove?.('closing');
     if (dialog.open) dialog.close();
     if (iframe) iframe.src = 'about:blank';
-    if (activeElementBeforeFrameDialog?.isConnected) {
-      activeElementBeforeFrameDialog.focus({preventScroll: true});
+    const hud = document.getElementById('player-stats-hud');
+    if (hud) hud.style.display = 'none'; // HUD painter self-stops on next tick
+    if (activeElementBeforeFrameDialog && activeElementBeforeFrameDialog.isConnected !== false && typeof activeElementBeforeFrameDialog.focus === 'function') {
+      try { activeElementBeforeFrameDialog.focus({preventScroll: true}); } catch (_) {}
     }
     if (serviceViewerScroll) window.scrollTo(serviceViewerScroll);
     activeElementBeforeFrameDialog = null;
@@ -1267,6 +1527,7 @@ function canEmbedService(value) {
   if (!value) return false;
   try {
     const url = new URL(value, location.origin);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
     return url.origin === location.origin || url.protocol === 'https:' || (url.protocol === 'http:' && location.protocol === 'http:');
   } catch (_) {
     return false;
@@ -1274,34 +1535,56 @@ function canEmbedService(value) {
 }
 
 function openServiceViewer(title, url, directUrl) {
+  const resolveSafeUrl = (value) => {
+    if (typeof safeHttpUrl === 'function') return safeHttpUrl(value);
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    if (!trimmed || trimmed.startsWith('//')) return null;
+    if (!/^https?:\/\//i.test(trimmed) && /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) return null;
+    try {
+      const base = typeof location !== 'undefined' && /^https?:\/\//i.test(location.origin || '') ? location.origin : 'http://localhost';
+      const parsed = new URL(trimmed, base);
+      return (parsed.protocol === 'http:' || parsed.protocol === 'https:') ? trimmed : null;
+    } catch (_) { return null; }
+  };
+  const safeUrl = resolveSafeUrl(url);
+  if (!safeUrl) {
+    if (typeof notify === 'function') notify('Blocked unsafe service URL.', true);
+    return;
+  }
+  const safeDirectUrl = resolveSafeUrl(directUrl);
   const dialog = document.getElementById('service-frame-modal');
   const titleEl = document.getElementById('service-frame-title');
   const iframe = document.getElementById('service-frame-iframe');
   const external = document.getElementById('service-frame-external');
   const direct = document.getElementById('service-frame-direct');
   if (!dialog || !iframe) {
-    window.open(url, '_blank', 'noopener,noreferrer');
+    window.open(safeUrl, '_blank', 'noopener,noreferrer');
     return;
   }
   if (dialog.open) return;
   activeElementBeforeFrameDialog = document.activeElement;
   serviceViewerScroll = {left: window.scrollX, top: window.scrollY, behavior: 'instant'};
   if (titleEl) titleEl.textContent = title || 'Service Viewer';
-  if (external) external.href = url;
+  if (external) {
+    external.href = safeUrl;
+    external.rel = 'noopener noreferrer';
+  }
   if (direct) {
-    if (directUrl) {
-      direct.href = directUrl;
+    if (safeDirectUrl) {
+      direct.href = safeDirectUrl;
+      direct.rel = 'noopener noreferrer';
       direct.style.display = '';
-      direct.title = `Open ${title || 'service'} directly on native host port (${directUrl})`;
+      direct.title = `Open ${title || 'service'} directly on native host port (${safeDirectUrl})`;
     } else {
       direct.style.display = 'none';
     }
   }
   iframe.title = title || 'Embedded service';
-  iframe.src = url;
+  iframe.src = safeUrl;
 
   const playerHelper = document.getElementById('service-frame-player-helper');
-  const isWebPlayer = (title && title.toLowerCase().includes('player')) || (url && url.includes('/jellyfin'));
+  const isWebPlayer = (title && title.toLowerCase().includes('player')) || safeUrl.includes('/jellyfin');
   const toggleHudBtn = document.getElementById('btn-toggle-stats-hud');
   if (toggleHudBtn) toggleHudBtn.style.display = isWebPlayer ? '' : 'none';
   if (playerHelper) {
@@ -1685,10 +1968,30 @@ async function refreshServices() {
   // Action element (button or link) in a service card. Always stops
   // propagation so the card's own click handler does not also fire;
   // opts.onClick, if given, runs after that and receives (event, node).
+  const safeServiceUrl = (value) => {
+    if (typeof safeHttpUrl === 'function') return safeHttpUrl(value);
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    if (!trimmed || trimmed.startsWith('//')) return null;
+    if (!/^https?:\/\//i.test(trimmed) && /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) return null;
+    try {
+      const base = typeof location !== 'undefined' && /^https?:\/\//i.test(location.origin || '')
+        ? location.origin
+        : 'http://localhost';
+      const parsed = new URL(trimmed, base);
+      return (parsed.protocol === 'http:' || parsed.protocol === 'https:') ? trimmed : null;
+    } catch (_) {
+      return null;
+    }
+  };
   const makeAction = (tag, className, text, opts = {}) => {
     const node = makeEl(tag, className, { text, title: opts.title, ariaLabel: opts.ariaLabel });
     if (tag === 'button') node.type = 'button';
-    if (opts.href !== undefined) node.href = opts.href;
+    if (opts.href !== undefined) {
+      const hrefStr = String(opts.href);
+      const safeHref = hrefStr.startsWith('#') ? hrefStr : safeServiceUrl(hrefStr);
+      if (safeHref) node.href = safeHref;
+    }
     if (opts.target !== undefined) node.target = opts.target;
     if (opts.rel !== undefined) node.rel = opts.rel;
     if (opts.disabled !== undefined) node.disabled = opts.disabled;
@@ -1699,6 +2002,23 @@ async function refreshServices() {
     });
     return node;
   };
+
+  // Per-browser card fold memory (Easy grab): which service cards this
+  // browser has folded, persisted in localStorage.
+  const FOLD_STORAGE_KEY = 'aio-card-fold';
+  const loadFoldPrefs = () => {
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(FOLD_STORAGE_KEY) : null;
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (_) { return {}; }
+  };
+  const saveFoldPrefs = (prefs) => {
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(FOLD_STORAGE_KEY, JSON.stringify(prefs));
+    } catch (_) {}
+  };
+  const foldPrefs = loadFoldPrefs();
 
   // Build one service card. Every service goes through this builder;
   // only the AIOStreams and LumiereDB extras differ, and those stay as
@@ -1726,7 +2046,28 @@ async function refreshServices() {
       dataset: { roleTone: catalogEntry.tone },
       text: catalogEntry.role,
     });
-    titleRow.append(name, roleBadge);
+    const setupChip = makeEl('span', `service-setup-dot ${statusMeta.setupState || 'not-responding'}`, {
+      dataset: { setupState: statusMeta.setupState || 'not-responding' },
+      title: `Setup state: ${statusMeta.setupLabel || 'Not responding'}`,
+      text: `● ${statusMeta.setupLabel || 'Not responding'}`,
+    });
+    const foldedInitially = foldPrefs[serviceKey] === true;
+    if (foldedInitially) card.classList?.add?.('is-folded');
+    const foldBtn = makeAction('button', 'service-fold-btn', foldedInitially ? '▸' : '▾', {
+      title: foldedInitially ? 'Expand card' : 'Fold card',
+      ariaLabel: `${foldedInitially ? 'Expand' : 'Fold'} ${service.name || serviceKey} card`,
+      onClick: (e, node) => {
+        card.classList.toggle('is-folded');
+        const folded = card.classList.contains('is-folded');
+        foldPrefs[serviceKey] = folded;
+        saveFoldPrefs(foldPrefs);
+        node.textContent = folded ? '▸' : '▾';
+        node.title = folded ? 'Expand card' : 'Fold card';
+        node.setAttribute?.('aria-expanded', String(!folded));
+      },
+    });
+    foldBtn.setAttribute?.('aria-expanded', String(!foldedInitially));
+    titleRow.append(name, roleBadge, setupChip, foldBtn);
     const desc = makeEl('small', 'service-card-desc', { text: catalogEntry.summary || service.group || 'Service' });
     identity.append(titleRow, desc);
     const status = makeEl('span', `service-state ${statusMeta.state}`, {
@@ -1740,9 +2081,18 @@ async function refreshServices() {
     const body = makeEl('div', 'service-card-body');
     const actions = makeEl('div', 'service-card-actions');
 
-    const embedUrl = service.proxyUrl || service.uiUrl;
+    const rawEmbedUrl = service.proxyUrl || service.uiUrl;
+    const embedUrl = safeServiceUrl(rawEmbedUrl);
     if (embedUrl && service.enabled !== false) {
-      if (canEmbedService(embedUrl)) {
+      if (service.infra) {
+        actions.append(makeAction('a', 'service-embed-btn service-open-btn', 'API ↗', {
+          href: embedUrl,
+          target: '_blank',
+          rel: 'noopener noreferrer',
+          title: `Open ${service.name} API`,
+          ariaLabel: `Open ${service.name} API in new tab`,
+        }));
+      } else if (canEmbedService(embedUrl)) {
         card.classList?.add?.('service-card-interactive');
         card.addEventListener?.('click', (e) => {
           if (!e.target?.closest?.('a') && !e.target?.closest?.('button')) {
@@ -1783,9 +2133,9 @@ async function refreshServices() {
     }
 
     const quickSettingTarget = {
-      AIOStreams: '#quick-setting-streaming',
-      AIOMetadata: '#quick-setting-metadata-preset',
-      Zilean: '#quick-setting-zilean'
+      AIOStreams: '#step-streaming-providers',
+      AIOMetadata: '#step-addon-catalogs',
+      Zilean: '#stack-tuning-panel'
     }[service.name];
     if (quickSettingTarget) {
       actions.append(makeAction('a', 'service-embed-btn', 'Quick settings ↗', {
@@ -1798,26 +2148,30 @@ async function refreshServices() {
       const aioPort = (typeof cachedEnv !== 'undefined' && cachedEnv && cachedEnv.ports && cachedEnv.ports.aiostreams) || (typeof cachedEnv !== 'undefined' && cachedEnv && cachedEnv.PORT_AIOSTREAMS) || 3001;
       const aioOrigin = service.uiUrl ? new URL(service.uiUrl, location.origin).origin : `http://${location.hostname}:${aioPort}`;
       const infoObj = typeof cachedManifestInfo !== 'undefined' ? cachedManifestInfo : null;
-      const playerUrl = infoObj?.jellyfinWebPlayer || `${aioOrigin}/jellyfin/web/`;
+      const playerUrl = safeServiceUrl(infoObj?.jellyfinWebPlayer) || `${aioOrigin}/jellyfin/web/`;
 
       // Version badge: the AIOStreams version comes from /api/env via
       // cachedEnv. Settings may still be loading when services first
       // render, so fill it in once known (like the LumiereDB stats);
       // nothing is shown when no version is reported.
       const aioVersion = (typeof cachedEnv !== 'undefined' && cachedEnv && cachedEnv.AIOSTREAMS_VERSION) || '';
-      const appendVersionBadge = (version) => {
+      const appendVersionBadge = (version, latest) => {
         if (!version) return;
-        titleRow.append(makeEl('span', 'service-role-badge', {
+        const updateAvail = Boolean(latest && latest !== version);
+        titleRow.append(makeEl('span', updateAvail ? 'service-role-badge service-update-badge' : 'service-role-badge', {
           dataset: { roleTone: 'core' },
-          text: `v${version}`,
-          title: `AIOStreams ${version}`,
+          text: updateAvail ? `v${version} · ↑ v${latest}` : `v${version}`,
+          title: updateAvail
+            ? `AIOStreams ${version} running — v${latest} is available upstream`
+            : `AIOStreams ${version}`,
         }));
       };
-      appendVersionBadge(aioVersion);
+      const aioLatest = (typeof cachedEnv !== 'undefined' && cachedEnv && cachedEnv.AIOSTREAMS_LATEST_VERSION) || '';
+      appendVersionBadge(aioVersion, aioLatest);
       if (!aioVersion) {
         api('/api/env').then((env) => {
           const v = env && env.AIOSTREAMS_VERSION;
-          if (v) appendVersionBadge(v);
+          if (v) appendVersionBadge(v, env && env.AIOSTREAMS_LATEST_VERSION);
         }).catch(() => {});
       }
 
@@ -1876,19 +2230,59 @@ async function refreshServices() {
       }));
     }
 
-    body.append(actions);
+    const resourcesEl = makeEl('div', 'service-card-resources', { dataset: { resourcesFor: serviceKey } });
+    resourcesEl.hidden = true;
+    body.append(resourcesEl, actions);
     card.append(topRow, body);
     return card;
   };
 
+  const flowEntries = [];
   for (const service of integrations) {
     const serviceKey = resolveServiceKey(service);
     const statusMeta = resolveServiceStatus(service, serviceKey);
+    if (!service.infra) flowEntries.push({ service, serviceKey, statusMeta });
     if (statusMeta.filterBucket === 'online') onlineCount++;
     else if (statusMeta.filterBucket === 'attention') attentionCount++;
     else disabledCount++;
-    if (grid) grid.append(buildServiceCard(service, serviceKey, statusMeta));
+    const targetGrid = service.infra ? (document.getElementById('service-infra-grid') || grid) : grid;
+    if (targetGrid) targetGrid.append(buildServiceCard(service, serviceKey, statusMeta));
   }
+
+  // Request-flow strip (Easy AIOStreams pattern): headline plus one
+  // dot per enabled service in chain order. Lives inside refreshServices
+  // so the vm suites that extract this function carry it along.
+  const strip = document.getElementById('service-status-strip');
+  if (strip) {
+    strip.replaceChildren?.();
+    const chainOrder = ['aiostreams', 'aiometadata', 'prowlarr', 'zilean', 'lumiere-db', 'bttrsubs', 'pictorium', 'jikan-api', 'anime-kitsu'];
+    const ordered = flowEntries
+      .filter((entry) => entry.service.enabled !== false)
+      .sort((a, b) => {
+        const ia = chainOrder.indexOf(a.serviceKey);
+        const ib = chainOrder.indexOf(b.serviceKey);
+        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+      });
+    const upCount = ordered.filter((entry) => entry.statusMeta.filterBucket === 'online').length;
+    const headline = ordered.length === 0
+      ? 'No services enabled'
+      : (upCount === ordered.length ? 'All running' : (upCount > 0 ? `${ordered.length - upCount} need attention` : 'Stack down'));
+    strip.append(makeEl('span', 'service-flow-headline', { text: headline }));
+    ordered.forEach((entry, index) => {
+      if (index > 0) strip.append(makeEl('span', 'service-flow-arrow', { text: '→', ariaLabel: 'then' }));
+      const node = makeEl('span', 'service-flow-node', {
+        dataset: { serviceKey: entry.serviceKey, state: entry.statusMeta.filterBucket },
+        title: `${entry.service.name}: ${entry.statusMeta.label}`,
+        ariaLabel: `${entry.service.name}: ${entry.statusMeta.label}`,
+      });
+      node.append(makeEl('span', 'service-flow-dot'), makeEl('span', '', { text: entry.service.name }));
+      strip.append(node);
+    });
+  }
+
+  // Log alerts digest (Easy AIOStreams pattern): latest warning/error
+  // lines across enabled services, one click away from the full log.
+  try { if (typeof refreshLogAlerts === 'function') refreshLogAlerts(flowEntries); } catch (_) {}
 
   const active = integrations.filter(item => item.enabled !== false);
   const reachableCount = active.filter(item => resolveServiceStatus(item, resolveServiceKey(item)).filterBucket === 'online').length;
@@ -1912,6 +2306,7 @@ async function refreshServices() {
   if (countOnline) countOnline.textContent = String(onlineCount);
   if (countAttention) countAttention.textContent = String(attentionCount);
   applyServiceFilter(activeServiceFilter);
+  try { if (typeof updateServiceCardResources === 'function') updateServiceCardResources(); } catch (_) {}
 
   const topbarHealth = document.getElementById('topbar-health-text');
   const topbarDot = document.getElementById('topbar-status-dot');
@@ -1929,7 +2324,7 @@ async function refreshServices() {
   const hubPlayer = document.getElementById('hub-open-web-player');
   const topbarPlayer = document.getElementById('topbar-open-player');
   const aioPort = (typeof cachedEnv !== 'undefined' && cachedEnv && cachedEnv.ports && cachedEnv.ports.aiostreams) || (typeof cachedEnv !== 'undefined' && cachedEnv && cachedEnv.PORT_AIOSTREAMS) || 3001;
-  const directPlayerUrl = info?.jellyfinWebPlayer || `${location.protocol}//${location.hostname}:${aioPort}/jellyfin/web/`;
+  const directPlayerUrl = safeServiceUrl(info?.jellyfinWebPlayer) || `${location.protocol}//${location.hostname}:${aioPort}/jellyfin/web/`;
   if (aioAction) {
     aioAction.style.display = enabled ? 'block' : 'none';
     if (enabled) {
@@ -1966,6 +2361,84 @@ async function refreshServices() {
 
 }
 
+const LOG_ALERT_KEYS = new Set([
+  'aiostreams', 'aiometadata', 'prowlarr', 'zilean', 'lumiere-db',
+  'bttrsubs', 'pictorium', 'anime-kitsu', 'jikan-api', 'jikan-mongo',
+  'flaresolverr', 'shared-postgres', 'shared-redis', 'portal',
+  'controller', 'cloudflared',
+]);
+let logAlertsLastRun = 0;
+let logAlertsDismissed = false;
+
+async function refreshLogAlerts(flowEntries) {
+  const card = document.getElementById('log-alerts-card');
+  const list = document.getElementById('log-alerts-list');
+  if (!card || !list || logAlertsDismissed || !Array.isArray(flowEntries)) return;
+  const now = Date.now();
+  if (logAlertsLastRun && now - logAlertsLastRun < 60000) return;
+  logAlertsLastRun = now;
+  const keys = [];
+  const names = {};
+  for (const entry of flowEntries) {
+    if (!entry || entry.service?.enabled === false) continue;
+    const key = entry.serviceKey;
+    if (key && LOG_ALERT_KEYS.has(key) && !keys.includes(key)) {
+      keys.push(key);
+      names[key] = entry.service?.name || key;
+    }
+  }
+  if (!keys.length) return;
+  const results = await Promise.allSettled(
+    keys.map((key) => api(`/api/logs?container=${encodeURIComponent(key)}&tail=200`))
+  );
+  if (logAlertsDismissed) return;
+  const alertRe = /\b(error|err|warn|warning|fatal|panic|exception|failed|failure)\b/i;
+  const noiseRe = /health[^\n]{0,40}(ok|pass|healthy|200)/i;
+  const rows = [];
+  results.forEach((result, index) => {
+    if (result.status !== 'fulfilled') return;
+    const text = result.value?.logs;
+    if (typeof text !== 'string' || !text) return;
+    const hits = text.split('\n').filter((line) => alertRe.test(line) && !noiseRe.test(line));
+    const key = keys[index];
+    for (const line of hits.slice(-3).reverse()) {
+      rows.push({ key, name: names[key], line: line.trim().slice(0, 220) });
+    }
+  });
+  list.replaceChildren?.();
+  if (!rows.length) {
+    card.hidden = true;
+    return;
+  }
+  for (const row of rows.slice(0, 12)) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'log-alerts-row';
+    const chip = document.createElement('span');
+    chip.className = 'log-alerts-service';
+    chip.textContent = row.name;
+    const body = document.createElement('span');
+    body.className = 'log-alerts-text';
+    body.textContent = row.line;
+    btn.append(chip, body);
+    btn.addEventListener('click', () => {
+      if (typeof showContainerLogs === 'function') showContainerLogs(row.key);
+    });
+    list.append(btn);
+  }
+  const count = document.getElementById('log-alerts-count');
+  if (count) count.textContent = `${rows.length} line${rows.length === 1 ? '' : 's'} in recent logs — tap one to open that service's log`;
+  card.hidden = false;
+  const clear = document.getElementById('log-alerts-clear');
+  if (clear && !clear.dataset?.wired) {
+    if (clear.dataset) clear.dataset.wired = '1';
+    clear.addEventListener('click', () => {
+      logAlertsDismissed = true;
+      card.hidden = true;
+    });
+  }
+}
+
 const SERVICE_KEY_MAP = {
   aiostreams: 'aiostreams',
   prowlarr: 'prowlarr',
@@ -1975,22 +2448,31 @@ const SERVICE_KEY_MAP = {
   aiometadata: 'aiometadata',
   animekitsu: 'anime-kitsu',
   'anime-kitsu': 'anime-kitsu',
-  posters: 'postersplus',
-  postersplus: 'postersplus',
-  subsense: 'subsense',
-  stremiosubsense: 'subsense',
-  'stremio-subsense': 'subsense',
-  stremthru: 'stremthru',
+  posters: 'pictorium',
+  postersplus: 'pictorium',
+  bttrsubs: 'bttrsubs',
   lumieredb: 'lumiere-db',
   'lumiere-db': 'lumiere-db',
   cloudflared: 'cloudflared',
+  reclassified: 'flaresolverr',
+  'jikan-api': 'jikan-api',
+  jikanapi: 'jikan-api',
+  'shared-postgres': 'shared-postgres',
+  postgresql: 'shared-postgres',
+  postgres: 'shared-postgres',
+  'shared-redis': 'shared-redis',
+  redisshared: 'shared-redis',
+  redis: 'shared-redis',
+  'jikan-mongo': 'jikan-mongo',
+  jikanmongo: 'jikan-mongo',
+  cloudflaretunnel: 'cloudflared',
 };
 
 const RESTARTABLE_SERVICES = new Set([
   'aiostreams', 'zilean', 'prowlarr', 'aiometadata',
-  'subsense', 'cloudflared', 'shared-postgres', 'shared-redis',
-  'stremthru', 'anime-kitsu', 'lumiere-db',
-  'postersplus', 'flaresolverr', 'jikan-api',
+  'bttrsubs', 'cloudflared', 'shared-postgres', 'shared-redis',
+  'anime-kitsu', 'lumiere-db',
+  'pictorium', 'flaresolverr', 'jikan-api',
 ]);
 
 const SERVICE_CATALOG = {
@@ -2000,15 +2482,20 @@ const SERVICE_CATALOG = {
   zilean: { role: 'Indexer', tone: 'indexer', summary: 'DebridMediaManager hash indexer' },
   aiometadata: { role: 'Metadata', tone: 'metadata', summary: 'Catalogs, lists & metadata' },
   'anime-kitsu': { role: 'Metadata', tone: 'metadata', summary: 'Anime catalog & Kitsu IDs' },
-  postersplus: { role: 'Metadata', tone: 'metadata', summary: 'Enhanced poster & rating artwork' },
+  pictorium: { role: 'Metadata', tone: 'metadata', summary: 'Dynamic poster & rating artwork' },
   'lumiere-db': { role: 'Metadata', tone: 'metadata', summary: 'Local IMDb search index' },
-  subsense: { role: 'Media/Subtitles', tone: 'subtitles', summary: 'Multi-source subtitle provider' },
-  stremthru: { role: 'Tunnel/Proxy', tone: 'proxy', summary: 'Debrid store & stream proxy' },
+  bttrsubs: { role: 'Media/Subtitles', tone: 'subtitles', summary: 'Retimed subtitles synced to your file' },
   cloudflared: { role: 'Tunnel/Proxy', tone: 'proxy', summary: 'Cloudflare edge tunnel' },
+  'jikan-api': { role: 'Metadata', tone: 'metadata', summary: 'Anime database API (MAL mirror)' },
+  'shared-postgres': { role: 'Infra', tone: 'infra', summary: 'Stack database — health only, no UI' },
+  'shared-redis': { role: 'Infra', tone: 'infra', summary: 'Shared Redis cache (volatile)' },
+  'jikan-mongo': { role: 'Infra', tone: 'infra', summary: 'Jikan document store — logs only' },
 };
 
 const restartingServices = new Set();
 const serviceCardSnapshots = new WeakMap();
+let lastCardResources = null;
+let lastCardCheckedAt = '';
 let activeServiceFilter = 'all';
 
 function resolveServiceKey(service) {
@@ -2029,8 +2516,12 @@ function getServiceCatalogEntry(service, serviceKey) {
 }
 
 function resolveServiceStatus(service, serviceKey) {
+  const setupState = service?.setupState || (service?.enabled === false ? 'not-set-up' : (service?.reachable === true ? 'set-up' : 'not-responding'));
+  const setupLabels = { 'set-up': 'Set up', 'not-responding': 'Not responding', 'not-set-up': 'Not set up' };
+  const setup = { setupState, setupLabel: setupLabels[setupState] || 'Not responding' };
   if (service?.enabled === false) {
     return {
+      ...setup,
       state: 'profile-disabled',
       label: 'Profile Off',
       filterBucket: 'disabled',
@@ -2040,6 +2531,7 @@ function resolveServiceStatus(service, serviceKey) {
   const rawStatus = String(service?.status || service?.state || '').toLowerCase();
   if (restartingServices.has(serviceKey) || service?.starting === true || rawStatus === 'starting' || rawStatus === 'restarting') {
     return {
+      ...setup,
       state: 'starting',
       label: 'Starting',
       filterBucket: 'attention',
@@ -2048,6 +2540,7 @@ function resolveServiceStatus(service, serviceKey) {
   }
   if (service?.reachable === true || rawStatus === 'ready' || rawStatus === 'online') {
     return {
+      ...setup,
       state: 'reachable',
       label: 'Online',
       filterBucket: 'online',
@@ -2055,6 +2548,7 @@ function resolveServiceStatus(service, serviceKey) {
     };
   }
   return {
+    ...setup,
     state: 'unreachable',
     label: 'Stopped',
     filterBucket: 'attention',
@@ -2093,9 +2587,11 @@ function applyServiceFilter(filter = activeServiceFilter) {
     btn.classList?.toggle?.('is-active', isActive);
     btn.setAttribute?.('aria-pressed', isActive ? 'true' : 'false');
   }
-  const grid = document.getElementById('service-grid');
-  if (!grid) return;
-  const children = Array.from(grid.children || []);
+  const grids = ['service-grid', 'service-infra-grid']
+    .map((id) => document.getElementById(id))
+    .filter(Boolean);
+  if (!grids.length) return;
+  const children = grids.flatMap((grid) => Array.from(grid.children || []));
   let visibleCards = 0;
   let totalCards = 0;
   for (const child of children) {
@@ -2124,7 +2620,7 @@ function applyServiceFilter(filter = activeServiceFilter) {
     resetBtn.textContent = 'Show all services';
     resetBtn.addEventListener('click', () => setServiceFilter('all'));
     empty.append(msg, resetBtn);
-    grid.append(empty);
+    grids[0].append(empty);
   }
 }
 
@@ -2349,34 +2845,8 @@ document.getElementById('setup-form').addEventListener('submit',async event=>{
   event.preventDefault();
   if (setupSaveInFlight) return;
   const payload = {
-    ENABLE_TORRENTIO: document.getElementById('enable-torrentio')?.checked ? 'true' : 'false',
-    TORRENTIO_URL: document.getElementById('torrentio-url')?.value.trim() || '',
-    ENABLE_DMM: document.getElementById('enable-dmm')?.checked ? 'true' : 'false',
-    ZILEAN_ENABLE_SCRAPING: document.getElementById('zilean-pause-scraping')?.checked ? 'false' : 'true',
-    ZILEAN_BATCH_SIZE: document.getElementById('zilean-batch-size')?.value?.trim() || '5000',
-    ZILEAN_THREADS: document.getElementById('zilean-threads')?.value?.trim() || '2',
-    ZILEAN_GC_SERVER: document.getElementById('zilean-gc-server')?.value || '0',
-    ZILEAN_SCRAPE_SCHEDULE: document.getElementById('zilean-scrape-schedule')?.value?.trim() || '0 6 * * *',
-    TZ: document.getElementById('stack-tz')?.value?.trim() || 'UTC',
-    ENABLE_REMUXDB: document.getElementById('enable-remuxdb')?.checked ? 'true' : 'false',
-    AIO_PRECACHE_NEXT_EPISODE: document.getElementById('aio-precache-next-episode')?.checked ? 'true' : 'false',
-    AIO_PRECACHE_FAILOVER: document.getElementById('aio-precache-failover')?.checked ? 'true' : 'false',
-    AIO_LIVE_TV_ENABLED: document.getElementById('live-tv-enabled')?.checked ? 'true' : 'false',
-    AIO_LIVE_TV_M3U_URL: document.getElementById('live-tv-m3u-url')?.value.trim() || '',
-    AIO_LIVE_TV_XMLTV_URL: document.getElementById('live-tv-xmltv-url')?.value.trim() || '',
+    ...collectEnvFieldDefs(SETUP_ENV_FIELD_DEFS),
     AIO_LIVE_TV_XTREAM_SERVER: document.getElementById('live-tv-xtream-server')?.value.trim() || '',
-    AIO_LIVE_TV_XTREAM_USERNAME: document.getElementById('live-tv-xtream-username')?.value.trim() || '',
-    USENET_PAR2_REBUILD: document.getElementById('usenet-par2-rebuild')?.checked ? 'true' : 'false',
-    AIO_AUTO_REMOVE_DOWNLOADS: document.getElementById('aio-auto-remove-downloads')?.checked ? 'true' : 'false',
-    AIO_PRELOAD_STREAMS: document.getElementById('aio-preload-streams')?.checked ? 'true' : 'false',
-    AIO_AUTOPLAY_METHOD: document.getElementById('aio-autoplay-method')?.value || 'matchingFile',
-    AIO_ARE_YOU_STILL_THERE: document.getElementById('aio-are-you-still-there')?.checked ? 'true' : 'false',
-    AIO_AYST_EPISODES: document.getElementById('aio-ayst-episodes')?.value?.trim() || '3',
-    AIO_AYST_COOLDOWN_MINUTES: document.getElementById('aio-ayst-cooldown-minutes')?.value?.trim() || '60',
-    AIO_RESULT_LIMIT_GLOBAL: document.getElementById('aio-result-limit-global')?.value?.trim() || '',
-    AIO_RESULT_LIMIT_RESOLUTION: document.getElementById('aio-result-limit-resolution')?.value?.trim() || '',
-    AIO_PREFERRED_RESOLUTION: document.getElementById('aio-preferred-resolution')?.value || '2160p',
-    JELLYFIN_ENABLED: document.getElementById('jellyfin-enabled')?.checked ? 'true' : 'false',
     ENABLE_ANIME_SOURCES:document.getElementById('enable-anime-sources').checked?'true':'false',
     USENET_ENABLED: document.getElementById('enable-usenet').checked ? 'true' : 'false',
     USENET_HOST: document.getElementById('usenet-host').value.trim(),
@@ -2389,8 +2859,7 @@ document.getElementById('setup-form').addEventListener('submit',async event=>{
     BASE_URL: document.getElementById('base-url').value.trim(),
     STREAMING_MODE: document.getElementById('streaming-mode')?.value || 'debrid',
     AIOMETADATA_HOST: document.getElementById('aiometadata-host')?.value.trim() || '',
-    AIOMETADATA_TEMPLATE: document.getElementById('aiometadata-template')?.value || 'tamtaro-aiometadata-with-anime.json',
-    DISCORD_WEBHOOK_URL: document.getElementById('discord-webhook-url')?.value.trim() || ''
+    AIOMETADATA_TEMPLATE: document.getElementById('aiometadata-template')?.value || 'tamtaro-aiometadata-with-anime.json'
   };
   const animeReplicasEl = document.getElementById('aio-anime-replicas');
   if (animeReplicasEl) {
@@ -2406,12 +2875,31 @@ document.getElementById('setup-form').addEventListener('submit',async event=>{
   } else if (easynewsPasswordCleared) {
     payload.EASYNEWS_PASSWORD = '';
   }
+  // Blank webhook field preserves the saved value (masked in /api/env).
+  const discordWebhook = document.getElementById('discord-webhook-url')?.value.trim() || '';
+  if (discordWebhook) payload.DISCORD_WEBHOOK_URL = discordWebhook;
   const newPassword = document.getElementById('stack-admin-password')?.value;
   if (newPassword) payload.ADDON_PASSWORD = newPassword;
   const usenetPassword=document.getElementById('usenet-pass').value;
   if(usenetPassword||!usenetPasswordSaved)payload.USENET_PASS=usenetPassword;
   const liveTvXtreamPass = document.getElementById('live-tv-xtream-password')?.value || '';
   if (liveTvXtreamPass || !liveTvXtreamPasswordSaved) payload.AIO_LIVE_TV_XTREAM_PASSWORD = liveTvXtreamPass;
+  // Secret-bearing URLs and the Xtream username are only sent when the
+  // user typed a value: a blank field preserves the saved value server
+  // side. The playlist and guide URLs are the exception when Live TV is
+  // being disabled — saving with the feature off clears the saved
+  // sources so the UI and the effective config cannot drift apart.
+  const liveTvEnabledChecked = document.getElementById('live-tv-enabled')?.checked;
+  for (const [key, fieldId] of [
+    ['TORRENTIO_URL', 'torrentio-url'],
+    ['AIO_LIVE_TV_M3U_URL', 'live-tv-m3u-url'],
+    ['AIO_LIVE_TV_XMLTV_URL', 'live-tv-xmltv-url'],
+    ['AIO_LIVE_TV_XTREAM_USERNAME', 'live-tv-xtream-username'],
+  ]) {
+    const value = document.getElementById(fieldId)?.value.trim() || '';
+    if (value) payload[key] = value;
+    else if (!liveTvEnabledChecked && (key === 'AIO_LIVE_TV_M3U_URL' || key === 'AIO_LIVE_TV_XMLTV_URL')) payload[key] = '';
+  }
   if (typeof readExtraUsenetSources === 'function') readExtraUsenetSources(payload);
   for (const [key] of fields) {
     const value = document.getElementById(key).value.trim();
@@ -2674,17 +3162,23 @@ if (setupFormEl) {
   setupFormEl.addEventListener('input', () => { if (typeof setFormDirty === 'function') setFormDirty(true); });
   setupFormEl.addEventListener('change', () => { if (typeof setFormDirty === 'function') setFormDirty(true); });
 }
-const quickSettings = document.getElementById('quick-settings');
-if (quickSettings) {
-  quickSettings.addEventListener('input', () => {
+// Setup controls live on their own pages now, outside the form shell.
+// The pages host is created at runtime, so dirty tracking is delegated at
+// the document level for anything inside a portal page (or the status card);
+// no static id lookup for the runtime-created host is needed.
+document.addEventListener('input', event => {
+  const target = event.target;
+  if (target && target.closest && target.closest('[data-portal-page]')) {
+    if (typeof setFormDirty === 'function') setFormDirty(true);
+  }
+});
+document.addEventListener('change', event => {
+  const target = event.target;
+  if (target && target.closest && target.closest('[data-portal-page]')) {
     if (typeof setFormDirty === 'function') setFormDirty(true);
     if (typeof renderZileanScrapingStatus === 'function') renderZileanScrapingStatus();
-  });
-  quickSettings.addEventListener('change', () => {
-    if (typeof setFormDirty === 'function') setFormDirty(true);
-    if (typeof renderZileanScrapingStatus === 'function') renderZileanScrapingStatus();
-  });
-}
+  }
+});
 
 document.getElementById('cf-tunnel-token-remove')?.addEventListener('click', event => {
   event.preventDefault();
@@ -2750,31 +3244,13 @@ function updateTemplateDisplay() {
     desc.textContent = isUsenetOnly
       ? 'Usenet-only AIOStreams profile using native NNTP and direct Newznab indexers, paired with the full AIOMetadata catalog preset.'
       : isAnime
-      ? 'Includes 20+ Anime catalogs (Jikan MAL airing schedule, upcoming, seasons, studios, top rankings) mapped to TVDB/IMDb with Posters+ rating badges.'
+      ? 'Includes 20+ Anime catalogs (Jikan MAL airing schedule, upcoming, seasons, studios, top rankings) mapped to TVDB/IMDb with Pictorium rating badges.'
       : val.includes('grabberhawk')
-      ? 'Curated Grabberhawk metadata configuration with extensive movie & TV series discovery, spotlight collections, and Posters+ artwork.'
-      : 'Clean standard Tamtaro configuration with TMDB & TVDB catalogs without anime collections. Fast loading with Posters+ ratings.';
+      ? 'Curated Grabberhawk metadata configuration with extensive movie & TV series discovery, spotlight collections, and Pictorium artwork.'
+      : 'Clean standard Tamtaro configuration with TMDB & TVDB catalogs without anime collections. Fast loading with Pictorium ratings.';
   }
-  renderMetadataPresetStatus();
-}
+  }
 
-function renderMetadataPresetStatus(appliedTemplate = typeof cachedEnv !== 'undefined' ? cachedEnv.AIOMETADATA_APPLIED_TEMPLATE : '') {
-  const status = document.getElementById('quick-metadata-state');
-  const select = document.getElementById('aiometadata-template');
-  if (!status || !select) return;
-  const selectedTemplate = select.value || 'tamtaro-aiometadata-with-anime.json';
-  const selectedLabel = select.selectedOptions?.[0]?.textContent || selectedTemplate;
-  if (!appliedTemplate) {
-    status.textContent = 'No confirmed applied preset is recorded yet. Apply a preset to confirm the active catalog configuration.';
-    status.dataset.state = 'unknown';
-  } else if (selectedTemplate === appliedTemplate) {
-    status.textContent = `Selected preset matches the last confirmed apply: ${selectedLabel}.`;
-    status.dataset.state = 'applied';
-  } else {
-    status.textContent = `Selected preset differs from the last confirmed apply (${appliedTemplate}). Apply it to update AIOMetadata.`;
-    status.dataset.state = 'draft';
-  }
-}
 
 const templateSelectEl = document.getElementById('aiometadata-template');
 if (templateSelectEl) {
@@ -2821,13 +3297,13 @@ if (syncAiomBtn) {
       });
       if (res && res.success) {
         cachedEnv.AIOMETADATA_APPLIED_TEMPLATE = res.template || val;
-        renderMetadataPresetStatus(cachedEnv.AIOMETADATA_APPLIED_TEMPLATE);
-        flashStatus(`✓ Applied ${val} to AIOMetadata!`);
-        if (res.configureUrl) {
+                flashStatus(`✓ Applied ${val} to AIOMetadata!`);
+        const safeConfigureUrl = safeHttpUrl(res.configureUrl);
+        if (safeConfigureUrl) {
           const quickLink = document.getElementById('quick-configure-aiometa');
-          if (quickLink) quickLink.href = res.configureUrl;
+          if (quickLink) quickLink.href = safeConfigureUrl;
           const confAiom = document.getElementById('configure-aiometadata');
-          if (confAiom) confAiom.href = res.configureUrl;
+          if (confAiom) confAiom.href = safeConfigureUrl;
         }
         if (res.uuid) {
           const uuidSpan = document.getElementById('aiom-active-uuid');
@@ -2861,56 +3337,13 @@ function setFormDirty(dirty) {
   if (dirtyBadge) {
     dirtyBadge.hidden = !dirty;
   }
-  const syncStatus = document.getElementById('setup-sync-status');
-  if (syncStatus) {
-    syncStatus.classList?.toggle?.('is-dirty', Boolean(dirty));
-  }
-  const syncBadge = document.getElementById('setup-sync-badge');
-  if (syncBadge) {
-    syncBadge.hidden = false;
-    if (syncBadge.dataset) syncBadge.dataset.state = dirty ? 'dirty' : 'saved';
-    syncBadge.textContent = dirty ? 'Unsaved changes' : 'Saved';
-  }
-  const syncText = document.getElementById('setup-sync-text');
-  const syncDot = document.getElementById('setup-sync-dot');
   const stickyBar = document.getElementById('sticky-save-bar');
   if (stickyBar) {
     stickyBar.hidden = !dirty;
   }
-  if (!syncText) return;
-  if (dirty) {
-    syncText.textContent = 'Unsaved changes — click "Connect my stack" to apply and sync.';
-    if (syncText.style) syncText.style.color = '#f59e0b';
-    if (syncDot?.style) { syncDot.style.background = '#f59e0b'; syncDot.style.boxShadow = '0 0 8px #f59e0b'; }
-  } else {
-    syncText.textContent = 'Settings loaded. Service readiness is checked separately above.';
-    if (syncText.style) syncText.style.color = '#34d399';
-    if (syncDot?.style) { syncDot.style.background = '#10b981'; syncDot.style.boxShadow = '0 0 8px #10b981'; }
-  }
 }
 
 function renderZileanScrapingStatus() {
-  const pill = document.getElementById('quick-zilean-scraping-pill');
-  if (!pill) return;
-  const dmmToggle = document.getElementById('enable-dmm');
-  const pauseToggle = document.getElementById('zilean-pause-scraping');
-  const dmmEnabled = dmmToggle ? Boolean(dmmToggle.checked) : true;
-  const scrapingPaused = pauseToggle ? Boolean(pauseToggle.checked) : false;
-  const schedule = (typeof cachedEnv !== 'undefined' && cachedEnv?.ZILEAN_SCRAPE_SCHEDULE) || '0 6 * * *';
-  const tz = (typeof cachedEnv !== 'undefined' && cachedEnv?.TZ) || 'UTC';
-  if (!dmmEnabled) {
-    if (pill.dataset) pill.dataset.state = 'off';
-    pill.textContent = 'Search off';
-    pill.title = 'Zilean DMM search is disabled.';
-  } else if (scrapingPaused) {
-    if (pill.dataset) pill.dataset.state = 'paused';
-    pill.textContent = 'Scraping paused';
-    pill.title = 'Local Zilean DMM search stays active; background DMM scraping is paused.';
-  } else {
-    if (pill.dataset) pill.dataset.state = 'active';
-    pill.textContent = 'Scraping active';
-    pill.title = `Background DMM scraping enabled (${schedule} ${tz}).`;
-  }
   if (typeof syncZileanCacheCardIndicator === 'function') syncZileanCacheCardIndicator();
 }
 
@@ -2941,11 +3374,6 @@ function setStreamingMode(mode) {
   const hiddenInput = document.getElementById('streaming-mode');
   if (hiddenInput) hiddenInput.value = mode;
 
-  // The Sources profile select mirrors the same mode (it is the same choice
-  // in the wizard); a programmatic set does not fire its change handler, so
-  // syncing here never triggers a confirm or a re-push.
-  const profileSelect = document.getElementById('source-profile');
-  if (profileSelect && ['debrid', 'usenet', 'hybrid'].includes(mode)) profileSelect.value = mode;
 
   const modePills = document.querySelectorAll ? document.querySelectorAll('.streaming-mode-section .mode-pill') : [];
   modePills.forEach(btn => {
@@ -3098,11 +3526,6 @@ function setAccessScope(scope) {
 // the anime presets. Hybrid is Debrid + Usenet, not a separate profile.
 const TAMTARO_ANIME_TEMPLATE = 'tamtaro-aiometadata-with-anime.json';
 const TAMTARO_NO_ANIME_TEMPLATE = 'tamtaro-aiometadata-without-anime.json';
-const SOURCE_PROFILES = {
-  debrid: { mode: 'debrid', label: 'Debrid only' },
-  usenet: { mode: 'usenet', label: 'Usenet only' },
-  hybrid: { mode: 'hybrid', label: 'Debrid + Usenet' },
-};
 
 // Whether anime sources are effectively on, mirroring the builder: the
 // flag forces them on, the template's anime variant turns them on, and
@@ -3149,11 +3572,6 @@ function isAnimeSourcesOn() {
   return !template.toLowerCase().includes('without-anime');
 }
 
-function templateForSourceProfile(modeKey) {
-  if (modeKey === 'usenet') return 'usenet-only.json';
-  return isAnimeSourcesOn() ? TAMTARO_ANIME_TEMPLATE : TAMTARO_NO_ANIME_TEMPLATE;
-}
-
 // The template select only lists the AIOMetadata catalog presets, so a
 // profile template that is not one of them (usenet-only.json) needs its
 // option added before the select can show it. The form save then writes
@@ -3172,115 +3590,6 @@ function ensureTemplateOption(value, label) {
   if (typeof updateTemplateDisplay === 'function') updateTemplateDisplay();
 }
 
-function appliedStreamingMode() {
-  const env = (typeof cachedEnv !== 'undefined' && cachedEnv) || {};
-  const mode = String(env.STREAMING_MODE || 'debrid').toLowerCase();
-  return SOURCE_PROFILES[mode] ? mode : 'debrid';
-}
-
-async function applySourceProfile(modeKey) {
-  const profile = SOURCE_PROFILES[modeKey];
-  if (!profile) return false;
-  const select = document.getElementById('source-profile');
-  const previous = appliedStreamingMode();
-  if (typeof confirm === 'function' && !confirm(`Switch to ${profile.label}? This reconfigures AIOStreams with the matching profile now.`)) {
-    if (select) select.value = previous;
-    return false;
-  }
-  // The template follows the anime choice, so switching sources preserves
-  // it (Debrid only with anime off takes the without-anime template).
-  const template = templateForSourceProfile(modeKey);
-  try {
-    const res = await api('/api/repush-config', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ STREAMING_MODE: profile.mode, AIOMETADATA_TEMPLATE: template }),
-    });
-    if (res && res.success === false) {
-      throw new Error(res.error || res.message || 'Profile switch failed.');
-    }
-  } catch (error) {
-    if (select) select.value = previous;
-    notify(`Could not switch to the ${profile.label} profile: ${error.message}`, true);
-    return false;
-  }
-  // The pair is already saved in .env by the re-push endpoint; mirror it in
-  // the form so a later Apply does not write the old values back.
-  if (typeof setStreamingMode === 'function') setStreamingMode(profile.mode);
-  ensureTemplateOption(template, `${profile.label} (base profile)`);
-  if (typeof syncAnimeControlsState === 'function') syncAnimeControlsState();
-  const env = (typeof cachedEnv !== 'undefined' && cachedEnv) || null;
-  if (env) {
-    env.STREAMING_MODE = profile.mode;
-    env.AIOMETADATA_TEMPLATE = template;
-  }
-  notify(`✓ Switched to the ${profile.label} profile.`, false);
-  return true;
-}
-
-async function applyAnimeSourcesToggle(enabled) {
-  const on = Boolean(enabled);
-  const toggle = document.getElementById('profile-anime-sources');
-  const sourcesToggle = document.getElementById('enable-anime-sources');
-  const previous = !(on);
-  // No confirm dialog here (unlike the profile switch): this is a single
-  // reversible flag, and a failed apply reverts the checkbox below.
-  // The toggle also switches the metadata template between the Tamtaro
-  // with/without-anime variants when one of them is active (mirroring
-  // applyAnimeExperienceToggle, which does the same in the form): the
-  // template is what the builder reads for the anime variant, so the flag
-  // alone cannot turn the presets off against the with-anime template.
-  // Other templates (usenet-only, grabberhawk) have no anime variant and
-  // keep the flag-only behaviour.
-  const currentTemplate = (document.getElementById('aiometadata-template')?.value
-    || (typeof cachedEnv !== 'undefined' && cachedEnv && cachedEnv.AIOMETADATA_TEMPLATE) || '');
-  let targetTemplate = null;
-  if (on && (currentTemplate === TAMTARO_NO_ANIME_TEMPLATE || currentTemplate === 'without-anime')) {
-    targetTemplate = TAMTARO_ANIME_TEMPLATE;
-  } else if (!on && (currentTemplate === TAMTARO_ANIME_TEMPLATE || currentTemplate === 'with-anime')) {
-    targetTemplate = TAMTARO_NO_ANIME_TEMPLATE;
-  }
-  const body = { ENABLE_ANIME_SOURCES: on ? 'true' : 'false' };
-  if (targetTemplate) body.AIOMETADATA_TEMPLATE = targetTemplate;
-  try {
-    const res = await api('/api/repush-config', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    if (res && res.success === false) {
-      throw new Error(res.error || res.message || 'Anime sources change failed.');
-    }
-  } catch (error) {
-    if (toggle) toggle.checked = previous;
-    if (sourcesToggle) sourcesToggle.checked = previous;
-    if (typeof syncAnimeControlsState === 'function') syncAnimeControlsState();
-    notify(`Could not ${on ? 'enable' : 'disable'} anime sources: ${error.message}`, true);
-    return false;
-  }
-  if (sourcesToggle) sourcesToggle.checked = on;
-  if (targetTemplate) ensureTemplateOption(targetTemplate, on ? 'With Anime' : 'Standard');
-  if (typeof syncAnimeControlsState === 'function') syncAnimeControlsState();
-  const env = (typeof cachedEnv !== 'undefined' && cachedEnv) || null;
-  if (env) {
-    env.ENABLE_ANIME_SOURCES = on ? 'true' : 'false';
-    if (targetTemplate) env.AIOMETADATA_TEMPLATE = targetTemplate;
-  }
-  notify(`✓ Anime sources ${on ? 'enabled' : 'disabled'}.`, false);
-  return true;
-}
-
-const sourceProfileSelectEl = document.getElementById('source-profile');
-if (sourceProfileSelectEl) {
-  sourceProfileSelectEl.addEventListener('change', () => {
-    const next = sourceProfileSelectEl.value;
-    if (next && next !== appliedStreamingMode()) applySourceProfile(next);
-  });
-}
-const profileAnimeSourcesEl = document.getElementById('profile-anime-sources');
-if (profileAnimeSourcesEl) {
-  profileAnimeSourcesEl.addEventListener('change', () => applyAnimeSourcesToggle(profileAnimeSourcesEl.checked));
-}
 const liveTvEnabledEl = document.getElementById('live-tv-enabled');
 if (liveTvEnabledEl) {
   liveTvEnabledEl.addEventListener('change', () => syncLiveTvFields());
@@ -4371,11 +4680,101 @@ function renderPlaybackReadiness() {
       if (checksBadge.dataset) checksBadge.dataset.state = pendingCount ? 'waiting' : 'ready';
     }
   }
+
+  // Home guide rail: the same readiness state as the banner above,
+  // restated as the next step to take. Guarded throughout so extracted
+  // test contexts without the guide nodes simply skip it.
+  const guide = document.getElementById('home-guide');
+  if (guide) {
+    const keyLabels = {REALDEBRID_API_KEY: 'Real-Debrid', PREMIUMIZE_API_KEY: 'Premiumize', TORBOX_API_KEY: 'TorBox', ALLDEBRID_API_KEY: 'AllDebrid', DEBRIDLINK_API_KEY: 'DebridLink', USENET_PASSWORD: 'Usenet', EASYNEWS_PASSWORD: 'Easynews'};
+    const saved = (typeof savedKeys !== 'undefined' && savedKeys) ? savedKeys : null;
+    const savedNames = Object.keys(keyLabels).filter(name =>
+      (saved && saved.has(name)) ||
+      (name === 'USENET_PASSWORD' && typeof usenetPasswordSaved !== 'undefined' && usenetPasswordSaved) ||
+      (name === 'EASYNEWS_PASSWORD' && typeof easynewsPasswordSaved !== 'undefined' && easynewsPasswordSaved)
+    ).map(name => keyLabels[name]);
+    const hasKeys = savedNames.length > 0;
+    const applied = !!(currentManifest && !setupFormDirty && !failed && !running);
+    const testStepEl = document.getElementById('step-playback');
+    const testPassed = !!(testStepEl && testStepEl.dataset && testStepEl.dataset.stepState === 'pass');
+    const setStep = (id, state) => {
+      const el = document.getElementById(id);
+      if (!el || !el.dataset) return;
+      el.dataset.state = state;
+      const node = (typeof el.querySelector === 'function') ? el.querySelector('.home-guide-node') : null;
+      if (node) node.textContent = state === 'done' ? '✓' : (el.dataset.guideIndex || node.textContent);
+    };
+    setStep('home-guide-step-keys', hasKeys ? 'done' : 'current');
+    setStep('home-guide-step-connect', applied ? 'done' : (hasKeys ? 'current' : 'upcoming'));
+    setStep('home-guide-step-player', currentManifest ? 'done' : (applied ? 'current' : 'upcoming'));
+    setStep('home-guide-step-test', testPassed ? 'done' : (ready ? 'current' : 'upcoming'));
+    const setGuideText = (id, text) => { const el = document.getElementById(id); if (el && el.textContent !== text) el.textContent = text; };
+    setGuideText('home-guide-keys-state', hasKeys
+      ? 'Saved: ' + savedNames.join(', ') + '.' + (setupFormDirty ? ' Unsaved edits are waiting to connect.' : '')
+      : (setupFormDirty ? 'No keys saved yet. Keys you typed will save when you connect.' : 'No access keys saved yet.'));
+    setGuideText('home-guide-connect-state', failed
+      ? 'The last connect hit a problem. Check the setup output, then try again.'
+      : running ? 'Connecting your stack. This can take a couple of minutes.'
+      : applied ? 'Connected. Your settings are live.'
+      : setupFormDirty ? 'You have changes waiting. Connect to apply and save them.'
+      : hasKeys ? 'Not applied yet. Connecting builds your profile and starts services.'
+      : 'Available once your keys are saved.');
+    setGuideText('home-guide-player-state', currentManifest
+      ? 'Your link is ready. Copy it into your player to finish.'
+      : applied ? 'Your link appears in the Addon hub below once the profile exists.'
+      : 'Your player link appears after you connect.');
+    setGuideText('home-guide-test-state', testPassed
+      ? 'Passed. Streams play through your own stack.'
+      : ready ? 'Ready when you are. It takes about a minute.'
+      : failed ? 'Available again once setup is healthy.'
+      : 'Available once your stack is ready.');
+    setGuideText('home-guide-summary', failed
+      ? 'One step needs attention. Home keeps showing the next thing to do.'
+      : running ? 'Hang tight while your stack connects.'
+      : testPassed ? 'All set. Everything below stays available for tweaks and exports.'
+      : ready ? 'Connected. One last check, then put your link in your player.'
+      : needsSetup ? 'Start at step 1, then follow the rail.'
+      : 'Four short steps, in order. Home always shows which step you are on.');
+    const allDone = !!(hasKeys && applied && currentManifest && testPassed);
+    const prevAllDone = guide.dataset?.allDone === 'true';
+    if (guide.dataset) guide.dataset.allDone = allDone ? 'true' : 'false';
+    if (allDone && !prevAllDone) {
+      if (guide.dataset) delete guide.dataset.userToggled;
+      setHomeGuideCollapsed(true);
+    } else if (!allDone && prevAllDone) {
+      if (guide.dataset) delete guide.dataset.userToggled;
+      setHomeGuideCollapsed(false);
+    } else if (guide.dataset?.userToggled === 'expanded') {
+      setHomeGuideCollapsed(false);
+    } else if (guide.dataset?.userToggled === 'collapsed') {
+      setHomeGuideCollapsed(true);
+    } else {
+      setHomeGuideCollapsed(allDone);
+    }
+  }
 }
 
-document.getElementById('open-stack-settings')?.addEventListener('click', () => {
-  const settings = document.getElementById('setup');
-  if (settings) settings.open = true;
+function setHomeGuideCollapsed(collapsed) {
+  const guide = document.getElementById('home-guide');
+  if (!guide) return;
+  if (guide.dataset) guide.dataset.collapsed = collapsed ? 'true' : 'false';
+  const stepsEl = document.getElementById('home-guide-steps');
+  if (stepsEl) stepsEl.hidden = !!collapsed;
+  const toggleBtn = document.getElementById('home-guide-toggle');
+  if (toggleBtn) {
+    if (typeof toggleBtn.setAttribute === 'function') {
+      toggleBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    }
+    toggleBtn.textContent = collapsed ? 'Show steps' : 'Hide steps';
+  }
+}
+
+document.getElementById('home-guide-toggle')?.addEventListener('click', () => {
+  const guide = document.getElementById('home-guide');
+  if (!guide) return;
+  const nextCollapsed = guide.dataset?.collapsed !== 'true';
+  if (guide.dataset) guide.dataset.userToggled = nextCollapsed ? 'collapsed' : 'expanded';
+  setHomeGuideCollapsed(nextCollapsed);
 });
 
 document.getElementById('open-stack-password')?.addEventListener('click', event => {
@@ -4383,7 +4782,6 @@ document.getElementById('open-stack-password')?.addEventListener('click', event 
   const password = document.getElementById('stack-admin-password');
   if (!settings || !password) return;
   event.preventDefault();
-  settings.open = true;
   window.portalNavigation?.showTarget(password);
   password.scrollIntoView({block: 'center'});
   password.focus({preventScroll: true});
@@ -4510,11 +4908,18 @@ async function runPlaybackTest() {
       }
       if (descPlayback) descPlayback.textContent = 'Press Play in the preview to verify browser playback.';
 
-      if (res.stream_url && typeof res.stream_url === 'string' && /^https?:\/\//i.test(res.stream_url) && videoContainer && videoContainer.style) {
+      let safeStreamUrl = null;
+      if (typeof res.stream_url === 'string' && /^https?:\/\//i.test(res.stream_url.trim())) {
+        try {
+          const parsedStream = new URL(res.stream_url.trim());
+          if (parsedStream.protocol === 'http:' || parsedStream.protocol === 'https:') safeStreamUrl = parsedStream.href;
+        } catch (_) {}
+      }
+      if (safeStreamUrl && videoContainer && videoContainer.style) {
         if (previewEmpty) previewEmpty.hidden = true;
         videoContainer.style.display = 'block';
         if (videoPreview) {
-          videoPreview.src = res.stream_url;
+          videoPreview.src = safeStreamUrl;
           videoPreview.onplaying = () => {
             if (statusEl) {
               statusEl.textContent = '✓ Browser playback started';
@@ -4530,7 +4935,10 @@ async function runPlaybackTest() {
             if (descPlayback) descPlayback.textContent = 'The browser could not play the preview. Try the direct link in your player.';
           };
         }
-        if (streamLink) streamLink.href = res.stream_url;
+        if (streamLink) {
+          streamLink.href = safeStreamUrl;
+          streamLink.rel = 'noopener noreferrer';
+        }
       } else {
         if (previewEmpty) previewEmpty.hidden = false;
         if (stepPlayback?.dataset) stepPlayback.dataset.stepState = 'pass';
@@ -4636,7 +5044,36 @@ function renderBackupArchives(telemetry) {
 async function refreshBackupsList() {
   const telemetry = await api('/api/backups');
   renderBackupArchives(telemetry);
+  refreshActivityJournal().catch(() => {});
   return telemetry;
+}
+
+function renderActivityJournal(entries) {
+  const listEl = document.getElementById('activity-journal-list');
+  if (!listEl) return;
+  const items = Array.isArray(entries) ? entries : [];
+  if (!items.length) {
+    listEl.innerHTML = '<div style="font-size:12.5px;color:var(--text-muted);padding:6px 2px;">No activity recorded yet. Backup and restore actions will appear here.</div>';
+    return;
+  }
+  listEl.innerHTML = items.map(entry => {
+    const parsedDate = entry.ts ? new Date(entry.ts) : null;
+    const dateStr = parsedDate && !Number.isNaN(parsedDate.getTime()) ? escapeHtml(parsedDate.toLocaleString()) : 'Unknown time';
+    const detail = entry.detail ? `<span>•</span><span>${escapeHtml(entry.detail)}</span>` : '';
+    return `<div class="backup-archive-row">
+      <div class="backup-archive-meta">
+        <span class="backup-archive-name">${escapeHtml(entry.event || 'event')}</span>
+        <span class="backup-archive-sub"><span>${dateStr}</span>${detail}</span>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function refreshActivityJournal() {
+  const listEl = document.getElementById('activity-journal-list');
+  if (!listEl) return;
+  const data = await api('/api/activity?limit=50');
+  renderActivityJournal(data?.entries);
 }
 
 async function restoreBackupArchive(filename, button) {
@@ -4993,11 +5430,6 @@ async function runOperations() {
           target.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
       }
-      if (hash === '#telemetry' || hash === '#fleet-details' || hash === '#health') {
-        if (typeof refreshHealth === 'function') {
-          refreshHealth();
-        }
-      }
     } catch (_) {}
   }
 
@@ -5066,8 +5498,19 @@ async function runOperations() {
       setBusy(btn, false);
     }
   }],
+  ['btn-refresh-activity', 'click', async event => {
+    const btn = event?.currentTarget || document.getElementById('btn-refresh-activity');
+    setBusy(btn, true, 'Refreshing…');
+    try {
+      await refreshActivityJournal();
+    } catch (error) {
+      notify(`Could not load activity journal: ${error.message}`, true);
+    } finally {
+      setBusy(btn, false);
+    }
+  }],
   ['btn-maintenance-prune-backups', 'click', event => {
-    const keepVal = document.getElementById('backup-keep-last')?.value || 5;
+    const keepVal = document.getElementById('backup-keep-last')?.value || 7;
     if (typeof pruneBackups === 'function') pruneBackups(keepVal, event.currentTarget);
   }],
   ['btn-maint-check-updates', 'click', async event => {
@@ -5136,20 +5579,6 @@ async function runOperations() {
     } catch (error) {
       document.getElementById('resources-output').textContent = error.message;
       setPill('resources-status-pill', 'Check failed', 'error');
-    } finally {
-      setBusy(btn, false);
-    }
-  }],
-  ['refresh-search-status', 'click', async event => {
-    const btn = event?.currentTarget || document.getElementById('refresh-search-status');
-    setBusy(btn, true, 'Checking…');
-    setPill('search-status-pill', 'Checking…', 'busy');
-    try {
-      document.getElementById('search-status-output').textContent = JSON.stringify(await api('/api/search-status'), null, 2);
-      setPill('search-status-pill', 'Online', 'ok');
-    } catch (error) {
-      document.getElementById('search-status-output').textContent = error.message;
-      setPill('search-status-pill', 'Unavailable', 'error');
     } finally {
       setBusy(btn, false);
     }
@@ -5299,7 +5728,7 @@ async function runOperations() {
       document.getElementById('provider-key').value = '';
       if (['ok', 'valid', 'ready', 'connected'].includes(status)) {
         setOpPill('provider-state-pill', 'ok', 'Valid');
-      } else if (['warn', 'attention'].includes(status)) {
+      } else if (['warn', 'attention', 'unavailable'].includes(status)) {
         setOpPill('provider-state-pill', 'warn', 'Attention');
       } else {
         setOpPill('provider-state-pill', 'error', 'Invalid');
@@ -5459,7 +5888,7 @@ async function runOperations() {
   }],
   ['btn-probe-flaresolverr', 'op', 'flaresolverr-state-pill', 'Checking…', async () => {
     const out = output('flaresolverr-output');
-    if (out) out.textContent = 'Checking Byparr connection…';
+    if (out) out.textContent = 'Checking Reclassified (FlareSolverr) connection...';
     try {
       const res = await api('/api/flaresolverr');
       const status = String(res.status || '').toLowerCase();
@@ -5717,7 +6146,8 @@ function syncZileanCacheCardIndicator(stats = {}) {
 
 function renderTelemetryFleetRows(tbody, containers) {
   if (!tbody || !Array.isArray(containers)) return;
-  tbody.innerHTML = '';
+  if (typeof tbody.replaceChildren === 'function') tbody.replaceChildren();
+  else tbody.innerHTML = '';
   if (containers.length === 0) {
     const emptyRow = document.createElement('tr');
     emptyRow.innerHTML = '<td colspan="6" class="telemetry-empty-cell">No active containers reported.</td>';
@@ -5756,6 +6186,77 @@ function renderTelemetryFleetRows(tbody, containers) {
       <td><span class="${statusClass}">● ${escapeHtml(statusLabel)}</span></td>
     `;
     tbody.appendChild(tr);
+  });
+}
+
+function formatCardCheckedAt(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso).slice(11, 19);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}Z`;
+}
+
+function updateServiceCardResources(containers, checkedAt) {
+  if (Array.isArray(containers)) lastCardResources = containers;
+  if (checkedAt) lastCardCheckedAt = checkedAt;
+  if (!Array.isArray(lastCardResources) || !lastCardResources.length) return;
+  // Manager-compose containers are named <project>-<service>-<n> and
+  // cloudflared ships as aio-tunnel, so match by service suffix.
+  const findContainer = (key) => {
+    if (!key) return null;
+    const wanted = [key, `${key}-1`];
+    const found = lastCardResources.find((c) => {
+      const n = String(c?.name || '').toLowerCase();
+      return wanted.includes(n) || wanted.some((w) => n.endsWith(`-${w}`));
+    });
+    if (found) return found;
+    if (key === 'cloudflared') {
+      return lastCardResources.find((c) => String(c?.name || '').toLowerCase() === 'aio-tunnel') || null;
+    }
+    return null;
+  };
+  const checked = formatCardCheckedAt(lastCardCheckedAt);
+  const levelOf = (value, kind) => (typeof resourceThresholdLevel === 'function' ? resourceThresholdLevel(value, kind) : { level: 'ok' });
+  const fmtMb = (mb) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
+  const mkRow = (label, value, pct, info) => {
+    const row = document.createElement('div');
+    row.className = 'service-card-res-row';
+    const labelEl = document.createElement('span');
+    labelEl.className = 'service-card-res-label';
+    labelEl.textContent = label;
+    const valueEl = document.createElement('strong');
+    valueEl.className = 'service-card-res-value';
+    valueEl.textContent = value;
+    const bar = document.createElement('div');
+    bar.className = 'telemetry-mini-bar service-card-res-bar';
+    const fill = document.createElement('div');
+    fill.className = 'telemetry-mini-fill';
+    if (fill.dataset) fill.dataset.level = info?.level || 'ok';
+    fill.style.width = `${Math.min(Math.max(pct, 0), 100)}%`;
+    bar.appendChild(fill);
+    row.append(labelEl, valueEl, bar);
+    return row;
+  };
+  document.querySelectorAll('[data-resources-for]').forEach((host) => {
+    const key = host.dataset?.resourcesFor || '';
+    const c = findContainer(key);
+    if (!c) { host.hidden = true; return; }
+    const cpuNum = parseFloat(c.cpu_percent) || 0;
+    const memPct = parseFloat(c.mem_percent) || 0;
+    const memUsed = Number(c.mem_used_mb || 0);
+    const memLimit = Number(c.mem_limit_mb || 0);
+    host.replaceChildren(
+      mkRow('CPU', `${cpuNum.toFixed(1)}%`, cpuNum, levelOf(cpuNum, 'cpu')),
+      mkRow('MEMORY', memLimit ? `${fmtMb(memUsed)} / ${fmtMb(memLimit)}` : fmtMb(memUsed), memPct, levelOf(memPct, 'mem')),
+    );
+    if (checked) {
+      const t = document.createElement('span');
+      t.className = 'service-card-checked';
+      t.textContent = `checked ${checked}`;
+      host.appendChild(t);
+    }
+    host.hidden = false;
   });
 }
 
@@ -5839,8 +6340,11 @@ async function updateZileanCacheStats(providedStats) {
       availEl.className = isHealthy ? 'stat-val text-green' : 'stat-val text-amber';
     }
     if (countEl) {
-      const count = stats.cached_hashes ?? stats.hash_count ?? stats.hashes ?? (isHealthy ? '500k+ DMM' : '0');
-      countEl.textContent = `Cached Hashes: ${typeof count === 'number' ? count.toLocaleString() : count}`;
+      const bits = [];
+      if (stats.status_code) bits.push(`HTTP ${stats.status_code}`);
+      if (stats.latency_ms) bits.push(`${stats.latency_ms} ms`);
+      if (stats.engine) bits.push(String(stats.engine));
+      countEl.textContent = `Zilean: ${bits.length ? bits.join(' · ') : 'not reported'}`;
     }
     if (syncEl) {
       if (stats.last_sync) {
@@ -5930,6 +6434,42 @@ function applyTelemetrySnapshot(data, { stream = false } = {}) {
   }
 
   updateHealthLastUpdated(data.timestamp, 'ok', stream ? 'Live' : 'Updated');
+
+  if (Array.isArray(res.containers) && res.containers.length) {
+    lastCardResources = res.containers;
+    lastCardCheckedAt = data.timestamp || '';
+    try { if (typeof updateServiceCardResources === 'function') updateServiceCardResources(); } catch (_) {}
+  }
+}
+
+async function refreshEngineStatus() {
+  const valEl = document.getElementById('engine-status-val');
+  const subEl = document.getElementById('engine-status-sub');
+  try {
+    const data = await api('/api/engine-status');
+    if (!valEl) return;
+    if (!data || !data.available) {
+      valEl.textContent = 'Unavailable';
+      if (subEl) subEl.textContent = 'Engine API not reachable';
+      return;
+    }
+    const program = data.program || {};
+    valEl.textContent = program.running ? 'Running' : 'Stopped';
+    valEl.className = program.running ? 'stat-val text-green' : 'stat-val text-amber';
+    const bits = [];
+    if (program.version) bits.push(`v${String(program.version).replace(/^v/, '')}`);
+    if (typeof program.uptimeMs === 'number') bits.push(`up ${Math.round(program.uptimeMs / 60000)}m`);
+    for (const kind of ['usenet', 'torrent']) {
+      const engine = data.engines?.[kind];
+      if (engine) bits.push(`${kind}: ${engine.state}${engine.via ? ` via ${engine.via}` : ''}`);
+      const lib = data.library?.[kind];
+      if (lib && typeof lib.total === 'number') bits.push(`${kind} library ${lib.total}`);
+    }
+    if (subEl) subEl.textContent = bits.join(' · ') || 'Engine idle';
+  } catch (_) {
+    if (valEl) valEl.textContent = 'Unavailable';
+    if (subEl) subEl.textContent = 'Engine API not reachable';
+  }
 }
 
 async function refreshHealthTelemetry() {
@@ -5941,6 +6481,7 @@ async function refreshHealthTelemetry() {
     }
 
     applyTelemetrySnapshot(data, { stream: false });
+    refreshEngineStatus().catch(() => {});
     await updateZileanCacheStats(data.zilean || {});
 
     const tbody = document.getElementById('telemetry-table-body');
@@ -5966,6 +6507,8 @@ function initHealthTelemetry() {
     try {
       await refreshHealthTelemetry();
       notify('Stack health updated ↻');
+    } catch (err) {
+      notify(`Stack health refresh failed: ${err.message}`, true);
     } finally {
       if (btn) {
         btn.disabled = false;
@@ -6001,7 +6544,11 @@ function initHealthTelemetry() {
 
   document.getElementById('btn-prune-backups')?.addEventListener('click', async event => {
     const keepVal = document.getElementById('backup-keep-last')?.value || 5;
-    await pruneBackups(keepVal, event.currentTarget);
+    try {
+      await pruneBackups(keepVal, event.currentTarget);
+    } catch (err) {
+      notify(`Failed to prune backups: ${err.message}`, true);
+    }
   });
 
   const select = document.getElementById('auto-refresh-select');
@@ -6192,12 +6739,31 @@ async function initPlayerPreferences() {
         body: JSON.stringify(payload)
       });
       if (res && res.success) {
-        notify('Player presets saved successfully! 💾');
+        const merge = res.config_merge || res.aiostreams_sync || null;
+        const mergeErr = res.sync_error || res.aiostreams_error || (merge && merge.error) || '';
+        const mergeOk = merge ? (merge.ok !== false && merge.synced !== false && !mergeErr) : (res.synced === true);
+        let mergeLine = 'AIOStreams config merge: not configured — prefs are portal-local until the stack password is applied.';
+        if (mergeErr || (merge && merge.ok === false) || (merge && merge.synced === false)) {
+          const reason = mergeErr || merge?.message || merge?.status || 'merge failed';
+          mergeLine = `AIOStreams config merge: FAILED (${reason})`;
+          notify(`Player presets saved locally, but AIOStreams config merge failed: ${reason}`, true);
+        } else if (mergeOk) {
+          const detail = (res.sync_detail && res.sync_detail.audioLanguage === 'merged')
+            ? 'audio language merged into AIOStreams; subtitle/font presets portal-local (AIOStreams has no subtitle setting)'
+            : (merge && (merge.message || merge.status)) || 'synced';
+          mergeLine = `AIOStreams config merge: ${detail}`;
+          notify('Player presets saved; audio language merged into AIOStreams.');
+        } else if (res.warning) {
+          mergeLine = `AIOStreams config merge: ${res.warning}`;
+          notify(`Player presets saved (${res.warning})`);
+        } else {
+          notify('Player presets saved successfully! 💾');
+        }
         if (outPre) {
-          outPre.textContent = `✓ Saved at ${new Date().toLocaleTimeString()}:\n` + JSON.stringify(res.preferences || payload, null, 2);
+          outPre.textContent = `✓ Saved at ${new Date().toLocaleTimeString()} — ${mergeLine}\n` + JSON.stringify(res.preferences || payload, null, 2);
         }
       } else {
-        throw new Error(res?.detail || 'Failed to save player preferences');
+        throw new Error(res?.detail || res?.error || 'Failed to save player preferences');
       }
     } catch (err) {
       notify(`Failed to save player presets: ${err.message}`, true);
@@ -6252,12 +6818,15 @@ async function deriveAesGcmKey(passphrase, saltBytes, iterations = 600000) {
 
 const BUNDLE_IMPORT_ALLOWED_KEYS = new Set([
   'BASE_URL', 'AIOMETADATA_HOST', 'AIOMETADATA_TEMPLATE', 'AIO_ANIME_REPLICAS', 'AIO_TUNNEL_REPLICAS',
-  'PORT_PORTAL', 'PORT_AIOSTREAMS', 'PORT_AIOMETADATA', 'PORT_SUBSENSE',
-  'KITSU_URL', 'NUVIO_ORIGIN',
-  'STREAMING_MODE', 'BACKUP_SCHEDULE', 'ADDON_PASSWORD', 'TZ',
+  'PORT_PORTAL', 'PORT_AIOSTREAMS', 'PORT_AIOMETADATA', 'PORT_BTTRSUBS', 'PORT_PICTORIUM',
+  'STREAMING_MODE', 'BACKUP_SCHEDULE', 'BACKUP_KEEP_LAST', 'WATCHDOG_INTERVAL', 'ADDON_PASSWORD', 'TZ',
   'ENABLE_ANIME_SOURCES', 'ENABLE_TORRENTIO', 'TORRENTIO_URL', 'ENABLE_DMM',
   'ZILEAN_ENABLE_SCRAPING', 'ZILEAN_SCRAPE_SCHEDULE', 'ZILEAN_BATCH_SIZE', 'ZILEAN_THREADS', 'ZILEAN_GC_SERVER',
-  'ENABLE_REMUXDB', 'JELLYFIN_ENABLED', 'JELLYFIN_PIN_SIGN_IN',
+  'ZILEAN_CPU_LIMIT', 'ZILEAN_CPU_SHARES', 'ZILEAN_USE_LUCENE',
+  'SCRAPER_TIMEOUT_MS', 'BUILTIN_DEFAULT_ZILEAN_TIMEOUT',
+  'LUMIERE_SEARCH_RESULT_LIMIT', 'LUMIERE_SEARCH_TIMEOUT_MS', 'LUMIERE_SEARCH_TTL_SECONDS', 'LUMIERE_SUGGEST_TIMEOUT_MS',
+  'ETL_POLL_INTERVAL', 'ETL_REBUILD_WINDOW',
+  'ENABLE_REMUXDB', 'JELLYFIN_ENABLED', 'JELLYFIN_PIN_SIGN_IN', 'AIO_ROOT_REDIRECT_TO_PLAYER',
   'AIO_PRECACHE_NEXT_EPISODE', 'AIO_PRECACHE_FAILOVER',
   'AIO_AUTO_REMOVE_DOWNLOADS', 'AIO_PRELOAD_STREAMS', 'AIO_AUTOPLAY_METHOD',
   'AIO_ARE_YOU_STILL_THERE', 'AIO_AYST_EPISODES', 'AIO_AYST_COOLDOWN_MINUTES',
@@ -6273,6 +6842,15 @@ const BUNDLE_IMPORT_ALLOWED_KEYS = new Set([
   'TRAKT_CLIENT_ID', 'TRAKT_CLIENT_SECRET', 'SIMKL_CLIENT_ID', 'SIMKL_CLIENT_SECRET',
   'ANILIST_CLIENT_ID', 'ANILIST_CLIENT_SECRET', 'ANILIST_TOKEN',
   'SUBDL_API_KEY', 'SUBSOURCE_API_KEY', 'WYZIE_API_KEY', 'OPENSUBTITLES_API_KEY',
+  'BTTRSUBS_MANIFEST_URL',
+  'MEDIA_INFO_PROBE', 'MEDIA_INFO_PROBE_ON', 'BTTRSUBS_PUBLIC_URL', 'CACHE_WARMUP_ON_STARTUP',
+  'STREAM_CACHE_TTL', 'PIPELINE_CACHE_TTL', 'PICTORIUM_QUALITY_SOURCE', 'LUMIERE_SUGGEST_ENABLED',
+  'PROWLARR_EXTRA_INDEXERS', 'FLARESOLVERR_LOG_LEVEL', 'JIKAN_API_BASE',
+  'JIKAN_RATE_LIMIT_REQUESTS', 'JIKAN_RATE_LIMIT_DURATION', 'JIKAN_MICRO_CACHING_ENABLED', 'JIKAN_MICRO_CACHING_DURATION',
+  'ZILEAN_MEM_LIMIT', 'FLARESOLVERR_MEM_LIMIT', 'AIOMETADATA_MEM_LIMIT',
+  'AIOSTREAMS_MEM_LIMIT', 'POSTGRES_MEM_LIMIT', 'PICTORIUM_MEM_LIMIT',
+  'PROWLARR_MEM_LIMIT', 'BTTRSUBS_MEM_LIMIT', 'KITSU_MEM_LIMIT',
+  'LUMIERE_MEM_LIMIT', 'REDIS_MEM_LIMIT',
   'USENET_ENABLED', 'USENET_HOST', 'USENET_PORT', 'USENET_USER', 'USENET_PASS',
   'USENET_CONNECTIONS', 'USENET_SSL', 'USENET_PRIORITY', 'USENET_PAR2_REBUILD',
   'USENET_EXTRA_SERVERS', 'USENET_EXTRA_INDEXERS',
@@ -6341,7 +6919,7 @@ function initEncryptedBundle() {
     exportBtn.disabled = true;
     exportBtn.textContent = 'Encrypting…';
     try {
-      const rawBundle = await api('/api/config-bundle-raw').catch(() => null);
+      const rawBundle = await api('/api/config-bundle-raw', { method: 'POST' }).catch(() => null);
       const envData = (rawBundle && rawBundle.env) || await api('/api/env').catch(() => ({}));
       const prefsData = (rawBundle && rawBundle.player_preferences) || await api('/api/player-preferences').catch(() => ({}));
       const bundlePayload = {
@@ -6493,27 +7071,97 @@ function initEncryptedBundle() {
   });
 }
 
+// Per-browser theme picker: preference lives in localStorage, resolved
+// onto <html data-theme>. The inline head script does the same thing
+// before first paint; this wires the select and live system changes.
+function initThemePicker() {
+  const valid = ['system', 'dark', 'light', 'ocean', 'ember'];
+  const readPref = () => {
+    try {
+      const stored = localStorage.getItem('aio-theme');
+      return valid.includes(stored) ? stored : 'system';
+    } catch (_) { return 'system'; }
+  };
+  const resolve = pref => pref === 'system'
+    ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
+    : pref;
+  const apply = pref => {
+    document.documentElement.dataset.theme = resolve(pref);
+    document.documentElement.dataset.themePref = pref;
+  };
+  let pref = readPref();
+  apply(pref);
+  const select = document.getElementById('theme-select');
+  if (select) {
+    select.value = pref;
+    select.addEventListener('change', () => {
+      pref = valid.includes(select.value) ? select.value : 'system';
+      try { localStorage.setItem('aio-theme', pref); } catch (_) {}
+      apply(pref);
+    });
+  }
+  if (window.matchMedia) {
+    const mq = window.matchMedia('(prefers-color-scheme: light)');
+    const onChange = () => { if (pref === 'system') apply('system'); };
+    if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onChange);
+    else if (typeof mq.addListener === 'function') mq.addListener(onChange);
+  }
+}
+try { initThemePicker(); } catch (_) {}
+
 function initShortcutsAndHUD() {
   const shortcutsBtn = document.getElementById('btn-shortcuts-help');
   const shortcutsModal = document.getElementById('shortcuts-modal');
   const closeShortcutsBtn = document.getElementById('close-shortcuts-modal');
+  let activeElementBeforeShortcutsModal = null;
+  let shortcutsBackdropPointerDown = false;
+
+  const openShortcutsModal = () => {
+    if (!shortcutsModal || shortcutsModal.open) return;
+    activeElementBeforeShortcutsModal = typeof document !== 'undefined' ? document.activeElement : null;
+    if (typeof shortcutsModal.showModal === 'function') {
+      shortcutsModal.showModal();
+    } else {
+      shortcutsModal.setAttribute('open', '');
+      closeShortcutsBtn?.focus?.({ preventScroll: true });
+    }
+  };
+
+  const closeShortcutsModal = () => {
+    if (!shortcutsModal) return;
+    if (typeof shortcutsModal.close === 'function') {
+      if (shortcutsModal.open) shortcutsModal.close();
+    } else {
+      shortcutsModal.removeAttribute('open');
+    }
+    if (activeElementBeforeShortcutsModal && activeElementBeforeShortcutsModal.isConnected !== false && typeof activeElementBeforeShortcutsModal.focus === 'function') {
+      try { activeElementBeforeShortcutsModal.focus({ preventScroll: true }); } catch (_) {}
+    }
+    activeElementBeforeShortcutsModal = null;
+  };
 
   if (shortcutsBtn && shortcutsModal) {
-    shortcutsBtn.addEventListener('click', () => {
-      if (typeof shortcutsModal.showModal === 'function') {
-        shortcutsModal.showModal();
-      } else {
-        shortcutsModal.setAttribute('open', '');
-      }
-    });
+    shortcutsBtn.addEventListener('click', openShortcutsModal);
   }
   if (closeShortcutsBtn && shortcutsModal) {
-    closeShortcutsBtn.addEventListener('click', () => {
-      if (typeof shortcutsModal.close === 'function') {
-        shortcutsModal.close();
-      } else {
-        shortcutsModal.removeAttribute('open');
-      }
+    closeShortcutsBtn.addEventListener('click', closeShortcutsModal);
+  }
+  if (shortcutsModal) {
+    shortcutsModal.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      closeShortcutsModal();
+    });
+    shortcutsModal.addEventListener('pointerdown', (e) => {
+      const rect = shortcutsModal.getBoundingClientRect?.();
+      if (!rect) return;
+      shortcutsBackdropPointerDown = e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom;
+    });
+    shortcutsModal.addEventListener('click', (e) => {
+      const rect = shortcutsModal.getBoundingClientRect?.();
+      if (!rect) return;
+      const outside = e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom;
+      if (outside && shortcutsBackdropPointerDown) closeShortcutsModal();
+      shortcutsBackdropPointerDown = false;
     });
   }
 
@@ -6521,52 +7169,146 @@ function initShortcutsAndHUD() {
   const closeHudBtn = document.getElementById('btn-close-stats-hud');
   const statsHud = document.getElementById('player-stats-hud');
 
+  // Stats HUD: values are read live from the embedded player's <video>
+  // element (same-origin when the frame is loaded via the portal proxy).
+  // Nothing is invented — a field with no real source shows "—".
+  let hudTimer = null;
+  let hudFrameSample = null; // {frames, at} for fps estimation
+  let hudManifestCache = {src: '', video: '', audio: ''};
+
+  function hudVideoElement() {
+    try {
+      const frame = document.getElementById('service-frame-iframe');
+      const doc = frame && (frame.contentDocument || frame.contentWindow?.document);
+      return (doc && doc.querySelector('video')) || null;
+    } catch (_) {
+      return null; // cross-origin (direct-port player): DOM is not readable
+    }
+  }
+
+  function hudSet(id, text) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  }
+
+  function hudBufferedAhead(video) {
+    try {
+      const t = video.currentTime;
+      const buf = video.buffered;
+      for (let i = 0; i < buf.length; i++) {
+        if (t >= buf.start(i) && t <= buf.end(i)) return buf.end(i) - t;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  async function hudManifestCodecs(src) {
+    if (!src || src.startsWith('blob:') || !src.includes('.m3u8')) return {video: '', audio: ''};
+    if (hudManifestCache.src === src) return hudManifestCache;
+    try {
+      const text = await (await fetch(src, {credentials: 'same-origin'})).text();
+      const m = text.match(/CODECS="([^"]+)"/i);
+      const parts = m ? m[1].split(',').map((s) => s.trim()) : [];
+      const vid = parts.find((p) => /^(avc1|hvc1|hev1|vp09|vp9|av01|mp4v)/i.test(p)) || '';
+      const aud = parts.find((p) => /^(mp4a|ac-3|ec-3|opus|aac|eac3)/i.test(p)) || '';
+      hudManifestCache = {src, video: vid, audio: aud};
+    } catch (_) {
+      hudManifestCache = {src, video: '', audio: ''};
+    }
+    return hudManifestCache;
+  }
+
+  function paintHud() {
+    if (statsHud && statsHud.style.display === 'none') {
+      // Hidden behind our back (e.g. viewer closed): stop polling.
+      if (hudTimer) { clearInterval(hudTimer); hudTimer = null; }
+      return;
+    }
+    const video = hudVideoElement();
+    if (!video) {
+      hudFrameSample = null;
+      hudSet('hud-stat-resolution', '—');
+      hudSet('hud-stat-codec', '—');
+      hudSet('hud-stat-audio', '—');
+      hudSet('hud-stat-latency', '—');
+      hudSet('hud-stat-buffer', '—');
+      hudSet('hud-stat-delivery', '—');
+      return;
+    }
+    hudSet('hud-stat-resolution', video.videoWidth && video.videoHeight ? `${video.videoWidth}×${video.videoHeight}` : '—');
+
+    let fpsText = '';
+    let droppedText = '—';
+    try {
+      const q = video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality() : null;
+      if (q) {
+        droppedText = String(q.droppedVideoFrames ?? 0);
+        const now = Date.now();
+        if (hudFrameSample && q.totalVideoFrames > hudFrameSample.frames && !video.paused) {
+          const dt = (now - hudFrameSample.at) / 1000;
+          if (dt >= 0.5) fpsText = ` · ${Math.round((q.totalVideoFrames - hudFrameSample.frames) / dt)} fps`;
+        }
+        hudFrameSample = {frames: q.totalVideoFrames, at: now};
+      }
+    } catch (_) {}
+    hudSet('hud-stat-latency', droppedText);
+
+    const ahead = hudBufferedAhead(video);
+    hudSet('hud-stat-buffer', ahead === null ? '—' : `${ahead.toFixed(1)} s ahead`);
+
+    const src = video.currentSrc || video.src || '';
+    hudSet('hud-stat-delivery', src.startsWith('blob:') ? 'MSE / Adaptive' : (src.includes('.m3u8') ? 'HLS adaptive' : (src ? 'Direct file' : '-')));
+
+    hudManifestCodecs(src).then(({video: vcodec, audio: acodec}) => {
+      if (statsHud.style.display === 'none') return;
+      hudSet('hud-stat-codec', `${vcodec || '—'}${fpsText}`);
+      hudSet('hud-stat-audio', acodec || '—');
+    }).catch(() => {});
+  }
+
+  function setHudVisible(visible) {
+    if (!statsHud) return;
+    statsHud.style.display = visible ? 'block' : 'none';
+    if (visible) {
+      paintHud();
+      if (!hudTimer && typeof setInterval === 'function') hudTimer = setInterval(paintHud, 1000);
+    } else if (hudTimer) {
+      clearInterval(hudTimer);
+      hudTimer = null;
+    }
+  }
+
   function toggleHud() {
     if (!statsHud) return;
     const isHidden = statsHud.style.display === 'none' || !statsHud.style.display;
-    statsHud.style.display = isHidden ? 'block' : 'none';
-    if (isHidden) {
-      const resEl = document.getElementById('hud-stat-resolution');
-      const codecEl = document.getElementById('hud-stat-codec');
-      const audioEl = document.getElementById('hud-stat-audio');
-      const latEl = document.getElementById('hud-stat-latency');
-      const bufEl = document.getElementById('hud-stat-buffer');
-      const delEl = document.getElementById('hud-stat-delivery');
-      if (resEl) resEl.textContent = '3840x2160 (4K HDR10+)';
-      if (codecEl) codecEl.textContent = 'HEVC / Main 10 (24.0 fps)';
-      if (audioEl) audioEl.textContent = 'E-AC-3 JOC / Atmos (640 kbps)';
-      if (latEl) latEl.textContent = '14 ms';
-      if (bufEl) bufEl.textContent = '48.2 s';
-      if (delEl) delEl.textContent = 'Zero-Transcode Passthrough';
-    }
+    setHudVisible(isHidden);
   }
 
   if (toggleHudBtn) toggleHudBtn.addEventListener('click', toggleHud);
   if (closeHudBtn && statsHud) {
-    closeHudBtn.addEventListener('click', () => {
-      statsHud.style.display = 'none';
-    });
+    closeHudBtn.addEventListener('click', () => setHudVisible(false));
   }
-
-
 
   const launchEmbeddedBtn = document.getElementById('btn-launch-embedded-player');
   if (launchEmbeddedBtn) {
     launchEmbeddedBtn.addEventListener('click', (e) => {
       e.preventDefault();
       const aioPort = (cachedEnv && cachedEnv.ports && cachedEnv.ports.aiostreams) || (cachedEnv && cachedEnv.PORT_AIOSTREAMS) || 3001;
-      const playerUrl = cachedManifestInfo?.jellyfinWebPlayer || `${location.protocol}//${location.hostname}:${aioPort}/jellyfin/web/`;
-      window.open(playerUrl, '_blank', 'noopener,noreferrer');
+      const rawPlayerUrl = cachedManifestInfo?.jellyfinWebPlayer || `${location.protocol}//${location.hostname}:${aioPort}/jellyfin/web/`;
+      const playerUrl = safeHttpUrl(rawPlayerUrl, false);
+      if (playerUrl) window.open(playerUrl, '_blank', 'noopener,noreferrer');
     });
   }
 
   const navMap = {
     '1': '#manifest',
-    '2': '#setup',
-    '3': '#integrations',
-    '4': '#telemetry',
-    '5': '#operations',
-    '6': '#maintenance'
+    '2': '#step-streaming-providers',
+    '3': '#step-addon-catalogs',
+    '4': '#anime-section-card',
+    '5': '#step-admin-network',
+    '6': '#integrations',
+    '7': '#player-users',
+    '8': '#maintenance'
   };
 
   if (typeof document !== 'undefined' && document.addEventListener) {
@@ -6602,12 +7344,12 @@ function initShortcutsAndHUD() {
         }
         if (shortcutsModal && shortcutsModal.open) {
           e.preventDefault();
-          shortcutsModal.close();
+          closeShortcutsModal();
           return;
         }
         if (statsHud && statsHud.style.display !== 'none') {
           e.preventDefault();
-          statsHud.style.display = 'none';
+          setHudVisible(false);
           return;
         }
         return;
@@ -6620,8 +7362,8 @@ function initShortcutsAndHUD() {
       if (e.key === '?' || (e.shiftKey && e.key === '/')) {
         e.preventDefault();
         if (shortcutsModal) {
-          if (shortcutsModal.open) shortcutsModal.close();
-          else if (typeof shortcutsModal.showModal === 'function') shortcutsModal.showModal();
+          if (shortcutsModal.open) closeShortcutsModal();
+          else openShortcutsModal();
         }
       } else if (e.key === 'f' || e.key === 'F') {
         const frameDialog = document.getElementById('service-frame-modal');
@@ -6671,12 +7413,40 @@ function initShortcutsAndHUD() {
   }
 }
 
+function initOpsStatusline() {
+  const pageEl = document.getElementById('ops-statusline-page');
+  const clockEl = document.getElementById('ops-statusline-clock');
+  const upEl = document.getElementById('ops-statusline-up');
+  if (!pageEl && !clockEl && !upEl) return;
+  const shortNames = [['Home', 'home'], ['Streaming', 'streaming'], ['Catalog', 'catalog'], ['Extras', 'extras'], ['Remote', 'remote'], ['Services', 'services'], ['People', 'people'], ['Tools', 'tools']];
+  const updatePage = () => {
+    if (!pageEl) return;
+    const active = document.querySelector('.topbar-nav-link[aria-current="page"]');
+    const label = active ? active.textContent.trim() : 'home';
+    const activeIdx = shortNames.findIndex(([prefix]) => label.startsWith(prefix));
+    pageEl.textContent = shortNames.map(([, name], i) => `${i}:${name}${i === activeIdx ? '*' : ''}`).join('  ');
+  };
+  const tick = () => {
+    if (clockEl) clockEl.textContent = new Date().toISOString().slice(11, 19) + 'Z';
+    if (upEl) {
+      const pill = document.getElementById('services-online-pill');
+      const match = pill ? pill.textContent.trim().match(/(\d+)\s*\/\s*(\d+)/) : null;
+      upEl.textContent = match ? `${match[1]}/${match[2]} up` : '— up';
+    }
+  };
+  document.addEventListener('portal:navigation', updatePage);
+  updatePage();
+  tick();
+  setInterval(tick, 1000);
+}
+
 runOperations();
 initHealthTelemetry();
 startHealthStream();
 initPlayerPreferences();
 initEncryptedBundle();
 initShortcutsAndHUD();
+initOpsStatusline();
 Promise.allSettled([loadSettings(),loadManifest().finally(refreshServices),pollSetup()]).then(results=>{
   const failed = results.find(result=>result.status==='rejected');
   if (failed) setProgress('Could not load this instance',failed.reason.message);
@@ -6686,26 +7456,60 @@ renderPlaybackReadiness();
 pollPlaybackReadiness();
 
 function getStackTuningPayload() {
-  return {
-    ZILEAN_BATCH_SIZE: document.getElementById('zilean-batch-size')?.value?.trim() || '5000',
-    ZILEAN_THREADS: document.getElementById('zilean-threads')?.value?.trim() || '2',
-    ZILEAN_GC_SERVER: document.getElementById('zilean-gc-server')?.value || '0',
-    ZILEAN_SCRAPE_SCHEDULE: document.getElementById('zilean-scrape-schedule')?.value?.trim() || '0 6 * * *',
-    TZ: document.getElementById('stack-tz')?.value?.trim() || 'UTC',
-  };
+  return collectEnvFieldDefs(STACK_TUNING_FIELD_DEFS);
 }
 
 function hasUnsavedStackTuning() {
-  const current = getStackTuningPayload();
   const env = typeof cachedEnv !== 'undefined' && cachedEnv ? cachedEnv : {};
-  return (
-    current.ZILEAN_BATCH_SIZE !== String(env.ZILEAN_BATCH_SIZE || '5000') ||
-    current.ZILEAN_THREADS !== String(env.ZILEAN_THREADS || '2') ||
-    current.ZILEAN_GC_SERVER !== (env.ZILEAN_GC_SERVER === '1' ? '1' : '0') ||
-    current.ZILEAN_SCRAPE_SCHEDULE !== String(env.ZILEAN_SCRAPE_SCHEDULE || '0 6 * * *') ||
-    current.TZ !== String(env.TZ || 'UTC')
-  );
+  return areEnvFieldDefsDirty(STACK_TUNING_FIELD_DEFS, env);
 }
+
+async function saveMemLimits() {
+  const btn = document.getElementById('save-mem-limits');
+  const statusEl = document.getElementById('mem-limits-status');
+  const memPayload = getMemLimitsPayload();
+  for (const [key, val] of Object.entries(memPayload)) {
+    if (!isValidMemLimit(val)) {
+      const msg = `Invalid memory limit for ${key}: ${val}`;
+      if (statusEl) statusEl.textContent = msg;
+      notify(msg, true);
+      return false;
+    }
+  }
+  setBusy(btn, true, 'Saving…');
+  setPill('resources-status-pill', 'Saving…', 'busy');
+  try {
+    const res = await api('/api/save-env', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(memPayload),
+    });
+    if (res?.success === false) throw new Error(res.error || res.message || 'Could not save memory limits.');
+    if (typeof cachedEnv !== 'undefined' && cachedEnv) {
+      Object.assign(cachedEnv, memPayload);
+    }
+    setPill('resources-status-pill', 'Limits saved', 'ok');
+    if (statusEl) statusEl.textContent = 'Saved to .env — restart services to apply new container limits.';
+    notify('Per-service memory limits saved. Restart services to apply.', false);
+    return true;
+  } catch (err) {
+    setPill('resources-status-pill', 'Save failed', 'error');
+    if (statusEl) statusEl.textContent = err.message || 'Could not save memory limits.';
+    notify(err.message || 'Could not save memory limits.', true);
+    return false;
+  } finally {
+    setBusy(btn, false);
+  }
+}
+
+for (const presetBtn of (document.querySelectorAll ? document.querySelectorAll('.mem-preset-btn[data-mem-preset]') : [])) {
+  presetBtn.addEventListener('click', () => {
+    applyMemLimitPreset(presetBtn.dataset?.memPreset);
+  });
+}
+document.getElementById('save-mem-limits')?.addEventListener('click', () => {
+  saveMemLimits();
+});
 
 document.getElementById('btn-restart-service')?.addEventListener('click', async () => {
   const btn = document.getElementById('btn-restart-service');
@@ -6845,9 +7649,6 @@ document.getElementById('btn-zilean-logs')?.addEventListener('click', () => {
 });
 
 document.getElementById('enable-anime-support')?.addEventListener('change', event => {
-  applyAnimeExperienceToggle(Boolean(event.currentTarget?.checked));
-});
-document.getElementById('quick-enable-anime')?.addEventListener('change', event => {
   applyAnimeExperienceToggle(Boolean(event.currentTarget?.checked));
 });
 for (const animeDepId of ['aio-anime-replicas', 'enable-anime-sources', 'aiometadata-template']) {

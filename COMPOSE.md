@@ -37,8 +37,8 @@ the stack editor.
 | Prowlarr | Torrent indexer management and search |
 | Zilean | Local DMM hash cache |
 | LumiereDB | Local title-search index used by AIOMetadata |
-| StremThru | Optional debrid store and proxy integration |
-| Posters+ and SubSense | Optional poster artwork and subtitle integrations |
+| Pictorium | Dynamic poster generator (AIOMetadata poster provider) |
+| BttrSubs | Optional synced subtitle addon |
 | PostgreSQL and Redis | Shared internal data and cache services |
 
 Most service-to-service traffic uses the private `stremio-net` Docker network.

@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ops Console v2 — Terminal Window Mockup 5</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#050807;color:#D9E7DE;font:12px/1.55 ui-monospace,"Cascadia Mono",Consolas,monospace;padding:12px}
+.frame{border:1px solid #1C2A22;border-radius:2px;background:#0A100D;max-width:1180px;margin:0 auto;overflow:hidden}
+.titlebar{height:30px;background:#111914;display:flex;align-items:center;padding:0 10px;font-size:11px;border-bottom:1px solid #1C2A22}
+.winbtns{margin-left:auto;display:flex;gap:6px}
+.winbtns i{font-style:normal;width:18px;height:18px;border:1px solid #2C4236;display:grid;place-items:center;font-size:10px;color:#7E9086}
+.tabs{display:flex;gap:18px;padding:6px 12px;border-bottom:1px solid #1C2A22;font-size:11px;overflow-x:auto;white-space:nowrap}
+.tabs a{color:#7E9086;text-decoration:none;padding-bottom:3px}
+.tabs a.on{color:#46F5A6;border-bottom:2px solid #46F5A6}
+main{padding:14px 16px 44px}
+.prompt{color:#46F5A6}
+h1{font-size:16px;font-weight:700;display:inline}
+.sans{font-family:"Segoe UI",system-ui,sans-serif;font-size:13px;color:#96A89C}
+fieldset{border:1px solid #1C2A22;border-radius:1px;padding:14px 12px 12px;margin-top:16px;position:relative;background:#0A100D}
+legend{padding:0 6px;font-size:10px;color:#96A89C;background:#0A100D}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.row{display:flex;gap:10px;align-items:center;margin:6px 0;flex-wrap:wrap}
+select,input{background:#030504;border:1px solid #2C4236;color:#D9E7DE;border-radius:1px;height:26px;padding:0 8px;font:inherit;font-size:12px;caret-color:#46F5A6}
+.btn{height:24px;padding:0 8px;border:1px solid #2C4236;background:transparent;color:#D9E7DE;border-radius:1px;font:inherit;font-size:11px;cursor:pointer}
+.btn.primary{background:#46F5A6;color:#03110A;border-color:#46F5A6;font-weight:700}
+.btn.primary::before{content:"[ ";}.btn.primary::after{content:" ]"}
+.btn.danger{color:#FF5D6C;border-color:#FF5D6C}
+.url{background:#030504;border:1px solid #1C2A22;padding:8px;font-size:11px;word-break:break-all}
+.blink::after{content:"▌";color:#46F5A6;animation:bl 1s steps(2) infinite}
+@keyframes bl{50%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.blink::after{animation:none}}
+.ok{color:#46F5A6}.warn{color:#F2C14E}.bad{color:#FF5D6C}.muted{color:#7E9086}.small{color:#96A89C;font-size:11px}
+table{width:100%;border-collapse:collapse;font-size:12px}
+td,th{padding:4px 8px;text-align:left}
+th{color:#96A89C;font-weight:400;border-bottom:1px solid #1C2A22}
+.bar{color:#46F5A6;letter-spacing:1px}
+.statusline{position:fixed;left:12px;right:12px;bottom:12px;height:28px;background:#111914;border:1px solid #1C2A22;display:flex;align-items:center;gap:18px;padding:0 12px;font-size:11px;max-width:1180px;margin:0 auto}
+.statusline .right{margin-left:auto;display:flex;gap:18px}
+@media(max-width:860px){.cols{grid-template-columns:1fr}body{padding:0}.statusline{left:0;right:0;bottom:0}}
+</style></head><body>
+<div class="frame">
+<div class="titlebar"><span>aio@local: ~/portal</span><span class="winbtns"><i>□</i><i>◇</i><i>×</i></span></div>
+<nav class="tabs"><a class="on" href="#">0:home*</a><a href="#">1:streaming</a><a href="#">2:catalog</a><a href="#">3:extras</a><a href="#">4:remote</a><a href="#">5:services</a><a href="#">6:people</a><a href="#">7:tools</a></nav>
+<main>
+<div><span class="prompt">$</span> <h1>stack status</h1></div>
+<div style="margin-top:6px"><span class="ok">● ready</span> <b>8/8</b> <span class="muted">ping 12ms · checked 18:04:33Z</span></div>
+<div class="cols">
+<fieldset><legend>quick settings</legend>
+<div class="row"><span class="muted">streaming mode</span><select><option>auto</option></select></div>
+<div class="row"><span class="muted">anime catalog</span><input value="[x] on" style="width:90px"></div>
+<div class="row"><span class="muted">anime rules</span><input value="[x] on" style="width:90px"></div>
+<div class="row" style="margin-top:10px"><button class="btn primary">apply</button></div></fieldset>
+<fieldset><legend>connect</legend>
+<div class="muted">manifest url</div>
+<div class="url">http://127.0.0.1:13001/stremio/u/local/manifest.json <span class="blink"></span></div>
+<div class="row" style="margin-top:10px"><button class="btn primary">copy</button><button class="btn">open player</button></div></fieldset>
+</div>
+<fieldset><legend>readiness</legend>
+<div class="row"><span class="ok">✔ api 200</span><span class="ok">✔ streams</span><span class="ok">✔ metadata</span><span class="warn">▲ jellyfin 1.2s</span></div></fieldset>
+<fieldset><legend>playback test</legend>
+<div class="row"><span class="muted">kind</span><select><option>movie</option></select><span class="muted">id</span><input value="tt1375666" style="width:140px"><button class="btn primary">run</button></div></fieldset>
+<div style="margin-top:22px"><span class="prompt">$</span> <h1>services --health</h1> <span class="muted" style="margin-left:12px"><span class="ok">● 8/8 up</span> · <span class="warn">▲ 1 slow</span> · <span class="bad">✖ 0 down</span></span> <button class="btn" style="margin-left:12px">refresh</button><button class="btn">logs</button></div>
+<fieldset><legend>svc:aiostreams</legend><div class="row"><span class="ok">● up</span><span class="muted">12ms</span><span class="small">role streaming core</span><span style="margin-left:auto"><button class="btn">logs</button> <button class="btn">restart</button> <button class="btn">open</button></span></div><div class="muted">cpu 4% · mem 220M · uptime 3d 04h</div></fieldset>
+<fieldset><legend>svc:aiometadata</legend><div class="row"><span class="ok">● up</span><span class="muted">89ms</span><span class="small">role catalogs &amp; artwork</span><span style="margin-left:auto"><button class="btn">logs</button> <button class="btn">restart</button> <button class="btn">open</button></span></div></fieldset>
+<fieldset><legend>svc:prowlarr</legend><div class="row"><span class="warn">▲ slow</span><span class="muted">1.2s</span><span class="small">role torrent indexers — cloudflare challenges</span><span style="margin-left:auto"><button class="btn">logs</button> <button class="btn">restart</button> <button class="btn">open</button></span></div></fieldset>
+<fieldset><legend>svc:zilean</legend><div class="row"><span class="ok">● up</span><span class="muted">61ms</span><span class="small">role streaming index</span><span style="margin-left:auto"><button class="btn">logs</button> <button class="btn">restart</button> <button class="btn">open</button></span></div></fieldset>
+<fieldset><legend>svc:pictorium</legend><div class="row"><span class="ok">● up</span><span class="muted">18ms</span><span class="small">role poster artwork</span><span style="margin-left:auto"><button class="btn">logs</button> <button class="btn">restart</button> <button class="btn">open</button></span></div></fieldset>
+<fieldset><legend>svc:bttrsubs</legend><div class="row"><span class="ok">● up</span><span class="muted">24ms</span><span class="small">role synced subtitles</span><span style="margin-left:auto"><button class="btn">logs</button> <button class="btn">restart</button> <button class="btn">open</button></span></div></fieldset>
+<fieldset><legend>telemetry</legend><table>
+<tr><th>container</th><th>cpu%</th><th>mem used/limit</th><th>status</th></tr>
+<tr><td>aiostreams</td><td>4.1</td><td>220M / 512M</td><td class="ok">● up</td></tr>
+<tr><td>prowlarr</td><td>1.8</td><td>96M / 384M</td><td class="warn">▲ slow</td></tr>
+<tr><td>pictorium</td><td>0.6</td><td>252M / 512M</td><td class="ok">● up</td></tr></table>
+<div style="margin-top:8px"><span class="muted">mem</span> <span class="bar">▓▓▓▓▓▓░░░░</span> 62%</div></fieldset>
+<p class="sans" style="margin-top:18px">Direction 5 — Ops Console v2: the portal as one terminal window. Phosphor green, tmux tabs, border-legend output blocks, live statusline. Prose stays sans; the metaphor lives in structure, not ASCII decoration.</p>
+</main>
+<div class="statusline"><span class="ok">[aio]</span><span>0:home</span><span class="muted">1:stream</span><span class="right"><span>18:04:33Z</span><span class="ok">8/8 up</span><span>?</span></span></div>
+</div></body></html>

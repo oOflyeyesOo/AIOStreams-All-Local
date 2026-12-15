@@ -50,7 +50,14 @@ class EndpointDerivationTests(unittest.TestCase):
         self.addCleanup(self._env.stop)
 
     def _endpoints(self, in_docker):
-        with mock.patch.object(watchdog, "is_running_in_docker", return_value=in_docker):
+        with (
+            mock.patch.object(watchdog, "is_running_in_docker", return_value=in_docker),
+            # Isolate from the checkout's real .env: the file takes
+            # precedence over os.environ for replica flags and ports.
+            mock.patch.object(
+                watchdog, "_resolve_env_file", return_value=Path("no-such-env-file.env")
+            ),
+        ):
             return watchdog.get_service_endpoints()
 
     def test_in_docker_endpoints_derive_from_inventory(self):
@@ -77,7 +84,11 @@ class EndpointDerivationTests(unittest.TestCase):
         endpoints = self._endpoints(False)
         services = [e["service"] for e in endpoints]
         self.assertNotIn("lumiere-db", services)
-        self.assertEqual(len(endpoints), len(HEALTH_PROBES) - 1)
+        self.assertNotIn("jikan-typesense", services)
+        self.assertEqual(
+            len(endpoints),
+            len([p for p in HEALTH_PROBES.values() if p["host_exposed"]]),
+        )
         for endpoint in endpoints:
             service = endpoint["service"]
             probe = HEALTH_PROBES[service]
@@ -346,6 +357,9 @@ class ProbeStatusTests(unittest.TestCase):
     def test_unprobed_services_report_unknown(self):
         with (
             mock.patch.dict(os.environ, {"AIO_ANIME_REPLICAS": "0"}),
+            mock.patch.object(
+                watchdog, "_resolve_env_file", return_value=Path("no-such-env-file.env")
+            ),
             mock.patch.object(watchdog, "is_running_in_docker", return_value=False),
             mock.patch.object(
                 watchdog, "probe_single_endpoint", side_effect=self._healthy_probe
@@ -394,6 +408,9 @@ class ProbeStatusTests(unittest.TestCase):
     def test_telemetry_after_probe_mixes_known_and_unknown(self):
         with (
             mock.patch.dict(os.environ, {"AIO_ANIME_REPLICAS": "0"}),
+            mock.patch.object(
+                watchdog, "_resolve_env_file", return_value=Path("no-such-env-file.env")
+            ),
             mock.patch.object(watchdog, "is_running_in_docker", return_value=False),
             mock.patch.object(
                 watchdog, "probe_single_endpoint", side_effect=self._healthy_probe
@@ -569,7 +586,7 @@ class RestartFailureAlertTests(unittest.TestCase):
         )
         with (
             mock.patch.dict(os.environ, {"COMPOSE_PROJECT_NAME": "aio-test"}),
-            mock.patch.object(watchdog.subprocess, "run", run),
+            mock.patch.object(watchdog, "_docker_run", run),
             mock.patch.object(watchdog, "restart_container", return_value=False),
             mock.patch.object(
                 watchdog,
@@ -620,7 +637,7 @@ class MemoryRestartScopeTests(unittest.TestCase):
             side_effect=_docker_run_side_effect(stats_stdout, inspect_stdout)
         )
         with (
-            mock.patch.object(watchdog.subprocess, "run", run),
+            mock.patch.object(watchdog, "_docker_run", run),
             mock.patch.object(
                 watchdog,
                 "restart_container",
@@ -853,9 +870,36 @@ class WatchdogSecurityAndTelemetryTests(unittest.TestCase):
             mock.patch.dict(os.environ, {"AIO_PROJECT_NAME": "", "COMPOSE_PROJECT_NAME": ""}),
             mock.patch.object(watchdog, "is_running_in_docker", return_value=False),
             mock.patch.object(watchdog, "_env_file_value", return_value=""),
-            mock.patch.object(watchdog.subprocess, "run", return_value=res_mock),
+            mock.patch.object(watchdog, "_docker_run", return_value=res_mock),
         ):
             self.assertEqual(watchdog._expected_compose_project(), "custom-aio-stack")
+
+    def test_default_watchdog_interval_bounds_and_env_file_fallback(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmpdir:
+            env_file = Path(tmpdir) / ".env"
+            env_file.write_text("WATCHDOG_INTERVAL=120\n", encoding="utf-8")
+            with mock.patch.dict(os.environ, {"WATCHDOG_INTERVAL": ""}):
+                self.assertEqual(watchdog.default_watchdog_interval(env_file), 120)
+            with mock.patch.dict(os.environ, {"WATCHDOG_INTERVAL": "45"}):
+                self.assertEqual(watchdog.default_watchdog_interval(env_file), 45)
+            for bad in ("5", "3601", "abc"):
+                with mock.patch.dict(os.environ, {"WATCHDOG_INTERVAL": bad}):
+                    self.assertEqual(watchdog.default_watchdog_interval(env_file), 60)
+                env_file.write_text(f"WATCHDOG_INTERVAL={bad}\n", encoding="utf-8")
+                with mock.patch.dict(os.environ, {"WATCHDOG_INTERVAL": ""}):
+                    self.assertEqual(watchdog.default_watchdog_interval(env_file), 60)
+
+    def test_sanitize_probe_error_redacts_secrets_and_raw_exceptions(self):
+        secret_hook = "https://discord.com/api/webhooks/12345/secret-token-abc"
+        with mock.patch.dict(os.environ, {"DISCORD_WEBHOOK_URL": secret_hook, "PROWLARR_API_KEY": "prow-secret-999"}):
+            ue = watchdog.urllib.error.URLError(f"connect failed to {secret_hook}?api_key=prow-secret-999")
+            sanitized = watchdog._sanitize_probe_error(ue)
+            self.assertNotIn("secret-token-abc", sanitized)
+            self.assertNotIn("prow-secret-999", sanitized)
+            self.assertIn("[REDACTED]", sanitized)
+            raw_exc = RuntimeError("/internal/secret/path leaked")
+            self.assertEqual(watchdog._sanitize_probe_error(raw_exc), "Probe failed (RuntimeError)")
 
 
 if __name__ == "__main__":

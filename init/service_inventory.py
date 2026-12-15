@@ -3,14 +3,25 @@
 INTEGRATIONS = (
     ("AIOStreams", "aiostreams", 3000, "Core"),
     ("Prowlarr", "prowlarr", 9696, "Indexers"),
-    ("Byparr", "flaresolverr", 8191, "Indexers"),
+    ("Reclassified", "flaresolverr", 8191, "Indexers"),
     ("Zilean", "zilean", 8181, "Indexers"),
     ("AIOMetadata", "aiometadata", 4005, "Metadata"),
     ("Anime Kitsu", "anime-kitsu", 7000, "Metadata"),
-    ("Posters+", "postersplus", 8000, "Metadata"),
-    ("SubSense", "subsense", 3100, "Subtitles"),
-    ("StremThru", "stremthru", 8080, "Proxies"),
+    ("Pictorium", "pictorium", 8080, "Metadata"),
+    ("BttrSubs", "bttrsubs", 7000, "Subtitles"),
     ("LumiereDB", "lumiere-db", 8000, "Metadata"),
+)
+
+# Card-only infrastructure inventory (mockup 9): probed over TCP for the
+# Services page $ infrastructure section, but deliberately NOT in
+# INTEGRATIONS/HEALTH_PROBES — these have no HTTP surface and the
+# reachability/watchdog probe specs derive from INTEGRATIONS.
+INFRA_SERVICES = (
+    ("Jikan API", "jikan-api", 8080, "Metadata"),
+    ("PostgreSQL", "shared-postgres", 5432, "Infra"),
+    ("Redis (shared)", "shared-redis", 6379, "Infra"),
+    ("Jikan Mongo", "jikan-mongo", 27017, "Infra"),
+    ("Cloudflare Tunnel", "cloudflared", 8080, "Infra"),
 )
 
 TCP_PORTS = {host: port for _, host, port, _ in INTEGRATIONS}
@@ -18,29 +29,32 @@ APPLICATION_SERVICE_COUNT = len(INTEGRATIONS)
 
 # (container_port, default_host_port, env_port_var)
 SERVICE_PORT_MAP = {
-    "postersplus": (8000, 9039, "PORT_POSTERSPLUS"),
+    "pictorium": (8080, 8090, "PORT_PICTORIUM"),
     "aiometadata": (4005, 4005, "PORT_AIOMETADATA"),
     "aiostreams": (3000, 3001, "PORT_AIOSTREAMS"),
     "prowlarr": (9696, 9696, "PORT_PROWLARR"),
     "flaresolverr": (8191, 8191, "PORT_FLARESOLVERR"),
     "zilean": (8181, 8181, "PORT_ZILEAN"),
-    "stremthru": (8080, 8080, "PORT_STREMTHRU"),
-    "subsense": (3100, 3100, "PORT_SUBSENSE"),
-    "stremio-subsense": (3100, 3100, "PORT_SUBSENSE"),
+    "bttrsubs": (7000, 7000, "PORT_BTTRSUBS"),
     "anime-kitsu": (7000, 7005, "PORT_ANIME_KITSU"),
     "lumiere-db": (8000, 8000, "PORT_LUMIERE_DB"),
     "jikan-api": (8080, 8001, "PORT_JIKAN_API"),
+    "jikan-typesense": (8108, 8108, "PORT_JIKAN_TYPESENSE"),
 }
 
-SERVICE_CONTAINERS = {
-    "subsense": "stremio-subsense",
-}
+# No service currently needs a container-name override in this table: every
+# probed/managed container name matches its service name (the old subsense
+# mapping was retired with the service). The one exception is the portal
+# (container_name: aio-portal in docker-compose.yml), which watchdog never
+# probes. Kept as the canonical lookup for watchdog/tools.
+SERVICE_CONTAINERS = {}
 
 # Optional services gated by Compose replica env flags; absent hosts are always on.
 OPTIONAL_SERVICE_REPLICAS = {
     "anime-kitsu": "AIO_ANIME_REPLICAS",
     "jikan-api": "AIO_ANIME_REPLICAS",
     "jikan-mongo": "AIO_ANIME_REPLICAS",
+    "jikan-typesense": "AIO_ANIME_REPLICAS",
     "cloudflared": "AIO_TUNNEL_REPLICAS",
 }
 
@@ -51,12 +65,15 @@ MANAGED_SERVICES = frozenset({
     "zilean",
     "aiometadata",
     "anime-kitsu",
-    "postersplus",
-    "subsense",
-    "stremthru",
+    "pictorium",
+    "bttrsubs",
     "lumiere-db",
     "jikan-api",
     "jikan-mongo",
+    "jikan-typesense",
+    "shared-postgres",
+    "shared-redis",
+    "cloudflared",
 })
 
 LEGACY_COMPOSE_PROFILES_KEY = "COMPOSE_PROFILES"
@@ -78,13 +95,16 @@ HEALTH_PROBES = {
     "zilean": {"path": "/dmm/filtered?query=ping", "expected_code": [200], "critical": False, "host_exposed": True},
     "aiometadata": {"path": "/health/live", "expected_code": [200], "critical": True, "host_exposed": True},
     "anime-kitsu": {"path": "/manifest.json", "expected_code": [200], "critical": False, "host_exposed": True},
-    "postersplus": {"path": "/health", "expected_code": [200], "critical": False, "host_exposed": True},
-    "subsense": {"path": "/", "expected_code": [200], "critical": False, "host_exposed": True},
-    "stremthru": {"path": "/v0/health", "expected_code": [200], "critical": False, "host_exposed": True},
+    "pictorium": {"path": "/api/health?probe=1", "expected_code": [200], "critical": False, "host_exposed": True},
+    "bttrsubs": {"path": "/manifest.json", "expected_code": [200], "critical": False, "host_exposed": True},
     "lumiere-db": {"path": "/health", "expected_code": [200], "critical": False, "host_exposed": False},
     # Not in INTEGRATIONS (it is an optional anime support service), but probed
     # by reachability and the live-stack checker, so it belongs here too.
     "jikan-api": {"path": "/v4", "expected_code": [200], "critical": False, "host_exposed": True},
+    # Internal-only (port unpublished): probed over the container network via
+    # service DNS, same as lumiere-db. Mongo/Redis have no HTTP surface, so
+    # they stay covered by their Compose healthchecks only.
+    "jikan-typesense": {"path": "/health", "expected_code": [200], "critical": False, "host_exposed": False},
 }
 
 

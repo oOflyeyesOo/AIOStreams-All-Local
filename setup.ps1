@@ -21,7 +21,7 @@ param (
     [switch]$Restore,
     [string]$Archive = "",
     [switch]$Prune,
-    [int]$KeepLast = 5,
+    [int]$KeepLast = 7,
     [switch]$Watchdog,
     [switch]$Test,
     [switch]$Benchmark,
@@ -121,11 +121,11 @@ function Ensure-Directories {
     $dirs = @(
         "data/aiostreams",
         "data/prowlarr",
-        "data/subsense",
+        "data/bttrsubs",
         "data/redis",
         "data/postgres",
         "data/aiometadata",
-        "data/postersplus",
+        "data/pictorium",
         "init/postgres",
         "templates/setup-templates",
         "templates/formatters",
@@ -199,15 +199,14 @@ function Test-SystemPrerequisites {
     Write-Info "Checking target port availability..."
     $portsToCheck = @(
         @{ Port = 3001; Service = "AIOStreams" }
-        @{ Port = 3100; Service = "SubSense Subtitles" }
+        @{ Port = 7000; Service = "BttrSubs Subtitles" }
         @{ Port = 4005; Service = "AIOMetadata" }
         @{ Port = 7005; Service = "Anime Kitsu" }
         @{ Port = 8001; Service = "Jikan API" }
-        @{ Port = 8080; Service = "StremThru Proxy" }
         @{ Port = 8088; Service = "Setup Portal" }
         @{ Port = 8181; Service = "Zilean (DMM Cache)" }
         @{ Port = 8191; Service = "FlareSolverr / Byparr" }
-        @{ Port = 9039; Service = "Posters+" }
+        @{ Port = 8090; Service = "Pictorium" }
         @{ Port = 9696; Service = "Prowlarr" }
     )
 
@@ -396,11 +395,10 @@ function Show-StremioLinks {
     Write-Host "  • AIOStreams Portal:     http://localhost:3001"
     Write-Host "  • AIOStreams Web Player: http://localhost:3001/jellyfin/web/"
     Write-Host "  • AIOMetadata:           http://localhost:4005"
-    Write-Host "  • SubSense Subtitles:    http://localhost:3100"
+    Write-Host "  • BttrSubs Subtitles:     http://localhost:7000"
     Write-Host "  • Anime Kitsu:           http://localhost:7005"
     Write-Host "  • Prowlarr Indexers:     http://localhost:9696"
     Write-Host "  • Zilean Hash Cache:     http://localhost:8181"
-    Write-Host "  • StremThru Proxy UI:    http://localhost:8080"
 
     Write-Host "  AIOMetadata (:4005) serves as your primary local rich metadata & catalog provider."
     Write-Host ""
@@ -492,7 +490,7 @@ function Invoke-Watchdog {
 }
 
 function Invoke-PruneBackups {
-    param([int]$Keep = 5)
+    param([int]$Keep = 7)
     Write-Header "Pruning Old Stack Backups (Retaining last $Keep)"
     $py = Find-PythonCommand
     if ($py) {
@@ -527,7 +525,7 @@ function Show-Menu {
     Write-Host " 7) Update Stack & Pull Latest Images (docker compose pull)"
     Write-Host " 8) Create Full Stack Backup (Auto-Prune to 5)"
     Write-Host " 9) Restore Stack from Backup Archive"
-    Write-Host " 10) Prune Old Backups (Keep Last 5)"
+    Write-Host " 10) Prune Old Backups (Keep Last 7)"
     Write-Host " 11) Run Self-Healing Watchdog Health Probe"
     Write-Host " 12) Run Automated 23-Service E2E Verification Suite" -ForegroundColor Yellow
     Write-Host " 13) Run Pathway & Speed Benchmark Suite" -ForegroundColor Yellow

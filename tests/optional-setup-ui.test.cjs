@@ -347,6 +347,113 @@ test('the main status presents one clear next step and gates playback', async ()
   assert.match(env.nodes.get('startup-message').textContent, /Connection lost/);
 });
 
+test('home guide rail follows keys, apply, manifest, and test state', async () => {
+  const env = readinessUI();
+  vm.runInContext('renderPlaybackReadiness()', env.context);
+  assert.equal(env.nodes.get('home-guide-step-keys').dataset.state, 'current');
+  assert.equal(env.nodes.get('home-guide-step-connect').dataset.state, 'upcoming');
+  assert.match(env.nodes.get('home-guide-keys-state').textContent, /No access keys saved yet/);
+  vm.runInContext('savedKeys.add("PREMIUMIZE_API_KEY"); renderPlaybackReadiness()', env.context);
+  assert.equal(env.nodes.get('home-guide-step-keys').dataset.state, 'done');
+  assert.equal(env.nodes.get('home-guide-step-connect').dataset.state, 'current');
+  assert.match(env.nodes.get('home-guide-keys-state').textContent, /Premiumize/);
+  vm.runInContext('currentManifest = "https://test.invalid/manifest.json"', env.context);
+  env.context.api = async () => ({ready:true, message:'Ready to test', checks:[]});
+  await vm.runInContext('refreshPlaybackReadiness()', env.context);
+  assert.equal(env.nodes.get('home-guide-step-connect').dataset.state, 'done');
+  assert.equal(env.nodes.get('home-guide-step-player').dataset.state, 'done');
+  assert.equal(env.nodes.get('home-guide-step-test').dataset.state, 'current');
+  vm.runInContext('document.getElementById("step-playback").dataset.stepState = "pass"; renderPlaybackReadiness()', env.context);
+  assert.equal(env.nodes.get('home-guide-step-test').dataset.state, 'done');
+  assert.match(env.nodes.get('home-guide-summary').textContent, /All set/);
+});
+
+test('home guide auto-collapses when all 4 steps are done and supports re-opening via toggle', async () => {
+  const env = readinessUI();
+  const guide = env.document.getElementById('home-guide');
+  const stepsEl = env.document.getElementById('home-guide-steps');
+  const toggleBtn = env.document.getElementById('home-guide-toggle');
+  const attrs = new Map();
+  toggleBtn.setAttribute = (k, v) => attrs.set(k, String(v));
+
+  vm.runInContext('renderPlaybackReadiness()', env.context);
+  assert.equal(guide.dataset.collapsed, 'false');
+  assert.equal(stepsEl.hidden, false);
+  assert.equal(attrs.get('aria-expanded'), 'true');
+  assert.equal(toggleBtn.textContent, 'Hide steps');
+
+  // Complete all 4 steps
+  vm.runInContext('savedKeys.add("PREMIUMIZE_API_KEY"); currentManifest = "https://test.invalid/manifest.json"', env.context);
+  env.context.api = async () => ({ready:true, message:'Ready to test', checks:[]});
+  await vm.runInContext('refreshPlaybackReadiness()', env.context);
+  vm.runInContext('document.getElementById("step-playback").dataset.stepState = "pass"; renderPlaybackReadiness()', env.context);
+
+  assert.equal(guide.dataset.collapsed, 'true');
+  assert.equal(stepsEl.hidden, true);
+  assert.equal(attrs.get('aria-expanded'), 'false');
+  assert.equal(toggleBtn.textContent, 'Show steps');
+
+  // User clicks toggle to re-open and subsequent renderPlaybackReadiness() preserves it
+  toggleBtn.handlers.click();
+  assert.equal(guide.dataset.collapsed, 'false');
+  assert.equal(stepsEl.hidden, false);
+  assert.equal(attrs.get('aria-expanded'), 'true');
+  assert.equal(toggleBtn.textContent, 'Hide steps');
+  vm.runInContext('renderPlaybackReadiness()', env.context);
+  assert.equal(guide.dataset.collapsed, 'false');
+  assert.equal(stepsEl.hidden, false);
+
+  // User collapses again, then if a step becomes incomplete, guide auto-expands
+  toggleBtn.handlers.click();
+  assert.equal(guide.dataset.collapsed, 'true');
+  vm.runInContext('document.getElementById("step-playback").dataset.stepState = "pending"; renderPlaybackReadiness()', env.context);
+  assert.equal(guide.dataset.collapsed, 'false');
+  assert.equal(stepsEl.hidden, false);
+});
+
+test('dynamic status and toast regions expose aria-live="polite" and role="status"', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  for (const [id, tag] of [
+    ['toast-container', 'div'],
+    ['progress-description', 'p'],
+    ['quick-settings-state', 'span'],
+    ['sticky-save-bar', 'div'],
+    ['playback-test-status', 'span'],
+  ]) {
+    const match = html.match(new RegExp(`<${tag}[^>]*id="${id}"[^>]*>`));
+    assert.ok(match, `Expected <${tag} id="${id}"> in index.html`);
+    assert.match(match[0], /aria-live="polite"/, `#${id} should have aria-live="polite"`);
+    assert.match(match[0], /role="status"/, `#${id} should have role="status"`);
+  }
+  const summaryMatch = html.match(/<p[^>]*id="home-guide-summary"[^>]*>/);
+  assert.ok(summaryMatch && /aria-live="polite"/.test(summaryMatch[0]), '#home-guide-summary should have aria-live="polite"');
+  const toggleMatch = html.match(/<button[^>]*id="home-guide-toggle"[^>]*>/);
+  assert.ok(toggleMatch && /aria-controls="home-guide-steps"/.test(toggleMatch[0]), '#home-guide-toggle should control #home-guide-steps');
+});
+
+test('newly exposed consumer-backed service tuning options are present in index.html and BUNDLE_IMPORT_ALLOWED_KEYS', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  for (const id of [
+    'zilean-cpu-limit', 'zilean-cpu-shares', 'zilean-use-lucene',
+    'lumiere-suggest-timeout-ms', 'watchdog-interval', 'backup-keep-last',
+    'prowlarr-mem-limit', 'bttrsubs-mem-limit', 'kitsu-mem-limit',
+    'lumiere-mem-limit', 'redis-mem-limit',
+  ]) {
+    assert.ok(html.includes(`id="${id}"`), `index.html missing #${id}`);
+  }
+  const bundleStart = source.indexOf('const BUNDLE_IMPORT_ALLOWED_KEYS = new Set([');
+  const bundleEnd = source.indexOf(']);', bundleStart) + 3;
+  const ctx = vm.createContext({ Set });
+  vm.runInContext(source.slice(bundleStart, bundleEnd).replace('const BUNDLE_IMPORT_ALLOWED_KEYS', 'globalThis.BUNDLE_IMPORT_ALLOWED_KEYS'), ctx);
+  for (const key of [
+    'ZILEAN_CPU_LIMIT', 'ZILEAN_CPU_SHARES', 'ZILEAN_USE_LUCENE',
+    'BUILTIN_DEFAULT_ZILEAN_TIMEOUT', 'LUMIERE_SUGGEST_TIMEOUT_MS',
+    'BACKUP_KEEP_LAST', 'WATCHDOG_INTERVAL',
+  ]) {
+    assert.ok(ctx.BUNDLE_IMPORT_ALLOWED_KEYS.has(key), `BUNDLE_IMPORT_ALLOWED_KEYS missing ${key}`);
+  }
+});
+
 test('early playback invocation cannot make a playback request', async () => {
   const env = readinessUI();
   const calls = [];
@@ -400,13 +507,6 @@ test('aiometadata template selector updates description and links on change', as
   assert.match(desc.textContent, /20\+ Anime catalogs/i);
   assert.equal(dl.download, 'tamtaro-aiometadata-with-anime.json');
 
-  sel.value = 'tamtaro-aiometadata-with-anime.json';
-  vm.runInContext("renderMetadataPresetStatus('tamtaro-aiometadata-with-anime.json')", env.context);
-  assert.match(status.textContent, /matches the last confirmed apply/);
-  vm.runInContext("renderMetadataPresetStatus('grabberhawk-aiometadata-config.json')", env.context);
-  assert.match(status.textContent, /differs from the last confirmed apply/);
-  vm.runInContext("renderMetadataPresetStatus('')", env.context);
-  assert.match(status.textContent, /No confirmed applied preset is recorded/);
 });
 
 test('bidirectional sync between base-url and proxy-url updates preview and paired field', async () => {
@@ -736,6 +836,69 @@ test('loadExtraUsenetSources and readExtraUsenetSources unify NZB indexers and p
   assert.equal(savedKeys.has('NZB_INDEXER_API_KEY'), false);
 });
 
+test('loadExtraUsenetSources recognizes NZB_INDEXER_URL_SAVED so row 0 Test uses saved key', async () => {
+  const nzbLogic = source.slice(
+    source.indexOf('const extraUsenetSources = ['),
+    source.indexOf('async function loadSettings(options) {')
+  );
+
+  let capturedApiCall = null;
+  let notifiedErr = false;
+  const mockUrlInput = { dataset: { sourceField: 'url' }, value: '', addEventListener() {}, focus() {} };
+  const mockKeyInput = { dataset: { sourceField: 'apiKey' }, value: '', placeholder: '', required: true, focus() {} };
+  const mockTestBtn = { disabled: false, textContent: 'Test', handlers: {}, addEventListener(evt, fn) { this.handlers[evt] = fn; } };
+  const mockRow = {
+    dataset: {},
+    querySelectorAll: (sel) => sel === '[data-source-field]' ? [mockUrlInput, mockKeyInput] : [],
+    querySelector: (sel) => {
+      if (sel === '[data-source-field="url"]') return mockUrlInput;
+      if (sel === '[data-source-field="apiKey"]') return mockKeyInput;
+      if (sel === '[data-test-indexer]') return mockTestBtn;
+      if (sel === '[data-remove-source]') return { addEventListener() {} };
+      return null;
+    },
+    classList: { toggle() {} }
+  };
+
+  const list = { children: [], append(r) { this.children.push(r); }, replaceChildren() { this.children = []; } };
+  const dom = {
+    'extra-nzb-indexers': list,
+    'add-nzb-indexer': { disabled: false, addEventListener() {} },
+    'nzb-indexer-row': { content: { firstElementChild: { cloneNode: () => mockRow } } },
+    'nzb-indexer-url': { value: '' },
+    'NZB_INDEXER_API_KEY': { value: '' }
+  };
+
+  const context = vm.createContext({
+    URL,
+    document: { getElementById: (id) => dom[id] || null },
+    notify: (_msg, isErr) => { notifiedErr = !!isErr; },
+    api: async (path, opts) => {
+      capturedApiCall = { path, body: JSON.parse(opts.body) };
+      return { status: 'valid', detail: 'Verified' };
+    },
+    setFormDirty: () => {},
+    savedKeys: new Set()
+  });
+
+  vm.runInContext(nzbLogic, context);
+
+  context.loadExtraUsenetSources({
+    NZB_INDEXER_URL: 'https://drunkenslug.com/api',
+    NZB_INDEXER_URL_SAVED: true,
+    configuredKeys: []
+  });
+
+  assert.equal(list.children.length, 1);
+  assert.equal(mockRow.dataset.secretSaved, 'true');
+  await mockTestBtn.handlers.click({ preventDefault() {} });
+  assert.equal(notifiedErr, false);
+  assert.equal(capturedApiCall.path, '/api/test-provider');
+  assert.equal(capturedApiCall.body.provider, 'nzb');
+  assert.equal(capturedApiCall.body.url, 'https://drunkenslug.com/api');
+  assert.equal(capturedApiCall.body.key, 'saved');
+});
+
 test('extra NNTP form serialization preserves exact credentials while trimming server fields', () => {
   const logic = source.slice(source.indexOf('const extraUsenetSources = ['), source.indexOf('async function loadSettings(options) {'));
   const inputs = [
@@ -1062,10 +1225,10 @@ test('setup-form loads and saves Live TV, PAR2 rebuild and precache failover con
   const env=form({
     configuredKeys:['PROVIDER_KEY'],
     AIO_LIVE_TV_ENABLED:'true',
-    AIO_LIVE_TV_M3U_URL:'https://iptv-org.github.io/iptv/countries/us.m3u',
-    AIO_LIVE_TV_XMLTV_URL:'https://example.com/guide.xml',
+    AIO_LIVE_TV_M3U_URL_SAVED:true,
+    AIO_LIVE_TV_XMLTV_URL_SAVED:true,
     AIO_LIVE_TV_XTREAM_SERVER:'http://provider.example.test:8080',
-    AIO_LIVE_TV_XTREAM_USERNAME:'xtream-user',
+    AIO_LIVE_TV_XTREAM_USERNAME_SAVED:true,
     AIO_LIVE_TV_XTREAM_PASSWORD_SAVED:true,
     USENET_PAR2_REBUILD:'true',
     AIO_PRECACHE_FAILOVER:'true'
@@ -1078,24 +1241,27 @@ test('setup-form loads and saves Live TV, PAR2 rebuild and precache failover con
 
   assert.equal(env.nodes.get('live-tv-enabled').checked,true);
   assert.equal(env.nodes.get('live-tv-fields').style.display,'block');
-  assert.equal(env.nodes.get('live-tv-preset').value,'https://iptv-org.github.io/iptv/countries/us.m3u');
-  assert.equal(env.nodes.get('live-tv-m3u-url').value,'https://iptv-org.github.io/iptv/countries/us.m3u');
-  assert.equal(env.nodes.get('live-tv-xmltv-url').value,'https://example.com/guide.xml');
+  assert.equal(env.nodes.get('live-tv-preset').value,'');
+  assert.equal(env.nodes.get('live-tv-m3u-url').value,'');
+  assert.equal(env.nodes.get('live-tv-m3u-url').placeholder,'Saved · paste to replace');
+  assert.equal(env.nodes.get('live-tv-xmltv-url').value,'');
+  assert.equal(env.nodes.get('live-tv-xmltv-url').placeholder,'Saved · paste to replace');
   assert.equal(env.nodes.get('live-tv-xtream-server').value,'http://provider.example.test:8080');
-  assert.equal(env.nodes.get('live-tv-xtream-username').value,'xtream-user');
+  assert.equal(env.nodes.get('live-tv-xtream-username').value,'');
+  assert.equal(env.nodes.get('live-tv-xtream-username').placeholder,'Saved · enter to replace');
   assert.equal(env.nodes.get('live-tv-xtream-password').value,'');
   assert.equal(env.nodes.get('live-tv-xtream-password').placeholder,'Saved · enter to replace');
   assert.equal(env.nodes.get('usenet-par2-rebuild').checked,true);
   assert.equal(env.nodes.get('aio-precache-failover').checked,true);
 
-  // Submit with a blank Xtream password: must preserve the saved one.
+  // Submit with blank secret-bearing fields while Live TV is enabled: each saved value is preserved.
   await env.nodes.get('setup-form').handlers.submit({preventDefault(){}});
   const save1=env.calls.find(c=>c.path==='/api/save-env').payload;
   assert.equal(save1.AIO_LIVE_TV_ENABLED,'true');
-  assert.equal(save1.AIO_LIVE_TV_M3U_URL,'https://iptv-org.github.io/iptv/countries/us.m3u');
-  assert.equal(save1.AIO_LIVE_TV_XMLTV_URL,'https://example.com/guide.xml');
+  assert.equal('AIO_LIVE_TV_M3U_URL' in save1,false);
+  assert.equal('AIO_LIVE_TV_XMLTV_URL' in save1,false);
   assert.equal(save1.AIO_LIVE_TV_XTREAM_SERVER,'http://provider.example.test:8080');
-  assert.equal(save1.AIO_LIVE_TV_XTREAM_USERNAME,'xtream-user');
+  assert.equal('AIO_LIVE_TV_XTREAM_USERNAME' in save1,false);
   assert.equal('AIO_LIVE_TV_XTREAM_PASSWORD' in save1,false);
   assert.equal(save1.USENET_PAR2_REBUILD,'true');
   assert.equal(save1.AIO_PRECACHE_FAILOVER,'true');
@@ -1115,6 +1281,13 @@ test('setup-form loads and saves Live TV, PAR2 rebuild and precache failover con
   env.nodes.get('live-tv-enabled').checked=false;
   vm.runInContext('syncLiveTvFields()',env.context);
   assert.equal(env.nodes.get('live-tv-fields').style.display,'none');
+  // Saving with Live TV off clears the saved playlist and guide sources
+  // so the effective config cannot keep serving a hidden address.
+  await env.nodes.get('setup-form').handlers.submit({preventDefault(){}});
+  const save2=env.calls.filter(c=>c.path==='/api/save-env').pop().payload;
+  assert.equal(save2.AIO_LIVE_TV_ENABLED,'false');
+  assert.equal(save2.AIO_LIVE_TV_M3U_URL,'');
+  assert.equal(save2.AIO_LIVE_TV_XMLTV_URL,'');
   // A hand-entered address that matches no preset reads back as Custom.
   env.nodes.get('live-tv-enabled').checked=true;
   env.nodes.get('live-tv-m3u-url').value='https://example.com/custom.m3u';
@@ -1765,7 +1938,7 @@ test('Zilean pause preserves legacy disabled state and accepts numeric booleans'
 test('loadSettings settings table applies toggles, values, and defaults', async () => {
   const env = form({
     ENABLE_TORRENTIO: 'false',
-    TORRENTIO_URL: 'https://torrentio.example/stremio',
+    TORRENTIO_URL_SAVED: true,
     ENABLE_DMM: '0',
     ZILEAN_ENABLE_SCRAPING: 'false',
     ZILEAN_BATCH_SIZE: '250',
@@ -1780,7 +1953,8 @@ test('loadSettings settings table applies toggles, values, and defaults', async 
   });
   await vm.runInContext('loadSettings()', env.context);
   assert.equal(env.nodes.get('enable-torrentio').checked, false);
-  assert.equal(env.nodes.get('torrentio-url').value, 'https://torrentio.example/stremio');
+  assert.equal(env.nodes.get('torrentio-url').value, '');
+  assert.equal(env.nodes.get('torrentio-url').placeholder, 'Saved · paste to replace');
   assert.equal(env.nodes.get('enable-dmm').checked, false);
   assert.equal(env.nodes.get('zilean-pause-scraping').checked, true);
   assert.equal(env.nodes.get('zilean-batch-size').value, '250');
@@ -1871,32 +2045,14 @@ test('health polling follows visible navigation panel and pauses on other pages'
  active=false; handlers['portal:navigation'](); assert.equal(context.healthInterval,null);
 });
 
-test('Overview quick settings Zilean scraping pill reflects active, paused, and disabled states', () => {
+test('Zilean scraping status syncs the cache card indicator (hub pill dissolved)', () => {
   const env = form({});
-  env.context.cachedEnv = { ZILEAN_SCRAPE_SCHEDULE: '0 4 * * *', TZ: 'America/Chicago' };
+  let syncs = 0;
+  env.context.syncZileanCacheCardIndicator = () => { syncs += 1; };
   const fnZilean = source.slice(source.indexOf('function renderZileanScrapingStatus()'), source.indexOf('function renderQuickSettingsState()'));
   vm.runInContext(fnZilean, env.context);
-
-  const dmm = env.document.getElementById('enable-dmm');
-  const pause = env.document.getElementById('zilean-pause-scraping');
-  const pill = env.document.getElementById('quick-zilean-scraping-pill');
-
-  dmm.checked = true;
-  pause.checked = false;
   vm.runInContext('renderZileanScrapingStatus()', env.context);
-  assert.equal(pill.dataset.state, 'active');
-  assert.equal(pill.textContent, 'Scraping active');
-  assert.match(pill.title, /0 4 \* \* \* America\/Chicago/);
-
-  pause.checked = true;
-  vm.runInContext('renderZileanScrapingStatus()', env.context);
-  assert.equal(pill.dataset.state, 'paused');
-  assert.equal(pill.textContent, 'Scraping paused');
-
-  dmm.checked = false;
-  vm.runInContext('renderZileanScrapingStatus()', env.context);
-  assert.equal(pill.dataset.state, 'off');
-  assert.equal(pill.textContent, 'Search off');
+  assert.equal(syncs, 1);
 });
 
 test('Overview readiness pill and service checks badge reflect check counts and state', async () => {
@@ -1964,7 +2120,7 @@ test('Overview playback test sets step states and shows empty-preview hint when 
 
 test('Overview hub status pills and copy feedback elements exist and update cleanly in loadManifest', async () => {
   const html = fs.readFileSync('index.html', 'utf8');
-  for (const id of ['startup-status-pill', 'startup-status-label', 'startup-checks-badge', 'hub-status-aiostreams', 'hub-status-aiometadata', 'hub-status-mediaserver', 'manifest-copy-feedback', 'aiometa-copy-feedback', 'quick-zilean-scraping-pill', 'playback-preview-empty']) {
+  for (const id of ['startup-status-pill', 'startup-status-label', 'startup-checks-badge', 'hub-status-aiostreams', 'hub-status-aiometadata', 'hub-status-mediaserver', 'manifest-copy-feedback', 'aiometa-copy-feedback', 'playback-preview-empty']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
   const env = form({});
@@ -1995,26 +2151,19 @@ test('Overview hub status pills and copy feedback elements exist and update clea
   assert.equal(env.nodes.get('hub-status-mediaserver').textContent, 'WebDAV only');
 });
 
-test('setFormDirty updates inline setup-form dirty badge, sync badge, and dataset state', async () => {
+test('setFormDirty updates inline setup-form dirty badge and dataset state', async () => {
   const env = form({ configuredKeys: ['PROVIDER_KEY'] });
   await vm.runInContext('loadSettings()', env.context);
   assert.equal(env.nodes.get('setup-dirty-badge').hidden, true);
   assert.equal(env.nodes.get('setup-form').dataset.dirty, 'false');
-  assert.equal(env.nodes.get('setup-sync-badge').hidden, false);
-  assert.equal(env.nodes.get('setup-sync-badge').textContent, 'Saved');
-  assert.equal(env.nodes.get('setup-sync-badge').dataset.state, 'saved');
 
   vm.runInContext('setFormDirty(true)', env.context);
   assert.equal(env.nodes.get('setup-dirty-badge').hidden, false);
   assert.equal(env.nodes.get('setup-form').dataset.dirty, 'true');
-  assert.equal(env.nodes.get('setup-sync-badge').textContent, 'Unsaved changes');
-  assert.equal(env.nodes.get('setup-sync-badge').dataset.state, 'dirty');
 
   vm.runInContext('setFormDirty(false)', env.context);
   assert.equal(env.nodes.get('setup-dirty-badge').hidden, true);
   assert.equal(env.nodes.get('setup-form').dataset.dirty, 'false');
-  assert.equal(env.nodes.get('setup-sync-badge').textContent, 'Saved');
-  assert.equal(env.nodes.get('setup-sync-badge').dataset.state, 'saved');
 });
 
 test('loadSettings sets saved secret pills and dataset.saved across API keys, Usenet, EasyNews, and Cloudflare', async () => {
@@ -2114,6 +2263,19 @@ test('Stack tuning Save & Restart, Restart hint, Zilean search test, and Zilean 
     ZILEAN_GC_SERVER: '1',
     ZILEAN_SCRAPE_SCHEDULE: '30 5 * * *',
     TZ: 'America/New_York',
+    SCRAPER_TIMEOUT_MS: '3000',
+    BUILTIN_DEFAULT_ZILEAN_TIMEOUT: '5000',
+    LUMIERE_SEARCH_RESULT_LIMIT: '12',
+    LUMIERE_SEARCH_TIMEOUT_MS: '5000',
+    LUMIERE_SEARCH_TTL_SECONDS: '86400',
+    ETL_POLL_INTERVAL: '12h',
+    ETL_REBUILD_WINDOW: '03:00-05:00',
+    ZILEAN_CPU_LIMIT: '1.0',
+    ZILEAN_CPU_SHARES: '256',
+    ZILEAN_USE_LUCENE: 'false',
+    LUMIERE_SUGGEST_TIMEOUT_MS: '1500',
+    WATCHDOG_INTERVAL: '60',
+    BACKUP_KEEP_LAST: '7',
   });
   assert.deepEqual(restartCall.payload, { service: 'zilean', apply: true });
   assert.equal(notices.at(-1).isError, false);
@@ -2143,7 +2305,6 @@ test('Stack tuning Save & Restart, Restart hint, Zilean search test, and Zilean 
   // Verify index.html exposes all new Setup QoL IDs
   const html = fs.readFileSync('index.html', 'utf8');
   for (const id of [
-    'setup-sync-badge',
     'setup-dirty-badge',
     'cf-tunnel-token-saved',
     'cf-api-token-saved',
@@ -2162,7 +2323,6 @@ test('Anime Support toggle updates AIO_ANIME_REPLICAS, AIOMetadata template, nat
   const env = form({ AIO_ANIME_REPLICAS: '0', AIO_TUNNEL_REPLICAS: '1', ENABLE_ANIME_SOURCES: 'false', configuredKeys: ['PROVIDER_KEY'] });
   await vm.runInContext('loadSettings()', env.context);
   assert.equal(env.nodes.get('enable-anime-support').checked, false);
-  assert.equal(env.nodes.get('quick-enable-anime').checked, false);
   assert.equal(env.nodes.get('anime-status-pill').dataset.state, 'off');
 
   // Turning Anime Support ON sets AIO_ANIME_REPLICAS=1, switches template, and enables sources
@@ -2171,7 +2331,6 @@ test('Anime Support toggle updates AIO_ANIME_REPLICAS, AIOMetadata template, nat
   assert.equal(env.nodes.get('aiometadata-template').value, 'tamtaro-aiometadata-with-anime.json');
   assert.equal(env.nodes.get('enable-anime-sources').checked, true);
   assert.equal(env.nodes.get('enable-anime-support').checked, true);
-  assert.equal(env.nodes.get('quick-enable-anime').checked, true);
   assert.equal(env.nodes.get('anime-status-pill').dataset.state, 'ready');
   assert.equal(env.nodes.get('anime-profile-badge').dataset.state, 'on');
   assert.equal(env.nodes.get('anime-catalog-badge').dataset.state, 'on');
@@ -2183,15 +2342,12 @@ test('Anime Support toggle updates AIO_ANIME_REPLICAS, AIOMetadata template, nat
   assert.equal(env.nodes.get('aiometadata-template').value, 'tamtaro-aiometadata-without-anime.json');
   assert.equal(env.nodes.get('enable-anime-sources').checked, false);
   assert.equal(env.nodes.get('enable-anime-support').checked, false);
-  assert.equal(env.nodes.get('quick-enable-anime').checked, false);
   assert.equal(env.nodes.get('anime-status-pill').dataset.state, 'off');
 
   const html = fs.readFileSync('index.html', 'utf8');
   for (const id of [
     'anime-section-card',
     'enable-anime-support',
-    'quick-enable-anime',
-    'quick-anime-pill',
     'anime-status-pill',
     'anime-profile-badge',
     'anime-catalog-badge',
@@ -2450,4 +2606,63 @@ test('readExtraUsenetSources preserves saved API key when promoted extra NZB ind
   assert.equal(payload.USENET_EXTRA_INDEXERS.length, 1);
   assert.equal(payload.USENET_EXTRA_INDEXERS[0].id, 'idx-extra-2');
   assert.equal(payload.USENET_EXTRA_INDEXERS[0].url, 'https://nzb.example/api');
+});
+
+test('Service options, expanded restart select, and BUNDLE_IMPORT_ALLOWED_KEYS parity', async () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  for (const svc of ['flaresolverr', 'pictorium', 'lumiere-db', 'anime-kitsu', 'jikan-api', 'jikan-mongo', 'jikan-typesense']) {
+    assert.ok(html.includes(`<option value="${svc}">${svc}</option>`), `Missing ${svc} in #restart-service-select`);
+  }
+  for (const id of [
+    'port-pictorium', 'scraper-timeout-ms', 'builtin-default-zilean-timeout',
+    'lumiere-search-result-limit', 'lumiere-search-timeout-ms', 'lumiere-search-ttl-seconds',
+    'etl-poll-interval', 'etl-rebuild-window', 'aio-root-redirect-to-player',
+    'jikan-rate-limit-requests', 'jikan-rate-limit-duration',
+    'jikan-micro-caching-enabled', 'jikan-micro-caching-duration',
+  ]) {
+    assert.ok(html.includes(`id="${id}"`), `Missing #${id} in index.html`);
+  }
+
+  const bundleStart = source.indexOf('const BUNDLE_IMPORT_ALLOWED_KEYS = new Set([');
+  const bundleEnd = source.indexOf(']);', bundleStart) + 3;
+  const ctx = vm.createContext({ Set });
+  vm.runInContext(source.slice(bundleStart, bundleEnd).replace('const BUNDLE_IMPORT_ALLOWED_KEYS', 'globalThis.BUNDLE_IMPORT_ALLOWED_KEYS'), ctx);
+  const allowed = ctx.BUNDLE_IMPORT_ALLOWED_KEYS;
+  const expectedKeys = [
+    'MEDIA_INFO_PROBE', 'MEDIA_INFO_PROBE_ON', 'BTTRSUBS_PUBLIC_URL', 'CACHE_WARMUP_ON_STARTUP',
+    'STREAM_CACHE_TTL', 'PIPELINE_CACHE_TTL', 'PICTORIUM_QUALITY_SOURCE', 'LUMIERE_SUGGEST_ENABLED',
+    'PROWLARR_EXTRA_INDEXERS', 'FLARESOLVERR_LOG_LEVEL', 'JIKAN_API_BASE',
+    'BTTRSUBS_MANIFEST_URL', 'USENET_PRIORITY', 'PORT_PICTORIUM',
+    'SCRAPER_TIMEOUT_MS', 'BUILTIN_DEFAULT_ZILEAN_TIMEOUT',
+    'LUMIERE_SEARCH_RESULT_LIMIT', 'LUMIERE_SEARCH_TIMEOUT_MS', 'LUMIERE_SEARCH_TTL_SECONDS',
+    'ETL_POLL_INTERVAL', 'ETL_REBUILD_WINDOW', 'AIO_ROOT_REDIRECT_TO_PLAYER',
+    'JIKAN_RATE_LIMIT_REQUESTS', 'JIKAN_RATE_LIMIT_DURATION',
+    'JIKAN_MICRO_CACHING_ENABLED', 'JIKAN_MICRO_CACHING_DURATION',
+  ];
+  for (const key of expectedKeys) {
+    assert.ok(allowed.has(key), `BUNDLE_IMPORT_ALLOWED_KEYS missing ${key}`);
+  }
+
+  const env = form({
+    PORT_PICTORIUM: '8095',
+    SCRAPER_TIMEOUT_MS: '4500',
+    BUILTIN_DEFAULT_ZILEAN_TIMEOUT: '6000',
+    LUMIERE_SEARCH_RESULT_LIMIT: '20',
+    LUMIERE_SEARCH_TIMEOUT_MS: '7000',
+    LUMIERE_SEARCH_TTL_SECONDS: '3600',
+    ETL_POLL_INTERVAL: '6h',
+    ETL_REBUILD_WINDOW: '02:00-04:00',
+    AIO_ROOT_REDIRECT_TO_PLAYER: 'false',
+    JIKAN_RATE_LIMIT_REQUESTS: '30',
+    JIKAN_RATE_LIMIT_DURATION: '2',
+    JIKAN_MICRO_CACHING_ENABLED: 'false',
+    JIKAN_MICRO_CACHING_DURATION: '30',
+    configuredKeys: ['PROVIDER_KEY', 'BTTRSUBS_MANIFEST_URL'],
+  });
+  await vm.runInContext('loadSettings()', env.context);
+  assert.equal(env.document.getElementById('port-pictorium').value, '8095');
+  assert.equal(env.document.getElementById('scraper-timeout-ms').value, '4500');
+  assert.equal(env.document.getElementById('aio-root-redirect-to-player').checked, false);
+  assert.equal(env.document.getElementById('jikan-micro-caching-enabled').checked, false);
+  assert.equal(env.document.getElementById('jikan-rate-limit-requests').value, '30');
 });

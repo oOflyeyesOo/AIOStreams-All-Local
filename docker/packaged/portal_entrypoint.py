@@ -81,7 +81,7 @@ def seed(source, destination, environment):
             updates[mkey] = mval
             values[mkey] = mval
     preserve_keys = secrets_to_preserve(destination / 'data', values)
-    generated = missing_secrets(values, preserve_keys=preserve_keys)
+    generated = missing_secrets(values, preserve_keys=preserve_keys, include_addon_password=not preserve_keys)
     updates.update(generated)
     values.update(generated)
 

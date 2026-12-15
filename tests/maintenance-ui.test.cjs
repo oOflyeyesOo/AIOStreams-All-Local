@@ -213,7 +213,7 @@ test('preview-cache runs dry_run without confirmation and forwards include_poste
  const calls=[];
  const env=environment(async(path,options)=>{
   calls.push({path,body:JSON.parse(options.body)});
-  return {success:true,dry_run:true,freed_mb:12.5,total_files:42,details:[{target:'Posters+ Image Cache',size_bytes:13107200,file_count:42,status:'dry-run'}]};
+  return {success:true,dry_run:true,freed_mb:12.5,total_files:42,details:[{target:'Pictorium Image Cache',size_bytes:13107200,file_count:42,status:'dry-run'}]};
  });
  await vm.runInContext('runOperations()',env.context);
  env.document.getElementById('clean-cache-posters').checked=true;
@@ -224,7 +224,7 @@ test('preview-cache runs dry_run without confirmation and forwards include_poste
  assert.deepEqual(calls[0].body,{dry_run:true,include_poster_cache:true});
  assert.equal(previewBtn.disabled,false);
  assert.match(env.nodes.get('cache-output').textContent,/Preview: 12\.5 MB recoverable \(42 files\)/);
- assert.match(env.nodes.get('cache-output').textContent,/Posters\+ Image Cache/);
+ assert.match(env.nodes.get('cache-output').textContent,/Pictorium Image Cache/);
 });
 
 test('clean-cache forwards include_poster_cache when poster toggle is checked',async()=>{
@@ -486,7 +486,7 @@ test('Tools section exposes maintenance sub-cards, danger framing, and structure
   'backup-action-status', 'card-storage-indexes', 'maint-db-pill',
   'maint-lumiere-status', 'btn-maint-lumiere-stats', 'btn-maint-lumiere-rebuild',
   'maint-zilean-status', 'btn-maint-zilean-check', 'btn-maint-zilean-logs',
-  'maint-db-output', 'cache-status-pill', 'resources-status-pill', 'search-status-pill'
+  'maint-db-output', 'cache-status-pill', 'resources-status-pill'
  ]) {
   assert.match(maintHtml, new RegExp(`id="${id}"`), `Missing #${id} in #maintenance`);
  }

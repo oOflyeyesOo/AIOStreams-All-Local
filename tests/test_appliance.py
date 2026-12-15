@@ -23,7 +23,7 @@ class ApplianceTests(unittest.TestCase):
                 (root / 'probe').unlink()
             except OSError:
                 self.skipTest('Symlink creation requires OS permission')
-            (root / '.env.example').write_text('AIO_ANIME_REPLICAS=0\nAIO_TUNNEL_REPLICAS=0\nADDON_PASSWORD=\nSECRET_KEY=\nPOSTGRES_PASSWORD=\nPROWLARR_API_KEY=\nPOSTERSPLUS_ACCESS_KEY=\nSTREMTHRU_AUTH=\nUSENET_ENABLED=false\nUSENET_HOST=\nUSENET_USER=\nUSENET_PASS=\nPREMIUMIZE_API_KEY=\n')
+            (root / '.env.example').write_text('AIO_ANIME_REPLICAS=0\nAIO_TUNNEL_REPLICAS=0\nADDON_PASSWORD=\nSECRET_KEY=\nPOSTGRES_PASSWORD=\nPROWLARR_API_KEY=\nPICTORIUM_ADMIN_TOKEN=\nUSENET_ENABLED=false\nUSENET_HOST=\nUSENET_USER=\nUSENET_PASS=\nPREMIUMIZE_API_KEY=\n')
             (root / '.env').write_text('PREMIUMIZE_API_KEY=fixture-saved\n')
             password = "fixture$pass'\""
             prepare_env.prepare(root, data, {'AIO_ANIME_REPLICAS': '0', 'ADDON_PASSWORD': 'fixture-master-password', 'USENET_ENABLED': 'true', 'USENET_HOST': 'news.fixture', 'USENET_USER': 'fixture-user', 'USENET_PASS': password})
@@ -60,7 +60,7 @@ class ApplianceTests(unittest.TestCase):
             except OSError:
                 self.skipTest('Symlink creation requires OS permission')
             # Use the shipped template so fresh-install defaults are covered too.
-            (root / '.env.example').write_text((ROOT / '.env.example').read_text())
+            (root / '.env.example').write_text((ROOT / '.env.example').read_text(encoding='utf-8'), encoding='utf-8')
             default_environment = {'AIO_ANIME_REPLICAS': '', 'AIO_TUNNEL_REPLICAS': '', 'ADDON_PASSWORD': 'fixture-master-password'}
             prepare_env.prepare(root, data, default_environment)
 
@@ -136,7 +136,7 @@ class ApplianceTests(unittest.TestCase):
                 self.skipTest('Symlink creation requires OS permission')
             (root / '.env.example').write_text(
                 'ADDON_PASSWORD=\nSECRET_KEY=\nPOSTGRES_PASSWORD=\nPROWLARR_API_KEY=\n'
-                'POSTERSPLUS_ACCESS_KEY=\nSTREMTHRU_AUTH=\n'
+                'PICTORIUM_ADMIN_TOKEN=\n'
             )
             (data / '.env').parent.mkdir(parents=True, exist_ok=True)
             (data / '.env').write_text(
@@ -144,7 +144,7 @@ class ApplianceTests(unittest.TestCase):
                 'SECRET_KEY=e2c019d4536f9a039b56f8f1dfba8919634e2c8846bb1999252c79213bc01b09\n'
                 'POSTGRES_PASSWORD=postgres_supersecret_db_pass_2026\n'
                 'PROWLARR_API_KEY=prowlarr_internal_secret_key_99\n'
-                'POSTERSPLUS_ACCESS_KEY=admin\nSTREMTHRU_AUTH=\n'
+                'PICTORIUM_ADMIN_TOKEN=admin\n'
                 'CUSTOM_SETTING=preserve-me\n'
             )
             prepare_env.prepare(root, data, {})
@@ -184,7 +184,7 @@ class ApplianceTests(unittest.TestCase):
                 self.skipTest('Symlink creation requires OS permission')
             (root / '.env.example').write_text('ADDON_PASSWORD=\nSECRET_KEY=\n')
             legacy = {
-                key: next(iter(values))
+                key: next(iter(values), 'legacy-fixture-secret')
                 for key, values in prepare_env.INTERNAL_SECRET_DEFAULTS.items()
             }
             legacy['ADDON_PASSWORD'] = 'fixture-master-password'
@@ -219,7 +219,7 @@ class ApplianceTests(unittest.TestCase):
         self.assertNotIn('--scale portal=0', script)
         self.assertNotIn('python3 -u /app/init/bootstrap/setup_stack.py', script)
         self.assertIn("'/^stack-bootstrap$/d'", script)
-        self.assertIn("'/^subsense$/d'", script)
+        self.assertIn("'/^bttrsubs$/d'", script)
         self.assertIn("v.get('deploy', {}).get('replicas') != 0", script)
         self.assertIn('docker compose build "${build_services[@]}"', script)
         self.assertIn('docker compose exec -T portal', script)
@@ -283,7 +283,7 @@ class ApplianceTests(unittest.TestCase):
                 root = Path(directory) / 'app'
                 data = Path(directory) / 'data'
                 root.mkdir()
-                (root / '.env.example').write_text((ROOT / '.env.example').read_text(encoding='utf-8'))
+                (root / '.env.example').write_text((ROOT / '.env.example').read_text(encoding='utf-8'), encoding='utf-8')
                 with patch.object(Path, 'symlink_to'):
                     prepare_env.prepare(root, data, {
                         'ADDON_PASSWORD': password,
@@ -344,7 +344,7 @@ class ApplianceTests(unittest.TestCase):
             self.assertNotIn('--token', str(cloudflared['command']))
 
             init_configs = services['init-configs']
-            self.assertIn('PROWLARR_API_KEY=${PROWLARR_API_KEY:-prowlarr_internal_secret_key_99}', init_configs['environment'])
+            self.assertIn('PROWLARR_API_KEY=${PROWLARR_API_KEY:-}', init_configs['environment'])
             cmd_text = ' '.join(init_configs['command']) if isinstance(init_configs['command'], list) else str(init_configs['command'])
             self.assertNotIn('777', cmd_text)
             self.assertIn('chmod 0600 /prowlarr/config.xml', cmd_text)
@@ -352,11 +352,18 @@ class ApplianceTests(unittest.TestCase):
 
             for svc_name in ('controller', 'stack-bootstrap', 'cloudflared'):
                 self.assertIn('mem_limit', services[svc_name], f'{filename}:{svc_name} missing mem_limit')
-            for svc_name in ('postersplus', 'subsense'):
+            for svc_name in ('pictorium',):
                 self.assertIn('healthcheck', services[svc_name], f'{filename}:{svc_name} missing healthcheck')
             for svc_name, svc in services.items():
-                self.assertIn('no-new-privileges:true', svc.get('security_opt', []), f'{filename}:{svc_name} missing no-new-privileges')
-                self.assertIn('pids_limit', svc, f'{filename}:{svc_name} missing pids_limit')
+                # flaresolverr deliberately omits no-new-privileges: its
+                # browser sandbox needs user-namespace clone, which the
+                # flag blocks (Byparr's Camoufox died with EPERM under it).
+                if svc_name != 'flaresolverr':
+                    self.assertIn('no-new-privileges:true', svc.get('security_opt', []), f'{filename}:{svc_name} missing no-new-privileges')
+                # jikan-typesense and pictorium deliberately omit pids_limit:
+                # their worker-thread pools crash-loop under a tight PID cap.
+                if svc_name not in ('jikan-typesense', 'pictorium'):
+                    self.assertIn('pids_limit', svc, f'{filename}:{svc_name} missing pids_limit')
 
     def test_aiostreams_entrypoint_handles_null_substrings_and_logs_patch_errors(self):
         script = (ROOT / 'docker/aiostreams/entrypoint.sh').read_text(encoding='utf-8')
@@ -364,3 +371,34 @@ class ApplianceTests(unittest.TestCase):
         self.assertNotIn('*undefined*', script)
         self.assertNotIn('catch (err) {}', script)
         self.assertIn('Warning: runtime patch failed', script)
+
+    def test_compose_cap_drop_read_only_and_secret_interpolation_hardening(self):
+        import re
+        import yaml
+
+        env_example = (ROOT / '.env.example').read_text(encoding='utf-8')
+        self.assertRegex(env_example, r'(?m)^#\s*TRUSTED_IPS=loopback,linklocal,uniquelocal$')
+
+        cap_drop_services = (
+            'stack-check', 'controller', 'portal', 'stack-bootstrap', 'cloudflared',
+            'anime-kitsu', 'lumiere-db', 'jikan-typesense', 'pictorium', 'bttrsubs',
+        )
+        read_only_services = ('stack-check', 'controller', 'cloudflared')
+        secret_default_re = re.compile(
+            r'\$\{[A-Z0-9_]*(?:PASSWORD|SECRET|API_KEY|ADMIN_TOKEN|TUNNEL_TOKEN):-(?!\$\{SECRET_KEY:-\}\})([^}]+)\}'
+        )
+
+        for filename in ('docker-compose.yml', 'compose.manager.yml'):
+            raw_text = (ROOT / filename).read_text(encoding='utf-8')
+            self.assertEqual(secret_default_re.findall(raw_text), [], f'{filename} has non-empty secret default')
+            services = yaml.safe_load(raw_text)['services']
+
+            for svc_name in cap_drop_services:
+                self.assertEqual(services[svc_name].get('cap_drop'), ['ALL'], f'{filename}:{svc_name} missing cap_drop ALL')
+            for svc_name in read_only_services:
+                self.assertTrue(services[svc_name].get('read_only'), f'{filename}:{svc_name} missing read_only')
+                self.assertIn('/tmp', services[svc_name].get('tmpfs', []), f'{filename}:{svc_name} missing /tmp tmpfs')
+
+            entrypoint_text = ' '.join(services['jikan-typesense'].get('entrypoint', []))
+            self.assertIn('$$JIKAN_TYPESENSE_API_KEY', entrypoint_text, f'{filename}:jikan-typesense must escape $$JIKAN_TYPESENSE_API_KEY')
+            self.assertIn('TRUSTED_IPS=${TRUSTED_IPS:-loopback,linklocal,uniquelocal}', services['aiostreams']['environment'])

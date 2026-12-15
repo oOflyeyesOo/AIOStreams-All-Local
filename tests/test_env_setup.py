@@ -113,8 +113,9 @@ class EnvironmentSetupTests(unittest.TestCase):
                 'SECRET_KEY=fixture-existing-secret\n'
                 'POSTGRES_PASSWORD=fixture-existing-db-password\n'
                 'PROWLARR_API_KEY=fixture-existing-prowlarr-key\n'
-                'POSTERSPLUS_ACCESS_KEY=fixture-existing-posters-key\n'
-                'STREMTHRU_AUTH=fixture-existing-stremthru-auth\n'
+                'PICTORIUM_ADMIN_TOKEN=fixture-existing-pictorium-token\n'
+                'BTTRSUBS_CONFIG_SECRET=fixture-existing-bttrsubs-secret\n'
+                'JIKAN_TYPESENSE_API_KEY=fixture-existing-jikan-typesense-key\n'
                 'CUSTOM_SETTING=preserve-this\n'
             )
 
@@ -134,8 +135,7 @@ class EnvironmentSetupTests(unittest.TestCase):
                 'SECRET_KEY': next(iter(INTERNAL_SECRET_DEFAULTS['SECRET_KEY'])),
                 'POSTGRES_PASSWORD': 'postgres_supersecret_db_pass_2026',
                 'PROWLARR_API_KEY': 'prowlarr_internal_secret_key_99',
-                'POSTERSPLUS_ACCESS_KEY': 'admin',
-                'STREMTHRU_AUTH': '   ',
+                'PICTORIUM_ADMIN_TOKEN': 'admin',
                 'CUSTOM_SETTING': 'unchanged',
             }
             (root / '.env').write_text(''.join(f'{key}={value}\n' for key, value in existing.items()))
@@ -158,7 +158,9 @@ class EnvironmentSetupTests(unittest.TestCase):
             (state / 'aiostreams_install.json').write_text('{"uuid":"fixture"}')
             (root / '.env.example').write_text('AIO_ANIME_REPLICAS=0\n')
             legacy = {
-                key: next(iter(values))
+                # Empty unsafe-sets (e.g. BTTRSUBS_CONFIG_SECRET) have no known
+                # placeholder value; any fixture string serves as the preset value.
+                key: next(iter(values), 'fixture-legacy-secret')
                 for key, values in INTERNAL_SECRET_DEFAULTS.items()
             }
             legacy['ADDON_PASSWORD'] = 'admin'
@@ -231,8 +233,7 @@ class EnvironmentSetupTests(unittest.TestCase):
                 'SECRET_KEY=fixture-existing-secret\n'
                 'POSTGRES_PASSWORD=fixture-existing-db-password\n'
                 'PROWLARR_API_KEY=fixture-existing-prowlarr-key\n'
-                'POSTERSPLUS_ACCESS_KEY=fixture-existing-posters-key\n'
-                'STREMTHRU_AUTH=fixture-existing-stremthru-auth\n'
+                'PICTORIUM_ADMIN_TOKEN=fixture-existing-pictorium-token\n'
                 'CLOUDFLARE_TUNNEL_TOKEN=eyJhIjoiMSJ9\n'
                 'COMPOSE_PROFILES="scrapers,anime-db,tunnel" # legacy comment\n'
             )
@@ -261,8 +262,7 @@ class EnvironmentSetupTests(unittest.TestCase):
                 'SECRET_KEY=fixture-existing-secret\n'
                 'POSTGRES_PASSWORD=fixture-existing-db-password\n'
                 'PROWLARR_API_KEY=fixture-existing-prowlarr-key\n'
-                'POSTERSPLUS_ACCESS_KEY=fixture-existing-posters-key\n'
-                'STREMTHRU_AUTH=fixture-existing-stremthru-auth\n'
+                'PICTORIUM_ADMIN_TOKEN=fixture-existing-pictorium-token\n'
                 'AIO_ANIME_REPLICAS=yes\n'
                 'AIO_TUNNEL_REPLICAS=true\n'
                 'CLOUDFLARE_TUNNEL_TOKEN=\n'
@@ -272,6 +272,56 @@ class EnvironmentSetupTests(unittest.TestCase):
             self.assertEqual(values['AIO_ANIME_REPLICAS'], '1')
             self.assertEqual(values['AIO_TUNNEL_REPLICAS'], '0')
             self.assertFalse(initialize(root))
+
+    def test_env_example_drops_dead_search_vars_and_documents_mem_limits(self):
+        root = Path(__file__).resolve().parents[1]
+        env_example = (root / '.env.example').read_text(encoding='utf-8')
+        for dead_key in (
+            'SEARCH_TIMEOUT',
+            'SEARCH_WORKERS',
+            'SEARCH_CACHE_TTL',
+            'SEARCH_FAILURE_COOLDOWN',
+        ):
+            self.assertNotRegex(env_example, rf'(?m)^#?\s*{dead_key}=')
+
+        expected_mem_limits = (
+            'ZILEAN_MEM_LIMIT',
+            'FLARESOLVERR_MEM_LIMIT',
+            'AIOMETADATA_MEM_LIMIT',
+            'AIOSTREAMS_MEM_LIMIT',
+            'POSTGRES_MEM_LIMIT',
+            'PICTORIUM_MEM_LIMIT',
+        )
+        compose_text = (root / 'docker-compose.yml').read_text(encoding='utf-8')
+        manager_text = (root / 'compose.manager.yml').read_text(encoding='utf-8')
+        for key in expected_mem_limits:
+            with self.subTest(key=key):
+                self.assertRegex(env_example, rf'(?m)^#?\s*{key}=')
+                self.assertIn(f'${{{key}:-', compose_text)
+                self.assertIn(f'${{{key}:-', manager_text)
+
+    def test_env_example_and_compose_variable_parity(self):
+        import re
+        root = Path(__file__).resolve().parents[1]
+        env_example = (root / '.env.example').read_text(encoding='utf-8')
+        compose_text = (root / 'docker-compose.yml').read_text(encoding='utf-8')
+        manager_text = (root / 'compose.manager.yml').read_text(encoding='utf-8')
+
+        var_re = re.compile(r'\$\{([A-Z0-9_]+)(?:[:\-?][^}]*)?\}')
+        compose_vars = set(var_re.findall(compose_text))
+        manager_vars = set(var_re.findall(manager_text))
+
+        env_documented = set(re.findall(r'(?m)^#?\s*([A-Z][A-Z0-9_]*)=', env_example))
+        env_commented = set(re.findall(r'(?m)^#\s*([A-Z][A-Z0-9_]*)=', env_example))
+
+        for var in sorted(compose_vars | manager_vars):
+            if var.startswith('PORT_') or var.endswith('_MEM_LIMIT') or var == 'TRUSTED_IPS':
+                with self.subTest(var=var):
+                    self.assertIn(var, env_documented, f'{var} missing from .env.example')
+
+        for var in sorted(env_commented):
+            with self.subTest(commented_var=var):
+                self.assertIn(var, compose_vars, f'Commented .env.example key {var} is not wired in docker-compose.yml')
 
 
 class ParseEnvLineTests(unittest.TestCase):

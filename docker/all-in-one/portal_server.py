@@ -10,6 +10,7 @@ import os
 import sys
 import json
 import ast
+import copy
 import base64
 import binascii
 import urllib.parse
@@ -50,7 +51,7 @@ APP_VERSION = os.environ.get("APP_VERSION", "1.6.0")
 if WEB_ROOT not in sys.path:
     sys.path.insert(0, WEB_ROOT)
 from init.service_inventory import (
-    APPLICATION_SERVICE_COUNT,
+    INFRA_SERVICES,
     INTEGRATIONS,
     LEGACY_COMPOSE_PROFILES_KEY,
     derive_replica_flags,
@@ -58,7 +59,7 @@ from init.service_inventory import (
     migrate_compose_profiles,
     validate_legacy_profiles,
 )
-from tools.usenet_config import EXTRA_SOURCES, extra_sources, form_updates, public_settings, credential, newznab_indexers
+from tools.usenet_config import EXTRA_SOURCES, extra_sources, form_updates, public_settings, credential, _public_nzb_url
 from tools.metadata_config import prepare_metadata_template, request_metadata, MetadataRequestError
 ENV_LOCK = threading.RLock()
 SETUP_LOCK = threading.Lock()
@@ -80,11 +81,11 @@ _PROTECTED_PROCESS_ENV_PREFIXES = ("PYTHON", "LD_")
 ALLOWED_SAVE_ENV_KEYS = {
     "BASE_URL", "AIOMETADATA_HOST", "AIOMETADATA_TEMPLATE",
     "AIO_ANIME_REPLICAS", "AIO_TUNNEL_REPLICAS", LEGACY_COMPOSE_PROFILES_KEY,
-    "PORT_PORTAL", "PORT_AIOSTREAMS", "PORT_AIOMETADATA", "PORT_SUBSENSE",
-    "KITSU_URL", "NUVIO_ORIGIN",
+    "PORT_PORTAL", "PORT_AIOSTREAMS", "PORT_AIOMETADATA", "PORT_BTTRSUBS",
     "STREAMING_MODE", "BACKUP_SCHEDULE", "ADDON_PASSWORD", "TZ",
     "ENABLE_ANIME_SOURCES", "ENABLE_TORRENTIO", "TORRENTIO_URL", "ENABLE_DMM",
     "ZILEAN_ENABLE_SCRAPING", "ZILEAN_SCRAPE_SCHEDULE", "ZILEAN_BATCH_SIZE", "ZILEAN_THREADS", "ZILEAN_GC_SERVER",
+    "ZILEAN_CPU_LIMIT", "ZILEAN_CPU_SHARES", "ZILEAN_USE_LUCENE", "BUILTIN_DEFAULT_ZILEAN_TIMEOUT",
     "ENABLE_REMUXDB", "JELLYFIN_ENABLED", "JELLYFIN_PIN_SIGN_IN",
     "AIO_PRECACHE_NEXT_EPISODE", "AIO_PRECACHE_FAILOVER",
     "AIO_AUTO_REMOVE_DOWNLOADS", "AIO_PRELOAD_STREAMS", "AIO_AUTOPLAY_METHOD",
@@ -101,15 +102,59 @@ ALLOWED_SAVE_ENV_KEYS = {
     "TRAKT_CLIENT_ID", "TRAKT_CLIENT_SECRET", "SIMKL_CLIENT_ID", "SIMKL_CLIENT_SECRET",
     "ANILIST_CLIENT_ID", "ANILIST_CLIENT_SECRET", "ANILIST_TOKEN",
     "SUBDL_API_KEY", "SUBSOURCE_API_KEY", "WYZIE_API_KEY", "OPENSUBTITLES_API_KEY",
+    "BTTRSUBS_MANIFEST_URL",
+    "MEDIA_INFO_PROBE", "MEDIA_INFO_PROBE_ON", "BTTRSUBS_PUBLIC_URL", "CACHE_WARMUP_ON_STARTUP",
+    "STREAM_CACHE_TTL", "PIPELINE_CACHE_TTL", "PICTORIUM_QUALITY_SOURCE", "LUMIERE_SUGGEST_ENABLED",
+    "PORT_PICTORIUM", "SCRAPER_TIMEOUT_MS", "AIO_ROOT_REDIRECT_TO_PLAYER",
+    "LUMIERE_SEARCH_RESULT_LIMIT", "LUMIERE_SEARCH_TIMEOUT_MS", "LUMIERE_SEARCH_TTL_SECONDS", "LUMIERE_SUGGEST_TIMEOUT_MS",
+    "ETL_POLL_INTERVAL", "ETL_REBUILD_WINDOW", "BACKUP_KEEP_LAST", "WATCHDOG_INTERVAL",
+    "JIKAN_RATE_LIMIT_REQUESTS", "JIKAN_RATE_LIMIT_DURATION",
+    "JIKAN_MICRO_CACHING_ENABLED", "JIKAN_MICRO_CACHING_DURATION",
+    "PROWLARR_EXTRA_INDEXERS", "FLARESOLVERR_LOG_LEVEL", "JIKAN_API_BASE",
+    "ZILEAN_MEM_LIMIT", "FLARESOLVERR_MEM_LIMIT", "AIOMETADATA_MEM_LIMIT",
+    "AIOSTREAMS_MEM_LIMIT", "POSTGRES_MEM_LIMIT", "PICTORIUM_MEM_LIMIT",
+    "PROWLARR_MEM_LIMIT", "BTTRSUBS_MEM_LIMIT", "KITSU_MEM_LIMIT",
+    "LUMIERE_MEM_LIMIT", "REDIS_MEM_LIMIT",
     "USENET_ENABLED", "USENET_HOST", "USENET_PORT", "USENET_USER", "USENET_PASS",
     "USENET_CONNECTIONS", "USENET_SSL", "USENET_PRIORITY", "USENET_PAR2_REBUILD",
     "USENET_EXTRA_SERVERS", "USENET_EXTRA_INDEXERS",
     "NZB_INDEXER_URL", "NZB_INDEXER_API_KEY",
 }
 
+# Passwords refused at save time even when they match the character policy.
+COMMON_PASSWORDS = {
+    "password", "password123", "password1234", "password12345",
+    "admin", "administrator", "adminpassword", "changeme", "changeme123",
+    "letmein", "letmein123", "qwerty123", "qwerty12345",
+    "12345678", "123456789", "1234567890", "12345678910",
+    "testpassword", "test-password", "secretpassword", "supersecretkey",
+    "aiostreams", "aiostreams123", "aiolocal", "localstack",
+}
+
 
 def _is_protected_process_env(key):
     return key in _PROTECTED_PROCESS_ENV_EXACT or str(key).startswith(_PROTECTED_PROCESS_ENV_PREFIXES)
+
+
+def _is_trusted_proxy_ip(ip_str):
+    peer = (ip_str or "").strip().split("%", 1)[0]
+    try:
+        ip = ipaddress.ip_address(peer)
+    except ValueError:
+        return False
+    if ip.is_loopback:
+        return True
+    raw_trusted = os.environ.get("PORTAL_TRUSTED_PROXIES") or read_saved_env().get("PORTAL_TRUSTED_PROXIES", "")
+    for entry in str(raw_trusted).split(","):
+        candidate = entry.strip()
+        if not candidate:
+            continue
+        try:
+            if ip in ipaddress.ip_network(candidate, strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
 
 
 def _normalize_request_path(raw_path):
@@ -131,10 +176,25 @@ def redact_log_text(output):
     if not isinstance(output, str):
         output = str(output)
     values = {**os.environ, **read_saved_env()}
-    private = {value for key, value in values.items() if value and re.search(r'KEY|PASS|TOKEN|SECRET|ENCRYPTED|MANIFEST_URL', key)}
+    private = {value for key, value in values.items() if value and re.search(r'KEY|PASS|TOKEN|SECRET|ENCRYPTED|MANIFEST_URL|WEBHOOK', key)}
     try:
         private.add(credential(values, 'USENET_USER'))
         private.add(credential(values, 'USENET_PASS'))
+        private.add(credential(values, 'AIO_LIVE_TV_M3U_URL'))
+        private.add(credential(values, 'AIO_LIVE_TV_XMLTV_URL'))
+        private.add(credential(values, 'AIO_LIVE_TV_XTREAM_USERNAME'))
+        private.add(credential(values, 'DISCORD_WEBHOOK_URL'))
+        private.add(credential(values, 'TORRENTIO_URL'))
+        private.add(credential(values, 'AIO_LIVE_TV_XTREAM_PASSWORD'))
+        private.add(credential(values, 'AIO_LIVE_TV_XTREAM_URL'))
+        private.add(credential(values, 'NZB_INDEXER_URL'))
+        # Decoded *_B64 payloads (e.g. usenet passwords) also leak raw.
+        for _key, _value in values.items():
+            if _value and _key.endswith('_B64'):
+                try:
+                    private.add(base64.b64decode(_value).decode('utf-8', 'replace'))
+                except Exception:
+                    pass
         for field, secret in EXTRA_SOURCES.items():
             private.update(row.get(secret, '') for row in extra_sources(values, field))
     except ValueError:
@@ -142,7 +202,7 @@ def redact_log_text(output):
     for value in sorted(filter(None, private), key=len, reverse=True):
         if len(value) >= 4:
             output = output.replace(value, '[REDACTED]').replace(urllib.parse.quote(value, safe=''), '[REDACTED]')
-    output = re.sub(r'(/stremio/)[^/\s]+/[^/\s]+', r'\1[REDACTED]', output)
+    output = re.sub(r'(/(?:stremio|jellyfin)/)[^/\s]+/[^/\s]+', r'\1[REDACTED]', output)
     return re.sub(r'([?&](?:api[_-]?key|apikey|access[_-]?key|secret|auth|token|password|key)=)[^&\s]+', r'\1[REDACTED]', output, flags=re.I)
 
 
@@ -185,11 +245,170 @@ def validate_zilean_and_tz_updates(updates):
         if gc_val not in ("0", "1"):
             raise ValueError("ZILEAN_GC_SERVER must be 0 or 1")
         updates["ZILEAN_GC_SERVER"] = gc_val
+    if "ZILEAN_CPU_LIMIT" in updates and str(updates["ZILEAN_CPU_LIMIT"]).strip():
+        try:
+            cpu_lim = float(str(updates["ZILEAN_CPU_LIMIT"]).strip())
+        except ValueError as exc:
+            raise ValueError("ZILEAN_CPU_LIMIT must be between 0.25 and 16.0") from exc
+        if not math.isfinite(cpu_lim) or cpu_lim < 0.25 or cpu_lim > 16.0:
+            raise ValueError("ZILEAN_CPU_LIMIT must be between 0.25 and 16.0")
+        updates["ZILEAN_CPU_LIMIT"] = f"{cpu_lim:g}"
+    if "ZILEAN_CPU_SHARES" in updates and str(updates["ZILEAN_CPU_SHARES"]).strip():
+        try:
+            shares = int(str(updates["ZILEAN_CPU_SHARES"]).strip())
+        except ValueError as exc:
+            raise ValueError("ZILEAN_CPU_SHARES must be between 16 and 10240") from exc
+        if shares < 16 or shares > 10240:
+            raise ValueError("ZILEAN_CPU_SHARES must be between 16 and 10240")
+        updates["ZILEAN_CPU_SHARES"] = str(shares)
+    if "BUILTIN_DEFAULT_ZILEAN_TIMEOUT" in updates and str(updates["BUILTIN_DEFAULT_ZILEAN_TIMEOUT"]).strip():
+        try:
+            z_to = int(str(updates["BUILTIN_DEFAULT_ZILEAN_TIMEOUT"]).strip())
+        except ValueError as exc:
+            raise ValueError("BUILTIN_DEFAULT_ZILEAN_TIMEOUT must be between 500 and 60000") from exc
+        if z_to < 500 or z_to > 60000:
+            raise ValueError("BUILTIN_DEFAULT_ZILEAN_TIMEOUT must be between 500 and 60000")
+        updates["BUILTIN_DEFAULT_ZILEAN_TIMEOUT"] = str(z_to)
     if "TZ" in updates and updates["TZ"].strip():
         tz_val = updates["TZ"].strip()
         if not re.fullmatch(r"[A-Za-z0-9_/+.-]{1,64}", tz_val):
             raise ValueError("Invalid TZ timezone")
         updates["TZ"] = tz_val
+
+
+_BOOL_ENV_KEYS = (
+    "ENABLE_TORRENTIO", "ENABLE_DMM", "ZILEAN_ENABLE_SCRAPING", "ENABLE_REMUXDB",
+    "JELLYFIN_ENABLED", "JELLYFIN_PIN_SIGN_IN", "AIO_PRECACHE_NEXT_EPISODE",
+    "AIO_AUTO_REMOVE_DOWNLOADS", "AIO_PRELOAD_STREAMS", "AIO_ARE_YOU_STILL_THERE",
+    "AIO_PRECACHE_FAILOVER", "AIO_LIVE_TV_ENABLED", "USENET_PAR2_REBUILD",
+    "MEDIA_INFO_PROBE", "CACHE_WARMUP_ON_STARTUP", "LUMIERE_SUGGEST_ENABLED",
+    "AIO_ROOT_REDIRECT_TO_PLAYER", "JIKAN_MICRO_CACHING_ENABLED", "ZILEAN_USE_LUCENE",
+)
+_LIVE_TV_URL_KEYS = ("AIO_LIVE_TV_M3U_URL", "AIO_LIVE_TV_XMLTV_URL", "AIO_LIVE_TV_XTREAM_SERVER")
+_POSITIVE_INT_ENV_KEYS = (
+    "AIO_AYST_EPISODES", "AIO_AYST_COOLDOWN_MINUTES",
+    "AIO_RESULT_LIMIT_GLOBAL", "AIO_RESULT_LIMIT_RESOLUTION",
+    "STREAM_CACHE_TTL", "PIPELINE_CACHE_TTL",
+    "SCRAPER_TIMEOUT_MS", "LUMIERE_SEARCH_RESULT_LIMIT",
+    "LUMIERE_SEARCH_TIMEOUT_MS", "LUMIERE_SEARCH_TTL_SECONDS", "LUMIERE_SUGGEST_TIMEOUT_MS",
+    "JIKAN_RATE_LIMIT_REQUESTS", "JIKAN_RATE_LIMIT_DURATION",
+    "JIKAN_MICRO_CACHING_DURATION", "ZILEAN_CPU_SHARES", "BUILTIN_DEFAULT_ZILEAN_TIMEOUT",
+    "BACKUP_KEEP_LAST", "WATCHDOG_INTERVAL",
+)
+_PORT_ENV_KEYS = ("PORT_PORTAL", "PORT_AIOSTREAMS", "PORT_AIOMETADATA", "PORT_BTTRSUBS", "PORT_PICTORIUM", "USENET_PORT")
+_MEM_LIMIT_ENV_KEYS = (
+    "ZILEAN_MEM_LIMIT", "FLARESOLVERR_MEM_LIMIT", "AIOMETADATA_MEM_LIMIT",
+    "AIOSTREAMS_MEM_LIMIT", "POSTGRES_MEM_LIMIT", "PICTORIUM_MEM_LIMIT",
+    "PROWLARR_MEM_LIMIT", "BTTRSUBS_MEM_LIMIT", "KITSU_MEM_LIMIT",
+    "LUMIERE_MEM_LIMIT", "REDIS_MEM_LIMIT",
+)
+
+
+def validate_env_field_updates(updates, require_http_nzb=False):
+    """Validate common environment/config update fields in place."""
+    if updates.get("STREAMING_MODE") and updates["STREAMING_MODE"] not in ("debrid", "usenet", "hybrid"):
+        raise ValueError("Invalid streaming mode; must be debrid, usenet, or hybrid")
+    if updates.get("ENABLE_ANIME_SOURCES", "false") not in ("true", "false"):
+        raise ValueError("Anime sources must be enabled or disabled")
+    for bkey in _BOOL_ENV_KEYS:
+        if bkey in updates and str(updates[bkey]).lower() not in ("true", "false", "1", "0"):
+            raise ValueError(f"{bkey} must be true or false")
+    for ukey in _LIVE_TV_URL_KEYS:
+        if updates.get(ukey):
+            url_parts = urllib.parse.urlsplit(updates[ukey])
+            if url_parts.scheme not in ("http", "https") or not url_parts.hostname or url_parts.username or url_parts.password:
+                raise ValueError(f"Enter a valid HTTP(S) URL for {ukey}")
+    if updates.get("AIO_AUTOPLAY_METHOD") and updates["AIO_AUTOPLAY_METHOD"] not in ("off", "matchingFile", "matchingIndex", "firstFile"):
+        raise ValueError("Invalid autoplay method")
+    if updates.get("AIO_PREFERRED_RESOLUTION") and updates["AIO_PREFERRED_RESOLUTION"] not in ("2160p", "1440p", "1080p", "720p"):
+        raise ValueError("Invalid preferred resolution")
+    for nkey in _POSITIVE_INT_ENV_KEYS:
+        if updates.get(nkey):
+            try:
+                if int(updates[nkey]) < 1:
+                    raise ValueError
+            except (ValueError, TypeError):
+                raise ValueError(f"{nkey} must be a whole number of 1 or more")
+    for key in ("ENABLE_DMM", "ZILEAN_ENABLE_SCRAPING", "ZILEAN_USE_LUCENE"):
+        if key in updates:
+            updates[key] = "true" if str(updates[key]).strip().lower() in ("true", "1") else "false"
+    validate_zilean_and_tz_updates(updates)
+    for pkey in _PORT_ENV_KEYS:
+        if updates.get(pkey):
+            try:
+                pval = int(updates[pkey])
+                if not (1 <= pval <= 65535):
+                    raise ValueError
+            except (ValueError, TypeError):
+                raise ValueError(f"{pkey} must be a valid port number between 1 and 65535")
+    if updates.get("TORRENTIO_URL"):
+        t_url = urllib.parse.urlsplit(updates["TORRENTIO_URL"])
+        if t_url.scheme not in ("http", "https") or not t_url.hostname or t_url.username or t_url.password:
+            raise ValueError("Enter a valid HTTP(S) URL for Torrentio endpoint")
+        _validate_resolved_origin_ip(t_url.hostname)
+    if updates.get("DISCORD_WEBHOOK_URL"):
+        safe_wh, wh_err = is_safe_webhook_url(updates["DISCORD_WEBHOOK_URL"])
+        if not safe_wh:
+            raise ValueError(wh_err)
+    if updates.get("AIOMETADATA_HOST"):
+        updates["AIOMETADATA_HOST"] = normalize_base_url(updates["AIOMETADATA_HOST"], 4005)
+    if updates.get("NZB_INDEXER_URL"):
+        nzb_url = urllib.parse.urlsplit(updates["NZB_INDEXER_URL"])
+        if require_http_nzb and (nzb_url.scheme not in ("http", "https") or not nzb_url.hostname or nzb_url.username or nzb_url.password):
+            raise ValueError("Invalid NZB indexer URL")
+        _validate_resolved_origin_ip(nzb_url.hostname or "")
+    if updates.get("CLOUDFLARE_ORIGIN_URL"):
+        updates["CLOUDFLARE_ORIGIN_URL"] = _validate_origin_url(updates["CLOUDFLARE_ORIGIN_URL"])
+    if updates.get("PICTORIUM_QUALITY_SOURCE") and not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", updates["PICTORIUM_QUALITY_SOURCE"]):
+        raise ValueError("Invalid PICTORIUM_QUALITY_SOURCE")
+    if updates.get("FLARESOLVERR_LOG_LEVEL") and updates["FLARESOLVERR_LOG_LEVEL"] not in ("error", "warn", "info", "debug"):
+        raise ValueError("Invalid FLARESOLVERR_LOG_LEVEL")
+    if updates.get("JIKAN_API_BASE"):
+        jikan_parts = urllib.parse.urlsplit(updates["JIKAN_API_BASE"])
+        if jikan_parts.scheme not in ("http", "https") or not jikan_parts.hostname or jikan_parts.username or jikan_parts.password:
+            raise ValueError("Enter a valid HTTP(S) URL for Jikan API base")
+    if updates.get("BTTRSUBS_PUBLIC_URL"):
+        bttr_parts = urllib.parse.urlsplit(updates["BTTRSUBS_PUBLIC_URL"])
+        if bttr_parts.scheme not in ("http", "https") or not bttr_parts.hostname or bttr_parts.username or bttr_parts.password:
+            raise ValueError("Enter a valid HTTP(S) URL for BttrSubs public URL")
+    if updates.get("AIOMETADATA_TEMPLATE"):
+        tmpl = updates["AIOMETADATA_TEMPLATE"]
+        if not tmpl or tmpl.startswith(".") or ".." in tmpl or not re.fullmatch(r"[A-Za-z0-9_.-]+", tmpl):
+            raise ValueError("Invalid AIOMetadata template name")
+    if updates.get("LUMIERE_SEARCH_RESULT_LIMIT"):
+        if int(updates["LUMIERE_SEARCH_RESULT_LIMIT"]) > 50:
+            raise ValueError("LUMIERE_SEARCH_RESULT_LIMIT must be between 1 and 50")
+    if updates.get("LUMIERE_SUGGEST_TIMEOUT_MS"):
+        suggest_to = int(updates["LUMIERE_SUGGEST_TIMEOUT_MS"])
+        if suggest_to < 100 or suggest_to > 30000:
+            raise ValueError("LUMIERE_SUGGEST_TIMEOUT_MS must be between 100 and 30000")
+        updates["LUMIERE_SUGGEST_TIMEOUT_MS"] = str(suggest_to)
+    if updates.get("BACKUP_KEEP_LAST"):
+        keep_n = int(updates["BACKUP_KEEP_LAST"])
+        if keep_n < 1 or keep_n > 100:
+            raise ValueError("BACKUP_KEEP_LAST must be between 1 and 100")
+        updates["BACKUP_KEEP_LAST"] = str(keep_n)
+    if updates.get("WATCHDOG_INTERVAL"):
+        wd_int = int(updates["WATCHDOG_INTERVAL"])
+        if wd_int < 10 or wd_int > 3600:
+            raise ValueError("WATCHDOG_INTERVAL must be between 10 and 3600")
+        updates["WATCHDOG_INTERVAL"] = str(wd_int)
+    if updates.get("ETL_POLL_INTERVAL"):
+        poll_val = str(updates["ETL_POLL_INTERVAL"]).strip()
+        if not re.fullmatch(r"[1-9]\d*[smhd]", poll_val):
+            raise ValueError("ETL_POLL_INTERVAL must be a positive duration like 12h, 30m, or 60s")
+        updates["ETL_POLL_INTERVAL"] = poll_val
+    if updates.get("ETL_REBUILD_WINDOW"):
+        win_val = str(updates["ETL_REBUILD_WINDOW"]).strip()
+        if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d-(?:[01]\d|2[0-3]):[0-5]\d", win_val):
+            raise ValueError("ETL_REBUILD_WINDOW must be a 24-hour HH:MM-HH:MM window")
+        updates["ETL_REBUILD_WINDOW"] = win_val
+    for mkey in _MEM_LIMIT_ENV_KEYS:
+        if mkey in updates:
+            mval = str(updates[mkey]).strip()
+            if mval and not re.fullmatch(r"\d+[mgMG]", mval):
+                raise ValueError(f"{mkey} must be a memory limit like 512m or 2g, or empty")
+            updates[mkey] = mval
 
 
 def control_request(method, path):
@@ -305,14 +524,14 @@ def launch_setup():
 
 HOST_PORT_MAP = {
     "aiostreams": 3001, "aiometadata": 4005, "zilean": 8181,
-    "prowlarr": 9696, "flaresolverr": 8191, "anime-kitsu": 7005, "postersplus": 9039,
-    "subsense": 3100, "stremthru": 8080, "lumiere-db": 8000,
+    "prowlarr": 9696, "flaresolverr": 8191, "anime-kitsu": 7005, "pictorium": 8090,
+    "bttrsubs": 7000, "lumiere-db": 8000,
     "jikan-api": 8001
 }
 SERVICE_UI_PATHS = {
     "aiostreams": "/configure", "aiometadata": "/configure",
     "prowlarr": "/",
-    "subsense": "/configure", "postersplus": "/admin", "stremthru": "/",
+    "bttrsubs": "/configure", "pictorium": "/",
     "anime-kitsu": "/", "lumiere-db": "/stats",
     "jikan-api": "/v4",
 }
@@ -323,35 +542,12 @@ INTERNAL_SERVICE_TARGETS = {
     "prowlarr": ("prowlarr", 9696, 9696),
     "zilean": ("zilean", 8181, 8181),
     "flaresolverr": ("flaresolverr", 8191, 8191),
-    "postersplus": ("postersplus", 8000, 9039),
-    "subsense": ("subsense", 3100, 3100),
-    "stremthru": ("stremthru", 8080, 8080),
+    "pictorium": ("pictorium", 8080, 8090),
+    "bttrsubs": ("bttrsubs", 7000, 7000),
     "anime-kitsu": ("anime-kitsu", 7000, 7005),
     "lumiere-db": ("lumiere-db", 8000, 8000),
     "jikan-api": ("jikan-api", 8080, 8001),
 }
-
-def is_dns_error(exc):
-    if isinstance(exc, socket.gaierror):
-        return True
-    reason = getattr(exc, "reason", None)
-    if isinstance(reason, socket.gaierror):
-        return True
-    msg = str(reason if reason is not None else exc).lower()
-    return any(ind in msg for ind in (
-        "name has no usable address",
-        "name or service not known",
-        "getaddrinfo failed",
-        "nodename nor servname provided",
-        "errno -5",
-        "errno -2",
-        "errno 11001",
-        "eai_noname",
-        "eai_again",
-        "eai_nodata",
-        "eai_addrfamily",
-        "gaierror",
-    ))
 
 def get_service_fallback_url(url):
     """
@@ -367,7 +563,7 @@ def get_service_fallback_url(url):
             return None
         env_vars = read_saved_env()
         for svc, (container, internal_port, default_host_port) in INTERNAL_SERVICE_TARGETS.items():
-            if host in (svc, container, "stremio-subsense"):
+            if host in (svc, container):
                 custom_port_var = f"PORT_{svc.upper().replace('-', '_')}"
                 host_port = int(env_vars.get(custom_port_var) or os.environ.get(custom_port_var) or default_host_port)
                 netloc = f"127.0.0.1:{host_port}"
@@ -389,7 +585,11 @@ def probe_integration(item):
     enabled = is_service_active(host, env_vars)
 
     reachable = False
-    if enabled:
+    if enabled and host == "cloudflared":
+        # The tunnel container listens on its metrics port regardless of
+        # tunnel state; configured means a tunnel token is saved.
+        reachable = bool(env_vars.get("CLOUDFLARE_TUNNEL_TOKEN"))
+    elif enabled:
         try:
             with socket.create_connection((host, port), timeout=1.5):
                 reachable = True
@@ -405,7 +605,8 @@ def probe_integration(item):
                         reachable = True
                 except OSError:
                     reachable = False
-    return {"name": name, "group": group, "reachable": reachable, "enabled": enabled}
+    return {"name": name, "host": host, "group": group, "reachable": reachable, "enabled": enabled,
+            "setupState": "not-set-up" if not enabled else ("set-up" if reachable else "not-responding")}
 
 
 _ENV_CACHE = {"data": {}, "mtime": 0.0, "source": ""}
@@ -490,7 +691,7 @@ def diagnostics_snapshot():
         "detail": f"{reachable}/{sum(item.get('enabled',True) for item in integrations)} enabled application services reachable",
     })
     setup = redact_setup_snapshot(setup_snapshot())
-    # Setup warnings (e.g. the controller's "SubSense could not start"
+    # Setup warnings (e.g. the controller's "service could not start"
     # warning) lived only in the setup job logs, which the Diagnostics tab
     # never rendered; surface them explicitly in the diagnostics output.
     warnings = [line for line in setup.get("logs", []) if "warning:" in str(line).lower()]
@@ -696,7 +897,13 @@ def validate_provider(provider, key=None, url=None, indexer_id=None):
         if not host or not user or not password:
             return {"status": "invalid", "detail": "Usenet host, user, or password is not configured."}
         ok, msg = test_nntp_login(host, port, user, password, use_ssl)
-        return {"status": "valid" if ok else "rejected", "detail": f"Usenet NNTP server ({host}:{port}): {msg}"}
+        if ok:
+            status = "valid"
+        elif _is_nntp_busy(msg):
+            status = "unavailable"
+        else:
+            status = "rejected"
+        return {"status": status, "detail": f"Usenet NNTP server ({host}:{port}): {msg}"}
 
     if provider == "nzb":
         from tools.indexer_validation import validate_indexer
@@ -760,6 +967,20 @@ def validate_provider(provider, key=None, url=None, indexer_id=None):
         return {"status": "unavailable", "detail": "Provider could not be reached for validation."}
 
 
+def _nntp_busy_message(reply):
+    """(Roadie) 481/482/502 mentioning connections usually means every
+    connection is busy streaming — the login itself is fine."""
+    text = (reply or "").strip()
+    low = text.lower()
+    if text[:3] in ("481", "482", "502") and ("connection" in low or "too many" in low):
+        return f"Busy: all connections are busy streaming, so the login could not be tested (credentials are likely fine). Server said: {text}"
+    return None
+
+
+def _is_nntp_busy(message):
+    return str(message or "").startswith("Busy:")
+
+
 def test_nntp_login(host, port, user, password, use_ssl=True, timeout=3):
     if not host or not user or not password:
         return False, "Missing host, username, or password"
@@ -793,9 +1014,15 @@ def test_nntp_login(host, port, user, password, use_ssl=True, timeout=3):
             pass_resp = f.readline().decode("utf-8", errors="ignore")
             if pass_resp.startswith("281"):
                 return True, "Authentication accepted"
+            busy = _nntp_busy_message(pass_resp)
+            if busy:
+                return False, busy
             return False, f"Authentication rejected: {pass_resp.strip()}"
         elif user_resp.startswith("281"):
             return True, "Authentication accepted"
+        busy = _nntp_busy_message(user_resp)
+        if busy:
+            return False, busy
         return False, f"Unexpected server response: {user_resp.strip()}"
     except Exception as e:
         return False, str(e)
@@ -833,7 +1060,7 @@ def playback_readiness():
         elif item.get("reachable"):
             status = "ready"
         else:
-            status = "optional" if item.get("name") == "SubSense" else "waiting"
+            status = "optional" if item.get("name") == "BttrSubs" else "waiting"
         checks.append({"name": item.get("name", "Unknown"), "status": status})
     # Port acceptance alone does not mean the selected application path is usable.
     env = read_saved_env()
@@ -905,6 +1132,10 @@ def run_playback_test(mode=None, content_id=None, kind=None):
             nntp_ok, nntp_msg = test_nntp_login(host, port, user, password, env_vars.get("USENET_SSL", "true") != "false")
             if nntp_ok:
                 auth_step.update(status="pass", detail=f"NNTP login passed to {host}:{port}.")
+            elif _is_nntp_busy(nntp_msg):
+                auth_step.update(status="warning", detail=f"NNTP login could not be tested, the server is busy: {nntp_msg}")
+                troubleshoot = "Every connection to your Usenet server is busy streaming. Wait a few minutes and run the test again; your credentials are likely fine."
+                overall_success = False
             else:
                 auth_step.update(status="fail", detail=f"NNTP login failed: {nntp_msg}")
                 troubleshoot = f"Verify your Usenet server address ({host}) and credentials with your Usenet provider."
@@ -925,8 +1156,9 @@ def run_playback_test(mode=None, content_id=None, kind=None):
         except (ValueError, TypeError):
             port = 563
         usenet_ok = False
+        usenet_msg = ""
         if host and user and password:
-            usenet_ok, _ = test_nntp_login(host, port, user, password, env_vars.get("USENET_SSL", "true") != "false")
+            usenet_ok, usenet_msg = test_nntp_login(host, port, user, password, env_vars.get("USENET_SSL", "true") != "false")
 
         valid_debrids = [p.capitalize() for p, ok, _ in debrid_results if ok]
         if valid_debrids or usenet_ok:
@@ -936,6 +1168,10 @@ def run_playback_test(mode=None, content_id=None, kind=None):
             if usenet_ok:
                 details.append(f"NNTP login to {host} passed")
             auth_step.update(status="pass", detail="; ".join(details) + ".")
+        elif _is_nntp_busy(usenet_msg):
+            auth_step.update(status="warning", detail=f"NNTP login could not be tested, the server is busy: {usenet_msg}")
+            troubleshoot = "Every connection to your Usenet server is busy streaming. Wait a few minutes and run the test again; your credentials are likely fine."
+            overall_success = False
         else:
             auth_step.update(status="fail", detail="Neither Debrid nor Usenet credentials passed validation.")
             troubleshoot = "Check your Debrid API key and Usenet login in the setup form."
@@ -1005,7 +1241,11 @@ def run_playback_test(mode=None, content_id=None, kind=None):
         if streams:
             candidates = [s for s in streams if s.get("url")]
             if candidates:
-                resolved_candidate = candidates[0]
+                def _is_avc(candidate):
+                    haystack = f"{candidate.get('title', '')} {candidate.get('name', '')} {candidate.get('filenameHint', '')}"
+                    return bool(re.search(r'\b(avc|h264|x264)\b', haystack, re.IGNORECASE))
+
+                resolved_candidate = next((c for c in candidates if _is_avc(c)), candidates[0])
                 stream_title = resolved_candidate.get("title") or resolved_candidate.get("name") or "Movie Stream"
                 stream_title = stream_title.split("\n")[0][:45]
                 stream_step.update(status="pass", detail=f"Resolved {len(streams)} streams. Candidate: {stream_title}.")
@@ -1032,7 +1272,7 @@ def run_playback_test(mode=None, content_id=None, kind=None):
         client_stream_url = resolved_candidate["url"]
         target_url = client_stream_url
         parsed = urllib.parse.urlsplit(target_url)
-        ports = {None: ("aiostreams", 3000), 3000: ("aiostreams", 3000), 3001: ("aiostreams", 3000), 8080: ("stremthru", 8080)}
+        ports = {None: ("aiostreams", 3000), 3000: ("aiostreams", 3000), 3001: ("aiostreams", 3000)}
         base_host = urllib.parse.urlsplit(env_vars.get("BASE_URL", "")).hostname
         if (parsed.hostname in ("localhost", "127.0.0.1", "aio.yourdomain.com", base_host) or parsed.port in (3000, 3001)) and parsed.port in ports:
             h, pt = ports[parsed.port]
@@ -1055,8 +1295,8 @@ def run_playback_test(mode=None, content_id=None, kind=None):
                     media_step.update(status="fail", detail="The origin returned a text or error response instead of media.")
                     troubleshoot = "Check whether the provider or proxy is returning a login or error page."
                     overall_success = False
-                elif resp.status in (200, 206) and block:
-                    container = "Matroska/WebM header" if is_matroska else ("MP4 header" if is_mp4 else "media response")
+                elif resp.status in (200, 206) and len(block) >= 1024 and (is_matroska or is_mp4 or block[:1] == b"\x47"):
+                    container = "Matroska/WebM header" if is_matroska else ("MP4 header" if is_mp4 else "MPEG-TS sync")
                     media_step.update(
                         status="pass",
                         detail=f"Received {len(block)} bytes in {elapsed}s (HTTP {resp.status}, {container})."
@@ -1203,7 +1443,7 @@ def optimized_profile_export():
 
     saved_env = read_saved_env()
     if install_uuid:
-        for pw in (saved_env.get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD") or "admin", "admin_local_secret"):
+        for pw in dict.fromkeys(filter(None, (saved_env.get("ADDON_PASSWORD"), os.environ.get("ADDON_PASSWORD")))):
             if live_config:
                 break
             for cur_aio in aio_candidates:
@@ -1269,6 +1509,10 @@ def proxy_config(kind, base_url, origin_url=None):
             f"server {{\n"
             f"  server_name {hostname};\n"
             f"  listen 443 ssl http2;\n\n"
+            f"  add_header X-Content-Type-Options \"nosniff\" always;\n"
+            f"  add_header X-Frame-Options \"SAMEORIGIN\" always;\n"
+            f"  add_header Referrer-Policy \"same-origin\" always;\n"
+            f"  add_header Strict-Transport-Security \"max-age=31536000; includeSubDomains\" always;\n\n"
             f"  # Optional: redirect root visits directly to the embedded Web Player\n"
             f"  location = / {{\n"
             f"    return 302 /jellyfin/web/;\n"
@@ -1390,7 +1634,7 @@ def save_env_updates(updates):
         saved = read_saved_env()
         updates = _normalize_replica_updates(updates, saved=saved)
         if "ADDON_PASSWORD" in updates:
-            prior = saved.get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD") or "admin"
+            prior = saved.get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD") or ""
             if prior != updates["ADDON_PASSWORD"] or saved.get("AIO_PORTAL_MANAGED_PASSWORD") != "true":
                 if saved.get("AIO_PASSWORD_PREVIOUS") and prior != updates["ADDON_PASSWORD"] and SETUP_JOB.get("status") == "running":
                     raise ValueError("Finish applying the previous password change before entering another password")
@@ -1496,7 +1740,7 @@ def public_address_status(configured, published_port=3001, applied_url=None):
             issue = "missing"
         elif host == "localhost" or host.endswith(".localhost"):
             issue = "loopback"
-        elif host in ("aiostreams", "aiometadata", "portal", "stremthru", "comet"):
+        elif host in ("aiostreams", "aiometadata", "portal", "comet"):
             issue = "internal"
         elif host == "yourdomain.com" or host.endswith(".yourdomain.com"):
             issue = "placeholder"
@@ -1585,6 +1829,32 @@ def dashboard_origin(configured, request_host, port, default_port, public_fallba
     return f"http://{host}:{port}"
 
 
+def aiostreams_admin_url(base_url, configured_base_url, request_host, aiostreams_port):
+    """URL for the AIOStreams admin SPA.
+
+    When the configured BASE_URL host is the same host this portal was
+    reached on, BASE_URL terminates at the portal, whose /admin serves
+    the portal dashboard — so link the admin on AIOStreams' direct port
+    instead (mirrors the service viewer's direct-port link). The admin
+    SPA loads absolute asset/API paths, so embedding it under
+    /service-proxy/ is unreliable.
+    """
+    admin_url = f"{base_url}/admin"
+    configured_host = urllib.parse.urlsplit(configured_base_url or "").hostname
+    request_hostname = urllib.parse.urlsplit(f"//{request_host or ''}").hostname
+    if configured_host and request_hostname and configured_host == request_hostname:
+        try:
+            port = int(aiostreams_port)
+            if not 1 <= port <= 65535:
+                raise ValueError("Invalid port")
+        except (TypeError, ValueError):
+            port = 3001
+        scheme = urllib.parse.urlsplit(base_url).scheme or "http"
+        host = f"[{request_hostname}]" if ":" in request_hostname else request_hostname
+        admin_url = f"{scheme}://{host}:{port}/admin"
+    return admin_url
+
+
 def service_ui_url(service, request_host, env):
     path = SERVICE_UI_PATHS.get(service)
     if path is None:
@@ -1621,7 +1891,7 @@ def public_service_urls(base_url):
         is_local = host == "localhost" or "." not in host or host.endswith((".local", ".lan"))
     if ":" in host:
         host = f"[{host}]"
-    ports = {"KITSU_URL": 7005}
+    ports = {}
     urls = {key: f"{parsed.scheme}://{host}:{port}" for key, port in ports.items()}
     if is_local:
         urls["AIOMETADATA_HOST"] = f"{parsed.scheme}://{host}:4005"
@@ -1748,8 +2018,8 @@ def _validate_resolved_origin_ip(host):
         return
     try:
         infos = socket.getaddrinfo(lower, None, type=socket.SOCK_STREAM)
-    except OSError:
-        return
+    except OSError as exc:
+        raise ValueError("Origin service URL host cannot be resolved.") from exc
     for info in infos:
         sockaddr = info[4]
         if not sockaddr:
@@ -1831,6 +2101,7 @@ def dispatch_webhook_notification(webhook_url, title, message, url=None):
 # the cache would return the empty initial value without probing.
 _STATUS_PROBE_CACHE = {"docker_ready": False, "aggregator_ready": False, "timestamp": float("-inf")}
 _AIOSTREAMS_VERSION_CACHE = {"version": "", "timestamp": float("-inf")}
+_AIOSTREAMS_LATEST_CACHE = {"version": "", "timestamp": float("-inf")}
 
 
 def get_aiostreams_version(max_age=60.0):
@@ -1872,30 +2143,171 @@ def get_aiostreams_version(max_age=60.0):
     return version
 
 
+_ENGINE_SESSION_CACHE = {}
+_ENGINE_SESSION_LOCK = threading.Lock()
+
+
+def _aiostreams_admin_cookie(aio_base, password, max_age=3600.0, force=False):
+    """Session cookie for AIOStreams dashboard APIs.
+
+    /api/v1/dashboard/* requires the aiostreams.session cookie minted by
+    POST /api/v1/auth/login; Authorization headers are never parsed there.
+    Cached and only re-minted on expiry or rejection — login is
+    rate-limited upstream, so never mint per request.
+    """
+    cache_key = (aio_base, password)
+    with _ENGINE_SESSION_LOCK:
+        now = time.monotonic()
+        cached = _ENGINE_SESSION_CACHE.get(cache_key)
+        if not force and cached and cached.get("cookie") and (now - cached.get("timestamp", float("-inf"))) < max_age:
+            return cached["cookie"]
+        payload = json.dumps({"username": "admin", "password": password}).encode("utf-8")
+        req = urllib.request.Request(
+            f"{aio_base}/api/v1/auth/login", data=payload,
+            headers={"Content-Type": "application/json", "Accept": "application/json"}, method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            cookies = [part.split(";")[0] for part in (resp.headers.get_all("Set-Cookie") or []) if part]
+        cookie = "; ".join(cookies)
+        if cookie:
+            # Drop stale entries for other passwords on this aio_base so rotation
+            # doesn't leave old credentials in memory.
+            for key in [k for k in _ENGINE_SESSION_CACHE if k[0] == aio_base and k != cache_key]:
+                _ENGINE_SESSION_CACHE.pop(key, None)
+            _ENGINE_SESSION_CACHE[cache_key] = {"cookie": cookie, "timestamp": time.monotonic()}
+        return cookie
+
+
+def _fetch_engine_status(endpoint, cookie):
+    """GET the engine status payload; None means the session was rejected."""
+    req = urllib.request.Request(endpoint, headers={"Cookie": cookie, "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return json.loads(resp.read().decode("utf-8", "ignore"))
+    except urllib.error.HTTPError as exc:
+        if exc.code == 401:
+            return None
+        raise
+
+
+def _engine_status_dto(data):
+    """Reduce the engine status payload to the fields the portal card shows.
+
+    Deliberately drops route.live/host/bind details, program.pid and raw
+    error strings — they can contain proxy addresses and filesystem paths
+    that must never reach a browser.
+    """
+    def _num(value):
+        return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+    def _str(value):
+        return value if isinstance(value, str) and value.strip() else None
+
+    def _dict(value):
+        return value if isinstance(value, dict) else {}
+
+    program = _dict(data.get("program"))
+    info = _dict(program.get("info"))
+    engines_in = _dict(data.get("engines"))
+    library_in = _dict(data.get("library"))
+    disk_in = _dict(data.get("disk"))
+    disk_keys = {"usenet": ("cache", "nzbs", "rebuilt"), "torrent": ("cache", "downloads", "metadata")}
+    engines = {}
+    library = {}
+    disk = {}
+    for kind in ("usenet", "torrent"):
+        engine = _dict(engines_in.get(kind))
+        route = _dict(engine.get("route"))
+        engines[kind] = {"state": _str(engine.get("state")) or "off", "via": _str(route.get("via"))}
+        entry = _dict(library_in.get(kind))
+        library[kind] = {"total": _num(entry.get("total")), "importing": _num(entry.get("importing"))}
+        raw_disk = disk_in.get(kind)
+        disk[kind] = {key: _num(raw_disk.get(key)) for key in disk_keys[kind]} if isinstance(raw_disk, dict) else None
+    return {
+        "available": True,
+        "program": {
+            "running": bool(program.get("running")),
+            "version": _str(info.get("version")),
+            "uptimeMs": _num(info.get("uptimeMs")),
+        },
+        "engines": engines,
+        "library": library,
+        "disk": disk,
+    }
+
+
+def _version_tuple(version):
+    parts = []
+    for piece in str(version or "").lstrip("vV").split("."):
+        digits = ""
+        for ch in piece:
+            if ch.isdigit():
+                digits += ch
+            else:
+                break
+        parts.append(int(digits) if digits else 0)
+    return tuple(parts)
+
+
+def get_aiostreams_latest_version():
+    """Return the latest upstream AIOStreams release version, if known.
+
+    Cached for 24 hours after a successful GitHub lookup and 1 hour after a
+    failed one (the attempt timestamp is always stored, so an offline
+    install does not retry on every /api/env read). Returns "" when the
+    lookup fails. The caller compares with the running version, so a
+    failed lookup simply shows no update hint.
+    """
+    now = time.monotonic()
+    cached = _AIOSTREAMS_LATEST_CACHE["version"]
+    age = now - _AIOSTREAMS_LATEST_CACHE["timestamp"]
+    if cached and age < 86400:
+        return cached
+    if not cached and age < 3600:
+        return ""
+    latest = ""
+    try:
+        request = urllib.request.Request(
+            "https://api.github.com/repos/Viren070/AIOStreams/releases/latest",
+            headers={"Accept": "application/vnd.github+json", "User-Agent": "aio-local-portal"},
+        )
+        with urllib.request.urlopen(request, timeout=5) as resp:
+            if resp.status == 200:
+                data = json.loads(resp.read().decode("utf-8", "ignore"))
+                tag = data.get("tag_name") if isinstance(data, dict) else None
+                if isinstance(tag, str) and tag.strip():
+                    latest = tag.strip().lstrip("vV")
+    except Exception:
+        latest = ""
+    _AIOSTREAMS_LATEST_CACHE.update(version=latest, timestamp=now)
+    return latest
+
+
 PORTAL_API_GET_PATHS = {
     "/api/setup-status", "/api/export-manifest", "/api/playback-readiness",
-    "/api/integrations", "/api/maintenance", "/api/search-status",
-    "/api/diagnostics/export", "/api/diagnostics-export", "/api/diagnostics",
+    "/api/integrations", "/api/maintenance",
+    "/api/diagnostics/export", "/api/diagnostics",
     "/api/config-export", "/api/export-profile", "/api/export-aiometadata",
     "/api/profile-recommendation", "/api/update-plan", "/api/proxy-config",
     "/api/status", "/api/manifest-info", "/api/env", "/api/logs",
-    "/api/templates", "/api/backup", "/api/resources", "/api/health-stats",
+    "/api/templates", "/api/backup", "/api/resources", "/api/health-stats", "/api/engine-status",
     "/api/watchdog", "/api/zilean", "/api/zilean-stats",
-    "/api/lumiere/stats", "/api/lumiere-stats", "/api/backups",
-    "/api/lumiere/search", "/api/lumiere-search",
+    "/api/lumiere/stats", "/api/backups", "/api/activity",
+    "/api/lumiere/search",
     "/api/flaresolverr", "/api/benchmark", "/api/clean-cache",
     "/api/aniskip", "/api/health-stream", "/api/player-preferences",
-    "/api/config-bundle-raw", "/api/cloudflare/status", "/api/reachability", "/api/player-users",
+    "/api/cloudflare/status", "/api/reachability", "/api/player-users", "/api/people",
 }
 
 PORTAL_API_POST_PATHS = {
     "/api/webhook-test", "/api/setup", "/api/repush-config", "/api/aiometadata/apply-template",
     "/api/validate-provider", "/api/test-provider", "/api/smoke-test", "/api/test-playback",
-    "/api/config-import", "/api/save-env", "/api/quick-setup",
-    "/api/settings", "/api/env", "/api/save", "/api/restart",
+    "/api/config-import", "/api/save-env",
+    "/api/env", "/api/save", "/api/restart",
     "/api/clean-cache", "/api/watchdog", "/api/backup", "/api/backups/prune", "/api/backups/restore",
-    "/api/lumiere/rebuild", "/api/aniskip", "/api/player-preferences",
-    "/api/cloudflare/push-dns", "/api/cloudflare/tunnel", "/api/reachability", "/api/player-users",
+    "/api/lumiere/rebuild", "/api/player-preferences",
+    "/api/cloudflare/push-dns", "/api/cloudflare/tunnel", "/api/reachability", "/api/player-users", "/api/people",
+    "/api/config-bundle-raw",
 }
 
 _TELEMETRY_CACHE = {"data": None, "timestamp": 0.0, "lock": threading.Lock()}
@@ -1939,7 +2351,7 @@ def get_cached_watchdog_telemetry(max_age=3.0):
             return {
                 "timestamp": datetime.now(timezone.utc).isoformat(),
                 "resources": {},
-                "watchdog": {"healthy_count": 0, "total_probed": 0, "services": [], "overall": "unknown", "error": str(e)},
+                "watchdog": {"healthy_count": 0, "total_probed": 0, "services": [], "overall": "unknown", "error": "Watchdog telemetry unavailable"},
                 "zilean": {},
                 "indexer_health": {},
             }
@@ -2007,26 +2419,193 @@ def save_player_preferences(prefs):
     except OSError:
         pass
 
-    # Asynchronously sync language preferences to AIOStreams if running
-    def _sync_to_aiostreams():
-        try:
-            aio_url = os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/")
-            auth_bytes = f"admin:{read_saved_env().get('ADDON_PASSWORD', 'admin')}".encode("utf-8")
-            headers = {
-                "Authorization": f"Basic {base64.b64encode(auth_bytes).decode('ascii')}",
-                "Content-Type": "application/json"
-            }
-            req_data = json.dumps({
-                "preferredLanguages": [audio],
-                "preferredSubtitleLanguages": [sub_lang]
-            }).encode("utf-8")
-            req = urllib.request.Request(f"{aio_url}/api/v1/user", data=req_data, headers=headers, method="PATCH")
-            urllib.request.urlopen(req, timeout=2)
-        except Exception:
-            pass
-    threading.Thread(target=_sync_to_aiostreams, daemon=True).start()
-
     return dict(normalized)
+
+
+_AIOSTREAMS_LANG_MAP = {
+    "english": "English", "eng": "English", "en": "English",
+    "japanese": "Japanese", "jpn": "Japanese", "ja": "Japanese",
+    "chinese": "Chinese", "chi": "Chinese", "zho": "Chinese", "zh": "Chinese",
+    "russian": "Russian", "rus": "Russian", "ru": "Russian",
+    "arabic": "Arabic", "ara": "Arabic", "ar": "Arabic",
+    "portuguese": "Portuguese", "por": "Portuguese", "pt": "Portuguese",
+    "portuguese (brazil)": "Portuguese (Brazil)", "pt-br": "Portuguese (Brazil)",
+    "spanish": "Spanish", "spa": "Spanish", "es": "Spanish",
+    "french": "French", "fre": "French", "fra": "French", "fr": "French",
+    "german": "German", "ger": "German", "deu": "German", "de": "German",
+    "italian": "Italian", "ita": "Italian", "it": "Italian",
+    "korean": "Korean", "kor": "Korean", "ko": "Korean",
+    "hindi": "Hindi", "hin": "Hindi", "hi": "Hindi",
+    "bengali": "Bengali", "ben": "Bengali", "bn": "Bengali",
+    "punjabi": "Punjabi", "pan": "Punjabi", "pa": "Punjabi",
+    "marathi": "Marathi", "mar": "Marathi", "mr": "Marathi",
+    "gujarati": "Gujarati", "guj": "Gujarati", "gu": "Gujarati",
+    "tamil": "Tamil", "tam": "Tamil", "ta": "Tamil",
+    "telugu": "Telugu", "tel": "Telugu", "te": "Telugu",
+    "kannada": "Kannada", "kan": "Kannada", "kn": "Kannada",
+    "malayalam": "Malayalam", "mal": "Malayalam", "ml": "Malayalam",
+    "thai": "Thai", "tha": "Thai", "th": "Thai",
+    "vietnamese": "Vietnamese", "vie": "Vietnamese", "vi": "Vietnamese",
+    "indonesian": "Indonesian", "ind": "Indonesian", "id": "Indonesian",
+    "turkish": "Turkish", "tur": "Turkish", "tr": "Turkish",
+    "hebrew": "Hebrew", "heb": "Hebrew", "he": "Hebrew",
+    "persian": "Persian", "fas": "Persian", "per": "Persian", "fa": "Persian",
+    "ukrainian": "Ukrainian", "ukr": "Ukrainian", "uk": "Ukrainian",
+    "greek": "Greek", "gre": "Greek", "ell": "Greek", "el": "Greek",
+    "lithuanian": "Lithuanian", "lit": "Lithuanian", "lt": "Lithuanian",
+    "latvian": "Latvian", "lav": "Latvian", "lv": "Latvian",
+    "estonian": "Estonian", "est": "Estonian", "et": "Estonian",
+    "polish": "Polish", "pol": "Polish", "pl": "Polish",
+    "czech": "Czech", "ces": "Czech", "cze": "Czech", "cs": "Czech",
+    "slovak": "Slovak", "slk": "Slovak", "slo": "Slovak", "sk": "Slovak",
+    "hungarian": "Hungarian", "hun": "Hungarian", "hu": "Hungarian",
+    "romanian": "Romanian", "ron": "Romanian", "rum": "Romanian", "ro": "Romanian",
+    "bulgarian": "Bulgarian", "bul": "Bulgarian", "bg": "Bulgarian",
+    "serbian": "Serbian", "srp": "Serbian", "sr": "Serbian",
+    "croatian": "Croatian", "hrv": "Croatian", "hr": "Croatian",
+    "slovenian": "Slovenian", "slv": "Slovenian", "sl": "Slovenian",
+    "dutch": "Dutch", "dut": "Dutch", "nld": "Dutch", "nl": "Dutch",
+    "danish": "Danish", "dan": "Danish", "da": "Danish",
+    "finnish": "Finnish", "fin": "Finnish", "fi": "Finnish",
+    "swedish": "Swedish", "swe": "Swedish", "sv": "Swedish",
+    "norwegian": "Norwegian", "nor": "Norwegian", "no": "Norwegian",
+    "malay": "Malay", "msa": "Malay", "may": "Malay", "ms": "Malay",
+    "latino": "Latino", "dual audio": "Dual Audio", "dubbed": "Dubbed",
+    "multi": "Multi", "original": "Original", "unknown": "Unknown",
+}
+
+
+class PlayerPrefsSyncError(RuntimeError):
+    """Raised when syncing player preferences to AIOStreams fails."""
+
+    def __init__(self, message, status=502):
+        super().__init__(message)
+        self.status = status
+
+
+def _aiostreams_user_request(uuid, password, path, payload=None):
+    """Call AIOStreams /api/v1/user with Basic auth and fallback URL support."""
+    aio_url = os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/")
+    endpoints = [aio_url]
+    fallback = get_service_fallback_url(aio_url)
+    if fallback and fallback not in endpoints:
+        endpoints.append(fallback)
+    auth = base64.b64encode(f"{uuid}:{password}".encode("utf-8")).decode("ascii")
+    body = json.dumps(payload).encode("utf-8") if payload is not None else None
+    method = "PUT" if payload is not None else "GET"
+
+    last_exc = None
+    for base in endpoints:
+        req = urllib.request.Request(
+            f"{base}{path}",
+            data=body,
+            headers={
+                "Authorization": f"Basic {auth}",
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+            method=method,
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=3) as resp:
+                result = json.load(resp)
+            if not isinstance(result, dict) or result.get("success") is not True:
+                raise PlayerPrefsSyncError("AIOStreams did not accept the player preferences update.", 502)
+            return result.get("data") or {}
+        except urllib.error.HTTPError as exc:
+            if exc.code in (401, 403):
+                raise PlayerPrefsSyncError(
+                    "AIOStreams rejected the saved credentials. Apply your stack password in setup first.", 409
+                ) from None
+            if exc.code == 429:
+                raise PlayerPrefsSyncError(
+                    "AIOStreams is rate-limiting requests. Wait a moment and try again.", 429
+                ) from None
+            detail = ""
+            try:
+                err_body = json.loads(exc.read().decode("utf-8", "ignore"))
+                if isinstance(err_body, dict):
+                    detail = str(err_body.get("detail") or err_body.get("message") or "").strip()
+            except Exception:
+                pass
+            if exc.code == 400 and detail:
+                raise PlayerPrefsSyncError(f"AIOStreams rejected the configuration update: {detail}", 400) from None
+            raise PlayerPrefsSyncError(
+                f"AIOStreams returned HTTP {exc.code} while syncing player preferences.", 502
+            ) from None
+        except (urllib.error.URLError, OSError, json.JSONDecodeError, ValueError) as exc:
+            last_exc = exc
+            continue
+    raise PlayerPrefsSyncError("Could not reach AIOStreams to sync player preferences.", 503) from last_exc
+
+
+def merge_player_preferences_into_config(config, prefs):
+    """Merge portal player preferences into an AIOStreams userData config dict."""
+    updated = copy.deepcopy(config)
+    user_audio = prefs.get("audioLanguage") or prefs.get("audio_language")
+    if isinstance(user_audio, str):
+        matched_audio = _AIOSTREAMS_LANG_MAP.get(user_audio.strip().lower())
+        if matched_audio:
+            updated["preferredLanguages"] = [matched_audio]
+    # NOTE: AIOStreams v2.39.x has no subtitle-language field in userData
+    # (verified live: unknown keys are stripped by its schema validator on
+    # PUT), so subtitle/font prefs deliberately stay portal-local. Only
+    # the audio language merges (preferredLanguages).
+    return updated
+
+
+def sync_player_preferences_to_aiostreams(prefs, uuid=None, password=None):
+    """Fetch AIOStreams user config (?raw=true), merge player prefs, and PUT back."""
+    if not uuid or not password:
+        return False
+    data = _aiostreams_user_request(uuid, password, "/api/v1/user?raw=true")
+    user_data = data.get("userData") if isinstance(data, dict) else None
+    if not isinstance(user_data, dict):
+        raise PlayerPrefsSyncError("AIOStreams returned no saved configuration.", 502)
+    updated = merge_player_preferences_into_config(user_data, prefs)
+    updated["accessKey"] = password
+    _aiostreams_user_request(uuid, password, "/api/v1/user", {"config": updated})
+    return True
+
+
+PEOPLE_SHORT_RE = re.compile(r"^/u/([a-z0-9][a-z0-9-]{0,31})(/.*)?$")
+PEOPLE_BARE_RE = re.compile(r"^/([a-z0-9][a-z0-9-]{0,31})$")
+PORTAL_RESERVED_SEGMENTS = frozenset({
+    "api", "assets", "templates", "jellyfin", "stremio", "service-proxy",
+    "watch", "u", "dashboard", "admin", "index.html", "favicon.ico",
+    "app.webmanifest",
+})
+STREMIO_SHORT_LEAVES = frozenset({
+    "manifest.json", "configure", "catalog", "stream", "meta", "subtitles",
+})
+
+
+def people_short_target(path):
+    """Map a short people URL to its native AIOStreams target.
+
+    /u/{username}/web/... and player API calls go to the jellyfin
+    mount; manifest/catalog/stream/meta/subtitles/configure go to the
+    stremio mount. Returns ("redirect"|"proxy", target) or None.
+    """
+    match = PEOPLE_SHORT_RE.match(path or "")
+    if not match:
+        return None
+    alias, rest = match.group(1), match.group(2) or ""
+    if rest in ("", "/"):
+        return ("redirect", f"/u/{alias}/web/")
+    leaf = rest.lstrip("/").split("/", 1)[0]
+    if leaf in STREMIO_SHORT_LEAVES:
+        return ("proxy", f"/stremio/u/{alias}{rest}")
+    return ("proxy", f"/jellyfin/u/{alias}{rest}")
+
+
+def redact_log_path(path):
+    """Mask credential-bearing segments of profile URLs for access logs.
+
+    /stremio/{uuid}/{encryptedPassword}/... and the /jellyfin/ twin embed
+    a bearer credential; the base handler would log both segments.
+    """
+    return re.sub(r'/(stremio|jellyfin)/[^/\s]+/[^/\s]+', r'/\1/[REDACTED]', path)
 
 
 class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
@@ -2035,6 +2614,18 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
 
     def version_string(self):
         return "AIO-Portal"
+
+    def log_message(self, fmt, *args):
+        # The base handler logs the full request line, and query strings can
+        # carry access keys and other credentials (proxied service admin
+        # redirects). Log the method and path only, with the query stripped
+        # and any credential-bearing profile segments masked.
+        try:
+            peer = self.client_address[0]
+        except Exception:
+            peer = '-'
+        sys.stderr.write('%s - - [%s] "%s %s"\n' % (
+            peer, self.log_date_time_string(), self.command, redact_log_path(self.path.split('?', 1)[0])))
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=WEB_ROOT, **kwargs)
@@ -2094,31 +2685,16 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
         return payload
 
     def _is_trusted_proxy(self):
-        peer = (self.client_address[0] or "").split("%", 1)[0]
-        try:
-            ip = ipaddress.ip_address(peer)
-        except ValueError:
-            return False
-        if ip.is_loopback:
-            return True
-        raw_trusted = os.environ.get("PORTAL_TRUSTED_PROXIES") or read_saved_env().get("PORTAL_TRUSTED_PROXIES", "")
-        for entry in str(raw_trusted).split(","):
-            candidate = entry.strip()
-            if not candidate:
-                continue
-            try:
-                if ip in ipaddress.ip_network(candidate, strict=False):
-                    return True
-            except ValueError:
-                continue
-        return False
+        return _is_trusted_proxy_ip(self.client_address[0])
 
     def _auth_client_key(self):
         peer = self.client_address[0]
         if self._is_trusted_proxy():
-            xff = self.headers.get("X-Forwarded-For", "").split(",")[0].strip()
-            if xff:
-                return f"{peer}:{xff}"
+            raw_xff = self.headers.get("X-Forwarded-For", "")
+            hops = [hop.strip() for hop in raw_xff.split(",") if hop.strip()]
+            for hop in reversed(hops):
+                if not _is_trusted_proxy_ip(hop):
+                    return f"{peer}:{hop}"
         return peer
 
     def _safe_request_host(self):
@@ -2182,7 +2758,43 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
         expected_port = 443 if scheme == "https" else 80
         return effective_origin_port == expected_port
 
+    def _host_header_is_allowed(self):
+        raw_host = (self.headers.get("Host") or "").strip()
+        if not raw_host or any(c.isspace() for c in raw_host):
+            return False
+        try:
+            host_split = urllib.parse.urlsplit("//" + raw_host)
+            if host_split.username or host_split.password or host_split.path or host_split.query or host_split.fragment:
+                return False
+            _ = host_split.port
+            host = (host_split.hostname or "").lower().rstrip(".")
+        except ValueError:
+            return False
+        if not host:
+            return False
+        if host == "localhost" or host.endswith(".localhost"):
+            return True
+        try:
+            ip = ipaddress.ip_address(host.split("%", 1)[0])
+            if ip.is_link_local or ip.is_unspecified or ip.is_multicast:
+                return False
+            return ip.is_loopback or ip.is_private
+        except ValueError:
+            pass
+        saved = read_saved_env()
+        base_url = saved.get("BASE_URL") or os.environ.get("BASE_URL") or ""
+        if base_url:
+            try:
+                base_host = (urllib.parse.urlsplit(base_url).hostname or "").lower().rstrip(".")
+                if base_host and host == base_host:
+                    return True
+            except ValueError:
+                pass
+        return False
+
     def request_origin_is_local(self):
+        if not self._host_header_is_allowed():
+            return False
         origin = self.headers.get("Origin")
         if origin:
             return self._origin_matches_target(origin)
@@ -2192,10 +2804,22 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
         referer = self.headers.get("Referer")
         if referer:
             return self._origin_matches_target(referer)
+        if sec_fetch_site in ("same-origin", "none"):
+            return True
+        has_cookie = bool((self.headers.get("Cookie") or "").strip())
+        ua = (self.headers.get("User-Agent") or "").lower()
+        is_browser_ua = any(tok in ua for tok in ("mozilla/", "chrome/", "safari/", "firefox/", "edg/", "applewebkit/"))
+        has_browser_sec_hdr = any(self.headers.get(h) for h in ("Sec-Fetch-Mode", "Sec-Fetch-Dest", "Sec-Fetch-User", "Sec-CH-UA"))
+        if has_cookie or is_browser_ua or has_browser_sec_hdr:
+            return False
         return True
 
     def authorize(self):
-        auth_required = (os.environ.get("PORTAL_AUTH_REQUIRED") or read_saved_env().get("PORTAL_AUTH_REQUIRED", "true")).lower() in ("true", "1", "yes")
+        raw_auth = os.environ.get("PORTAL_AUTH_REQUIRED") or read_saved_env().get("PORTAL_AUTH_REQUIRED", "true")
+        # Fail closed: only an explicit opt-out ("false", "0", "no", "off")
+        # disables auth. Typos, whitespace, and unrecognized values must
+        # never leave the admin surface open.
+        auth_required = raw_auth.strip().lower() not in ("false", "0", "no", "off")
         if not auth_required:
             return True
         password = read_saved_env().get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD")
@@ -2272,7 +2896,8 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
                 return None
             self.send_error(404)
             return None
-        if relative.as_posix() in ("index.html", "dashboard.html") and not self.authorize():
+        if (relative.as_posix() in ("index.html", "dashboard.html")
+                or (relative.parts and relative.parts[0] == "templates")) and not self.authorize():
             return None
         return super().send_head()
 
@@ -2296,25 +2921,10 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
         for c in (f"http://{container}:{internal_port}", f"http://127.0.0.1:{host_port}"):
             if c not in candidates:
                 candidates.append(c)
-        if service == "subsense":
-            alt = f"http://stremio-subsense:{internal_port}"
-            if alt not in candidates:
-                candidates.insert(1, alt)
 
         normalized_subpath = "/" + subpath.lstrip("/") if subpath else "/"
         query_str = f"?{query}" if query else ""
         rel_url = f"{normalized_subpath}{query_str}"
-
-        if service == "postersplus" and "access_key" not in query and normalized_subpath in ("/", "/admin", "/admin/"):
-            p_key = env_vars.get("POSTERSPLUS_ACCESS_KEY") or env_vars.get("ADDON_PASSWORD", "admin")
-            if p_key:
-                qs = f"access_key={urllib.parse.quote(p_key)}"
-                if query:
-                    qs = f"{query}&{qs}"
-                self.send_response(302)
-                self.send_header("Location", f"/service-proxy/postersplus/admin?{qs}")
-                self.end_headers()
-                return
 
         try:
             content_length = int(self.headers.get("Content-Length") or 0)
@@ -2336,13 +2946,14 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
         }
         forward_headers = {k: v for k, v in self.headers.items() if k.lower() not in hop_by_hop}
         forward_headers["X-Forwarded-For"] = self.client_address[0]
-        forward_headers["X-Forwarded-Proto"] = "http"
+        xfp = self.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower() if self._is_trusted_proxy() else ""
+        forward_headers["X-Forwarded-Proto"] = xfp if xfp in ("http", "https") else "http"
         forward_headers["X-Forwarded-Host"] = self.headers.get("Host", "localhost")
         forward_headers["Accept-Encoding"] = "identity"
 
         if service == "prowlarr":
             if "x-api-key" not in [k.lower() for k in forward_headers]:
-                prowlarr_key = env_vars.get("PROWLARR_API_KEY") or os.environ.get("PROWLARR_API_KEY") or "prowlarr_internal_secret_key_99"
+                prowlarr_key = env_vars.get("PROWLARR_API_KEY") or os.environ.get("PROWLARR_API_KEY") or ""
                 forward_headers["X-Api-Key"] = prowlarr_key
 
         status_code = None
@@ -2418,7 +3029,7 @@ button:hover {{ background: #0369a1; }}
             if not parsed_loc.netloc or parsed_loc.netloc in (f"{container}:{internal_port}", f"127.0.0.1:{host_port}", f"localhost:{host_port}"):
                 loc_path = parsed_loc.path or "/"
                 if is_alias:
-                    if loc_path.startswith("/jellyfin"):
+                    if loc_path.startswith("/jellyfin") or loc_path.startswith("/stremio/"):
                         new_loc = loc_path
                     else:
                         new_loc = "/jellyfin" + ("/" + loc_path.lstrip("/") if loc_path else "/")
@@ -2526,7 +3137,34 @@ button:hover {{ background: #0369a1; }}
         finally:
             self._is_proxy_response = False
 
+    def handle_people_short_route(self, path, query=""):
+        target = people_short_target(path)
+        if target is None:
+            return False
+        kind, destination = target
+        if kind == "redirect":
+            self.send_response(302)
+            self.send_header("Location", destination + (f"?{query}" if query else ""))
+            self.end_headers()
+            return True
+        self.proxy_to_service("aiostreams", destination, query, is_alias=True)
+        return True
+
+    def _people_bare_alias(self, path):
+        match = PEOPLE_BARE_RE.match(path or "")
+        if not match or match.group(1) in PORTAL_RESERVED_SEGMENTS:
+            return False
+        try:
+            from tools.people import known_aliases
+            return match.group(1) in known_aliases()
+        except Exception:
+            return False
+
     def handle_proxy_route(self, path, query=""):
+        if path.startswith("/u/"):
+            if not self.handle_people_short_route(path, query):
+                self.send_error(404, "Not Found")
+            return
         if path in ("/service-proxy", "/service-proxy/"):
             self.send_error(404, "Specify a service: /service-proxy/<service>/")
             return
@@ -2541,7 +3179,10 @@ button:hover {{ background: #0369a1; }}
                 return
             self.proxy_to_service(service, "/" + subpath, query, is_alias=False)
             return
-        if path == "/jellyfin" or path.startswith("/jellyfin/"):
+        if path.startswith("/stremio/"):
+            self.proxy_to_service("aiostreams", path, query, is_alias=False)
+            return
+        if path == "/jellyfin" or path.startswith("/jellyfin/") or path.startswith("/u/"):
             self.proxy_to_service("aiostreams", path, query, is_alias=True)
             return
 
@@ -2556,7 +3197,7 @@ button:hover {{ background: #0369a1; }}
             match = re.search(r"/service-proxy/([a-zA-Z0-9_-]+)(?:/|$)", referer)
             if match and match.group(1) in INTERNAL_SERVICE_TARGETS:
                 return match.group(1), False
-            if "/jellyfin" in referer and "aiostreams" in INTERNAL_SERVICE_TARGETS:
+            if ("/jellyfin" in referer or "/u/" in referer) and "aiostreams" in INTERNAL_SERVICE_TARGETS:
                 return "aiostreams", True
         cookie_header = self.headers.get("Cookie", "")
         if cookie_header:
@@ -2575,12 +3216,12 @@ button:hover {{ background: #0369a1; }}
     def do_OPTIONS(self):
         url_parts = urllib.parse.urlsplit(self.path)
         path = _normalize_request_path(url_parts.path)
-        if path.startswith("/service-proxy") or path == "/jellyfin" or path.startswith("/jellyfin/"):
+        if path.startswith("/service-proxy") or path == "/jellyfin" or path.startswith("/jellyfin/") or path.startswith("/u/") or path.startswith("/stremio/"):
             self.handle_proxy_route(path, url_parts.query)
             return
         if self.check_proxy_referer_fallback(path, url_parts.query):
             return
-        if path in ("/api/aniskip", "/aniskip"):
+        if path == "/api/aniskip":
             self.send_response(200)
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
@@ -2719,482 +3360,412 @@ button:hover {{ background: #0369a1; }}
         self.end_headers()
         return
 
+    def handle_api_aniskip(self, query_str):
+        query = urllib.parse.parse_qs(query_str)
+        raw_id = (query.get("id") or [""])[0].strip()
+        cors_headers = {"Access-Control-Allow-Origin": "*"}
+        if len(raw_id) > 100 or not re.fullmatch(r"[a-zA-Z0-9:_.-]*", raw_id):
+            self.json_response({"found": False, "reason": "No anime ID mapping"}, headers=cors_headers)
+            return
+        try:
+            season = int((query.get("season") or ["1"])[0] or 1)
+        except (ValueError, TypeError):
+            season = 1
+        season = max(1, min(season, 10000))
+        try:
+            episode = int((query.get("episode") or ["1"])[0] or 1)
+        except (ValueError, TypeError):
+            episode = 1
+        episode = max(1, min(episode, 100000))
+        try:
+            duration = float((query.get("duration") or ["0"])[0] or 0)
+            if math.isnan(duration) or math.isinf(duration) or duration < 0:
+                duration = 0.0
+        except (ValueError, TypeError):
+            duration = 0.0
+        duration = min(duration, 86400.0)
+
+        if ":" in raw_id:
+            parts = raw_id.split(":")
+            if raw_id.startswith("kitsu:"):
+                raw_id = f"kitsu:{parts[1]}"
+                if len(parts) >= 3:
+                    try:
+                        episode = int(parts[2])
+                    except ValueError:
+                        pass
+            else:
+                raw_id = parts[0]
+                if len(parts) >= 3:
+                    try:
+                        season = int(parts[1])
+                        episode = int(parts[2])
+                    except ValueError:
+                        pass
+
+        mal_id = resolve_mal_id(raw_id, season)
+        if not mal_id:
+            self.json_response({"found": False, "reason": "No anime ID mapping"}, headers=cors_headers)
+            return
+
+        resp = dict(get_aniskip_times(mal_id, episode, duration))
+        resp["malId"] = mal_id
+        self.json_response(resp, headers=cors_headers)
+
+    def handle_app_webmanifest(self):
+        manifest = {
+            "name": "AIOStreams Local Appliance",
+            "short_name": "AIOStreams",
+            "description": "All-In-One Local Stremio & Media Engine Hub",
+            "start_url": "/dashboard",
+            "display": "standalone",
+            "background_color": "#0b0f17",
+            "theme_color": "#1e293b",
+            "icons": [
+                {
+                    "src": "/assets/favicon.ico",
+                    "sizes": "64x64 32x32 24x24 16x16",
+                    "type": "image/x-icon"
+                }
+            ]
+        }
+        body = json.dumps(manifest, indent=2).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/manifest+json; charset=utf-8")
+        self.send_header("Cache-Control", "public, max-age=86400")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _service_candidate_urls(self, url):
+        endpoints = [url]
+        fb = get_service_fallback_url(url)
+        if fb and fb not in endpoints:
+            endpoints.append(fb)
+        return endpoints
+
+    def handle_ready(self):
+        try:
+            base = os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/")
+            for ep in self._service_candidate_urls(base + "/api/v1/status"):
+                try:
+                    with urllib.request.urlopen(ep, timeout=2):
+                        self.json_response({"status": "ready", "dependencies": {"aiostreams": "ready"}})
+                        return
+                except Exception:
+                    pass
+            raise OSError("aiostreams not ready")
+        except (OSError, ValueError, urllib.error.URLError):
+            self.json_response({"status": "starting", "dependencies": {"aiostreams": "unavailable"}}, 503)
+
+    def _fetch_aiostreams_manifest(self, timeout=3, require_resources=False):
+        base = os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/")
+        for ep in self._service_candidate_urls(base + "/stremio/u/local/manifest.json"):
+            try:
+                with urllib.request.urlopen(ep, timeout=timeout) as response:
+                    manifest = json.load(response)
+                    if isinstance(manifest, dict) and manifest.get("id") and (not require_resources or manifest.get("resources")):
+                        return manifest
+            except Exception:
+                pass
+        return None
+
+    def handle_manifest_ready(self):
+        try:
+            manifest = self._fetch_aiostreams_manifest(timeout=3, require_resources=True)
+            if not manifest:
+                raise ValueError("Manifest is incomplete")
+            self.json_response({"status": "ready", "manifest": manifest.get("id")})
+        except (OSError, ValueError, TypeError, json.JSONDecodeError, urllib.error.URLError):
+            self.json_response({"status": "starting", "manifest": "unavailable"}, 503)
+
+    def handle_api_export_manifest(self):
+        try:
+            manifest = self._fetch_aiostreams_manifest(timeout=5, require_resources=False)
+            if not manifest:
+                raise ValueError("Manifest not ready")
+            self.json_response(
+                manifest,
+                headers={"Content-Disposition": 'attachment; filename="aio-local-manifest.json"'},
+                indent=2,
+            )
+        except Exception:
+            self.json_response({"error": "The manifest is not ready. Complete setup first."}, 503)
+
+    def handle_api_integrations(self):
+        try:
+            with ThreadPoolExecutor(max_workers=10) as pool:
+                integrations = list(pool.map(probe_integration, INTEGRATIONS))
+                infra = list(pool.map(probe_integration, INFRA_SERVICES))
+            env = read_saved_env()
+            for item, (_, service, _, _) in zip(integrations + infra, INTEGRATIONS + INFRA_SERVICES):
+                if not item.get("enabled", True):
+                    continue
+                ui_url = service_ui_url(service, self.headers.get("Host", "localhost"), env)
+                if ui_url:
+                    item["uiUrl"] = ui_url
+                proxy_path = SERVICE_UI_PATHS.get(service)
+                if proxy_path is not None:
+                    item["proxyUrl"] = f"/service-proxy/{service}{proxy_path}"
+            for item in infra:
+                item["infra"] = True
+            self.json_response({"integrations": integrations + infra})
+        except Exception:
+            self.json_response({"error": "Internal server error occurred while checking integrations."}, 500)
+
+    def handle_api_diagnostics_export(self):
+        body = generate_diagnostics_report().encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Disposition", 'attachment; filename="aio-diagnostics-report.txt"')
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def handle_api_export_profile(self):
+        try:
+            self.json_response(
+                optimized_profile_export(),
+                headers={"Content-Disposition": 'attachment; filename="aio-local-optimized-profile.json"'},
+                indent=2,
+            )
+        except (OSError, RuntimeError, TypeError, ValueError):
+            self.json_response({"error": "The optimized profile is not available yet."}, 503)
+
+    def handle_api_export_aiometadata(self):
+        try:
+            aiom_base = os.environ.get("AIOMETADATA_URL", "http://aiometadata:4005").rstrip("/")
+            env_vars = read_saved_env()
+            profile_uuid = env_vars.get("AIOMETADATA_PROFILE_UUID")
+            addon_pw = env_vars.get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD") or ""
+            config_data = None
+            if profile_uuid:
+                for target_url in self._service_candidate_urls(f"{aiom_base}/api/config/load/{profile_uuid}"):
+                    try:
+                        req = urllib.request.Request(
+                            target_url,
+                            data=json.dumps({"password": addon_pw, "addonPassword": addon_pw}).encode(),
+                            headers={"Content-Type": "application/json"},
+                        )
+                        with urllib.request.urlopen(req, timeout=5) as resp:
+                            res = json.load(resp)
+                            if isinstance(res, dict) and res.get("success") and isinstance(res.get("config"), dict):
+                                config_data = res.get("config")
+                                break
+                    except Exception:
+                        pass
+
+            if not config_data:
+                raw_tmpl = env_vars.get("AIOMETADATA_TEMPLATE", "tamtaro-aiometadata-with-anime.json")
+                tmpl_name = os.path.basename(raw_tmpl)
+                if not tmpl_name or tmpl_name.startswith(".") or ".." in tmpl_name:
+                    tmpl_name = "tamtaro-aiometadata-with-anime.json"
+                tmpl_dir = (Path(WEB_ROOT) / "templates" / "aiometadata-configs").resolve()
+                tmpl_path = (tmpl_dir / tmpl_name).resolve()
+                if not tmpl_path.is_file() or not tmpl_path.is_relative_to(tmpl_dir):
+                    tmpl_path = (tmpl_dir / "tamtaro-aiometadata-with-anime.json").resolve()
+                if not tmpl_path.is_file():
+                    repo_dir = (Path(__file__).resolve().parents[2] / "templates" / "aiometadata-configs").resolve()
+                    repo_candidate = (repo_dir / tmpl_name).resolve()
+                    if not repo_candidate.is_file() or not repo_candidate.is_relative_to(repo_dir):
+                        repo_candidate = (repo_dir / "tamtaro-aiometadata-with-anime.json").resolve()
+                    if repo_candidate.is_file():
+                        tmpl_path = repo_candidate
+                if tmpl_path.is_file():
+                    with open(tmpl_path, "r", encoding="utf-8") as f:
+                        raw = json.load(f)
+                        config_data = raw.get("config", raw)
+
+            if not config_data:
+                raise ValueError("AIOMetadata configuration not ready")
+
+            self.json_response(
+                config_data,
+                headers={"Content-Disposition": 'attachment; filename="aio-local-aiometadata-profile.json"'},
+                indent=2,
+            )
+        except Exception:
+            self.json_response({"error": "AIOMetadata configuration export failed."}, 503)
+
+    def handle_api_profile_recommendation(self):
+        try:
+            memory_kb = int(next(line.split()[1] for line in open("/proc/meminfo", encoding="ascii") if line.startswith("MemTotal:")))
+        except (OSError, StopIteration, ValueError):
+            memory_kb = 0
+        memory_gb = memory_kb / 1024 / 1024
+        anime_replicas = "0" if memory_gb and memory_gb < 8 else "1"
+        profile = "core" if anime_replicas == "0" else "core + anime"
+        self.json_response({
+            "recommendedProfile": profile,
+            "recommendedAnimeReplicas": anime_replicas,
+            "AIO_ANIME_REPLICAS": anime_replicas,
+            "memoryGb": round(memory_gb, 1),
+            "cpuCount": os.cpu_count() or 1,
+        })
+
+    def handle_api_proxy_config(self, query_str):
+        query = urllib.parse.parse_qs(query_str)
+        try:
+            config = proxy_config(
+                query.get("format", ["caddy"])[0],
+                query.get("base_url", [""])[0],
+                origin_url=query.get("origin_url", [None])[0],
+            )
+        except ValueError as error:
+            self.json_response({"error": str(error)}, 400)
+            return
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(config.encode())
+        except OSError:
+            return
+
+    def handle_root_manifest_redirect(self):
+        env_vars = read_saved_env()
+        base_url = env_vars.get("BASE_URL") or os.environ.get("BASE_URL")
+        raw_port = env_vars.get("PORT_AIOSTREAMS") or os.environ.get("PORT_AIOSTREAMS", "3001")
+        try:
+            aio_port = int(raw_port)
+            if not 1 <= aio_port <= 65535:
+                aio_port = 3001
+        except (TypeError, ValueError):
+            aio_port = 3001
+        if base_url and not any(h in base_url for h in ("localhost:3000", "127.0.0.1:3000", "aiostreams:3000")):
+            target = f"{normalize_base_url(base_url, aio_port).rstrip('/')}/stremio/u/local/manifest.json"
+        else:
+            raw_host = self._safe_request_host()
+            proto = "https" if (self._is_trusted_proxy() and self.headers.get("X-Forwarded-Proto") == "https") else "http"
+            target = f"{proto}://{raw_host}:{aio_port}/stremio/u/local/manifest.json"
+        self.redirect_response(target)
+
+    def _handle_api_setup_status(self):
+        try:
+            self.json_response(redact_setup_snapshot(setup_snapshot()))
+        except (OSError, ValueError):
+            self.json_response({"error": "Compose controller is not available yet."}, 503)
+
+    def _run_get_json_action(self, fn, error_message):
+        try:
+            self.json_response(fn())
+        except Exception:
+            self.json_response({"error": error_message}, 500)
+
     def do_GET(self):
         url_parts = urllib.parse.urlsplit(self.path)
         path = _normalize_request_path(url_parts.path)
 
-        # /watch — credential-free Jellyfin web player alias
         if path == "/watch":
             if not self.authorize():
                 return
             qs = f"?{url_parts.query}" if url_parts.query else ""
-            self.send_response(302)
-            self.send_header("Location", f"/watch/{qs}")
-            self.end_headers()
+            self.redirect_response(f"/watch/{qs}")
             return
         if path.startswith("/watch/"):
             if not self.authorize():
                 return
-            subpath = path[len("/watch"):]  # e.g. "/" or "/Items/..."
-            self.handle_watch_route(subpath or "/", url_parts.query)
+            self.handle_watch_route(path[len("/watch"):] or "/", url_parts.query)
             return
 
-        if path.startswith("/service-proxy") or path == "/jellyfin" or path.startswith("/jellyfin/"):
+        if self._is_proxy_path(path):
             if not self.authorize():
                 return
             self.handle_proxy_route(path, url_parts.query)
             return
 
-        if path in ("/api/aniskip", "/aniskip"):
-            query = urllib.parse.parse_qs(url_parts.query)
-            raw_id = (query.get("id") or [""])[0].strip()
-            if len(raw_id) > 100 or not re.fullmatch(r"[a-zA-Z0-9:_.-]*", raw_id):
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.end_headers()
-                self.wfile.write(json.dumps({"found": False, "reason": "No anime ID mapping"}).encode())
+        if self._people_bare_alias(path):
+            if not self.authorize():
                 return
-            try:
-                season = int((query.get("season") or ["1"])[0] or 1)
-            except (ValueError, TypeError):
-                season = 1
-            season = max(1, min(season, 10000))
-            try:
-                episode = int((query.get("episode") or ["1"])[0] or 1)
-            except (ValueError, TypeError):
-                episode = 1
-            episode = max(1, min(episode, 100000))
-            try:
-                duration = float((query.get("duration") or ["0"])[0] or 0)
-                if math.isnan(duration) or math.isinf(duration) or duration < 0:
-                    duration = 0.0
-            except (ValueError, TypeError):
-                duration = 0.0
-            duration = min(duration, 86400.0)
-
-            if ":" in raw_id:
-                parts = raw_id.split(":")
-                if raw_id.startswith("kitsu:"):
-                    raw_id = f"kitsu:{parts[1]}"
-                    if len(parts) >= 3:
-                        try:
-                            episode = int(parts[2])
-                        except ValueError:
-                            pass
-                else:
-                    raw_id = parts[0]
-                    if len(parts) >= 3:
-                        try:
-                            season = int(parts[1])
-                            episode = int(parts[2])
-                        except ValueError:
-                            pass
-
-            mal_id = resolve_mal_id(raw_id, season)
-            if not mal_id:
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.end_headers()
-                self.wfile.write(json.dumps({"found": False, "reason": "No anime ID mapping"}).encode())
-                return
-
-            skip_data = get_aniskip_times(mal_id, episode, duration)
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.end_headers()
-            resp = dict(skip_data)
-            resp["malId"] = mal_id
-            self.wfile.write(json.dumps(resp).encode())
+            self.redirect_response(f"/u/{path[1:]}/web/")
             return
 
-        if path == "/app.webmanifest":
-            manifest = {
-                "name": "AIOStreams Local Appliance",
-                "short_name": "AIOStreams",
-                "description": "All-In-One Local Stremio & Media Engine Hub",
-                "start_url": "/dashboard",
-                "display": "standalone",
-                "background_color": "#0b0f17",
-                "theme_color": "#1e293b",
-                "icons": [
-                    {
-                        "src": "/assets/favicon.ico",
-                        "sizes": "64x64 32x32 24x24 16x16",
-                        "type": "image/x-icon"
-                    }
-                ]
-            }
-            body = json.dumps(manifest, indent=2).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/manifest+json; charset=utf-8")
-            self.send_header("Cache-Control", "public, max-age=86400")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+        public_routes = {
+            "/api/aniskip": lambda: self.handle_api_aniskip(url_parts.query),
+            "/app.webmanifest": self.handle_app_webmanifest,
+            "/healthz": lambda: self.json_response({"status": "ok", "service": "portal"}),
+            "/ready": self.handle_ready,
+        }
+        if path in public_routes:
+            public_routes[path]()
             return
 
-        if path == "/healthz":
-            self.json_response({"status": "ok", "service": "portal"})
-            return
-        if path == "/version":
-            self.json_response({"version": APP_VERSION, "service": "aio-local-portal"})
-            return
-        if path == "/ready":
-            try:
-                base = os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/")
-                endpoints = [base + "/api/v1/status"]
-                fb = get_service_fallback_url(endpoints[0])
-                if fb and fb not in endpoints:
-                    endpoints.append(fb)
-                success = False
-                for ep in endpoints:
-                    try:
-                        with urllib.request.urlopen(ep, timeout=2):
-                            success = True
-                            break
-                    except Exception:
-                        pass
-                if not success:
-                    raise OSError("aiostreams not ready")
-                self.json_response({"status": "ready", "dependencies": {"aiostreams": "ready"}})
-            except (OSError, ValueError, urllib.error.URLError):
-                self.json_response({"status": "starting", "dependencies": {"aiostreams": "unavailable"}}, 503)
-            return
-        if path == "/manifest-ready":
-            try:
-                base = os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/")
-                manifest_url = base + "/stremio/u/local/manifest.json"
-                endpoints = [manifest_url]
-                fb = get_service_fallback_url(manifest_url)
-                if fb and fb not in endpoints:
-                    endpoints.append(fb)
-                manifest = None
-                for ep in endpoints:
-                    try:
-                        with urllib.request.urlopen(ep, timeout=3) as response:
-                            manifest = json.load(response)
-                            if isinstance(manifest, dict) and manifest.get("id") and manifest.get("resources"):
-                                break
-                    except Exception:
-                        pass
-                if not isinstance(manifest, dict) or not manifest.get("id") or not manifest.get("resources"):
-                    raise ValueError("Manifest is incomplete")
-                self.json_response({"status": "ready", "manifest": manifest.get("id")})
-            except (OSError, ValueError, TypeError, json.JSONDecodeError, urllib.error.URLError):
-                self.json_response({"status": "starting", "manifest": "unavailable"}, 503)
-            return
         if path.startswith("/api/") and path not in PORTAL_API_GET_PATHS:
             if self.check_proxy_referer_fallback(path, url_parts.query):
                 return
-        if (path.startswith("/api/") or path in ("/", "/index.html", "/dashboard", "/admin", "/dashboard.html")) and not self.authorize():
-            return
-        if path == "/api/setup-status":
-            try:
-                self.json_response(redact_setup_snapshot(setup_snapshot()))
-            except (OSError, ValueError):
-                self.json_response({"error": "Compose controller is not available yet."}, 503)
-            return
-        if path == "/api/export-manifest":
-            try:
-                base = os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/")
-                manifest_url = base + "/stremio/u/local/manifest.json"
-                endpoints = [manifest_url]
-                fb = get_service_fallback_url(manifest_url)
-                if fb and fb not in endpoints:
-                    endpoints.append(fb)
-                manifest = None
-                for ep in endpoints:
-                    try:
-                        with urllib.request.urlopen(ep, timeout=5) as response:
-                            manifest = json.load(response)
-                            if isinstance(manifest, dict) and manifest.get("id"):
-                                break
-                    except Exception:
-                        pass
-                if not isinstance(manifest, dict) or not manifest.get("id"):
-                    raise ValueError("Manifest not ready")
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Disposition", 'attachment; filename="aio-local-manifest.json"')
-                self.end_headers()
-                self.wfile.write(json.dumps(manifest, indent=2).encode())
-            except Exception:
-                self.json_response({"error": "The manifest is not ready. Complete setup first."}, 503)
-            return
-        if path == "/api/playback-readiness":
-            try:
-                self.json_response(playback_readiness())
-            except Exception:
-                self.json_response({"error": "Internal server error occurred while checking playback readiness."}, 500)
-            return
-        if path == "/api/integrations":
-            try:
-                with ThreadPoolExecutor(max_workers=10) as pool:
-                    integrations = list(pool.map(probe_integration, INTEGRATIONS))
-                env = read_saved_env()
-                for item, (_, service, _, _) in zip(integrations, INTEGRATIONS):
-                    if item.get("enabled", True):
-                        ui_url = service_ui_url(service, self.headers.get("Host", "localhost"), env)
-                        if ui_url:
-                            item["uiUrl"] = ui_url
-                        proxy_path = SERVICE_UI_PATHS.get(service)
-                        if proxy_path is not None:
-                            item["proxyUrl"] = f"/service-proxy/{service}{proxy_path}"
-                self.json_response({"integrations": integrations})
-            except Exception:
-                self.json_response({"error": "Internal server error occurred while checking integrations."}, 500)
-            return
-        if path == "/api/maintenance":
-            try:
-                self.json_response(maintenance_snapshot())
-            except Exception:
-                self.json_response({"error": "Internal server error occurred while retrieving maintenance snapshot."}, 500)
-            return
-        if path == "/api/search-status":
-            try:
-                with urllib.request.urlopen('http://search-broker:8091/status', timeout=2) as response:
-                    self.json_response(json.load(response))
-            except Exception:
-                try:
-                    with urllib.request.urlopen('http://127.0.0.1:8091/status', timeout=2) as response:
-                        self.json_response(json.load(response))
-                except Exception:
-                    self.json_response({'status': 'unavailable'}, 503)
-            return
-        if path in ("/api/diagnostics/export", "/api/diagnostics-export"):
-            report_text = generate_diagnostics_report()
-            body = report_text.encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "text/plain; charset=utf-8")
-            self.send_header("Content-Disposition", 'attachment; filename="aio-diagnostics-report.txt"')
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return
-        if path == "/api/diagnostics":
-            try:
-                self.json_response(diagnostics_snapshot())
-            except Exception:
-                self.json_response({"error": "Internal server error occurred while retrieving diagnostics."}, 500)
-            return
-        if path == "/api/config-export":
-            try:
-                self.json_response(config_export())
-            except Exception:
-                self.json_response({"error": "Internal server error occurred while exporting config."}, 500)
-            return
-        if path == "/api/export-profile":
-            try:
-                body = json.dumps(optimized_profile_export(), indent=2).encode()
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Disposition", 'attachment; filename="aio-local-optimized-profile.json"')
-                self.end_headers()
-                self.wfile.write(body)
-            except (OSError, RuntimeError, TypeError, ValueError):
-                self.json_response({"error": "The optimized profile is not available yet."}, 503)
-            return
-        if path == "/api/export-aiometadata":
-            try:
-                aiom_base = os.environ.get("AIOMETADATA_URL", "http://aiometadata:4005").rstrip("/")
-                env_vars = read_saved_env()
-                profile_uuid = env_vars.get("AIOMETADATA_PROFILE_UUID")
-                addon_pw = env_vars.get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD") or "admin"
-                config_data = None
-                if profile_uuid:
-                    candidates = [f"{aiom_base}/api/config/load/{profile_uuid}"]
-                    fb = get_service_fallback_url(candidates[0])
-                    if fb and fb not in candidates:
-                        candidates.append(fb)
-                    for target_url in candidates:
-                        try:
-                            req = urllib.request.Request(
-                                target_url,
-                                data=json.dumps({"password": addon_pw, "addonPassword": addon_pw}).encode(),
-                                headers={"Content-Type": "application/json"}
-                            )
-                            with urllib.request.urlopen(req, timeout=5) as resp:
-                                res = json.load(resp)
-                                if isinstance(res, dict) and res.get("success") and isinstance(res.get("config"), dict):
-                                    config_data = res.get("config")
-                                    break
-                        except Exception:
-                            pass
 
-                if not config_data:
-                    raw_tmpl = env_vars.get("AIOMETADATA_TEMPLATE", "tamtaro-aiometadata-with-anime.json")
-                    tmpl_name = os.path.basename(raw_tmpl)
-                    if not tmpl_name or tmpl_name.startswith(".") or ".." in tmpl_name:
-                        tmpl_name = "tamtaro-aiometadata-with-anime.json"
-                    tmpl_dir = (Path(WEB_ROOT) / "templates" / "aiometadata-configs").resolve()
-                    tmpl_path = (tmpl_dir / tmpl_name).resolve()
-                    if not tmpl_path.is_file() or not tmpl_path.is_relative_to(tmpl_dir):
-                        tmpl_path = (tmpl_dir / "tamtaro-aiometadata-with-anime.json").resolve()
-                    if not tmpl_path.is_file():
-                        repo_dir = (Path(__file__).resolve().parents[2] / "templates" / "aiometadata-configs").resolve()
-                        repo_candidate = (repo_dir / tmpl_name).resolve()
-                        if not repo_candidate.is_file() or not repo_candidate.is_relative_to(repo_dir):
-                            repo_candidate = (repo_dir / "tamtaro-aiometadata-with-anime.json").resolve()
-                        if repo_candidate.is_file():
-                            tmpl_path = repo_candidate
-                    if tmpl_path.is_file():
-                        with open(tmpl_path, "r", encoding="utf-8") as f:
-                            raw = json.load(f)
-                            config_data = raw.get("config", raw)
-
-                if not config_data:
-                    raise ValueError("AIOMetadata configuration not ready")
-
-                body = json.dumps(config_data, indent=2).encode()
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Disposition", 'attachment; filename="aio-local-aiometadata-profile.json"')
-                self.end_headers()
-                self.wfile.write(body)
-            except Exception:
-                self.json_response({"error": "AIOMetadata configuration export failed."}, 503)
-            return
-        if path == "/api/profile-recommendation":
-            try:
-                memory_kb = int(next(line.split()[1] for line in open("/proc/meminfo", encoding="ascii") if line.startswith("MemTotal:")))
-            except (OSError, StopIteration, ValueError):
-                memory_kb = 0
-            memory_gb = memory_kb / 1024 / 1024
-            anime_replicas = "0" if memory_gb and memory_gb < 8 else "1"
-            profile = "core" if anime_replicas == "0" else "core + anime"
-            self.json_response({
-                "recommendedProfile": profile,
-                "recommendedAnimeReplicas": anime_replicas,
-                "AIO_ANIME_REPLICAS": anime_replicas,
-                "memoryGb": round(memory_gb, 1),
-                "cpuCount": os.cpu_count() or 1,
-            })
-            return
-        if path == "/api/update-plan":
-            self.json_response({"status": "manual-review", "commands": ["docker compose pull", "docker compose build --pull", "docker compose up -d"], "backupFirst": True, "rollback": "Restore the latest backup and redeploy the previous image tags."})
-            return
-        if path == "/api/proxy-config":
-            query = urllib.parse.parse_qs(url_parts.query)
-            try:
-                config = proxy_config(
-                    query.get("format", ["caddy"])[0],
-                    query.get("base_url", [""])[0],
-                    origin_url=query.get("origin_url", [None])[0],
-                )
-            except ValueError as error:
-                self.json_response({"error": str(error)}, 400)
-                return
-            try:
-                self.send_response(200)
-                self.send_header("Content-Type", "text/plain; charset=utf-8")
-                self.end_headers()
-                self.wfile.write(config.encode())
-            except OSError:
-                return
+        protected_shell_paths = ("/", "/index.html", "/dashboard", "/admin", "/dashboard.html", "/version", "/manifest-ready")
+        if (path.startswith("/api/") or path in protected_shell_paths) and not self.authorize():
             return
 
-        # Route aliases
         if path in ("/", ""):
             self.path = "/index.html"
             return super().do_GET()
-        elif path in ("/dashboard", "/admin"):
+        if path in ("/dashboard", "/admin"):
             self.path = "/dashboard.html"
             return super().do_GET()
-        elif path == "/manifest.json":
-            # If client requests root manifest on appliance portal, redirect to AIOStreams master manifest
-            env_vars = read_saved_env()
-            base_url = env_vars.get("BASE_URL") or os.environ.get("BASE_URL")
-            raw_port = env_vars.get("PORT_AIOSTREAMS") or os.environ.get("PORT_AIOSTREAMS", "3001")
-            try:
-                aio_port = int(raw_port)
-                if not 1 <= aio_port <= 65535:
-                    aio_port = 3001
-            except (TypeError, ValueError):
-                aio_port = 3001
-            if base_url and not any(h in base_url for h in ("localhost:3000", "127.0.0.1:3000", "aiostreams:3000")):
-                target = f"{normalize_base_url(base_url, aio_port).rstrip('/')}/stremio/u/local/manifest.json"
-            else:
-                raw_host = self._safe_request_host()
-                proto = "https" if (self._is_trusted_proxy() and self.headers.get("X-Forwarded-Proto") == "https") else "http"
-                target = f"{proto}://{raw_host}:{aio_port}/stremio/u/local/manifest.json"
-            self.send_response(302)
-            self.send_header("Location", target)
-            self.end_headers()
+
+        get_routes = {
+            "/version": lambda: self.json_response({"version": APP_VERSION, "service": "aio-local-portal"}),
+            "/manifest-ready": self.handle_manifest_ready,
+            "/manifest.json": self.handle_root_manifest_redirect,
+            "/api/setup-status": self._handle_api_setup_status,
+            "/api/export-manifest": self.handle_api_export_manifest,
+            "/api/playback-readiness": lambda: self._run_get_json_action(playback_readiness, "Internal server error occurred while checking playback readiness."),
+            "/api/integrations": self.handle_api_integrations,
+            "/api/maintenance": lambda: self._run_get_json_action(maintenance_snapshot, "Internal server error occurred while retrieving maintenance snapshot."),
+            "/api/diagnostics/export": self.handle_api_diagnostics_export,
+            "/api/diagnostics": lambda: self._run_get_json_action(diagnostics_snapshot, "Internal server error occurred while retrieving diagnostics."),
+            "/api/config-export": lambda: self._run_get_json_action(config_export, "Internal server error occurred while exporting config."),
+            "/api/export-profile": self.handle_api_export_profile,
+            "/api/export-aiometadata": self.handle_api_export_aiometadata,
+            "/api/profile-recommendation": self.handle_api_profile_recommendation,
+            "/api/update-plan": lambda: self.json_response({
+                "status": "manual-review",
+                "commands": ["git stash push -m aio-update-rescue", "git pull origin main", "git stash pop", "docker compose pull", "docker compose build --pull", "docker compose up -d"],
+                "backupFirst": True,
+                "rollback": "Restore the latest backup and redeploy the previous image tags.",
+            }),
+            "/api/proxy-config": lambda: self.handle_api_proxy_config(url_parts.query),
+            "/api/status": self.handle_api_status,
+            "/api/manifest-info": self.handle_api_manifest_info,
+            "/api/env": lambda: self.handle_api_status(env_only=True),
+            "/api/logs": self.handle_api_logs,
+            "/api/templates": self.handle_api_templates,
+            "/api/backup": lambda: self.json_response({"error": "Method not allowed. Use POST /api/backup."}, 405),
+            "/api/resources": self.handle_api_resources,
+            "/api/health-stats": self.handle_api_health_stats,
+            "/api/engine-status": self.handle_api_engine_status,
+            "/api/watchdog": self.handle_api_watchdog,
+            "/api/health-stream": self.handle_api_health_stream,
+            "/api/player-preferences": self.handle_api_player_preferences_get,
+            "/api/player-users": self.handle_api_player_users,
+            "/api/people": self.handle_api_people,
+            "/api/config-bundle-raw": lambda: self.json_response({"error": "Method not allowed. Use POST /api/config-bundle-raw."}, 405),
+            "/api/zilean": self.handle_api_zilean_stats,
+            "/api/zilean-stats": self.handle_api_zilean_stats,
+            "/api/lumiere/stats": self.handle_api_lumiere_stats,
+            "/api/lumiere/search": self.handle_api_lumiere_search,
+            "/api/backups": self.handle_api_backups_list,
+            "/api/activity": self.handle_api_activity,
+            "/api/flaresolverr": self.handle_api_flaresolverr,
+            "/api/benchmark": self.handle_api_benchmark,
+            "/api/clean-cache": lambda: self.json_response({"error": "Use POST for cache cleanup."}, 405),
+            "/api/cloudflare/status": self.handle_api_cloudflare_status,
+            "/api/reachability": lambda: self.handle_api_reachability(query=url_parts.query),
+        }
+        if path in get_routes:
+            get_routes[path]()
             return
 
-        # API Endpoints
-        if path == "/api/status":
-            self.handle_api_status()
-            return
-        elif path == "/api/manifest-info":
-            self.handle_api_manifest_info()
-            return
-        elif path == "/api/env":
-            self.handle_api_status(env_only=True)
-            return
-        elif path == "/api/logs":
-            self.handle_api_logs()
-            return
-        elif path == "/api/templates":
-            self.handle_api_templates()
-            return
-        elif path == "/api/backup":
-            self.json_response({"error": "Method not allowed. Use POST /api/backup."}, 405)
-            return
-        elif path == "/api/resources":
-            self.handle_api_resources()
-            return
-        elif path == "/api/health-stats":
-            self.handle_api_health_stats()
-            return
-        elif path == "/api/watchdog":
-            self.handle_api_watchdog()
-            return
-        elif path == "/api/health-stream":
-            self.handle_api_health_stream()
-            return
-        elif path == "/api/player-preferences":
-            self.handle_api_player_preferences_get()
-            return
-        elif path == "/api/player-users":
-            self.handle_api_player_users()
-            return
-        elif path == "/api/config-bundle-raw":
-            self.handle_api_config_bundle_raw()
-            return
-        elif path in ("/api/zilean", "/api/zilean-stats"):
-            self.handle_api_zilean_stats()
-            return
-        elif path in ("/api/lumiere/stats", "/api/lumiere-stats"):
-            self.handle_api_lumiere_stats()
-            return
-        elif path in ("/api/lumiere/search", "/api/lumiere-search"):
-            self.handle_api_lumiere_search()
-            return
-        elif path == "/api/backups":
-            self.handle_api_backups_list()
-            return
-        elif path == "/api/flaresolverr":
-            self.handle_api_flaresolverr()
-            return
-        elif path == "/api/benchmark":
-            self.handle_api_benchmark()
-            return
-        elif path == "/api/clean-cache":
-            self.json_response({"error": "Use POST for cache cleanup."}, 405)
-            return
-        elif path == "/api/cloudflare/status":
-            self.handle_api_cloudflare_status()
-            return
-        elif path == "/api/reachability":
-            self.handle_api_reachability(query=url_parts.query)
-            return
-
-        # Static portal assets — never proxy to backend services
-        if path.startswith("/assets/") or path.startswith("/templates/") or path in ("/app.webmanifest", "/favicon.ico"):
+        if path.startswith("/assets/") or path in ("/app.webmanifest", "/favicon.ico"):
+            return super().do_GET()
+        if path.startswith("/templates/") and not path.endswith("/"):
+            # Shipped templates embed configured credentials; never serve
+            # them without the portal login. Bare directory paths fall
+            # through and stay blocked.
+            if not self.authorize():
+                return
             return super().do_GET()
 
         if self.check_proxy_referer_fallback(path, url_parts.query):
@@ -3206,10 +3777,240 @@ button:hover {{ background: #0369a1; }}
 
         return super().do_GET()
 
+    def handle_api_webhook_test(self):
+        def _run(payload):
+            url = payload.get("url") or read_saved_env().get("DISCORD_WEBHOOK_URL", "")
+            if not url:
+                self.json_response({"success": False, "error": "No webhook URL provided"}, 400)
+                return
+            success, msg = dispatch_webhook_notification(
+                url,
+                "Simulcast Alert Test",
+                "Your AIO Local Simulcast Airing Alert webhook is active and verified! 🎉",
+            )
+            self.json_response({"success": success, "message": msg}, 200 if success else 400)
+
+        self._run_json_post(_run, "Internal server error occurred while sending webhook notification.")
+
+    def handle_api_setup(self):
+        try:
+            if launch_setup():
+                self.json_response({"success": True}, 202)
+            else:
+                self.json_response({"success": False, "message": "Setup is already running."}, 409)
+        except (OSError, ValueError, RuntimeError):
+            self.json_response({"error": "Compose controller is unavailable. Check its container health."}, 503)
+
+    def handle_api_aiometadata_apply_template(self):
+        try:
+            payload = self.read_json_body()
+            raw_tmpl = str(payload.get("template") or "tamtaro-aiometadata-with-anime.json").strip()
+            if not raw_tmpl or raw_tmpl.startswith(".") or ".." in raw_tmpl or "/" in raw_tmpl or "\\" in raw_tmpl or not re.fullmatch(r"[A-Za-z0-9_.-]+", raw_tmpl):
+                self.json_response({"success": False, "error": "Invalid template filename"}, 400)
+                return
+            tmpl = os.path.basename(raw_tmpl)
+            tmpl_dir = (pathlib.Path(WEB_ROOT) / "templates" / "aiometadata-configs").resolve()
+            tmpl_path = (tmpl_dir / tmpl).resolve()
+            if not tmpl_path.is_file() or not tmpl_path.is_relative_to(tmpl_dir):
+                repo_dir = (pathlib.Path(__file__).resolve().parents[2] / "templates" / "aiometadata-configs").resolve()
+                tmpl_path = (repo_dir / tmpl).resolve()
+                if not tmpl_path.is_file() or not tmpl_path.is_relative_to(repo_dir):
+                    self.json_response({"success": False, "error": f"Template {tmpl} not found"}, 404)
+                    return
+
+            with open(tmpl_path, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+                tmpl_cfg = raw.get("config", raw)
+
+            env_vars = read_saved_env()
+            addon_pw = env_vars.get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD") or ""
+            existing_profile = env_vars.get("AIOMETADATA_PROFILE_UUID") or os.environ.get("AIOMETADATA_PROFILE_UUID")
+            aiom_base = os.environ.get("AIOMETADATA_URL", "http://aiometadata:4005").rstrip("/")
+
+            settings = {**os.environ, **env_vars, "ADDON_PASSWORD": addon_pw}
+            credentials = {"password": addon_pw, "addonPassword": addon_pw}
+            existing_cfg = {}
+            if existing_profile:
+                profile_path = urllib.parse.quote(existing_profile, safe="")
+                loaded = request_metadata(f"{aiom_base}/api/config/load/{profile_path}", credentials)
+                existing_cfg = loaded.get("config")
+                if not isinstance(existing_cfg, dict):
+                    raise MetadataRequestError(502)
+            tmpl_cfg = prepare_metadata_template(tmpl_cfg, settings, existing_cfg)
+            save_data = {"config": tmpl_cfg, **credentials}
+            if existing_profile and existing_cfg.get("configVersion") is not None:
+                save_data["baseVersion"] = existing_cfg["configVersion"]
+            endpoint = f"{aiom_base}/api/config/update/{profile_path}" if existing_profile else f"{aiom_base}/api/config/save"
+            aiom_res = request_metadata(endpoint, save_data, "PUT" if existing_profile else "POST")
+            user_uuid = aiom_res.get("userUUID") or aiom_res.get("uuid")
+            if not isinstance(user_uuid, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", user_uuid):
+                raise MetadataRequestError(502)
+            if existing_profile and user_uuid != existing_profile:
+                raise MetadataRequestError(502)
+            updates = {"AIOMETADATA_TEMPLATE": tmpl, "AIOMETADATA_APPLIED_TEMPLATE": tmpl}
+            if user_uuid:
+                updates["AIOMETADATA_PROFILE_UUID"] = str(user_uuid)
+            save_env_updates(updates)
+
+            request_host = self.headers.get("Host", "localhost")
+            aiom_host = dashboard_origin(
+                env_vars.get("AIOMETADATA_HOST") or os.environ.get("AIOMETADATA_HOST"),
+                request_host, env_vars.get("PORT_AIOMETADATA") or os.environ.get("PORT_AIOMETADATA"), 4005,
+            )
+            self.json_response({
+                "success": True,
+                "template": tmpl,
+                "uuid": user_uuid,
+                "configureUrl": f"{aiom_host}/stremio/{user_uuid}/configure" if user_uuid else f"{aiom_host}/configure",
+                "manifestUrl": f"{aiom_host}/stremio/{user_uuid}/manifest.json" if user_uuid else f"{aiom_host}/manifest.json",
+            })
+        except MetadataRequestError as error:
+            status = error.upstream_status
+            response_status = status if status in (400, 409, 502, 504) else 422
+            self.json_response({
+                "success": False, "error": str(error),
+                "errorCode": "AIOMETADATA_PRESET_FAILED", "upstreamStatus": status,
+            }, response_status)
+        except ValueError:
+            self.json_response({
+                "success": False, "error": "Invalid metadata preset or request.",
+                "errorCode": "AIOMETADATA_PRESET_FAILED",
+            }, 400)
+        except Exception:
+            self.json_response({
+                "success": False, "error": "Could not apply or persist the metadata preset. Check portal logs.",
+                "errorCode": "AIOMETADATA_PRESET_FAILED",
+            }, 500)
+
+    def handle_api_validate_provider(self):
+        self._run_json_post(
+            lambda payload: self.json_response(validate_provider(
+                payload.get("provider"),
+                payload.get("key"),
+                payload.get("url"),
+                payload.get("id") or payload.get("indexer_id"),
+            )),
+            "Internal server error during provider validation.",
+            value_error_payload=lambda e: {"status": "invalid", "detail": str(e)},
+            server_error_payload=lambda: {"status": "invalid", "detail": "Internal server error during provider validation."},
+        )
+
+    def handle_api_smoke_test(self):
+        self._run_json_post(
+            lambda payload: self.json_response(run_smoke_test(payload.get("kind"), payload.get("id"))),
+            "Internal server error during smoke test.",
+            value_error_payload=lambda e: {"status": "invalid", "detail": str(e)},
+            server_error_payload=lambda: {"status": "invalid", "detail": "Internal server error during smoke test."},
+        )
+
+    def handle_api_test_playback(self):
+        def _run(payload):
+            readiness = playback_readiness()
+            if not readiness["ready"]:
+                self.json_response({"status": "not_ready", "message": readiness["message"], "readiness": readiness}, 409)
+                return
+            self.json_response(run_playback_test(payload.get("mode"), payload.get("content_id"), payload.get("kind")))
+
+        self._run_json_post(
+            _run,
+            "Internal server error during playback test.",
+            value_error_payload=lambda e: {"status": "invalid", "detail": str(e)},
+            server_error_payload=lambda: {"status": "invalid", "detail": "Internal server error during playback test."},
+        )
+
+    def handle_api_config_import(self):
+        allowed = {
+            "BASE_URL", "AIOMETADATA_HOST", "AIOMETADATA_TEMPLATE",
+            "AIO_ANIME_REPLICAS", "AIO_TUNNEL_REPLICAS", LEGACY_COMPOSE_PROFILES_KEY,
+            "ENABLE_ANIME_SOURCES", "STREAMING_MODE", "BACKUP_SCHEDULE",
+            "ENABLE_TORRENTIO", "TORRENTIO_URL", "ENABLE_DMM", "ZILEAN_ENABLE_SCRAPING",
+            "ZILEAN_SCRAPE_SCHEDULE", "ZILEAN_BATCH_SIZE", "ZILEAN_THREADS", "ZILEAN_GC_SERVER", "TZ", "ENABLE_REMUXDB",
+            "ZILEAN_CPU_LIMIT", "ZILEAN_CPU_SHARES", "ZILEAN_USE_LUCENE", "BUILTIN_DEFAULT_ZILEAN_TIMEOUT",
+            "JELLYFIN_ENABLED", "JELLYFIN_PIN_SIGN_IN", "AIO_PRECACHE_NEXT_EPISODE",
+            "AIO_AUTO_REMOVE_DOWNLOADS", "AIO_PRELOAD_STREAMS", "AIO_AUTOPLAY_METHOD",
+            "AIO_ARE_YOU_STILL_THERE", "AIO_AYST_EPISODES", "AIO_AYST_COOLDOWN_MINUTES",
+            "AIO_RESULT_LIMIT_GLOBAL", "AIO_RESULT_LIMIT_RESOLUTION", "AIO_PREFERRED_RESOLUTION",
+            "AIO_PRECACHE_FAILOVER",
+            "AIO_LIVE_TV_ENABLED", "AIO_LIVE_TV_M3U_URL", "AIO_LIVE_TV_XMLTV_URL",
+            "AIO_LIVE_TV_XTREAM_SERVER", "AIO_LIVE_TV_XTREAM_USERNAME", "AIO_LIVE_TV_XTREAM_PASSWORD",
+            "USENET_PAR2_REBUILD",
+            "DISCORD_WEBHOOK_URL",
+            "TMDB_API_KEY", "TVDB_API_KEY", "FANART_API_KEY", "MDBLIST_API_KEY", "GEMINI_API_KEY", "RPDB_API_KEY",
+            "REALDEBRID_API_KEY", "TORBOX_API_KEY", "PREMIUMIZE_API_KEY", "ALLDEBRID_API_KEY",
+            "DEBRIDLINK_API_KEY", "EASYDEBRID_API_KEY", "OFFCLOUD_API_KEY", "SEEDR_API_KEY",
+            "EASYNEWS_USER",
+            "TRAKT_CLIENT_ID", "TRAKT_CLIENT_SECRET", "SIMKL_CLIENT_ID", "SIMKL_CLIENT_SECRET",
+            "ANILIST_CLIENT_ID", "ANILIST_CLIENT_SECRET", "ANILIST_TOKEN",
+            "SUBDL_API_KEY", "SUBSOURCE_API_KEY", "WYZIE_API_KEY", "OPENSUBTITLES_API_KEY",
+            "MEDIA_INFO_PROBE", "MEDIA_INFO_PROBE_ON", "BTTRSUBS_PUBLIC_URL", "CACHE_WARMUP_ON_STARTUP",
+            "STREAM_CACHE_TTL", "PIPELINE_CACHE_TTL", "PICTORIUM_QUALITY_SOURCE", "LUMIERE_SUGGEST_ENABLED",
+            "PORT_PICTORIUM", "SCRAPER_TIMEOUT_MS", "AIO_ROOT_REDIRECT_TO_PLAYER",
+            "LUMIERE_SEARCH_RESULT_LIMIT", "LUMIERE_SEARCH_TIMEOUT_MS", "LUMIERE_SEARCH_TTL_SECONDS", "LUMIERE_SUGGEST_TIMEOUT_MS",
+            "ETL_POLL_INTERVAL", "ETL_REBUILD_WINDOW", "BACKUP_KEEP_LAST", "WATCHDOG_INTERVAL",
+            "JIKAN_RATE_LIMIT_REQUESTS", "JIKAN_RATE_LIMIT_DURATION",
+            "JIKAN_MICRO_CACHING_ENABLED", "JIKAN_MICRO_CACHING_DURATION",
+            "PROWLARR_EXTRA_INDEXERS", "FLARESOLVERR_LOG_LEVEL", "JIKAN_API_BASE",
+            "ZILEAN_MEM_LIMIT", "FLARESOLVERR_MEM_LIMIT", "AIOMETADATA_MEM_LIMIT",
+            "AIOSTREAMS_MEM_LIMIT", "POSTGRES_MEM_LIMIT", "PICTORIUM_MEM_LIMIT",
+            "PROWLARR_MEM_LIMIT", "BTTRSUBS_MEM_LIMIT", "KITSU_MEM_LIMIT",
+            "LUMIERE_MEM_LIMIT", "REDIS_MEM_LIMIT",
+            "USENET_ENABLED", "USENET_HOST", "USENET_PORT", "USENET_USER",
+            "USENET_CONNECTIONS", "USENET_SSL", "USENET_PRIORITY", "NZB_INDEXER_URL", "NZB_INDEXER_API_KEY",
+        }
+        try:
+            payload = self.read_json_body()
+            if payload.get("format") != "aio-local-config-v1" or not isinstance(payload.get("values"), dict):
+                self.json_response({"error": "Use an aio-local-config-v1 export and provide values."}, 400)
+                return
+            supplied = payload["values"]
+            unknown = sorted(key for key in supplied if key not in allowed)
+            if unknown:
+                self.json_response({"error": f"Unsupported configuration keys: {', '.join(unknown)}"}, 400)
+                return
+            if not supplied or any(
+                not isinstance(value, str) or any(c in value for c in "\r\n\x00$'\"")
+                for value in supplied.values()
+            ):
+                self.json_response({"error": "Configuration values must be single-line strings without quotes or interpolation."}, 400)
+                return
+            if "BASE_URL" in supplied:
+                normalize_base_url(supplied["BASE_URL"])
+            validate_env_field_updates(supplied, require_http_nzb=True)
+            saved_env = read_saved_env()
+            supplied = _normalize_replica_updates(supplied, saved=saved_env)
+            updates = form_updates(supplied, saved_env)
+            validate_env_field_updates(updates, require_http_nzb=True)
+            save_env_updates(updates)
+            self.json_response({"success": True, "updated": sorted(updates)})
+        except (json.JSONDecodeError, TypeError, OSError, ValueError):
+            self.json_response({"error": "Configuration import failed validation."}, 400)
+
+    def handle_api_lumiere_rebuild(self):
+        if not self.authorize():
+            return
+        try:
+            # The Compose controller owns all Docker access, including
+            # finding this project's LumiereDB container and running the
+            # one fixed rebuild command inside it.
+            if not os.environ.get("COMPOSE_CONTROL_SOCKET"):
+                self.json_response({"success": False, "error": "Rebuilding LumiereDB requires the Compose controller. Restart LumiereDB with Docker Compose and use its rebuild API."}, 503)
+                return
+            status, payload = control_request("POST", "/rebuild-lumiere")
+            if status == 200 and isinstance(payload, dict) and payload.get("success"):
+                self.json_response({"success": True, "output": "Rebuild request accepted. Completion has not been verified."})
+                return
+            error = payload.get("error") if isinstance(payload, dict) else None
+            self.json_response({"success": False, "error": error or "Lumiere rebuild failed."},
+                               status if status in (400, 409, 502, 503) else 503)
+        except Exception:
+            self.json_response({"success": False, "error": "The Compose controller is unreachable. Retry when setup is not running."}, 503)
+
     def do_POST(self):
         url_parts = urllib.parse.urlsplit(self.path)
         path = _normalize_request_path(url_parts.path)
-        if path.startswith("/service-proxy") or path == "/jellyfin" or path.startswith("/jellyfin/"):
+        if self._is_proxy_path(path):
+            if not self.authorize():
+                return
             self.handle_proxy_route(path, url_parts.query)
             return
         if path.startswith("/api/") and path not in PORTAL_API_POST_PATHS:
@@ -3231,341 +4032,74 @@ button:hover {{ background: #0369a1; }}
                 pass
             self.send_error(403, "Cross-origin configuration changes are not allowed")
             return
-        if path == "/api/player-users":
-            self.handle_api_player_users(mutate=True)
-            return
-        if path == "/api/webhook-test":
-            try:
-                payload = self.read_json_body()
-                url = payload.get("url") or read_saved_env().get("DISCORD_WEBHOOK_URL", "")
-                if not url:
-                    self.json_response({"success": False, "error": "No webhook URL provided"}, 400)
-                    return
-                success, msg = dispatch_webhook_notification(url, "Simulcast Alert Test", "Your AIO Local Simulcast Airing Alert webhook is active and verified! 🎉")
-                self.json_response({"success": success, "message": msg}, 200 if success else 400)
-            except ValueError as e:
-                self.json_response({"success": False, "error": str(e)}, 400)
-            except Exception:
-                self.json_response({"success": False, "error": "Internal server error occurred while sending webhook notification."}, 500)
-            return
-        if path == "/api/setup":
-            try:
-                if launch_setup():
-                    self.json_response({"success": True}, 202)
-                else:
-                    self.json_response({"success": False, "message": "Setup is already running."}, 409)
-            except (OSError, ValueError, RuntimeError):
-                self.json_response({"error": "Compose controller is unavailable. Check its container health."}, 503)
-            return
-        if path == "/api/repush-config":
-            self.handle_api_repush_config()
-            return
-        if path == "/api/aiometadata/apply-template":
-            try:
-                payload = self.read_json_body()
-                raw_tmpl = str(payload.get("template") or "tamtaro-aiometadata-with-anime.json").strip()
-                if not raw_tmpl or raw_tmpl.startswith(".") or ".." in raw_tmpl or "/" in raw_tmpl or "\\" in raw_tmpl or not re.fullmatch(r"[A-Za-z0-9_.-]+", raw_tmpl):
-                    self.json_response({"success": False, "error": "Invalid template filename"}, 400)
-                    return
-                tmpl = os.path.basename(raw_tmpl)
-                tmpl_dir = (pathlib.Path(WEB_ROOT) / "templates" / "aiometadata-configs").resolve()
-                tmpl_path = (tmpl_dir / tmpl).resolve()
-                if not tmpl_path.is_file() or not tmpl_path.is_relative_to(tmpl_dir):
-                    repo_dir = (pathlib.Path(__file__).resolve().parents[2] / "templates" / "aiometadata-configs").resolve()
-                    tmpl_path = (repo_dir / tmpl).resolve()
-                    if not tmpl_path.is_file() or not tmpl_path.is_relative_to(repo_dir):
-                        self.json_response({"success": False, "error": f"Template {tmpl} not found"}, 404)
-                        return
 
-                with open(tmpl_path, "r", encoding="utf-8") as f:
-                    raw = json.load(f)
-                    tmpl_cfg = raw.get("config", raw)
-
-                env_vars = read_saved_env()
-                addon_pw = env_vars.get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD") or "admin"
-                existing_profile = env_vars.get("AIOMETADATA_PROFILE_UUID") or os.environ.get("AIOMETADATA_PROFILE_UUID")
-                aiom_base = os.environ.get("AIOMETADATA_URL", "http://aiometadata:4005").rstrip("/")
-
-                settings = {**os.environ, **env_vars, "ADDON_PASSWORD": addon_pw}
-                credentials = {"password": addon_pw, "addonPassword": addon_pw}
-                existing_cfg = {}
-                if existing_profile:
-                    profile_path = urllib.parse.quote(existing_profile, safe="")
-                    loaded = request_metadata(f"{aiom_base}/api/config/load/{profile_path}", credentials)
-                    existing_cfg = loaded.get("config")
-                    if not isinstance(existing_cfg, dict):
-                        raise MetadataRequestError(502)
-                tmpl_cfg = prepare_metadata_template(tmpl_cfg, settings, existing_cfg)
-                save_data = {"config": tmpl_cfg, **credentials}
-                if existing_profile and existing_cfg.get("configVersion") is not None:
-                    save_data["baseVersion"] = existing_cfg["configVersion"]
-                endpoint = f"{aiom_base}/api/config/update/{profile_path}" if existing_profile else f"{aiom_base}/api/config/save"
-                aiom_res = request_metadata(endpoint, save_data, "PUT" if existing_profile else "POST")
-                user_uuid = aiom_res.get("userUUID") or aiom_res.get("uuid")
-                if not isinstance(user_uuid, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", user_uuid):
-                    raise MetadataRequestError(502)
-                if existing_profile and user_uuid != existing_profile:
-                    raise MetadataRequestError(502)
-                updates = {"AIOMETADATA_TEMPLATE": tmpl, "AIOMETADATA_APPLIED_TEMPLATE": tmpl}
-                if user_uuid:
-                    updates["AIOMETADATA_PROFILE_UUID"] = str(user_uuid)
-                save_env_updates(updates)
-
-                request_host = self.headers.get("Host", "localhost")
-                aiom_host = dashboard_origin(
-                    env_vars.get("AIOMETADATA_HOST") or os.environ.get("AIOMETADATA_HOST"),
-                    request_host, env_vars.get("PORT_AIOMETADATA") or os.environ.get("PORT_AIOMETADATA"), 4005,
-                )
-                self.json_response({
-                    "success": True,
-                    "template": tmpl,
-                    "uuid": user_uuid,
-                    "configureUrl": f"{aiom_host}/stremio/{user_uuid}/configure" if user_uuid else f"{aiom_host}/configure",
-                    "manifestUrl": f"{aiom_host}/stremio/{user_uuid}/manifest.json" if user_uuid else f"{aiom_host}/manifest.json"
-                })
-            except MetadataRequestError as error:
-                status = error.upstream_status
-                response_status = status if status in (400, 409, 502, 504) else 422
-                self.json_response({"success": False, "error": str(error),
-                                    "errorCode": "AIOMETADATA_PRESET_FAILED",
-                                    "upstreamStatus": status}, response_status)
-            except ValueError:
-                self.json_response({"success": False, "error": "Invalid metadata preset or request.",
-                                    "errorCode": "AIOMETADATA_PRESET_FAILED"}, 400)
-            except Exception:
-                self.json_response({"success": False, "error": "Could not apply or persist the metadata preset. Check portal logs.",
-                                    "errorCode": "AIOMETADATA_PRESET_FAILED"}, 500)
-            return
-        if path in ("/api/validate-provider", "/api/test-provider"):
-            try:
-                payload = self.read_json_body()
-                self.json_response(validate_provider(
-                    payload.get("provider"),
-                    payload.get("key"),
-                    payload.get("url"),
-                    payload.get("id") or payload.get("indexer_id")
-                ))
-            except ValueError as e:
-                self.json_response({"status": "invalid", "detail": str(e)}, 400)
-            except Exception:
-                self.json_response({"status": "invalid", "detail": "Internal server error during provider validation."}, 500)
-            return
-        if path == "/api/smoke-test":
-            try:
-                payload = self.read_json_body()
-                self.json_response(run_smoke_test(payload.get("kind"), payload.get("id")))
-            except ValueError as e:
-                self.json_response({"status": "invalid", "detail": str(e)}, 400)
-            except Exception:
-                self.json_response({"status": "invalid", "detail": "Internal server error during smoke test."}, 500)
-            return
-        if path == "/api/test-playback":
-            try:
-                payload = self.read_json_body()
-                readiness = playback_readiness()
-                if not readiness["ready"]:
-                    self.json_response({"status": "not_ready", "message": readiness["message"], "readiness": readiness}, 409)
-                    return
-                self.json_response(run_playback_test(payload.get("mode"), payload.get("content_id"), payload.get("kind")))
-            except ValueError as e:
-                self.json_response({"status": "invalid", "detail": str(e)}, 400)
-            except Exception:
-                self.json_response({"status": "invalid", "detail": "Internal server error during playback test."}, 500)
-            return
-        if path == "/api/config-import":
-            try:
-                payload = self.read_json_body()
-                if payload.get("format") != "aio-local-config-v1" or not isinstance(payload.get("values"), dict):
-                    self.json_response({"error": "Use an aio-local-config-v1 export and provide values."}, 400)
-                    return
-                allowed = {
-                    "BASE_URL", "AIOMETADATA_HOST", "AIOMETADATA_TEMPLATE",
-                    "AIO_ANIME_REPLICAS", "AIO_TUNNEL_REPLICAS", LEGACY_COMPOSE_PROFILES_KEY,
-                    "ENABLE_ANIME_SOURCES", "STREAMING_MODE", "BACKUP_SCHEDULE",
-                    "ENABLE_TORRENTIO", "TORRENTIO_URL", "ENABLE_DMM", "ZILEAN_ENABLE_SCRAPING", "ZILEAN_SCRAPE_SCHEDULE", "ZILEAN_BATCH_SIZE", "ZILEAN_THREADS", "ZILEAN_GC_SERVER", "TZ", "ENABLE_REMUXDB",
-                    "JELLYFIN_ENABLED", "AIO_PRECACHE_NEXT_EPISODE",
-                    "AIO_AUTO_REMOVE_DOWNLOADS", "AIO_PRELOAD_STREAMS", "AIO_AUTOPLAY_METHOD",
-                    "AIO_ARE_YOU_STILL_THERE", "AIO_AYST_EPISODES", "AIO_AYST_COOLDOWN_MINUTES",
-                    "AIO_RESULT_LIMIT_GLOBAL", "AIO_RESULT_LIMIT_RESOLUTION", "AIO_PREFERRED_RESOLUTION",
-                    "AIO_PRECACHE_FAILOVER",
-                    "AIO_LIVE_TV_ENABLED", "AIO_LIVE_TV_M3U_URL", "AIO_LIVE_TV_XMLTV_URL",
-                    "AIO_LIVE_TV_XTREAM_SERVER", "AIO_LIVE_TV_XTREAM_USERNAME", "AIO_LIVE_TV_XTREAM_PASSWORD",
-                    "USENET_PAR2_REBUILD",
-                    "DISCORD_WEBHOOK_URL",
-                    "TMDB_API_KEY", "TVDB_API_KEY", "FANART_API_KEY", "MDBLIST_API_KEY", "GEMINI_API_KEY", "RPDB_API_KEY",
-                    "REALDEBRID_API_KEY", "TORBOX_API_KEY", "PREMIUMIZE_API_KEY", "ALLDEBRID_API_KEY", "DEBRIDLINK_API_KEY", "EASYDEBRID_API_KEY", "OFFCLOUD_API_KEY", "SEEDR_API_KEY",
-                    "EASYNEWS_USER",
-                    "TRAKT_CLIENT_ID", "TRAKT_CLIENT_SECRET", "SIMKL_CLIENT_ID", "SIMKL_CLIENT_SECRET", "ANILIST_CLIENT_ID", "ANILIST_CLIENT_SECRET",
-                    "SUBDL_API_KEY", "SUBSOURCE_API_KEY", "WYZIE_API_KEY", "OPENSUBTITLES_API_KEY",
-                    "USENET_ENABLED", "USENET_HOST", "USENET_PORT", "USENET_USER", "USENET_CONNECTIONS", "USENET_SSL", "NZB_INDEXER_URL", "NZB_INDEXER_API_KEY"
-                }
-                supplied = payload["values"]
-                unknown = sorted(key for key in supplied if key not in allowed)
-                if unknown:
-                    self.json_response({"error": f"Unsupported configuration keys: {', '.join(unknown)}"}, 400)
-                    return
-                if not supplied or any(
-                    not isinstance(value, str) or any(c in value for c in "\r\n\x00$'\"")
-                    for value in supplied.values()
-                ):
-                    self.json_response({"error": "Configuration values must be single-line strings without quotes or interpolation."}, 400)
-                    return
-                if "BASE_URL" in supplied:
-                    normalize_base_url(supplied["BASE_URL"])
-                if supplied.get("AIOMETADATA_HOST"):
-                    normalize_base_url(supplied["AIOMETADATA_HOST"], 4005)
-                if supplied.get("AIOMETADATA_TEMPLATE"):
-                    tmpl = supplied["AIOMETADATA_TEMPLATE"]
-                    if not tmpl or tmpl.startswith(".") or ".." in tmpl or not re.fullmatch(r"[A-Za-z0-9_.-]+", tmpl):
-                        raise ValueError("Invalid AIOMetadata template name")
-                if supplied.get("TORRENTIO_URL"):
-                    t_url = urllib.parse.urlsplit(supplied["TORRENTIO_URL"])
-                    if t_url.scheme not in ("http", "https") or not t_url.hostname or t_url.username or t_url.password:
-                        raise ValueError("Invalid Torrentio URL")
-                    _validate_resolved_origin_ip(t_url.hostname)
-                if supplied.get("DISCORD_WEBHOOK_URL"):
-                    safe_wh, wh_err = is_safe_webhook_url(supplied["DISCORD_WEBHOOK_URL"])
-                    if not safe_wh:
-                        raise ValueError(wh_err)
-                if supplied.get("USENET_PORT"):
-                    u_port = int(supplied["USENET_PORT"])
-                    if not (1 <= u_port <= 65535):
-                        raise ValueError("USENET_PORT must be between 1 and 65535")
-                if supplied.get("NZB_INDEXER_URL"):
-                    nzb_url = urllib.parse.urlsplit(supplied["NZB_INDEXER_URL"])
-                    if nzb_url.scheme not in ("http", "https") or not nzb_url.hostname or nzb_url.username or nzb_url.password:
-                        raise ValueError("Invalid NZB indexer URL")
-                    _validate_resolved_origin_ip(nzb_url.hostname)
-                saved_env = read_saved_env()
-                supplied = _normalize_replica_updates(supplied, saved=saved_env)
-                updates = form_updates(supplied, saved_env)
-                if updates.get('ENABLE_ANIME_SOURCES','false') not in ('true','false'):
-                    raise ValueError('Invalid optional-source state')
-                if updates.get('AIO_PRECACHE_NEXT_EPISODE', 'false').lower() not in ('true', 'false', '1', '0'):
-                    raise ValueError('Invalid precache state')
-                for key in ('AIO_AUTO_REMOVE_DOWNLOADS', 'AIO_PRELOAD_STREAMS', 'AIO_ARE_YOU_STILL_THERE', 'AIO_PRECACHE_FAILOVER', 'AIO_LIVE_TV_ENABLED', 'USENET_PAR2_REBUILD'):
-                    if updates.get(key, 'false').lower() not in ('true', 'false', '1', '0'):
-                        raise ValueError(f'Invalid {key} state')
-                for key in ('AIO_LIVE_TV_M3U_URL', 'AIO_LIVE_TV_XMLTV_URL', 'AIO_LIVE_TV_XTREAM_SERVER'):
-                    if updates.get(key):
-                        url_parts = urllib.parse.urlsplit(updates[key])
-                        if url_parts.scheme not in ('http', 'https') or not url_parts.hostname or url_parts.username or url_parts.password:
-                            raise ValueError(f'Enter a valid HTTP(S) URL for {key}')
-                if updates.get('AIO_AUTOPLAY_METHOD') and updates['AIO_AUTOPLAY_METHOD'] not in ('off', 'matchingFile', 'matchingIndex', 'firstFile'):
-                    raise ValueError('Invalid autoplay method')
-                if updates.get('AIO_PREFERRED_RESOLUTION') and updates['AIO_PREFERRED_RESOLUTION'] not in ('2160p', '1440p', '1080p', '720p'):
-                    raise ValueError('Invalid preferred resolution')
-                for key in ('AIO_AYST_EPISODES', 'AIO_AYST_COOLDOWN_MINUTES', 'AIO_RESULT_LIMIT_GLOBAL', 'AIO_RESULT_LIMIT_RESOLUTION'):
-                    if updates.get(key):
-                        try:
-                            if int(updates[key]) < 1:
-                                raise ValueError
-                        except (ValueError, TypeError):
-                            raise ValueError(f'{key} must be a whole number of 1 or more')
-                for key in ('ENABLE_DMM', 'ZILEAN_ENABLE_SCRAPING'):
-                    if key in updates:
-                        value = updates[key].strip().lower()
-                        if value not in ('true', 'false', '1', '0'):
-                            raise ValueError('Invalid Zilean state')
-                        updates[key] = 'true' if value in ('true', '1') else 'false'
-                validate_zilean_and_tz_updates(updates)
-                save_env_updates(updates)
-                self.json_response({"success": True, "updated": sorted(updates)})
-            except (json.JSONDecodeError, TypeError, OSError, ValueError):
-                self.json_response({"error": "Configuration import failed validation."}, 400)
-            return
-
-        if path in ("/api/save-env", "/api/quick-setup", "/api/settings", "/api/env", "/api/save"):
-            self.handle_api_save_env()
-            return
-        elif path == "/api/restart":
-            self.handle_api_restart()
-            return
-        elif path == "/api/clean-cache":
-            self.handle_api_clean_cache()
-            return
-        elif path == "/api/watchdog":
-            self.handle_api_watchdog(run_probe=True)
-            return
-        elif path == "/api/player-preferences":
-            self.handle_api_player_preferences_post()
-            return
-        elif path == "/api/backup":
-            self.handle_api_backup()
-            return
-        elif path == "/api/backups/prune":
-            self.handle_api_backups_prune()
-            return
-        elif path == "/api/backups/restore":
-            self.handle_api_backups_restore()
-            return
-        elif path == "/api/cloudflare/push-dns":
-            self.handle_api_cloudflare_push_dns()
-            return
-        elif path == "/api/cloudflare/tunnel":
-            self.handle_api_cloudflare_tunnel_action()
-            return
-        elif path == "/api/reachability":
-            self.handle_api_reachability(is_post=True)
-            return
-        elif path == "/api/lumiere/rebuild":
-            if not self.authorize():
-                return
-            try:
-                project = os.environ.get("AIO_PROJECT_NAME") or os.environ.get("COMPOSE_PROJECT_NAME")
-                if not project and os.environ.get("HOSTNAME"):
-                    own = subprocess.run(
-                        ["docker", "inspect", "--format", '{{index .Config.Labels "com.docker.compose.project"}}', os.environ["HOSTNAME"]],
-                        capture_output=True, text=True, timeout=8)
-                    if own.returncode == 0:
-                        project = own.stdout.strip()
-                if not project or project == "<no value>":
-                    self.json_response({"success": False, "error": "Cannot identify this Compose project. Recreate the portal through your stack manager and retry."}, 503)
-                    return
-                selected = subprocess.run(
-                    ["docker", "ps", "--filter", f"label=com.docker.compose.project={project}",
-                     "--filter", "label=com.docker.compose.service=lumiere-db", "--format", "{{.ID}}"],
-                    capture_output=True, text=True, timeout=8)
-                targets = selected.stdout.strip().splitlines()
-                if selected.returncode != 0 or len(targets) != 1:
-                    self.json_response({"success": False, "error": "Could not find one running Lumiere service in this stack. Check service status before rebuilding."}, 503)
-                    return
-                res = subprocess.run(
-                    ["docker", "exec", targets[0], "/app/api", "rebuild"],
-                    capture_output=True, text=True, timeout=15
-                )
-                if res.returncode != 0:
-                    self.json_response({"success": False, "error": "Lumiere rejected the rebuild request. Check its service logs."}, 502)
-                    return
-                self.json_response({"success": True, "output": "Rebuild request accepted. Completion has not been verified."})
-            except Exception:
-                self.json_response({"success": False, "error": "Internal server error occurred while rebuilding Lumiere database."}, 500)
+        post_routes = {
+            "/api/config-bundle-raw": self.handle_api_config_bundle_raw,
+            "/api/player-users": lambda: self.handle_api_player_users(mutate=True),
+            "/api/people": lambda: self.handle_api_people(mutate=True),
+            "/api/webhook-test": self.handle_api_webhook_test,
+            "/api/setup": self.handle_api_setup,
+            "/api/repush-config": self.handle_api_repush_config,
+            "/api/aiometadata/apply-template": self.handle_api_aiometadata_apply_template,
+            "/api/validate-provider": self.handle_api_validate_provider,
+            "/api/test-provider": self.handle_api_validate_provider,
+            "/api/smoke-test": self.handle_api_smoke_test,
+            "/api/test-playback": self.handle_api_test_playback,
+            "/api/config-import": self.handle_api_config_import,
+            "/api/save-env": self.handle_api_save_env,
+            "/api/env": self.handle_api_save_env,
+            "/api/save": self.handle_api_save_env,
+            "/api/restart": self.handle_api_restart,
+            "/api/clean-cache": self.handle_api_clean_cache,
+            "/api/watchdog": lambda: self.handle_api_watchdog(run_probe=True),
+            "/api/player-preferences": self.handle_api_player_preferences_post,
+            "/api/backup": self.handle_api_backup,
+            "/api/backups/prune": self.handle_api_backups_prune,
+            "/api/backups/restore": self.handle_api_backups_restore,
+            "/api/cloudflare/push-dns": self.handle_api_cloudflare_push_dns,
+            "/api/cloudflare/tunnel": self.handle_api_cloudflare_tunnel_action,
+            "/api/reachability": lambda: self.handle_api_reachability(is_post=True),
+            "/api/lumiere/rebuild": self.handle_api_lumiere_rebuild,
+        }
+        if path in post_routes:
+            post_routes[path]()
             return
 
         if self.check_proxy_referer_fallback(path, url_parts.query):
             return
 
-        self.send_response(404)
-        self.send_header("Content-Type", "application/json")
-        self.end_headers()
-        self.wfile.write(json.dumps({"error": "Endpoint not found"}).encode("utf-8"))
+        self.json_response({"error": "Endpoint not found"}, 404)
 
     def do_HEAD(self):
         url_parts = urllib.parse.urlsplit(self.path)
         path = _normalize_request_path(url_parts.path)
-        if path.startswith("/service-proxy") or path == "/jellyfin" or path.startswith("/jellyfin/"):
+        if self._is_proxy_path(path):
             if not self.authorize():
                 return
             self.handle_proxy_route(path, url_parts.query)
             return
+        if path.startswith("/templates/") and not path.endswith("/"):
+            if not self.authorize():
+                return
+            return super().do_HEAD()
         if self.check_proxy_referer_fallback(path, url_parts.query):
             return
         return super().do_HEAD()
 
-    def do_PUT(self):
+    @staticmethod
+    def _is_proxy_path(path):
+        return (
+            path.startswith("/service-proxy")
+            or path == "/jellyfin"
+            or path.startswith("/jellyfin/")
+            or path.startswith("/u/")
+            or path.startswith("/stremio/")
+        )
+
+    def _handle_proxy_write(self):
         url_parts = urllib.parse.urlsplit(self.path)
         path = _normalize_request_path(url_parts.path)
-        if path.startswith("/service-proxy") or path == "/jellyfin" or path.startswith("/jellyfin/"):
+        if self._is_proxy_path(path):
             if not self.authorize():
                 return
             if not self.request_origin_is_local():
@@ -3576,45 +4110,48 @@ button:hover {{ background: #0369a1; }}
         if self.check_proxy_referer_fallback(path, url_parts.query):
             return
         self.send_error(405, "Method Not Allowed")
+
+    def do_PUT(self):
+        self._handle_proxy_write()
 
     def do_DELETE(self):
-        url_parts = urllib.parse.urlsplit(self.path)
-        path = _normalize_request_path(url_parts.path)
-        if path.startswith("/service-proxy") or path == "/jellyfin" or path.startswith("/jellyfin/"):
-            if not self.authorize():
-                return
-            if not self.request_origin_is_local():
-                self.send_error(403, "Cross-origin requests are not allowed")
-                return
-            self.handle_proxy_route(path, url_parts.query)
-            return
-        if self.check_proxy_referer_fallback(path, url_parts.query):
-            return
-        self.send_error(405, "Method Not Allowed")
+        self._handle_proxy_write()
 
     def do_PATCH(self):
-        url_parts = urllib.parse.urlsplit(self.path)
-        path = _normalize_request_path(url_parts.path)
-        if path.startswith("/service-proxy") or path == "/jellyfin" or path.startswith("/jellyfin/"):
-            if not self.authorize():
-                return
-            if not self.request_origin_is_local():
-                self.send_error(403, "Cross-origin requests are not allowed")
-                return
-            self.handle_proxy_route(path, url_parts.query)
-            return
-        if self.check_proxy_referer_fallback(path, url_parts.query):
-            return
-        self.send_error(405, "Method Not Allowed")
+        self._handle_proxy_write()
 
-    def json_response(self, data, status=200):
+    def redirect_response(self, location, status=302):
         try:
             self.send_response(status)
-            self.send_header("Content-Type", "application/json")
+            self.send_header("Location", location)
             self.end_headers()
-            self.wfile.write(json.dumps(data).encode())
         except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, OSError):
             pass
+
+    def json_response(self, data, status=200, headers=None, indent=None):
+        try:
+            body = json.dumps(data, indent=indent).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            if headers:
+                for key, value in headers.items():
+                    self.send_header(key, value)
+            self.end_headers()
+            self.wfile.write(body)
+        except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, OSError):
+            pass
+
+    def _run_json_post(self, handler_fn, error_message, max_size=65536, value_error_payload=None, server_error_payload=None):
+        """Read a JSON object body, invoke handler_fn(payload), and map common errors."""
+        try:
+            payload = self.read_json_body(max_size=max_size)
+            handler_fn(payload)
+        except ValueError as e:
+            body = value_error_payload(e) if value_error_payload else {"success": False, "error": redact_log_text(str(e))}
+            self.json_response(body, 400)
+        except Exception:
+            body = server_error_payload() if server_error_payload else {"success": False, "error": error_message}
+            self.json_response(body, 500)
 
     def handle_api_status(self, env_only=False):
         # Local import follows this file's convention for tools/* helpers.
@@ -3637,8 +4174,15 @@ button:hover {{ background: #0369a1; }}
                 docker_ready = False
                 try:
                     if not env_only:
-                        res = subprocess.run(["docker", "info"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
-                        docker_ready = (res.returncode == 0)
+                        # Docker availability comes from the Compose
+                        # controller; the portal container has no Docker
+                        # socket of its own.
+                        if os.environ.get("COMPOSE_CONTROL_SOCKET"):
+                            try:
+                                probe_status, probe_payload = control_request("GET", "/docker-ready")
+                                docker_ready = bool(probe_status == 200 and probe_payload.get("ready"))
+                            except Exception:
+                                docker_ready = False
                 except Exception:
                     docker_ready = False
 
@@ -3696,19 +4240,31 @@ button:hover {{ background: #0369a1; }}
                     cf_meta = {}
 
             aiostreams_version = get_aiostreams_version()
+            aiostreams_latest = get_aiostreams_latest_version()
+            aiostreams_update = bool(
+                aiostreams_latest
+                and _version_tuple(aiostreams_latest) > _version_tuple(aiostreams_version)
+            )
 
             resp_env = {
                 **public_settings(env_vars),
                 "AIOSTREAMS_VERSION": aiostreams_version,
+                "AIOSTREAMS_LATEST_VERSION": aiostreams_latest,
+                "AIOSTREAMS_UPDATE_AVAILABLE": aiostreams_update,
                 "STREAMING_MODE": mode_val,
                 "ENABLE_TORRENTIO": env_vars.get("ENABLE_TORRENTIO", "true"),
-                "TORRENTIO_URL": env_vars.get("TORRENTIO_URL", ""),
+                "TORRENTIO_URL_SAVED": bool(env_vars.get("TORRENTIO_URL")),
+                "DISCORD_WEBHOOK_URL_SAVED": bool(env_vars.get("DISCORD_WEBHOOK_URL")),
                 "ENABLE_DMM": env_vars.get("ENABLE_DMM", "true"),
                 "ZILEAN_ENABLE_SCRAPING": 'false' if str(env_vars.get('ZILEAN_ENABLE_SCRAPING') or env_vars.get('ENABLE_DMM') or 'true').lower() in ('false', '0') else 'true',
                 "ZILEAN_SCRAPE_SCHEDULE": env_vars.get("ZILEAN_SCRAPE_SCHEDULE") or "0 6 * * *",
                 "ZILEAN_BATCH_SIZE": env_vars.get("ZILEAN_BATCH_SIZE") or "5000",
                 "ZILEAN_THREADS": env_vars.get("ZILEAN_THREADS") or "2",
                 "ZILEAN_GC_SERVER": env_vars.get("ZILEAN_GC_SERVER") or "0",
+                "ZILEAN_CPU_LIMIT": env_vars.get("ZILEAN_CPU_LIMIT") or os.environ.get("ZILEAN_CPU_LIMIT") or "1.0",
+                "ZILEAN_CPU_SHARES": env_vars.get("ZILEAN_CPU_SHARES") or os.environ.get("ZILEAN_CPU_SHARES") or "256",
+                "ZILEAN_USE_LUCENE": env_vars.get("ZILEAN_USE_LUCENE") or os.environ.get("ZILEAN_USE_LUCENE") or "false",
+                "BUILTIN_DEFAULT_ZILEAN_TIMEOUT": env_vars.get("BUILTIN_DEFAULT_ZILEAN_TIMEOUT") or os.environ.get("BUILTIN_DEFAULT_ZILEAN_TIMEOUT") or "5000",
                 "TZ": env_vars.get("TZ") or "UTC",
                 "ENABLE_REMUXDB": env_vars.get("ENABLE_REMUXDB", "true"),
                 "JELLYFIN_ENABLED": env_vars.get("JELLYFIN_ENABLED", "true"),
@@ -3724,10 +4280,10 @@ button:hover {{ background: #0369a1; }}
                 "AIO_PREFERRED_RESOLUTION": env_vars.get("AIO_PREFERRED_RESOLUTION") or os.environ.get("AIO_PREFERRED_RESOLUTION") or "2160p",
                 "AIO_PRECACHE_FAILOVER": env_vars.get("AIO_PRECACHE_FAILOVER") or os.environ.get("AIO_PRECACHE_FAILOVER") or "false",
                 "AIO_LIVE_TV_ENABLED": env_vars.get("AIO_LIVE_TV_ENABLED") or os.environ.get("AIO_LIVE_TV_ENABLED") or "false",
-                "AIO_LIVE_TV_M3U_URL": env_vars.get("AIO_LIVE_TV_M3U_URL") or os.environ.get("AIO_LIVE_TV_M3U_URL") or "",
-                "AIO_LIVE_TV_XMLTV_URL": env_vars.get("AIO_LIVE_TV_XMLTV_URL") or os.environ.get("AIO_LIVE_TV_XMLTV_URL") or "",
+                "AIO_LIVE_TV_M3U_URL_SAVED": bool(env_vars.get("AIO_LIVE_TV_M3U_URL") or os.environ.get("AIO_LIVE_TV_M3U_URL")),
+                "AIO_LIVE_TV_XMLTV_URL_SAVED": bool(env_vars.get("AIO_LIVE_TV_XMLTV_URL") or os.environ.get("AIO_LIVE_TV_XMLTV_URL")),
                 "AIO_LIVE_TV_XTREAM_SERVER": env_vars.get("AIO_LIVE_TV_XTREAM_SERVER") or os.environ.get("AIO_LIVE_TV_XTREAM_SERVER") or "",
-                "AIO_LIVE_TV_XTREAM_USERNAME": env_vars.get("AIO_LIVE_TV_XTREAM_USERNAME") or os.environ.get("AIO_LIVE_TV_XTREAM_USERNAME") or "",
+                "AIO_LIVE_TV_XTREAM_USERNAME_SAVED": bool(env_vars.get("AIO_LIVE_TV_XTREAM_USERNAME") or os.environ.get("AIO_LIVE_TV_XTREAM_USERNAME")),
                 "AIO_LIVE_TV_XTREAM_PASSWORD_SAVED": bool(env_vars.get("AIO_LIVE_TV_XTREAM_PASSWORD")),
                 "USENET_PAR2_REBUILD": env_vars.get("USENET_PAR2_REBUILD") or os.environ.get("USENET_PAR2_REBUILD") or "false",
                 **derive_replica_flags({
@@ -3737,17 +4293,65 @@ button:hover {{ background: #0369a1; }}
                 "EASYNEWS_USER": env_vars.get("EASYNEWS_USER", ""),
                 "EASYNEWS_PASSWORD_SAVED": bool(env_vars.get("EASYNEWS_PASSWORD")),
                 "OPENSUBTITLES_API_KEY_SAVED": bool(env_vars.get("OPENSUBTITLES_API_KEY")),
+                "SUBDL_API_KEY_SAVED": bool(env_vars.get("SUBDL_API_KEY")),
+                "SUBSOURCE_API_KEY_SAVED": bool(env_vars.get("SUBSOURCE_API_KEY")),
+                "WYZIE_API_KEY_SAVED": bool(env_vars.get("WYZIE_API_KEY")),
+                "TRAKT_CLIENT_SECRET_SAVED": bool(env_vars.get("TRAKT_CLIENT_SECRET")),
+                "SIMKL_CLIENT_SECRET_SAVED": bool(env_vars.get("SIMKL_CLIENT_SECRET")),
+                "ANILIST_CLIENT_SECRET_SAVED": bool(env_vars.get("ANILIST_CLIENT_SECRET")),
+                "ANILIST_TOKEN_SAVED": bool(env_vars.get("ANILIST_TOKEN")),
                 "ENABLE_ANIME_SOURCES": env_vars.get("ENABLE_ANIME_SOURCES", "false"),
                 "BASE_URL": base_val,
                 "AIOMETADATA_HOST": aiom_val,
                 "AIOMETADATA_TEMPLATE": env_vars.get("AIOMETADATA_TEMPLATE", "tamtaro-aiometadata-with-anime.json"),
                 "AIOMETADATA_APPLIED_TEMPLATE": env_vars.get("AIOMETADATA_APPLIED_TEMPLATE", ""),
                 "BACKUP_SCHEDULE": env_vars.get("BACKUP_SCHEDULE", "daily"),
+                "BACKUP_KEEP_LAST": env_vars.get("BACKUP_KEEP_LAST") or os.environ.get("BACKUP_KEEP_LAST") or "7",
+                "WATCHDOG_INTERVAL": env_vars.get("WATCHDOG_INTERVAL") or os.environ.get("WATCHDOG_INTERVAL") or "60",
                 "CLOUDFLARE_TUNNEL_TOKEN_SAVED": bool(cf_token),
                 "CLOUDFLARE_TUNNEL_METADATA": cf_meta,
                 "CLOUDFLARE_ZONE_ID": env_vars.get("CLOUDFLARE_ZONE_ID", "") or os.environ.get("CLOUDFLARE_ZONE_ID", ""),
                 "CLOUDFLARE_API_TOKEN_SAVED": bool(env_vars.get("CLOUDFLARE_API_TOKEN") or os.environ.get("CLOUDFLARE_API_TOKEN")),
                 "CLOUDFLARE_ORIGIN_URL": env_vars.get("CLOUDFLARE_ORIGIN_URL", "") or os.environ.get("CLOUDFLARE_ORIGIN_URL", ""),
+                "JELLYFIN_PIN_SIGN_IN": env_vars.get("JELLYFIN_PIN_SIGN_IN", "true"),
+                "MEDIA_INFO_PROBE": env_vars.get("MEDIA_INFO_PROBE") or os.environ.get("MEDIA_INFO_PROBE") or "false",
+                "MEDIA_INFO_PROBE_ON": env_vars.get("MEDIA_INFO_PROBE_ON") or os.environ.get("MEDIA_INFO_PROBE_ON") or "stremio,jellyfin,library",
+                "BTTRSUBS_PUBLIC_URL": env_vars.get("BTTRSUBS_PUBLIC_URL") or os.environ.get("BTTRSUBS_PUBLIC_URL") or "",
+                "CACHE_WARMUP_ON_STARTUP": env_vars.get("CACHE_WARMUP_ON_STARTUP") or os.environ.get("CACHE_WARMUP_ON_STARTUP") or "false",
+                "STREAM_CACHE_TTL": env_vars.get("STREAM_CACHE_TTL") or os.environ.get("STREAM_CACHE_TTL") or "1800",
+                "PIPELINE_CACHE_TTL": env_vars.get("PIPELINE_CACHE_TTL") or os.environ.get("PIPELINE_CACHE_TTL") or "1800",
+                "PICTORIUM_QUALITY_SOURCE": env_vars.get("PICTORIUM_QUALITY_SOURCE") or os.environ.get("PICTORIUM_QUALITY_SOURCE") or "justwatch",
+                "PORT_PICTORIUM": env_vars.get("PORT_PICTORIUM") or os.environ.get("PORT_PICTORIUM") or "8090",
+                "SCRAPER_TIMEOUT_MS": env_vars.get("SCRAPER_TIMEOUT_MS") or os.environ.get("SCRAPER_TIMEOUT_MS") or "3000",
+                "AIO_ROOT_REDIRECT_TO_PLAYER": env_vars.get("AIO_ROOT_REDIRECT_TO_PLAYER") or os.environ.get("AIO_ROOT_REDIRECT_TO_PLAYER") or "true",
+                "LUMIERE_SUGGEST_ENABLED": env_vars.get("LUMIERE_SUGGEST_ENABLED") or os.environ.get("LUMIERE_SUGGEST_ENABLED") or "false",
+                "LUMIERE_SEARCH_RESULT_LIMIT": env_vars.get("LUMIERE_SEARCH_RESULT_LIMIT") or os.environ.get("LUMIERE_SEARCH_RESULT_LIMIT") or "12",
+                "LUMIERE_SEARCH_TIMEOUT_MS": env_vars.get("LUMIERE_SEARCH_TIMEOUT_MS") or os.environ.get("LUMIERE_SEARCH_TIMEOUT_MS") or "5000",
+                "LUMIERE_SEARCH_TTL_SECONDS": env_vars.get("LUMIERE_SEARCH_TTL_SECONDS") or os.environ.get("LUMIERE_SEARCH_TTL_SECONDS") or "86400",
+                "LUMIERE_SUGGEST_TIMEOUT_MS": env_vars.get("LUMIERE_SUGGEST_TIMEOUT_MS") or os.environ.get("LUMIERE_SUGGEST_TIMEOUT_MS") or "1500",
+                "ETL_POLL_INTERVAL": env_vars.get("ETL_POLL_INTERVAL") or os.environ.get("ETL_POLL_INTERVAL") or "12h",
+                "ETL_REBUILD_WINDOW": env_vars.get("ETL_REBUILD_WINDOW") or os.environ.get("ETL_REBUILD_WINDOW") or "03:00-05:00",
+                "JIKAN_RATE_LIMIT_REQUESTS": env_vars.get("JIKAN_RATE_LIMIT_REQUESTS") or os.environ.get("JIKAN_RATE_LIMIT_REQUESTS") or "60",
+                "JIKAN_RATE_LIMIT_DURATION": env_vars.get("JIKAN_RATE_LIMIT_DURATION") or os.environ.get("JIKAN_RATE_LIMIT_DURATION") or "1",
+                "JIKAN_MICRO_CACHING_ENABLED": env_vars.get("JIKAN_MICRO_CACHING_ENABLED") or os.environ.get("JIKAN_MICRO_CACHING_ENABLED") or "true",
+                "JIKAN_MICRO_CACHING_DURATION": env_vars.get("JIKAN_MICRO_CACHING_DURATION") or os.environ.get("JIKAN_MICRO_CACHING_DURATION") or "10",
+                "PROWLARR_EXTRA_INDEXERS": env_vars.get("PROWLARR_EXTRA_INDEXERS") or os.environ.get("PROWLARR_EXTRA_INDEXERS") or "",
+                "FLARESOLVERR_LOG_LEVEL": env_vars.get("FLARESOLVERR_LOG_LEVEL") or os.environ.get("FLARESOLVERR_LOG_LEVEL") or "warn",
+                "JIKAN_API_BASE": env_vars.get("JIKAN_API_BASE") or os.environ.get("JIKAN_API_BASE") or "https://api.tenrai.org/v4",
+                "ZILEAN_MEM_LIMIT": env_vars.get("ZILEAN_MEM_LIMIT") or os.environ.get("ZILEAN_MEM_LIMIT") or "",
+                "FLARESOLVERR_MEM_LIMIT": env_vars.get("FLARESOLVERR_MEM_LIMIT") or os.environ.get("FLARESOLVERR_MEM_LIMIT") or "",
+                "AIOMETADATA_MEM_LIMIT": env_vars.get("AIOMETADATA_MEM_LIMIT") or os.environ.get("AIOMETADATA_MEM_LIMIT") or "",
+                "AIOSTREAMS_MEM_LIMIT": env_vars.get("AIOSTREAMS_MEM_LIMIT") or os.environ.get("AIOSTREAMS_MEM_LIMIT") or "",
+                "POSTGRES_MEM_LIMIT": env_vars.get("POSTGRES_MEM_LIMIT") or os.environ.get("POSTGRES_MEM_LIMIT") or "",
+                "PICTORIUM_MEM_LIMIT": env_vars.get("PICTORIUM_MEM_LIMIT") or os.environ.get("PICTORIUM_MEM_LIMIT") or "",
+                "PROWLARR_MEM_LIMIT": env_vars.get("PROWLARR_MEM_LIMIT") or os.environ.get("PROWLARR_MEM_LIMIT") or "",
+                "BTTRSUBS_MEM_LIMIT": env_vars.get("BTTRSUBS_MEM_LIMIT") or os.environ.get("BTTRSUBS_MEM_LIMIT") or "",
+                "KITSU_MEM_LIMIT": env_vars.get("KITSU_MEM_LIMIT") or os.environ.get("KITSU_MEM_LIMIT") or "",
+                "LUMIERE_MEM_LIMIT": env_vars.get("LUMIERE_MEM_LIMIT") or os.environ.get("LUMIERE_MEM_LIMIT") or "",
+                "REDIS_MEM_LIMIT": env_vars.get("REDIS_MEM_LIMIT") or os.environ.get("REDIS_MEM_LIMIT") or "",
+                "TRAKT_CLIENT_ID_SAVED": bool(env_vars.get("TRAKT_CLIENT_ID")),
+                "SIMKL_CLIENT_ID_SAVED": bool(env_vars.get("SIMKL_CLIENT_ID")),
+                "ANILIST_CLIENT_ID_SAVED": bool(env_vars.get("ANILIST_CLIENT_ID")),
                 "configuredKeys": sorted(key for key, value in env_vars.items()
                                          if value and re.search(r"KEY|PASSWORD|TOKEN|SECRET|CLIENT_ID|_ID|MANIFEST_URL", key))
             }
@@ -3797,7 +4401,7 @@ button:hover {{ background: #0369a1; }}
         try:
             body = self.read_json_body()
         except ValueError as e:
-            self.json_response({"success": False, "error": str(e)}, 400)
+            self.json_response({"success": False, "error": redact_log_text(str(e))}, 400)
             return
         updates = {}
         if "STREAMING_MODE" in body:
@@ -3827,12 +4431,12 @@ button:hover {{ background: #0369a1; }}
             try:
                 save_env_updates(updates)
             except ValueError as e:
-                self.json_response({"success": False, "error": str(e)}, 400)
+                self.json_response({"success": False, "error": redact_log_text(str(e))}, 400)
                 return
-            except OSError as e:
+            except OSError:
                 # A failed .env write used to escape this handler entirely
                 # (dropped connection, no JSON error); surface it instead.
-                self.json_response({"success": False, "error": f"Could not save settings to .env: {e}"}, 500)
+                self.json_response({"success": False, "error": "Could not save settings to .env."}, 500)
                 return
         script = os.path.join(WEB_ROOT, "init", "bootstrap", "setup_stack.py")
         if not os.path.isfile(script):
@@ -3845,8 +4449,10 @@ button:hover {{ background: #0369a1; }}
         # from before .env was edited, so overlay fresh saved .env values
         # first and apply the just-saved request updates on top.
         child_env = dict(os.environ)
-        child_env.update(read_saved_env())
-        child_env.update(updates)
+        for source in (read_saved_env(), updates):
+            for key, value in source.items():
+                if not _is_protected_process_env(key):
+                    child_env[key] = value
         try:
             result = subprocess.run(
                 [sys.executable, "-u", script, "--push-config-only"],
@@ -3882,6 +4488,11 @@ button:hover {{ background: #0369a1; }}
                                     env.get("PORT_AIOSTREAMS") or os.environ.get("PORT_AIOSTREAMS"), 3001)
             result = (mutate_user(uuid, password, base, self.read_json_body()) if mutate
                       else list_users(uuid, password, base))
+            try:
+                from tools.people import list_people
+                result['people'] = list_people(base)
+            except Exception:
+                result['people'] = []
             self.json_response(result)
         except PlayerUsersError as error:
             self.json_response({"success": False, "error": str(error)}, error.status)
@@ -3889,6 +4500,36 @@ button:hover {{ background: #0369a1; }}
             self.json_response({"success": False, "error": "Invalid user request."}, 400)
         except Exception:
             self.json_response({"success": False, "error": "Could not manage player users. Refresh before retrying."}, 500)
+
+    def handle_api_people(self, mutate=False):
+        from tools.people import create_person, delete_person, list_people, PeopleError
+        from tools.player_users import PlayerUsersError
+        try:
+            env = read_saved_env()
+            uuid, _ = self._get_jellyfin_credentials()
+            password = env.get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD")
+            base = dashboard_origin(env.get("BASE_URL") or os.environ.get("BASE_URL"),
+                                    self.headers.get("Host", "localhost"),
+                                    env.get("PORT_AIOSTREAMS") or os.environ.get("PORT_AIOSTREAMS"), 3001)
+            if not mutate:
+                result = {'success': True, 'people': list_people(base)}
+            else:
+                payload = self.read_json_body()
+                action = payload.get('action')
+                if action == 'create':
+                    result = create_person(uuid, password, base, payload.get('name'),
+                                           payload.get('tier') or 'locked', payload.get('fields'))
+                elif action == 'delete':
+                    result = delete_person(uuid, password, base, payload.get('id'))
+                else:
+                    raise PeopleError('Unknown people action.')
+            self.json_response(result)
+        except (PeopleError, PlayerUsersError) as error:
+            self.json_response({"success": False, "error": str(error)}, error.status)
+        except ValueError:
+            self.json_response({"success": False, "error": "Invalid people request."}, 400)
+        except Exception:
+            self.json_response({"success": False, "error": "Could not manage people. Refresh before retrying."}, 500)
 
     def handle_api_manifest_info(self):
         try:
@@ -3951,6 +4592,12 @@ button:hover {{ background: #0369a1; }}
             jellyfin_web_player = f"{base_url}/jellyfin/{uuid}/{encrypted_password}/web/" if uuid and encrypted_password else f"{base_url}/jellyfin/web"
             jellyfin_web_player_proxy = f"/jellyfin/{uuid}/{encrypted_password}/web/" if uuid and encrypted_password else "/jellyfin/web/"
             jellyfin_server_proxy = f"/jellyfin/{uuid}/{encrypted_password}" if uuid and encrypted_password else "/jellyfin"
+            aiostreams_admin = aiostreams_admin_url(
+                base_url,
+                env_vars.get("BASE_URL") or os.environ.get("BASE_URL"),
+                request_host,
+                env_vars.get("PORT_AIOSTREAMS") or os.environ.get("PORT_AIOSTREAMS", 3001),
+            )
             resp = {
                 "success": True,
                 "uuid": uuid,
@@ -3963,7 +4610,7 @@ button:hover {{ background: #0369a1; }}
                 "directManifest": direct_manifest,
                 "aliasManifest": alias_manifest,
                 "aiostreamsConfigure": f"{base_url}/stremio/u/local/configure" if direct_manifest else f"{base_url}/configure",
-                "aiostreamsDashboard": f"{base_url}/admin",
+                "aiostreamsDashboard": aiostreams_admin,
                 "watchUrl": "/watch/",
                 "jellyfinServer": jellyfin_server,
                 "jellyfinWebPlayer": jellyfin_web_player,
@@ -3999,9 +4646,9 @@ button:hover {{ background: #0369a1; }}
         safe_containers = {
             "aiostreams", "portal", "controller", "flaresolverr",
             "prowlarr", "zilean", "shared-postgres", "shared-redis",
-            "postersplus", "anime-kitsu", "subsense",
-            "stremthru", "aiometadata", "lumiere-db", "setup",
-            "jikan-api", "jikan-mongo", "cloudflared"
+            "pictorium", "anime-kitsu", "bttrsubs",
+            "aiometadata", "lumiere-db", "setup",
+            "jikan-api", "jikan-mongo", "jikan-typesense", "cloudflared"
         }
 
         if container:
@@ -4025,27 +4672,19 @@ button:hover {{ background: #0369a1; }}
                 tail = 60
             tail = max(1, min(tail, 500))
 
-            # Resolve this project's Compose service label, including services
-            # whose Docker names differ between appliance and packaged installs.
-            try:
-                own = subprocess.run(["docker", "inspect", "--format",
-                                      '{{index .Config.Labels "com.docker.compose.project"}}', os.environ.get("HOSTNAME", "")],
-                                     capture_output=True, text=True, timeout=4)
-                project = own.stdout.strip()
-                if own.returncode == 0 and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", project) and ".." not in project:
-                    found = subprocess.run(["docker", "ps", "-aq", "--filter", f"label=com.docker.compose.project={project}",
-                                            "--filter", f"label=com.docker.compose.service={container}"],
-                                           capture_output=True, text=True, timeout=4)
-                    ids = found.stdout.split()
-                    if found.returncode == 0 and ids and re.fullmatch(r"[a-f0-9]{12,64}", ids[0]):
-                        res = subprocess.run(["docker", "logs", "--tail", str(min(tail, 200)), ids[0]],
-                                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                             errors="replace", timeout=4)
-                        if res.returncode == 0:
-                            self.json_response({"container": container, "logs": self.redact_service_logs(res.stdout[-65536:].strip())})
-                            return
-            except (OSError, subprocess.TimeoutExpired):
-                pass
+            # The Compose controller owns all Docker access; the portal
+            # container has no Docker socket of its own. Fall through to the
+            # /var/log files when the controller is unavailable.
+            if os.environ.get("COMPOSE_CONTROL_SOCKET"):
+                try:
+                    status, payload = control_request(
+                        "GET", f"/logs?container={urllib.parse.quote(container)}&tail={tail}")
+                    if status == 200 and isinstance(payload, dict) and payload.get("logs") is not None:
+                        self.json_response({"container": container,
+                                            "logs": self.redact_service_logs(payload["logs"])})
+                        return
+                except Exception:
+                    pass
 
             # 2. Try log files in /var/log/
             log_path = f"/var/log/{container}.log"
@@ -4096,7 +4735,8 @@ button:hover {{ background: #0369a1; }}
             version = "v3.3+"
             try:
                 data = json.loads(resp_bytes.decode("utf-8", errors="ignore"))
-                version = data.get("version") or data.get("msg") or "v3.3+"
+                if isinstance(data, dict):
+                    version = data.get("version") or data.get("msg") or "v3.3+"
             except Exception:
                 pass
             self.json_response({
@@ -4156,7 +4796,7 @@ button:hover {{ background: #0369a1; }}
                     ms = round((time.monotonic() - t0) * 1000, 1)
                     debrid_results[prov] = {"status": res.get("status"), "latency_ms": ms}
                 except Exception as e:
-                    debrid_results[prov] = {"status": "error", "error": str(e)}
+                    debrid_results[prov] = {"status": "error", "error": redact_log_text(str(e))}
 
         self.json_response({
             "success": True,
@@ -4175,8 +4815,12 @@ button:hover {{ background: #0369a1; }}
                 raise ValueError(f"Unsupported environment variable(s): {', '.join(unknown)}")
             if "ADDON_PASSWORD" in data:
                 password = data["ADDON_PASSWORD"]
-                if not isinstance(password, str) or not re.fullmatch(r"[A-Za-z0-9_.!@%+~=-]{8,64}", password):
-                    raise ValueError("Use 8–64 characters: letters, numbers, or _ . ! @ % + ~ = -")
+                if not isinstance(password, str) or not re.fullmatch(r"[A-Za-z0-9_.!@%+~=-]{12,64}", password):
+                    raise ValueError("Use 12–64 characters: letters, numbers, or _ . ! @ % + ~ = -")
+                if password.isdigit():
+                    raise ValueError("Use letters or symbols in addition to numbers.")
+                if password.lower() in COMMON_PASSWORDS:
+                    raise ValueError("That password is too common. Add words or numbers and try again.")
 
             for cf_key in ("CLOUDFLARE_TUNNEL_TOKEN", "CLOUDFLARE_ZONE_ID", "CLOUDFLARE_API_TOKEN"):
                 if cf_key in data and isinstance(data[cf_key], str):
@@ -4198,6 +4842,13 @@ button:hover {{ background: #0369a1; }}
 
             saved_env = read_saved_env()
             data = form_updates(data, saved_env)
+            # NZB URL is masked in /api/env (secret query params stripped): an
+            # unchanged masked value must not overwrite the stored URL.
+            _stored_nzb = saved_env.get("NZB_INDEXER_URL") or ""
+            _incoming_nzb = data.get("NZB_INDEXER_URL")
+            if _stored_nzb and isinstance(_incoming_nzb, str) and _incoming_nzb.strip():
+                if _public_nzb_url(saved_env) == _incoming_nzb.strip():
+                    data["NZB_INDEXER_URL"] = _stored_nzb
             for key, value in data.items():
                 if not re.fullmatch(r"[A-Z][A-Z0-9_]*", key):
                     raise ValueError("Invalid environment variable name")
@@ -4206,63 +4857,8 @@ button:hover {{ background: #0369a1; }}
                     raise ValueError("Values must be single-line scalars without quotes or dollar interpolation")
 
             keys_to_update = {str(k): str(v).strip() for k, v in data.items() if v is not None}
-            if keys_to_update.get('STREAMING_MODE') and keys_to_update['STREAMING_MODE'] not in ('debrid', 'usenet', 'hybrid'):
-                raise ValueError('Invalid streaming mode; must be debrid, usenet, or hybrid')
-            if keys_to_update.get('ENABLE_ANIME_SOURCES','false') not in ('true','false'):
-                raise ValueError('Anime sources must be enabled or disabled')
             keys_to_update = _normalize_replica_updates(keys_to_update, saved=saved_env)
-            for bkey in ('ENABLE_TORRENTIO', 'ENABLE_DMM', 'ZILEAN_ENABLE_SCRAPING', 'ENABLE_REMUXDB', 'JELLYFIN_ENABLED', 'JELLYFIN_PIN_SIGN_IN', 'AIO_PRECACHE_NEXT_EPISODE', 'AIO_AUTO_REMOVE_DOWNLOADS', 'AIO_PRELOAD_STREAMS', 'AIO_ARE_YOU_STILL_THERE', 'AIO_PRECACHE_FAILOVER', 'AIO_LIVE_TV_ENABLED', 'USENET_PAR2_REBUILD'):
-                if bkey in keys_to_update and keys_to_update[bkey].lower() not in ('true', 'false', '1', '0'):
-                    raise ValueError(f'{bkey} must be true or false')
-            for ukey in ('AIO_LIVE_TV_M3U_URL', 'AIO_LIVE_TV_XMLTV_URL', 'AIO_LIVE_TV_XTREAM_SERVER'):
-                if keys_to_update.get(ukey):
-                    url_parts = urllib.parse.urlsplit(keys_to_update[ukey])
-                    if url_parts.scheme not in ('http', 'https') or not url_parts.hostname or url_parts.username or url_parts.password:
-                        raise ValueError(f'Enter a valid HTTP(S) URL for {ukey}')
-            if keys_to_update.get('AIO_AUTOPLAY_METHOD') and keys_to_update['AIO_AUTOPLAY_METHOD'] not in ('off', 'matchingFile', 'matchingIndex', 'firstFile'):
-                raise ValueError('Invalid autoplay method')
-            if keys_to_update.get('AIO_PREFERRED_RESOLUTION') and keys_to_update['AIO_PREFERRED_RESOLUTION'] not in ('2160p', '1440p', '1080p', '720p'):
-                raise ValueError('Invalid preferred resolution')
-            for nkey in ('AIO_AYST_EPISODES', 'AIO_AYST_COOLDOWN_MINUTES', 'AIO_RESULT_LIMIT_GLOBAL', 'AIO_RESULT_LIMIT_RESOLUTION'):
-                if keys_to_update.get(nkey):
-                    try:
-                        if int(keys_to_update[nkey]) < 1:
-                            raise ValueError
-                    except (ValueError, TypeError):
-                        raise ValueError(f'{nkey} must be a whole number of 1 or more')
-            for key in ('ENABLE_DMM', 'ZILEAN_ENABLE_SCRAPING'):
-                if key in keys_to_update:
-                    keys_to_update[key] = 'true' if keys_to_update[key].lower() in ('true', '1') else 'false'
-            validate_zilean_and_tz_updates(keys_to_update)
-            port_keys = ('PORT_PORTAL', 'PORT_AIOSTREAMS', 'PORT_AIOMETADATA', 'PORT_SUBSENSE', 'USENET_PORT')
-            for pkey in port_keys:
-                if pkey in keys_to_update and keys_to_update[pkey]:
-                    try:
-                        pval = int(keys_to_update[pkey])
-                        if not (1 <= pval <= 65535):
-                            raise ValueError(f'{pkey} must be a valid port number between 1 and 65535')
-                    except (ValueError, TypeError):
-                        raise ValueError(f'{pkey} must be a valid port number between 1 and 65535')
-            if keys_to_update.get('TORRENTIO_URL'):
-                t_url = urllib.parse.urlsplit(keys_to_update['TORRENTIO_URL'])
-                if t_url.scheme not in ('http', 'https') or not t_url.hostname or t_url.username or t_url.password:
-                    raise ValueError('Enter a valid HTTP(S) URL for Torrentio endpoint')
-                _validate_resolved_origin_ip(t_url.hostname)
-            if keys_to_update.get('DISCORD_WEBHOOK_URL'):
-                safe_wh, wh_err = is_safe_webhook_url(keys_to_update['DISCORD_WEBHOOK_URL'])
-                if not safe_wh:
-                    raise ValueError(wh_err)
-            if keys_to_update.get('AIOMETADATA_HOST'):
-                keys_to_update['AIOMETADATA_HOST'] = normalize_base_url(keys_to_update['AIOMETADATA_HOST'], 4005)
-            if keys_to_update.get('NZB_INDEXER_URL'):
-                nzb_url = urllib.parse.urlsplit(keys_to_update['NZB_INDEXER_URL'])
-                _validate_resolved_origin_ip(nzb_url.hostname or "")
-            if keys_to_update.get('CLOUDFLARE_ORIGIN_URL'):
-                keys_to_update['CLOUDFLARE_ORIGIN_URL'] = _validate_origin_url(keys_to_update['CLOUDFLARE_ORIGIN_URL'])
-            if keys_to_update.get('AIOMETADATA_TEMPLATE'):
-                tmpl = keys_to_update['AIOMETADATA_TEMPLATE']
-                if not tmpl or tmpl.startswith(".") or ".." in tmpl or not re.fullmatch(r"[A-Za-z0-9_.-]+", tmpl):
-                    raise ValueError('Invalid AIOMetadata template name')
+            validate_env_field_updates(keys_to_update, require_http_nzb=True)
             if "BASE_URL" in keys_to_update:
                 keys_to_update["BASE_URL"] = normalize_base_url(
                     keys_to_update["BASE_URL"],
@@ -4280,74 +4876,51 @@ button:hover {{ background: #0369a1; }}
                         keys_to_update[key] = url
 
             save_env_updates(keys_to_update)
-
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps({
-                "success": True, 
+            self.json_response({
+                "success": True,
                 "applied": False,
-                "message": "Configuration saved. Choose Connect my stack to apply it."
-            }).encode("utf-8"))
+                "message": "Configuration saved. Choose Connect my stack to apply it.",
+            })
         except (ValueError, UnicodeError) as e:
-            self.json_response({"success": False, "error": str(e)}, 400)
+            self.json_response({"success": False, "error": redact_log_text(str(e))}, 400)
         except Exception:
-            self.send_response(500)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps({"success": False, "error": "Internal server error occurred while saving configuration."}).encode("utf-8"))
+            self.json_response({"success": False, "error": "Internal server error occurred while saving configuration."}, 500)
 
     def handle_api_restart(self):
         try:
             service = None
             apply_settings = False
-            length = int(self.headers.get("Content-Length") or 0)
-            if length < 0 or length > 4096:
-                self.json_response({"success": False, "error": "Invalid restart request size"}, 400)
-                return
-            if length > 0:
-                raw = self.rfile.read(min(length, 4096))
-                if raw.strip():
-                    body = json.loads(raw.decode("utf-8"))
-                    if not isinstance(body, dict) or ('apply' in body and not isinstance(body['apply'], bool)):
-                        self.json_response({"success": False, "error": "Invalid restart request"}, 400)
+            body = self.read_json_body(max_size=4096)
+            if body:
+                if "apply" in body and not isinstance(body["apply"], bool):
+                    self.json_response({"success": False, "error": "Invalid restart request"}, 400)
+                    return
+                apply_settings = body.get("apply", False)
+                if body.get("service"):
+                    candidate = str(body["service"]).strip()
+                    allowed_services = {
+                        "aiostreams", "zilean", "prowlarr", "aiometadata",
+                        "bttrsubs", "cloudflared", "shared-postgres", "shared-redis",
+                        "anime-kitsu", "lumiere-db",
+                        "pictorium", "flaresolverr", "jikan-api",
+                    }
+                    if candidate not in allowed_services:
+                        self.json_response({"success": False, "error": f"Unknown or unsupported service: {candidate}"}, 400)
                         return
-                    apply_settings = body.get('apply', False)
-                    if isinstance(body, dict) and body.get("service"):
-                        candidate = str(body["service"]).strip()
-                        allowed_services = {
-                            "aiostreams", "zilean", "prowlarr", "aiometadata",
-                            "subsense", "cloudflared", "shared-postgres", "shared-redis",
-                            "stremthru", "anime-kitsu", "lumiere-db",
-                            "postersplus", "flaresolverr", "jikan-api",
-                        }
-                        if candidate not in allowed_services:
-                            self.json_response({"success": False, "error": f"Unknown or unsupported service: {candidate}"}, 400)
-                            return
-                        service = candidate
+                    service = candidate
             if os.environ.get("COMPOSE_CONTROL_SOCKET"):
-                path = '/restart/' + service if service and not apply_settings else '/apply'
+                path = "/restart/" + service if service and not apply_settings else "/apply"
                 status, resp = control_request("POST", path)
-                self.send_response(status if status in (200, 202, 409) else 503)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(json.dumps(resp).encode("utf-8"))
+                self.json_response(resp, status if status in (200, 202, 409) else 503)
                 return
             if apply_settings:
-                self.json_response({'success': False, 'error': 'Applying saved settings requires the Compose controller. Recreate the affected services with Docker Compose.'}, 503)
+                self.json_response({"success": False, "error": "Applying saved settings requires the Compose controller. Recreate the affected services with Docker Compose."}, 503)
                 return
-            cmd = ["docker", "compose", "restart", "--no-deps", service] if service else ["docker", "compose", "restart"]
-            subprocess.Popen(cmd, cwd=WEB_ROOT)
-            msg = f"Restart initiated for {service}." if service else "Stack restart initiated."
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps({"success": True, "message": msg}).encode("utf-8"))
+            self.json_response({"success": False, "error": "Restarting services requires the Compose controller. Run docker compose restart <service> on the host instead."}, 503)
+        except ValueError as e:
+            self.json_response({"success": False, "error": redact_log_text(str(e))}, 400)
         except Exception:
-            self.send_response(500)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps({"success": False, "error": "Internal server error occurred while restarting stack."}).encode("utf-8"))
+            self.json_response({"success": False, "error": "Internal server error occurred while restarting stack."}, 500)
 
     def handle_api_templates(self):
         try:
@@ -4361,10 +4934,7 @@ button:hover {{ background: #0369a1; }}
                             rel_path = os.path.relpath(os.path.join(root, file), WEB_ROOT).replace("\\", "/")
                             result.append({"name": file, "path": rel_path})
 
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps({"templates": result}).encode("utf-8"))
+            self.json_response({"templates": result})
         except Exception:
             self.json_response({"templates": []})
 
@@ -4374,9 +4944,14 @@ button:hover {{ background: #0369a1; }}
             backup_dir.mkdir(parents=True, exist_ok=True)
             sys.path.insert(0, str(WEB_ROOT))
             import tools.backup as stack_backup
-            archive = stack_backup.create_backup(backup_dir, Path(WEB_ROOT), keep_last=5)
+            archive = stack_backup.create_backup(backup_dir, Path(WEB_ROOT), label="manual")
             if not archive.resolve().is_relative_to(backup_dir.resolve()):
                 raise ValueError("Unsafe backup path")
+            try:
+                import tools.activity as stack_activity
+                stack_activity.record("backup-created", archive.name)
+            except Exception:
+                pass
 
             size = archive.stat().st_size
             self.send_response(200)
@@ -4472,16 +5047,41 @@ button:hover {{ background: #0369a1; }}
                 self.json_response({"error": "Invalid JSON body"}, 400)
                 return
             saved = save_player_preferences(body)
-            self.json_response({"success": True, "preferences": saved})
+            uuid, _ = self._get_jellyfin_credentials()
+            env_vars = read_saved_env()
+            password = env_vars.get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD") or ""
+            synced = sync_player_preferences_to_aiostreams(saved, uuid=uuid, password=password)
+            self.json_response({
+                "success": True,
+                "preferences": saved,
+                "synced": synced,
+                "sync_detail": {
+                    "audioLanguage": "merged" if synced else "not-configured",
+                    "subtitleLanguage": "portal-local",
+                    "note": "AIOStreams has no subtitle-language setting; subtitle/font presets stay portal-local.",
+                },
+            })
+        except PlayerPrefsSyncError as e:
+            safe_err = redact_log_text(str(e))
+            self.json_response({"success": False, "error": safe_err, "detail": safe_err, "preferences": saved}, e.status)
         except ValueError as e:
-            self.json_response({"error": str(e)}, 400)
+            self.json_response({"error": redact_log_text(str(e))}, 400)
         except Exception:
             self.json_response({"error": "Internal server error occurred while saving preferences."}, 500)
 
     def handle_api_config_bundle_raw(self):
         if not self.authorize():
             return
-        env_vars = read_saved_env()
+        # Host-generated infrastructure secrets are regenerated by
+        # env-init on the target install; never export them in a bundle
+        # (the UI encrypts the download client-side, but the endpoint
+        # itself should not hand out keys no restore needs).
+        bundle_exclude = {
+            "SECRET_KEY", "POSTGRES_PASSWORD", "PROWLARR_API_KEY",
+            "PICTORIUM_ADMIN_TOKEN", "BTTRSUBS_CONFIG_SECRET",
+            "JIKAN_TYPESENSE_API_KEY",
+        }
+        env_vars = {k: v for k, v in read_saved_env().items() if k not in bundle_exclude}
         prefs = get_player_preferences()
         self.json_response({
             "env": env_vars,
@@ -4489,6 +5089,34 @@ button:hover {{ background: #0369a1; }}
             "version": "aio-bundle-v2",
             "exported_at": datetime.now(timezone.utc).isoformat()
         })
+
+    def handle_api_engine_status(self):
+        aio_url = os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/")
+        password = read_saved_env().get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD", "")
+        endpoints = [aio_url + "/api/v1/dashboard/engine/status"]
+        fallback = get_service_fallback_url(endpoints[0])
+        if fallback and fallback not in endpoints:
+            endpoints.append(fallback)
+        for endpoint in endpoints:
+            base = endpoint[: -len("/api/v1/dashboard/engine/status")]
+            try:
+                cookie = _aiostreams_admin_cookie(base, password)
+                if not cookie:
+                    continue
+                payload = _fetch_engine_status(endpoint, cookie)
+                if payload is None:
+                    # Session expired or rotated upstream — re-login once.
+                    cookie = _aiostreams_admin_cookie(base, password, force=True)
+                    if not cookie:
+                        continue
+                    payload = _fetch_engine_status(endpoint, cookie)
+                data = payload.get("data") if isinstance(payload, dict) else None
+                if isinstance(data, dict):
+                    self.json_response(_engine_status_dto(data))
+                    return
+            except Exception:
+                continue
+        self.json_response({"available": False})
 
     def handle_api_zilean_stats(self):
         try:
@@ -4612,6 +5240,19 @@ button:hover {{ background: #0369a1; }}
         except Exception:
             self.json_response({"success": False, "error": "Internal server error occurred while searching Lumiere database."}, 500)
 
+    def handle_api_activity(self):
+        try:
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            try:
+                limit = int((query.get("limit") or ["50"])[0])
+            except (ValueError, TypeError):
+                limit = 50
+            sys.path.insert(0, str(WEB_ROOT))
+            import tools.activity as stack_activity
+            self.json_response({"entries": stack_activity.read_recent(limit)})
+        except Exception:
+            self.json_response({"success": False, "error": "Internal server error occurred while retrieving activity."}, 500)
+
     def handle_api_backups_list(self):
         try:
             sys.path.insert(0, str(WEB_ROOT))
@@ -4624,8 +5265,11 @@ button:hover {{ background: #0369a1; }}
     def handle_api_backups_prune(self):
         try:
             payload = self.read_json_body()
+            sys.path.insert(0, str(WEB_ROOT))
+            import tools.backup as stack_backup
             try:
-                keep_last = int(payload.get("keep_last", 5))
+                raw_keep = payload.get("keep_last")
+                keep_last = stack_backup.default_keep_last(Path(WEB_ROOT)) if raw_keep is None else int(raw_keep)
                 if keep_last < 1:
                     keep_last = 1
                 elif keep_last > 100:
@@ -4633,12 +5277,15 @@ button:hover {{ background: #0369a1; }}
             except (ValueError, TypeError):
                 self.json_response({"success": False, "error": "keep_last must be a positive integer."}, 400)
                 return
-            sys.path.insert(0, str(WEB_ROOT))
-            import tools.backup as stack_backup
             res = stack_backup.prune_backups(Path(WEB_ROOT) / "backups", keep_last=keep_last, root=Path(WEB_ROOT))
+            try:
+                import tools.activity as stack_activity
+                stack_activity.record("backups-pruned", f"kept last {keep_last}; pruned {len(res.get('pruned', []))}")
+            except Exception:
+                pass
             self.json_response(res)
         except ValueError as e:
-            self.json_response({"success": False, "error": str(e)}, 400)
+            self.json_response({"success": False, "error": redact_log_text(str(e))}, 400)
         except Exception:
             self.json_response({"success": False, "error": "Internal server error occurred while pruning backups."}, 500)
 
@@ -4677,7 +5324,27 @@ button:hover {{ background: #0369a1; }}
                 return
             sys.path.insert(0, str(WEB_ROOT))
             import tools.backup as stack_backup
+            # Preflight: refuse doomed restores before anything is overwritten.
+            preflight = stack_backup.preflight_restore(resolved_target)
+            if not preflight.get("ok"):
+                try:
+                    import tools.activity as stack_activity
+                    stack_activity.record("backup-restore-refused", f"{filename}: {'; '.join(preflight.get('errors', []))}")
+                except Exception:
+                    pass
+                self.json_response({
+                    "success": False,
+                    "filename": filename,
+                    "error": "Backup failed preflight checks: " + "; ".join(preflight.get("errors", ["unknown error"])),
+                    "preflight": preflight,
+                }, 400)
+                return
             ok = stack_backup.restore_backup(resolved_target, Path(WEB_ROOT))
+            try:
+                import tools.activity as stack_activity
+                stack_activity.record("backup-restored" if ok else "backup-restore-failed", filename)
+            except Exception:
+                pass
             if not ok:
                 self.json_response({
                     "success": False,
@@ -4691,7 +5358,7 @@ button:hover {{ background: #0369a1; }}
                 "message": f"Backup restored from {filename}. Restart the stack to apply restored data."
             })
         except ValueError as e:
-            self.json_response({"success": False, "error": str(e)}, 400)
+            self.json_response({"success": False, "error": redact_log_text(str(e))}, 400)
         except Exception:
             self.json_response({"success": False, "error": "Internal server error occurred while restoring backup."}, 500)
 
@@ -4721,7 +5388,7 @@ button:hover {{ background: #0369a1; }}
             )
             self.json_response(res)
         except ValueError as e:
-            self.json_response({"success": False, "error": str(e)}, 400)
+            self.json_response({"success": False, "error": redact_log_text(str(e))}, 400)
         except Exception:
             self.json_response({"success": False, "error": "Internal server error occurred while cleaning cache."}, 500)
 
@@ -4781,6 +5448,74 @@ button:hover {{ background: #0369a1; }}
             raise ValueError(f"{key} must be a boolean.")
         return val
 
+    def _resolve_cloudflare_tunnel_params(self, payload, env_vars, parse_tunnel_token):
+        req_tunnel_token = self._str_field(payload, "tunnel_token")
+        saved_tunnel_token = (env_vars.get("CLOUDFLARE_TUNNEL_TOKEN") or os.environ.get("CLOUDFLARE_TUNNEL_TOKEN") or "").strip()
+        tunnel_token = req_tunnel_token or saved_tunnel_token
+        meta = parse_tunnel_token(tunnel_token) if tunnel_token else {"valid": False}
+        cname_target = self._str_field(payload, "cname_target")
+        if not cname_target and meta.get("valid"):
+            cname_target = meta.get("cname_target") or ""
+        if not cname_target and saved_tunnel_token:
+            saved_meta = parse_tunnel_token(saved_tunnel_token)
+            if saved_meta.get("valid"):
+                cname_target = saved_meta.get("cname_target") or ""
+                if not meta.get("valid"):
+                    meta = saved_meta
+
+        account_id = self._str_field(payload, "account_id") or meta.get("account_id")
+        tunnel_id = self._str_field(payload, "tunnel_id") or meta.get("tunnel_id")
+        if not tunnel_id and cname_target:
+            target_meta = parse_tunnel_token(cname_target)
+            if target_meta.get("valid"):
+                tunnel_id = target_meta.get("tunnel_id")
+                if not account_id:
+                    account_id = target_meta.get("account_id")
+        return req_tunnel_token, meta, cname_target, account_id, tunnel_id
+
+    @staticmethod
+    def _sync_base_url_after_dns_push(res, hostname, aiometadata_hostname, curr_env, sync_base_url):
+        pushed_host = (res.get("hostname") or hostname or "").strip().lower()
+        recommended_base_url = normalize_base_url(f"https://{pushed_host}")
+        raw_current_base = (curr_env.get("BASE_URL") or os.environ.get("BASE_URL") or "").strip()
+        if raw_current_base:
+            try:
+                current_base_url = normalize_base_url(raw_current_base)
+            except ValueError:
+                current_base_url = raw_current_base
+        else:
+            current_base_url = ""
+        base_url_mismatch = current_base_url.rstrip("/").lower() != recommended_base_url.rstrip("/").lower()
+        res["current_base_url"] = current_base_url
+        res["recommended_base_url"] = recommended_base_url
+        res["base_url_mismatch"] = base_url_mismatch
+        res["base_url_synced"] = False
+
+        if not (sync_base_url and base_url_mismatch):
+            return
+        if any(c in recommended_base_url for c in "\r\n\x00$'\""):
+            raise ValueError("Recommended BASE_URL contains invalid scalar characters.")
+        base_updates = {"BASE_URL": recommended_base_url}
+        try:
+            old_urls = public_service_urls(current_base_url) if current_base_url else {}
+        except ValueError:
+            old_urls = {}
+        for svc_key, svc_url in public_service_urls(recommended_base_url).items():
+            existing_val = (curr_env.get(svc_key) or "").strip()
+            existing_host = urllib.parse.urlsplit(existing_val).hostname
+            if not existing_val or existing_val == old_urls.get(svc_key) or existing_host in ("localhost", "127.0.0.1"):
+                base_updates[svc_key] = svc_url
+        if aiometadata_hostname:
+            clean_aiom = normalize_base_url(f"https://{aiometadata_hostname.strip().lower()}")
+            if not any(c in clean_aiom for c in "\r\n\x00$'\""):
+                base_updates["AIOMETADATA_HOST"] = clean_aiom
+        save_env_updates(base_updates)
+        res["base_url_synced"] = True
+        res["base_url_mismatch"] = False
+        res["current_base_url"] = recommended_base_url
+        res["BASE_URL"] = recommended_base_url
+        res["message"] += f" Synced BASE_URL to {recommended_base_url}. Apply/restart the stack so AIOStreams picks up the updated public URL."
+
     def handle_api_cloudflare_push_dns(self):
         if not self.authorize():
             return
@@ -4794,7 +5529,6 @@ button:hover {{ background: #0369a1; }}
                 parse_tunnel_token,
                 push_cloudflare_dns,
                 recommend_cloudflare_origin,
-                validate_service_url,
             )
             payload = self.read_json_body()
             sync_base_url = self._bool_field(payload, "sync_base_url", False)
@@ -4804,7 +5538,6 @@ button:hover {{ background: #0369a1; }}
                 self.json_response({"success": False, "error": "Cloudflare API Token is required. Generate one in Cloudflare Dashboard -> My Profile -> API Tokens."}, 400)
                 return
 
-            # Resolve hostname
             hostname = self._str_field(payload, "hostname")
             if not hostname:
                 base_url = env_vars.get("BASE_URL") or os.environ.get("BASE_URL") or ""
@@ -4817,58 +5550,23 @@ button:hover {{ background: #0369a1; }}
             raw_service_url = self._str_field(payload, "service_url")
             service_url = _validate_origin_url(raw_service_url) if raw_service_url else None
             aiometadata_hostname = self._str_field(payload, "aiometadata_hostname") or None
-
-            # Resolve target and metadata
-            req_tunnel_token = self._str_field(payload, "tunnel_token")
-            saved_tunnel_token = (env_vars.get("CLOUDFLARE_TUNNEL_TOKEN") or os.environ.get("CLOUDFLARE_TUNNEL_TOKEN") or "").strip()
-            tunnel_token = req_tunnel_token or saved_tunnel_token
-
-            meta = parse_tunnel_token(tunnel_token) if tunnel_token else {"valid": False}
-            cname_target = self._str_field(payload, "cname_target")
-            if not cname_target and meta.get("valid"):
-                cname_target = meta.get("cname_target") or ""
-
-            # If cname_target is still empty and saved token exists, fallback to saved token metadata
-            if not cname_target and saved_tunnel_token:
-                saved_meta = parse_tunnel_token(saved_tunnel_token)
-                if saved_meta.get("valid"):
-                    cname_target = saved_meta.get("cname_target") or ""
-                    if not meta.get("valid"):
-                        meta = saved_meta
-
-            account_id = self._str_field(payload, "account_id") or meta.get("account_id")
-            tunnel_id = self._str_field(payload, "tunnel_id") or meta.get("tunnel_id")
-
-            # If cname_target is provided directly, try to parse tunnel_id/account_id from it if missing
-            if not tunnel_id and cname_target:
-                target_meta = parse_tunnel_token(cname_target)
-                if target_meta.get("valid"):
-                    tunnel_id = target_meta.get("tunnel_id")
-                    if not account_id:
-                        account_id = target_meta.get("account_id")
-
+            req_tunnel_token, meta, cname_target, account_id, tunnel_id = self._resolve_cloudflare_tunnel_params(
+                payload, env_vars, parse_tunnel_token
+            )
             zone_id = self._str_field(payload, "zone_id") or env_vars.get("CLOUDFLARE_ZONE_ID") or os.environ.get("CLOUDFLARE_ZONE_ID") or None
-
             if not cname_target:
                 self.json_response({"success": False, "error": "CNAME target could not be resolved. Provide a Cloudflare Tunnel Token or CNAME target."}, 400)
                 return
 
-            # Determine connector topology before pushing so default origin matches host/external vs local aio-tunnel
             containers = check_cloudflare_containers()
             if not service_url:
-                topology = recommend_cloudflare_origin(containers, env_vars=env_vars)
-                service_url = topology["recommended_origin"]
+                service_url = recommend_cloudflare_origin(containers, env_vars=env_vars)["recommended_origin"]
 
-            # Persist credentials into .env so they survive restarts
-            env_updates = {}
-            if api_token:
-                env_updates["CLOUDFLARE_API_TOKEN"] = api_token
-            if zone_id:
-                env_updates["CLOUDFLARE_ZONE_ID"] = zone_id
-            if service_url:
-                env_updates["CLOUDFLARE_ORIGIN_URL"] = service_url
-
-            # If the user provided a full run token, persist it
+            env_updates = {k: v for k, v in (
+                ("CLOUDFLARE_API_TOKEN", api_token),
+                ("CLOUDFLARE_ZONE_ID", zone_id),
+                ("CLOUDFLARE_ORIGIN_URL", service_url),
+            ) if v}
             if req_tunnel_token and meta.get("is_run_token"):
                 env_updates["CLOUDFLARE_TUNNEL_TOKEN"] = normalize_tunnel_token(req_tunnel_token)
             elif account_id and tunnel_id and api_token and not meta.get("is_run_token"):
@@ -4876,10 +5574,8 @@ button:hover {{ background: #0369a1; }}
                     tok_res = fetch_cloudflare_tunnel_token(api_token, account_id, tunnel_id)
                     if tok_res.get("success") and tok_res.get("token"):
                         env_updates["CLOUDFLARE_TUNNEL_TOKEN"] = tok_res["token"]
-                        tunnel_token = tok_res["token"]
                 except Exception:
                     pass
-
             if env_updates:
                 save_env_updates(env_updates)
 
@@ -4896,7 +5592,6 @@ button:hover {{ background: #0369a1; }}
                 push_kwargs["aiometadata_hostname"] = aiometadata_hostname
             res = push_cloudflare_dns(**push_kwargs)
 
-            # If DNS push succeeded, ensure local tunnel is running (unless using an external connector)
             if res.get("success"):
                 resolved_acc = res.get("account_id") or account_id
                 resolved_tun = res.get("tunnel_id") or tunnel_id
@@ -4933,49 +5628,11 @@ button:hover {{ background: #0369a1; }}
                     res["tunnel_started"] = False
                     res["message"] += " Note: Cloudflare DNS is active, but the local tunnel connector is not running. Paste your Cloudflare Tunnel Token (eyJh...) and click 'Start Local Tunnel' to route traffic and resolve 502 Bad Gateway."
 
-                pushed_host = (res.get("hostname") or hostname or "").strip().lower()
-                recommended_base_url = normalize_base_url(f"https://{pushed_host}")
-                raw_current_base = (curr_env.get("BASE_URL") or os.environ.get("BASE_URL") or "").strip()
-                if raw_current_base:
-                    try:
-                        current_base_url = normalize_base_url(raw_current_base)
-                    except ValueError:
-                        current_base_url = raw_current_base
-                else:
-                    current_base_url = ""
-                base_url_mismatch = current_base_url.rstrip("/").lower() != recommended_base_url.rstrip("/").lower()
-                res["current_base_url"] = current_base_url
-                res["recommended_base_url"] = recommended_base_url
-                res["base_url_mismatch"] = base_url_mismatch
-                res["base_url_synced"] = False
-
-                if sync_base_url and base_url_mismatch:
-                    if any(c in recommended_base_url for c in "\r\n\x00$'\""):
-                        raise ValueError("Recommended BASE_URL contains invalid scalar characters.")
-                    base_updates = {"BASE_URL": recommended_base_url}
-                    try:
-                        old_urls = public_service_urls(current_base_url) if current_base_url else {}
-                    except ValueError:
-                        old_urls = {}
-                    for svc_key, svc_url in public_service_urls(recommended_base_url).items():
-                        existing_val = (curr_env.get(svc_key) or "").strip()
-                        existing_host = urllib.parse.urlsplit(existing_val).hostname
-                        if not existing_val or existing_val == old_urls.get(svc_key) or existing_host in ("localhost", "127.0.0.1"):
-                            base_updates[svc_key] = svc_url
-                    if aiometadata_hostname:
-                        clean_aiom = normalize_base_url(f"https://{aiometadata_hostname.strip().lower()}")
-                        if not any(c in clean_aiom for c in "\r\n\x00$'\""):
-                            base_updates["AIOMETADATA_HOST"] = clean_aiom
-                    save_env_updates(base_updates)
-                    res["base_url_synced"] = True
-                    res["base_url_mismatch"] = False
-                    res["current_base_url"] = recommended_base_url
-                    res["BASE_URL"] = recommended_base_url
-                    res["message"] += f" Synced BASE_URL to {recommended_base_url}. Apply/restart the stack so AIOStreams picks up the updated public URL."
+                self._sync_base_url_after_dns_push(res, hostname, aiometadata_hostname, curr_env, sync_base_url)
 
             self.json_response(res, 200 if res.get("success") else 400)
         except ValueError as e:
-            self.json_response({"success": False, "error": str(e)}, 400)
+            self.json_response({"success": False, "error": redact_log_text(str(e))}, 400)
         except Exception:
             self.json_response({"success": False, "error": "Internal server error occurred while pushing Cloudflare DNS."}, 500)
 
@@ -5016,7 +5673,7 @@ button:hover {{ background: #0369a1; }}
             )
             self.json_response(report, 200)
         except ValueError as e:
-            self.json_response({"success": False, "ok": False, "error": str(e)}, 400)
+            self.json_response({"success": False, "ok": False, "error": redact_log_text(str(e))}, 400)
         except Exception:
             self.json_response({"success": False, "ok": False, "error": "Internal server error occurred while running reachability checks."}, 500)
 
@@ -5051,7 +5708,7 @@ button:hover {{ background: #0369a1; }}
             res = manage_local_tunnel(action, cwd=WEB_ROOT, token=curr_token)
             self.json_response(res, 200 if res.get("success") else 400)
         except ValueError as e:
-            self.json_response({"success": False, "error": str(e)}, 400)
+            self.json_response({"success": False, "error": redact_log_text(str(e))}, 400)
         except Exception:
             self.json_response({"success": False, "error": "Internal server error occurred while managing Cloudflare tunnel."}, 500)
 

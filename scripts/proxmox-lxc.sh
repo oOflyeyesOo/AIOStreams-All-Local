@@ -95,12 +95,10 @@ SSH_PUBKEY=""
 ADMIN_USER="mediaadmin"
 GPU_MODE="auto"
 PCI_SLOT=""
-# Default 8081 (not 8080): the AIOStreams core stack publishes stremthru on
-# 127.0.0.1:8080, and Wolf Den also defaults to 8080; Docker treats
-# 0.0.0.0:8080 as overlapping, so DockTun on 8080 would make either service
-# fail to start. Stage 5 always stages the AIOStreams project, so 8081 is
-# the safe default; --docktun-port overrides.
-DOCKTUN_PORT="8081"
+# Default 8080 (DockTun's own default). NOTE: Wolf Den also defaults
+# to 8080, and Docker treats 0.0.0.0:8080 as overlapping — if you run
+# Wolf Den inside this LXC, pass --docktun-port 8081 instead.
+DOCKTUN_PORT="8080"
 DOCKTUN_DIR="/opt/docktun"
 DOCKTUN_IMAGE="${DOCKTUN_IMAGE:-ghcr.io/ooflyeyesoo/docktun:latest}"
 DOCKTUN_ADMIN_USER=""
@@ -265,10 +263,10 @@ cleanup() {
     fi
   done
   if [[ -n "${TMP_WORK_DIR:-}" && -d "${TMP_WORK_DIR}" ]]; then
-    rm -rf "${TMP_WORK_DIR}"
+    rm -rf -- "${TMP_WORK_DIR}"
   fi
   if [[ -n "${AIO_INDEXERS_STAGING_FILE:-}" ]]; then
-    rm -f "${AIO_INDEXERS_STAGING_FILE}"
+    rm -f -- "${AIO_INDEXERS_STAGING_FILE}"
   fi
   if [[ -n "${CREATED_CTID:-}" && "${PROVISION_SUCCEEDED:-0}" != "1" ]]; then
     if (( CLEANUP_ON_FAILURE )); then
@@ -503,8 +501,8 @@ Options:
                                   userspace warns loudly and continues
                                   CPU-only unless --strict is passed)
       --pci-slot <slot>           Target GPU PCI slot on multi-GPU hosts (e.g. 0000:01:00.0)
-      --docktun-port <port>       DockTun dashboard port (default: 8081; 8080 collides
-                                  with stremthru and Wolf Den — both default to 8080)
+      --docktun-port <port>       DockTun dashboard port (default: 8080; collides
+                                  with Wolf Den if you run it — use 8081 then)
       --docktun-dir <dir>         DockTun directory inside LXC (default: /opt/docktun)
       --docker-data-dir <dir>     Relocate Docker's data root inside the LXC
                                   (daemon.json data-root; default: Docker default
@@ -539,10 +537,11 @@ Options:
                                   (opt out of the default auto-start)
       --aio-env-file <file>       Host KEY=value file merged into the LXC project
                                   .env before the stack starts (user keys win over
-                                  generated defaults, never over the 6 generated
+                                  generated defaults, never over the 8 generated
                                   secrets ADDON_PASSWORD, SECRET_KEY,
                                   POSTGRES_PASSWORD, PROWLARR_API_KEY,
-                                  POSTERSPLUS_ACCESS_KEY, STREMTHRU_AUTH).
+                                  PICTORIUM_ADMIN_TOKEN, BTTRSUBS_CONFIG_SECRET,
+                                  JIKAN_REDIS_PASSWORD, JIKAN_TYPESENSE_API_KEY).
                                   Only key names are ever printed, never values;
                                   the file is copied into the LXC with 0600 perms
                                   and is never deleted — remove it from the host
@@ -3759,19 +3758,20 @@ nvidia_repo_has_exact_packages() {
   local url="${base_url}/Packages${suffix}"
   local idx=""
   idx="$(fetch_packages_index "$url")" || return 2
+  HOST_TMP_PATHS+=("$idx")
   local pkg="" rc=1
   for pkg in "libnvidia-compute-${major}" "libnvidia-compute" "libcuda1"; do
     if packages_file_has_version "$idx" "$pkg" "$host_ver"; then rc=0; break; fi
   done
   if (( rc != 0 )); then
-    rm -f "$idx"
+    rm -f -- "$idx"
     return 1
   fi
   rc=1
   for pkg in "nvidia-utils-${major}" "nvidia-utils" "nvidia-smi"; do
     if packages_file_has_version "$idx" "$pkg" "$host_ver"; then rc=0; break; fi
   done
-  rm -f "$idx"
+  rm -f -- "$idx"
   return "$rc"
 }
 
@@ -4038,7 +4038,7 @@ validate_inputs() {
 
   [[ "$DOCKTUN_PORT" =~ ^[1-9][0-9]*$ ]] && (( 10#$DOCKTUN_PORT >= 1 && 10#$DOCKTUN_PORT <= 65535 )) || die "Invalid --docktun-port '${DOCKTUN_PORT}'"
   if [[ "$DOCKTUN_PORT" == "8080" ]]; then
-    log_warn "--docktun-port 8080 collides with the AIOStreams core stack (stremthru publishes 127.0.0.1:8080) and with Wolf Den (also defaults to 8080); Docker treats 0.0.0.0:8080 as overlapping either way, so the other service will fail to start if you run it in this LXC. Use the default 8081 or pass --docktun-port 8081."
+    log_warn "--docktun-port 8080 collides with Wolf Den if you run it in this LXC (it defaults to 8080); Docker treats 0.0.0.0:8080 as overlapping, so Wolf Den would fail to start. Pass --docktun-port 8081 if you run Wolf Den here."
   fi
   validate_docktun_dir
   [[ "$ADMIN_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "Invalid --admin-user '${ADMIN_USER}' (must be a valid Linux username)"
@@ -4186,7 +4186,9 @@ validate_inputs() {
     if [[ -n "$DNS_ADDR" ]]; then
       [[ "$DNS_ADDR" != *,* ]] || die "Invalid --dns '${DNS_ADDR}'; separate multiple nameservers with spaces, not commas."
       local dns_tok=""
-      for dns_tok in $DNS_ADDR; do
+      local -a dns_toks=()
+      read -ra dns_toks <<< "$DNS_ADDR"
+      for dns_tok in ${dns_toks[@]+"${dns_toks[@]}"}; do
         is_valid_ipv4 "$dns_tok" || is_valid_ipv6 "$dns_tok" || die "Invalid --dns entry '${dns_tok}'"
       done
     fi
@@ -5543,8 +5545,8 @@ set -euo pipefail
 DRY_RUN="${DRY_RUN:-0}"
 ADMIN_USER="${ADMIN_USER:-mediaadmin}"
 SSH_PUBKEY="${SSH_PUBKEY:-}"
-# 8081 default: see host-side DOCKTUN_PORT (stremthru:8080 + Wolf Den:8080 collisions).
-DOCKTUN_PORT="${DOCKTUN_PORT:-8081}"
+# 8080 default: see host-side DOCKTUN_PORT (Wolf Den collision note).
+DOCKTUN_PORT="${DOCKTUN_PORT:-8080}"
 DOCKTUN_DIR="${DOCKTUN_DIR:-/opt/docktun}"
 DOCKTUN_IMAGE="${DOCKTUN_IMAGE:-ghcr.io/ooflyeyesoo/docktun:latest}"
 DOCKTUN_ADMIN_USER="${DOCKTUN_ADMIN_USER:-}"
@@ -5594,7 +5596,7 @@ lxc_cleanup() {
   local f=""
   for f in ${TMP_LXC_FILES[@]+"${TMP_LXC_FILES[@]}"}; do
     if [[ -n "$f" ]] && [[ -e "$f" || -L "$f" ]]; then
-      rm -rf "$f"
+      rm -rf -- "$f"
     fi
   done
   return 0
@@ -7190,7 +7192,7 @@ lxc_install_docktun() {
   fi
 
   if [[ "$DOCKTUN_PORT" == "8080" ]]; then
-    lxc_log_warn "DockTun is on port 8080, which collides with the AIOStreams core stack (stremthru publishes 127.0.0.1:8080) and with Wolf Den (also defaults to 8080); Docker treats 0.0.0.0:8080 as overlapping, so the other service will fail to start if you run it in this LXC. Keeping INTERNAL_BIND_IP=127.0.0.1 does NOT prevent this - only moving DockTun's port does. Re-run with --docktun-port 8081."
+    lxc_log_warn "DockTun is on port 8080, which collides with Wolf Den (defaults to 8080); Docker treats 0.0.0.0:8080 as overlapping, so Wolf Den will fail to start if you run it in this LXC. Keeping INTERNAL_BIND_IP=127.0.0.1 does NOT prevent this - only moving DockTun's port does. Re-run with --docktun-port 8081."
   fi
 
   if [[ "${DRY_RUN}" != "1" ]] && lxc_port_in_use "$DOCKTUN_PORT"; then
@@ -7358,21 +7360,25 @@ lxc_resolve_aio_urls() {
 
 lxc_render_aio_env() {
   local mode_or_val="$1"
-  local addon_pw="" secret_key="" pg_pw="" prowl_key="" posters_key="" strem_auth=""
+  local addon_pw="" secret_key="" pg_pw="" prowl_key="" pictorium_token="" bttrsubs_secret="" jikan_redis_pw="" jikan_typesense_key=""
   if [[ "$mode_or_val" == "generate" ]]; then
     addon_pw="$(lxc_generate_hex_secret)"
     secret_key="$(lxc_generate_hex_secret)"
     pg_pw="$(lxc_generate_hex_secret)"
     prowl_key="$(lxc_generate_hex_secret)"
-    posters_key="$(lxc_generate_hex_secret)"
-    strem_auth="$(lxc_generate_hex_secret)"
+    pictorium_token="$(lxc_generate_hex_secret)"
+    bttrsubs_secret="$(lxc_generate_hex_secret)"
+    jikan_redis_pw="$(lxc_generate_hex_secret)"
+    jikan_typesense_key="$(lxc_generate_hex_secret)"
   else
     addon_pw="$mode_or_val"
     secret_key="$mode_or_val"
     pg_pw="$mode_or_val"
     prowl_key="$mode_or_val"
-    posters_key="$mode_or_val"
-    strem_auth="$mode_or_val"
+    pictorium_token="$mode_or_val"
+    bttrsubs_secret="$mode_or_val"
+    jikan_redis_pw="$mode_or_val"
+    jikan_typesense_key="$mode_or_val"
   fi
   local anime_replicas="0" enable_anime="false" tunnel_replicas="0"
   case "${AIO_ANIME,,}" in
@@ -7408,14 +7414,16 @@ ADDON_PASSWORD=${addon_pw}
 SECRET_KEY=${secret_key}
 POSTGRES_PASSWORD=${pg_pw}
 PROWLARR_API_KEY=${prowl_key}
-POSTERSPLUS_ACCESS_KEY=${posters_key}
-STREMTHRU_AUTH=${strem_auth}
+PICTORIUM_ADMIN_TOKEN=${pictorium_token}
+BTTRSUBS_CONFIG_SECRET=${bttrsubs_secret}
+JIKAN_REDIS_PASSWORD=${jikan_redis_pw}
+JIKAN_TYPESENSE_API_KEY=${jikan_typesense_key}
 
 # Public & Internal Endpoints
 BASE_URL=${base_url}
 AIOMETADATA_HOST=${aiometa_host}
 
-# Keep internal companion services (including stremthru:8080) bound to 127.0.0.1
+# Keep internal companion services bound to 127.0.0.1
 INTERNAL_BIND_IP=127.0.0.1
 NODE_OPTIONS=--dns-result-order=ipv4first
 
@@ -7496,7 +7504,7 @@ lxc_merge_aio_env_file() {
       continue
     fi
     case "$key" in
-      ADDON_PASSWORD|SECRET_KEY|POSTGRES_PASSWORD|PROWLARR_API_KEY|POSTERSPLUS_ACCESS_KEY|STREMTHRU_AUTH)
+      ADDON_PASSWORD|SECRET_KEY|POSTGRES_PASSWORD|PROWLARR_API_KEY|PICTORIUM_ADMIN_TOKEN|BTTRSUBS_CONFIG_SECRET|JIKAN_REDIS_PASSWORD|JIKAN_TYPESENSE_API_KEY)
         lxc_log_info "Keeping generated secret '${key}' (the ${source_label} value for a generated secret is ignored)."
         continue
         ;;
@@ -8055,8 +8063,8 @@ This directory is mounted inside the DockTun container as \`/opt/projects/aiostr
 | File / Folder | Purpose |
 |---|---|
 | \`data/\` | Persistent application data directory (\`chmod 2775\`, owned by \`${ADMIN_USER}:docker\` when initially empty). |
-| \`.env.generated\` | Pre-generated \`0600\` env starter containing unique 64-char hex values for \`ADDON_PASSWORD\`, \`SECRET_KEY\`, \`POSTGRES_PASSWORD\`, \`PROWLARR_API_KEY\`, \`POSTERSPLUS_ACCESS_KEY\`, \`STREMTHRU_AUTH\`, \`AIO_ANIME_REPLICAS=0|1\`, \`AIO_TUNNEL_REPLICAS=0\`, \`INTERNAL_BIND_IP=127.0.0.1\`, \`BASE_URL=https://${AIO_DOMAIN}\`, \`AIOMETADATA_HOST\`, and \`NODE_OPTIONS=--dns-result-order=ipv4first\`. *(Under \`--template-hygiene\`, regenerated cleanly per key on clone first boot.)* |
-| \`.env.template\` | Non-secret reference template (\`REPLACE_WITH_64_HEX_CHARS\` for all 6 secret keys). Safe to keep in Git. |
+| \`.env.generated\` | Pre-generated \`0600\` env starter containing unique 64-char hex values for \`ADDON_PASSWORD\`, \`SECRET_KEY\`, \`POSTGRES_PASSWORD\`, \`PROWLARR_API_KEY\`, \`PICTORIUM_ADMIN_TOKEN\`, \`BTTRSUBS_CONFIG_SECRET\`, \`JIKAN_REDIS_PASSWORD\`, \`JIKAN_TYPESENSE_API_KEY\`, \`AIO_ANIME_REPLICAS=0|1\`, \`AIO_TUNNEL_REPLICAS=0\`, \`INTERNAL_BIND_IP=127.0.0.1\`, \`BASE_URL=https://${AIO_DOMAIN}\`, \`AIOMETADATA_HOST\`, and \`NODE_OPTIONS=--dns-result-order=ipv4first\`. *(Under \`--template-hygiene\`, regenerated cleanly per key on clone first boot.)* |
+| \`.env.template\` | Non-secret reference template (\`REPLACE_WITH_64_HEX_CHARS\` for all 8 secret keys). Safe to keep in Git. |
 | \`nginx-proxy-streaming.conf.example\` | TLS reverse proxy config with \`proxy_buffering off\`, HTTP \`206\` byte-range headers, and WebSocket upgrades (includes Debian 12 Nginx 1.22 \`http2\` note). |
 | \`check-readiness.sh\` | Diagnostic check for \`/dev/net/tun\`, Docker, \`/dev/shm\`, root-disk free space, \`nofile=65536\`, DNS, GPU (\`nvidia-smi\`/\`vainfo\`), UFW + \`DOCKER-USER\`, DockTun \`/healthz\`, stack HTTP endpoints (AIOStreams \`:3001\`, AIOMetadata \`:4005\`, portal \`:8088\` — warn only, the stack may not be deployed yet), and port conflicts. |
 | \`README.md\` | This directory guide (preserved on re-runs or \`--aio-repo\` clones). |
@@ -8080,7 +8088,7 @@ This directory is mounted inside the DockTun container as \`/opt/projects/aiostr
     docktun:
       external: true
   \`\`\`
-- **Port \`8080\` & \`80\` Collisions**: DockTun runs on host port \`${DOCKTUN_PORT}\` (and ZeroConf \`http://docktun.local\` binds \`:80\` + \`5353/udp\` when enabled). The AIOStreams core stack publishes \`stremthru\` on \`127.0.0.1:8080\`, which Docker treats as overlapping with DockTun's port — if DockTun is on \`8080\`, \`stremthru\` will fail to start. The same applies to Wolf Den, which also defaults to \`8080\`. Keeping \`INTERNAL_BIND_IP=127.0.0.1\` does NOT prevent this; only moving DockTun's port does (the script now defaults to \`8081\`; override with \`--docktun-port\`).
+- **Port \`8080\` & \`80\` Collisions**: DockTun runs on host port \`${DOCKTUN_PORT}\` (and ZeroConf \`http://docktun.local\` binds \`:80\` + \`5353/udp\` when enabled). Wolf Den also defaults to \`8080\`, which Docker treats as overlapping with DockTun's port — if DockTun is on \`8080\`, Wolf Den will fail to start. Keeping \`INTERNAL_BIND_IP=127.0.0.1\` does NOT prevent this; only moving DockTun's port does (the script defaults to \`8080\`; if you run Wolf Den in this LXC, override with \`--docktun-port 8081\`).
 
 ## Shared GPU Compose Snippets (Host-Driven, Current LXC Mode: \`${GPU_MODE}\`)
 
@@ -8668,7 +8676,7 @@ _lxc_filter_bootstrap_env() {
     key="${key%"${key##*[![:space:]]}"}"
     [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
     case "$key" in
-      ADDON_PASSWORD|SECRET_KEY|POSTGRES_PASSWORD|PROWLARR_API_KEY|POSTERSPLUS_ACCESS_KEY|STREMTHRU_AUTH)
+      ADDON_PASSWORD|SECRET_KEY|POSTGRES_PASSWORD|PROWLARR_API_KEY|PICTORIUM_ADMIN_TOKEN|BTTRSUBS_CONFIG_SECRET|JIKAN_REDIS_PASSWORD|JIKAN_TYPESENSE_API_KEY)
         continue
         ;;
     esac
@@ -8862,6 +8870,7 @@ lxc_aio_up() {
       lxc_merge_aio_env_file "${AIO_DIR}/.env" "$env_file"
       lxc_mktemp bootstrap_env_file /tmp/aio-bootstrap-env.XXXXXX || bootstrap_env_file=""
       if [[ -n "$bootstrap_env_file" ]]; then
+        chmod 0600 "$bootstrap_env_file"
         _lxc_filter_bootstrap_env "$env_file" "$bootstrap_env_file"
         [[ -s "$bootstrap_env_file" ]] || { rm -f "$bootstrap_env_file"; bootstrap_env_file=""; }
       fi
@@ -8894,6 +8903,7 @@ lxc_aio_up() {
     fi
     lxc_migrate_legacy_aio_env "${AIO_DIR}/.env"
     chown "$ADMIN_USER:docker" "${AIO_DIR}/.env" 2>/dev/null || true
+    chmod 0600 "${AIO_DIR}/.env" 2>/dev/null || true
   fi
   lxc_log_info "auto-start: starting the AIOStreams stack (docker compose up -d)..."
   local up_ok=0
@@ -9352,10 +9362,10 @@ run_post_provision_smoke_test() {
     SMOKE_PORTAL="SKIP (dry-run)"
     return 0
   fi
-  local timeout_prefix=""
-  command -v timeout >/dev/null 2>&1 && timeout_prefix="timeout 20"
+  local -a timeout_cmd=()
+  command -v timeout >/dev/null 2>&1 && timeout_cmd=(timeout 20)
   # Docker responds inside the LXC.
-  if $timeout_prefix pct exec "$CTID" -- docker info >/dev/null 2>&1; then
+  if "${timeout_cmd[@]}" pct exec "$CTID" -- docker info >/dev/null 2>&1; then
     SMOKE_DOCKER="PASS"
     log_info "Smoke test: docker responds inside CT ${CTID}."
   else
@@ -9367,8 +9377,8 @@ run_post_provision_smoke_test() {
     SMOKE_GPU="SKIP (--gpu none)"
   else
     local gpu_ok=1
-    if (( DO_NVIDIA )) && ! $timeout_prefix pct exec "$CTID" -- nvidia-smi -L >/dev/null 2>&1; then gpu_ok=0; fi
-    if (( DO_INTEL || DO_AMD )) && ! $timeout_prefix pct exec "$CTID" -- test -e /dev/dri/renderD128; then gpu_ok=0; fi
+    if (( DO_NVIDIA )) && ! "${timeout_cmd[@]}" pct exec "$CTID" -- nvidia-smi -L >/dev/null 2>&1; then gpu_ok=0; fi
+    if (( DO_INTEL || DO_AMD )) && ! "${timeout_cmd[@]}" pct exec "$CTID" -- test -e /dev/dri/renderD128; then gpu_ok=0; fi
     if (( gpu_ok )); then
       SMOKE_GPU="PASS (${gpu_label})"
       log_info "Smoke test: GPU device present inside CT ${CTID} (${gpu_label})."
@@ -9386,7 +9396,7 @@ run_post_provision_smoke_test() {
       host_ver="$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
     fi
     local lxc_ver=""
-    lxc_ver="$($timeout_prefix pct exec "$CTID" -- nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
+    lxc_ver="$("${timeout_cmd[@]}" pct exec "$CTID" -- nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
     if [[ -z "$host_ver" || -z "$lxc_ver" ]]; then
       SMOKE_GPU_VER="SKIP (could not read a driver version)"
     elif [[ "$host_ver" == "$lxc_ver" ]]; then
@@ -10026,11 +10036,11 @@ run_self_update_mode() {
     log_info "You are ahead of the latest release (${SCRIPT_VERSION} vs ${latest}); --self-update never downgrades."
     return 0
   fi
-  local sums_tool=""
+  local -a sums_cmd=()
   if command -v sha256sum >/dev/null 2>&1; then
-    sums_tool="sha256sum"
+    sums_cmd=(sha256sum)
   elif command -v shasum >/dev/null 2>&1; then
-    sums_tool="shasum -a 256"
+    sums_cmd=(shasum -a 256)
   else
     die "--self-update needs sha256sum or shasum to verify the download."
   fi
@@ -10039,11 +10049,11 @@ run_self_update_mode() {
   host_mktemp tmp_dir -d "${self_dir}/.self-update.XXXXXX" || die "Could not create a temporary directory next to ${self_path}."
   log_info "Downloading ${latest} (current ${SCRIPT_VERSION})..."
   if ! curl -fsSL --proto '=https' --max-time 60 -o "${tmp_dir}/proxmox-lxc.sh" "https://raw.githubusercontent.com/${UPDATE_REPO}/${latest}/scripts/proxmox-lxc.sh" 2>/dev/null; then
-    rm -rf "$tmp_dir"
+    rm -rf -- "$tmp_dir"
     die "--self-update failed to download proxmox-lxc.sh for ${latest}."
   fi
   if ! curl -fsSL --proto '=https' --max-time 30 -o "${tmp_dir}/proxmox-lxc.sh.sha256" "https://raw.githubusercontent.com/${UPDATE_REPO}/${latest}/scripts/proxmox-lxc.sh.sha256" 2>/dev/null; then
-    rm -rf "$tmp_dir"
+    rm -rf -- "$tmp_dir"
     die "--self-update failed to download proxmox-lxc.sh.sha256 for ${latest}."
   fi
   # Verify the checksum BEFORE replacing anything (same logic as
@@ -10051,18 +10061,18 @@ run_self_update_mode() {
   local expected="" actual=""
   expected="$(awk '{b=$2; sub(/^\*/, "", b); n=split(b, p, "/"); if (p[n] == "proxmox-lxc.sh") {print $1; exit}}' "${tmp_dir}/proxmox-lxc.sh.sha256" || true)"
   if [[ ! "$expected" =~ ^[[:xdigit:]]{64}$ ]]; then
-    rm -rf "$tmp_dir"
+    rm -rf -- "$tmp_dir"
     die "--self-update: no valid SHA256 checksum entry for 'proxmox-lxc.sh' in the downloaded .sha256 file."
   fi
   expected="${expected,,}"
-  actual="$($sums_tool "${tmp_dir}/proxmox-lxc.sh" | awk '{print $1}')"
+  actual="$("${sums_cmd[@]}" "${tmp_dir}/proxmox-lxc.sh" | awk '{print $1}')"
   if [[ "$actual" != "$expected" ]]; then
-    rm -rf "$tmp_dir"
+    rm -rf -- "$tmp_dir"
     die "--self-update: checksum MISMATCH for ${latest} (expected ${expected}, got ${actual}); refusing to replace the script."
   fi
-  mv -f "${tmp_dir}/proxmox-lxc.sh" "$self_path" || { rm -rf "$tmp_dir"; die "--self-update could not replace ${self_path}."; }
+  mv -f "${tmp_dir}/proxmox-lxc.sh" "$self_path" || { rm -rf -- "$tmp_dir"; die "--self-update could not replace ${self_path}."; }
   chmod +x "$self_path" || true
-  rm -rf "$tmp_dir" || true
+  rm -rf -- "$tmp_dir" || true
   local new_ver=""
   new_ver="$(grep -m1 '^SCRIPT_VERSION=' "$self_path" | sed 's/^SCRIPT_VERSION="//; s/"$//' || true)"
   log_success "Updated proxmox-lxc.sh ${SCRIPT_VERSION} -> ${new_ver:-${latest_ver}} (checksum verified)."
@@ -10071,11 +10081,11 @@ run_self_update_mode() {
 run_verify_checksum_mode() {
   [[ -f "$VERIFY_SCRIPT" ]] || die "Script file not found: $VERIFY_SCRIPT"
   [[ -f "$VERIFY_SUMS" ]] || die "Checksum file not found: $VERIFY_SUMS"
-  local sums_tool=""
+  local -a sums_cmd=()
   if command -v sha256sum >/dev/null 2>&1; then
-    sums_tool="sha256sum"
+    sums_cmd=(sha256sum)
   elif command -v shasum >/dev/null 2>&1; then
-    sums_tool="shasum -a 256"
+    sums_cmd=(shasum -a 256)
   else
     die "Neither sha256sum nor shasum is available to verify the checksum."
   fi
@@ -10086,7 +10096,7 @@ run_verify_checksum_mode() {
     die "No valid SHA256 checksum entry for '${script_base}' in ${VERIFY_SUMS}"
   fi
   expected="${expected,,}"
-  actual="$($sums_tool "$VERIFY_SCRIPT" | awk '{print $1}')"
+  actual="$("${sums_cmd[@]}" "$VERIFY_SCRIPT" | awk '{print $1}')"
   if [[ "$actual" == "$expected" ]]; then
     log_success "Checksum OK: ${VERIFY_SCRIPT} matches ${VERIFY_SUMS} (sha256 ${actual})."
     return 0

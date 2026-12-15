@@ -19,6 +19,11 @@ services:
         compress: 'true'
     mem_limit: 256m
     pids_limit: 100
+    read_only: true
+    tmpfs:
+    - /tmp
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
     environment:
@@ -83,6 +88,8 @@ services:
         compress: 'true'
     mem_limit: ${PORTAL_MEM_LIMIT:-256m}
     pids_limit: 128
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
     ports:
@@ -90,15 +97,14 @@ services:
     volumes:
     - aio-config:/app
     - control-socket:/runtime
-    - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock:ro
     - aiostreams-data:/app/data/aiostreams
     - prowlarr-data:/app/data/prowlarr
     - aiometadata-data:/app/data/aiometadata
-    - postersplus-data:/app/data/postersplus
+    - pictorium-data:/app/data/pictorium
     - lumiere-db-data:/app/data/lumiere-db
-    - stremthru-data:/app/data/stremthru
+    - bttrsubs-data:/app/data/bttrsubs
     - jikan-mongo-data:/app/data/jikan-mongo
-    - subsense-data:/app/data/subsense
+    - jikan-typesense-data:/app/data/jikan-typesense
     - redis-data:/app/data/redis
     - postgres-data:/app/data/postgres
     working_dir: /app
@@ -109,12 +115,11 @@ services:
     - COMPOSE_CONTROL_SOCKET=/runtime/control.sock
     - AIOSTREAMS_URL=${AIOSTREAMS_URL:-http://aiostreams:3000}
     - AIOMETADATA_URL=${AIOMETADATA_URL:-http://aiometadata:4005}
-    - POSTERSPLUS_URL=${POSTERSPLUS_URL:-http://postersplus:8000}
-    - POSTERSPLUS_ACCESS_KEY=${POSTERSPLUS_ACCESS_KEY:-${ADDON_PASSWORD:-admin}}
+    - PICTORIUM_URL=${PICTORIUM_URL:-http://pictorium:8080}
+    - PICTORIUM_CONTAINER_URL=${PICTORIUM_CONTAINER_URL:-http://pictorium:8080}
     - PROWLARR_URL=${PROWLARR_URL:-http://prowlarr:9696}
     - FLARESOLVERR_URL=${FLARESOLVERR_URL:-http://flaresolverr:8191}
     - ZILEAN_URL=${ZILEAN_URL:-http://zilean:8181}
-    - STREMTHRU_URL=${STREMTHRU_URL:-http://stremthru:8080}
     - ADDON_PASSWORD=${ADDON_PASSWORD:-}
     - PORTAL_AUTH_REQUIRED=${PORTAL_AUTH_REQUIRED:-true}
     - BASE_URL=${BASE_URL:-}
@@ -144,12 +149,11 @@ services:
     - PORT_ZILEAN=${PORT_ZILEAN:-8181}
     - PORT_PROWLARR=${PORT_PROWLARR:-9696}
     - PORT_FLARESOLVERR=${PORT_FLARESOLVERR:-8191}
-    - PORT_STREMTHRU=${PORT_STREMTHRU:-8080}
     - PORT_ANIME_KITSU=${PORT_ANIME_KITSU:-7005}
     - PORT_AIOMETADATA=${PORT_AIOMETADATA:-4005}
     - PORT_JIKAN_API=${PORT_JIKAN_API:-8001}
-    - PORT_POSTERSPLUS=${PORT_POSTERSPLUS:-9039}
-    - PORT_SUBSENSE=${PORT_SUBSENSE:-3100}
+    - PORT_PICTORIUM=${PORT_PICTORIUM:-8090}
+    - PORT_BTTRSUBS=${PORT_BTTRSUBS:-7000}
     healthcheck:
       test:
       - CMD-SHELL
@@ -200,11 +204,11 @@ services:
     - LOG_BUFFER_MAX_BYTES=${LOG_BUFFER_MAX_BYTES:-16777216}
     - LOG_BUFFER_MAX_ENTRIES=${LOG_BUFFER_MAX_ENTRIES:-50000}
     - BASE_URL=${BASE_URL:-http://localhost:3001}
-    - SECRET_KEY=${SECRET_KEY:-e2c019d4536f9a039b56f8f1dfba8919634e2c8846bb1999252c79213bc01b09}
-    - ADDON_PASSWORD=${ADDON_PASSWORD:-admin}
-    - AIOSTREAMS_AUTH=admin:${ADDON_PASSWORD:-admin}
+    - SECRET_KEY=${SECRET_KEY:-}
+    - ADDON_PASSWORD=${ADDON_PASSWORD:-}
+    - AIOSTREAMS_AUTH=admin:${ADDON_PASSWORD:-}
     - AIOSTREAMS_AUTH_PERMISSIONS=admin=admin
-    - CONFIG_ACCESS_KEY=${ADDON_PASSWORD:-admin}
+    - CONFIG_ACCESS_KEY=${ADDON_PASSWORD:-}
     - AIOSTREAMS_AUTH_REQUIRED=true
     - DATABASE_URI=sqlite:///data/db.sqlite
     - REDIS_URI=redis://shared-redis:6379/6
@@ -217,26 +221,23 @@ services:
     - DEFAULT_AIO_ENCRYPTED_PASSWORD=${DEFAULT_AIO_ENCRYPTED_PASSWORD:-}
     - JELLYFIN_ENABLED=${JELLYFIN_ENABLED:-true}
     - JELLYFIN_PIN_SIGN_IN=${JELLYFIN_PIN_SIGN_IN:-true}
+    - AIO_ROOT_REDIRECT_TO_PLAYER=${AIO_ROOT_REDIRECT_TO_PLAYER:-true}
     - BUILTIN_ZILEAN_URL=${BUILTIN_ZILEAN_URL:-http://zilean:8181}
     - BUILTIN_DEFAULT_ZILEAN_TIMEOUT=${BUILTIN_DEFAULT_ZILEAN_TIMEOUT:-5000}
     - REMUXDB_ENABLED=${ENABLE_REMUXDB:-true}
     - MEDIA_INFO_PROBE=${MEDIA_INFO_PROBE:-false}
     - MEDIA_INFO_PROBE_ON=stremio,jellyfin,library
-    - MEDIA_INFO_BACKFILL=stremthru,remuxdb
+    - MEDIA_INFO_BACKFILL=remuxdb
     - BUILTIN_PROWLARR_URL=http://prowlarr:9696
-    - BUILTIN_PROWLARR_API_KEY=${PROWLARR_API_KEY:-prowlarr_internal_secret_key_99}
+    - BUILTIN_PROWLARR_API_KEY=${PROWLARR_API_KEY:-}
     - AIOSTREAMS_PROWLARR_WAIT=${AIOSTREAMS_PROWLARR_WAIT:-auto}
-    - BUILTIN_STREMTHRU_URL=http://stremthru:8080
-    - STREMTHRU_STORE_URL=http://stremthru:8080/stremio/store/
-    - STREMTHRU_TORZ_URL=http://stremthru:8080/stremio/torz/
     - FORCE_PROXY_ENABLED=${FORCE_PROXY_ENABLED:-true}
     - FORCE_PROXY_ID=${FORCE_PROXY_ID:-builtin}
     - FORCE_PROXY_URL=${BASE_URL:-http://localhost:3001}
-    - FORCE_PROXY_CREDENTIALS=admin:${ADDON_PASSWORD:-admin}
+    - FORCE_PROXY_CREDENTIALS=admin:${ADDON_PASSWORD:-}
     - FORCE_PROXY_PROXIED_SERVICES=["realdebrid","premiumize","alldebrid","torbox","debridlink","easynews","none"]
     - STREAM_CACHE_TTL=${STREAM_CACHE_TTL:-1800}
     - PIPELINE_CACHE_TTL=${PIPELINE_CACHE_TTL:-1800}
-    - ENCRYPT_STREMTHRU_URLS=false
     - TMDB_API_KEY=${TMDB_API_KEY:-}
     - TVDB_API_KEY=${TVDB_API_KEY:-}
     - MDBLIST_API_KEY=${MDBLIST_API_KEY:-}
@@ -263,8 +264,6 @@ services:
         aliases:
         - aiostreams
     depends_on:
-      init-postgres:
-        condition: service_completed_successfully
       init-configs:
         condition: service_completed_successfully
       shared-redis:
@@ -305,7 +304,7 @@ services:
     - DOTNET_PROCESSOR_COUNT=${ZILEAN_THREADS:-2}
     - DOTNET_gcServer=${ZILEAN_GC_SERVER:-0}
     - Zilean__Database__Type=postgres
-    - Zilean__Database__ConnectionString=Host=shared-postgres;Database=zilean;Username=postgres;Password=${POSTGRES_PASSWORD:-postgres_supersecret_db_pass_2026}
+    - Zilean__Database__ConnectionString=Host=shared-postgres;Database=zilean;Username=postgres;Password=${POSTGRES_PASSWORD:-}
     - Zilean__Dmm__ImportBatched=true
     - Zilean__Imdb__UseLucene=${ZILEAN_USE_LUCENE:-false}
     - Zilean__Parsing__BatchSize=${ZILEAN_BATCH_SIZE:-5000}
@@ -317,8 +316,8 @@ services:
         aliases:
         - zilean
     depends_on:
-      init-postgres:
-        condition: service_completed_successfully
+      shared-postgres:
+        condition: service_healthy
     volumes: []
   init-configs:
     image: alpine:3.25.0
@@ -334,23 +333,25 @@ services:
     security_opt:
     - no-new-privileges:true
     environment:
-    - PROWLARR_API_KEY=${PROWLARR_API_KEY:-prowlarr_internal_secret_key_99}
+    - PROWLARR_API_KEY=${PROWLARR_API_KEY:-}
     volumes:
     - prowlarr-data:/prowlarr
     - aiometadata-data:/aiometadata
-    - postersplus-data:/postersplus
+    - pictorium-data:/pictorium
     - aiostreams-data:/aiostreams
     - lumiere-db-data:/lumiere-db
+    - bttrsubs-data:/bttrsubs
     command:
     - sh
     - -ec
-    - "umask 077\nmkdir -p /prowlarr /aiometadata /postersplus /aiostreams /lumiere-db\nif grep -q '\"uuid\": *null' /aiostreams/aiostreams_install.json\
-      \ 2>/dev/null; then\n  rm -f /aiostreams/aiostreams_install.json\nfi\nif [ ! -f /prowlarr/config.xml ]; then\n  awk\
-      \ '\n    function xml_escape(s, out, i, c) {\n      out = \"\"\n      for (i = 1; i <= length(s); i++) {\n        c\
-      \ = substr(s, i, 1)\n        if (c == \"&\") out = out \"&amp;\"\n        else if (c == \"<\") out = out \"&lt;\"\n\
-      \        else if (c == \">\") out = out \"&gt;\"\n        else if (c == \"\\\"\") out = out \"&quot;\"\n        else\
-      \ if (c == \"\\047\") out = out \"&apos;\"\n        else out = out c\n      }\n      return out\n    }\n    BEGIN {\n\
-      \      k = xml_escape(ENVIRON[\"PROWLARR_API_KEY\"])\n      printf \"<Config><Port>9696</Port><UrlBase></UrlBase><BindAddress>*</BindAddress><ApiKey>%s</ApiKey><AuthenticationMethod>External</AuthenticationMethod><AuthenticationRequired>DisabledForLocalAddresses</AuthenticationRequired><LogLevel>info</LogLevel><Branch>master</Branch><LaunchBrowser>False</LaunchBrowser><UpdateMechanism>BuiltIn</UpdateMechanism></Config>\\\
+    - "umask 077\nmkdir -p /prowlarr /aiometadata /pictorium /aiostreams /lumiere-db /bttrsubs\nchown -R 1000:1000 /bttrsubs\n\
+      if grep -q '\"uuid\": *null' /aiostreams/aiostreams_install.json 2>/dev/null; then\n  rm -f /aiostreams/aiostreams_install.json\n\
+      fi\nif [ ! -f /prowlarr/config.xml ]; then\n  awk '\n    function xml_escape(s, out, i, c) {\n      out = \"\"\n   \
+      \   for (i = 1; i <= length(s); i++) {\n        c = substr(s, i, 1)\n        if (c == \"&\") out = out \"&amp;\"\n \
+      \       else if (c == \"<\") out = out \"&lt;\"\n        else if (c == \">\") out = out \"&gt;\"\n        else if (c\
+      \ == \"\\\"\") out = out \"&quot;\"\n        else if (c == \"\\047\") out = out \"&apos;\"\n        else out = out c\n\
+      \      }\n      return out\n    }\n    BEGIN {\n      k = xml_escape(ENVIRON[\"PROWLARR_API_KEY\"])\n      printf \"\
+      <Config><Port>9696</Port><UrlBase></UrlBase><BindAddress>*</BindAddress><ApiKey>%s</ApiKey><AuthenticationMethod>External</AuthenticationMethod><AuthenticationRequired>DisabledForLocalAddresses</AuthenticationRequired><LogLevel>info</LogLevel><Branch>master</Branch><LaunchBrowser>False</LaunchBrowser><UpdateMechanism>BuiltIn</UpdateMechanism></Config>\\\
       n\", k\n    }\n  ' > /prowlarr/config.xml\nelse\n  awk '\n    function xml_escape(s, out, i, c) {\n      out = \"\"\n\
       \      for (i = 1; i <= length(s); i++) {\n        c = substr(s, i, 1)\n        if (c == \"&\") out = out \"&amp;\"\n\
       \        else if (c == \"<\") out = out \"&lt;\"\n        else if (c == \">\") out = out \"&gt;\"\n        else if (c\
@@ -368,7 +369,7 @@ services:
       \ substr(line, end_pos + 1)\n            has_auth_req = 1\n          }\n        }\n        print line\n      }\n   \
       \   exit 0\n    }\n  ' /prowlarr/config.xml > /prowlarr/config.xml.tmp\n  mv /prowlarr/config.xml.tmp /prowlarr/config.xml\n\
       fi\nchown 1000:1000 /prowlarr /prowlarr/config.xml\nchown 1001:1001 /aiometadata\nchown 65532:65532 /lumiere-db\nchmod\
-      \ 0750 /prowlarr /aiostreams /aiometadata /lumiere-db\nchmod 0755 /postersplus\nchmod 0600 /prowlarr/config.xml\n"
+      \ 0750 /prowlarr /aiostreams /aiometadata /lumiere-db\nchmod 0755 /pictorium\nchmod 0600 /prowlarr/config.xml\n"
   prowlarr:
     image: lscr.io/linuxserver/prowlarr:version-3.1.0.5799
     restart: unless-stopped
@@ -419,31 +420,35 @@ services:
         compress: 'true'
     mem_limit: ${BOOTSTRAP_MEM_LIMIT:-256m}
     pids_limit: 100
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
     depends_on:
       aiostreams:
         condition: service_healthy
       controller:
-        condition: service_started
+        condition: service_healthy
     volumes:
     - aiostreams-data:/data/aiostreams
     - aio-config:/app
     environment:
     - PROWLARR_URL=${PROWLARR_URL:-http://prowlarr:9696}
-    - PROWLARR_API_KEY=${PROWLARR_API_KEY:-prowlarr_internal_secret_key_99}
+    - PROWLARR_API_KEY=${PROWLARR_API_KEY:-}
     - AIO_PRECACHE_NEXT_EPISODE=${AIO_PRECACHE_NEXT_EPISODE:-false}
     - FLARESOLVERR_URL=${FLARESOLVERR_URL:-http://flaresolverr:8191}
     - ENABLE_ANIME_SOURCES=${ENABLE_ANIME_SOURCES:-false}
     - AIOSTREAMS_URL=${AIOSTREAMS_URL:-http://aiostreams:3000}
     - AIOMETADATA_URL=${AIOMETADATA_URL:-http://aiometadata:4005}
     - AIOMETADATA_HOST=${AIOMETADATA_HOST:-}
-    - POSTERSPLUS_URL=${POSTERSPLUS_URL:-http://postersplus:8000}
-    - POSTERSPLUS_ACCESS_KEY=${POSTERSPLUS_ACCESS_KEY:-${ADDON_PASSWORD:-admin}}
-    - STREMTHRU_URL=${STREMTHRU_URL:-http://stremthru:8080}
+    - WEB_ROOT=/app
+    - PROWLARR_EXTRA_INDEXERS=${PROWLARR_EXTRA_INDEXERS:-}
+    - SCRAPER_TIMEOUT_MS=${SCRAPER_TIMEOUT_MS:-3000}
+    - PICTORIUM_URL=${PICTORIUM_URL:-http://pictorium:8080}
+    - PICTORIUM_CONTAINER_URL=${PICTORIUM_CONTAINER_URL:-http://pictorium:8080}
     - ZILEAN_URL=${ZILEAN_URL:-http://zilean:8181}
     - BASE_URL=${BASE_URL:-http://localhost:3001}
-    - ADDON_PASSWORD=${ADDON_PASSWORD:-admin}
+    - ADDON_PASSWORD=${ADDON_PASSWORD:-}
     - PREMIUMIZE_API_KEY=${PREMIUMIZE_API_KEY:-}
     - REALDEBRID_API_KEY=${REALDEBRID_API_KEY:-}
     - ALLDEBRID_API_KEY=${ALLDEBRID_API_KEY:-}
@@ -454,6 +459,9 @@ services:
     - SEEDR_API_KEY=${SEEDR_API_KEY:-}
     - EASYNEWS_USER=${EASYNEWS_USER:-}
     - EASYNEWS_PASSWORD=${EASYNEWS_PASSWORD:-}
+    - SUBSOURCE_API_KEY=${SUBSOURCE_API_KEY:-}
+    - SUBDL_API_KEY=${SUBDL_API_KEY:-}
+    - WYZIE_API_KEY=${WYZIE_API_KEY:-}
     - USENET_ENABLED=${USENET_ENABLED:-false}
     - USENET_HOST=${USENET_HOST:-}
     - USENET_PORT=${USENET_PORT:-563}
@@ -479,6 +487,8 @@ services:
     - ANILIST_TOKEN=${ANILIST_TOKEN:-}
     - AIOMETADATA_TEMPLATE=${AIOMETADATA_TEMPLATE:-tamtaro-aiometadata-with-anime.json}
     - JIKAN_API_BASE=${JIKAN_API_BASE:-https://api.tenrai.org/v4}
+    - BTTRSUBS_MANIFEST_URL=${BTTRSUBS_MANIFEST_URL:-}
+    - OPENSUBTITLES_API_KEY=${OPENSUBTITLES_API_KEY:-}
     command: python3 -u /init/setup_stack.py
     networks:
       stremio-net:
@@ -486,9 +496,9 @@ services:
         - stack-bootstrap
         - bootstrap
   flaresolverr:
-    image: ghcr.io/thephaseless/byparr@sha256:c66fa161187b8fa527bfad7eefa2647ea1c553f77df68cbffd6fe83366d1787b
+    image: ghcr.io/reclassified/flaresolverr@sha256:586e9790eb5b60ce22d81d433e1b5b4b7091f1036a972c10e0b4442137590b54
     shm_size: 512mb
-    pids_limit: 200
+    pids_limit: 1024
     restart: unless-stopped
     logging:
       driver: json-file
@@ -496,8 +506,6 @@ services:
         max-size: 10m
         max-file: '3'
         compress: 'true'
-    security_opt:
-    - no-new-privileges:true
     ports:
     - ${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_FLARESOLVERR:-8191}:8191
     healthcheck:
@@ -513,67 +521,12 @@ services:
     - LOG_LEVEL=${FLARESOLVERR_LOG_LEVEL:-warn}
     - CAPTCHA_SOLVER=none
     - TZ=Etc/UTC
-    mem_limit: ${FLARESOLVERR_MEM_LIMIT:-1024m}
+    mem_limit: ${FLARESOLVERR_MEM_LIMIT:-2048m}
     networks:
       stremio-net:
         aliases:
         - flaresolverr
     volumes: []
-  stremthru:
-    image: muniftanjim/stremthru:0.106.0
-    restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: 10m
-        max-file: '3'
-        compress: 'true'
-    mem_limit: ${STREMTHRU_MEM_LIMIT:-768m}
-    pids_limit: 200
-    security_opt:
-    - no-new-privileges:true
-    dns:
-    - 1.1.1.1
-    - 8.8.8.8
-    ports:
-    - ${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_STREMTHRU:-8080}:8080
-    healthcheck:
-      test:
-      - CMD-SHELL
-      - wget -q -O - http://localhost:8080/v0/health > /dev/null || exit 1
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
-    environment:
-    - PORT=8080
-    - STREMTHRU_PORT=8080
-    - GOMEMLIMIT=384MiB
-    - GOGC=80
-    - STREMTHRU_FEATURE=-dmm_hashlist,-imdb_title,-anime
-    - STREMTHRU_AUTH=${STREMTHRU_AUTH:-}
-    - STREMTHRU_PROXY_AUTH=${STREMTHRU_AUTH:-}
-    - STREMTHRU_AUTH_ADMIN=${ADDON_PASSWORD:-}
-    - STREMTHRU_VAULT_SECRET=${SECRET_KEY:-e2c019d4536f9a039b56f8f1dfba8919634e2c8846bb1999252c79213bc01b09}
-    - STREMTHRU_REDIS_URI=redis://shared-redis:6379/3
-    - STREMTHRU_DATABASE_URI=sqlite:///app/data/stremthru.db
-    - STREMTHRU_STORE_AUTH=*:realdebrid:${REALDEBRID_API_KEY:-},*:premiumize:${PREMIUMIZE_API_KEY:-},*:alldebrid:${ALLDEBRID_API_KEY:-},*:torbox:${TORBOX_API_KEY:-},*:debridlink:${DEBRIDLINK_API_KEY:-},admin:realdebrid:${REALDEBRID_API_KEY:-},admin:premiumize:${PREMIUMIZE_API_KEY:-},admin:alldebrid:${ALLDEBRID_API_KEY:-},admin:torbox:${TORBOX_API_KEY:-},admin:debridlink:${DEBRIDLINK_API_KEY:-}
-    - TMDB_API_KEY=${TMDB_API_KEY:-}
-    - TVDB_API_KEY=${TVDB_API_KEY:-}
-    - MDBLIST_API_KEY=${MDBLIST_API_KEY:-}
-    - RPDB_API_KEY=${RPDB_API_KEY:-}
-    - STREMTHRU_TMDB_API_KEY=${TMDB_API_KEY:-}
-    - STREMTHRU_TVDB_API_KEY=${TVDB_API_KEY:-}
-    - STREMTHRU_MDBLIST_API_KEY=${MDBLIST_API_KEY:-}
-    - STREMTHRU_RPDB_API_KEY=${RPDB_API_KEY:-}
-    volumes:
-    - stremthru-data:/app/data
-    networks:
-      stremio-net:
-        aliases:
-        - stremthru
-    depends_on:
-    - shared-redis
   cloudflared:
     image: cloudflare/cloudflared:2026.12.0
     deploy:
@@ -587,6 +540,11 @@ services:
         compress: 'true'
     mem_limit: ${CLOUDFLARE_MEM_LIMIT:-128m}
     pids_limit: 100
+    read_only: true
+    tmpfs:
+    - /tmp
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
     environment:
@@ -610,6 +568,8 @@ services:
         compress: 'true'
     mem_limit: ${KITSU_MEM_LIMIT:-256m}
     pids_limit: 128
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
     ports:
@@ -627,7 +587,6 @@ services:
     - PORT=7000
     - NODE_OPTIONS=--max-old-space-size=128
     - FANART_APIKEY=${FANART_API_KEY:-}
-    - JIKAN_API_BASE=${JIKAN_API_BASE:-http://jikan-api:8080/v4}
     - ANILIST_TOKEN=${ANILIST_TOKEN:-}
     - ANILIST_CLIENT_SECRET=${ANILIST_CLIENT_SECRET:-}
     networks:
@@ -637,7 +596,7 @@ services:
     image: ${AIO_IMAGE_PREFIX:-ghcr.io/ooflyeyesoo/aio-local}-kitsu:${AIO_IMAGE_TAG:-latest}
     volumes: []
   aiometadata:
-    image: ghcr.io/jigsawfr/aiometadata-docker:4.2.3
+    image: ghcr.io/jigsawfr/aiometadata-docker:4.3.1
     restart: unless-stopped
     logging:
       driver: json-file
@@ -650,7 +609,7 @@ services:
     security_opt:
     - no-new-privileges:true
     ports:
-    - ${PORT_AIOMETADATA:-4005}:4005
+    - ${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_AIOMETADATA:-4005}:4005
     environment:
     - PORT=4005
     - HOST_NAME=${AIOMETADATA_HOST:-http://localhost:4005}
@@ -670,10 +629,10 @@ services:
     - ANILIST_CLIENT_ID=${ANILIST_CLIENT_ID:-}
     - ANILIST_CLIENT_SECRET=${ANILIST_CLIENT_SECRET:-}
     - REDIS_URL=redis://shared-redis:6379/5
-    - DATABASE_URI=postgresql://postgres:${POSTGRES_PASSWORD:-postgres_supersecret_db_pass_2026}@shared-postgres:5432/aiometadata
-    - ADMIN_KEY=${SECRET_KEY:-e2c019d4536f9a039b56f8f1dfba8919634e2c8846bb1999252c79213bc01b09}
-    - ADDON_PASSWORD=${ADDON_PASSWORD:-admin}
-    - IMAGE_PROXY_SIGNING_SECRET=${SECRET_KEY:-e2c019d4536f9a039b56f8f1dfba8919634e2c8846bb1999252c79213bc01b09}
+    - DATABASE_URI=postgresql://postgres:${POSTGRES_PASSWORD:-}@shared-postgres:5432/aiometadata
+    - ADMIN_KEY=${SECRET_KEY:-}
+    - ADDON_PASSWORD=${ADDON_PASSWORD:-}
+    - IMAGE_PROXY_SIGNING_SECRET=${SECRET_KEY:-}
     - LUMIERE_API_BASE=${LUMIERE_API_BASE:-http://lumiere-db:8000}
     - LUMIERE_SEARCH_TIMEOUT_MS=${LUMIERE_SEARCH_TIMEOUT_MS:-5000}
     - LUMIERE_SEARCH_TTL_SECONDS=${LUMIERE_SEARCH_TTL_SECONDS:-86400}
@@ -703,8 +662,6 @@ services:
         condition: service_healthy
       shared-postgres:
         condition: service_healthy
-      init-postgres:
-        condition: service_completed_successfully
       init-configs:
         condition: service_completed_successfully
   lumiere-db:
@@ -719,6 +676,8 @@ services:
         compress: 'true'
     mem_limit: ${LUMIERE_MEM_LIMIT:-512m}
     pids_limit: 128
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
     environment:
@@ -727,7 +686,7 @@ services:
     - ETL_REBUILD_WINDOW=${ETL_REBUILD_WINDOW:-03:00-05:00}
     - TZ=UTC
     - CACHE_MAX_BYTES=256MB
-    - SUGGEST_ENABLED=false
+    - SUGGEST_ENABLED=${LUMIERE_SUGGEST_ENABLED:-false}
     healthcheck:
       test:
       - CMD
@@ -779,7 +738,7 @@ services:
         aliases:
         - jikan-mongo
   jikan-api:
-    image: ghcr.io/jikan-me/jikan-rest:v4.2.4
+    image: ${AIO_IMAGE_PREFIX:-ghcr.io/ooflyeyesoo/aio-local}-jikan-api:${AIO_IMAGE_TAG:-latest}
     deploy:
       replicas: ${AIO_ANIME_REPLICAS:-0}
     restart: unless-stopped
@@ -810,6 +769,15 @@ services:
     - DB_PORT=27017
     - DB_DATABASE=jikan
     - APP_ENV=production
+    - APP_URL=http://127.0.0.1:8080
+    - CACHE_DRIVER=redis
+    - REDIS_HOST=shared-redis
+    - REDIS_PORT=6379
+    - SCOUT_DRIVER=typesense
+    - SCOUT_QUEUE=false
+    - TYPESENSE_HOST=jikan-typesense
+    - TYPESENSE_PORT=8108
+    - TYPESENSE_API_KEY=${JIKAN_TYPESENSE_API_KEY:-}
     - JIKAN_RATE_LIMIT_DURATION=${JIKAN_RATE_LIMIT_DURATION:-1}
     - JIKAN_RATE_LIMIT_REQUESTS=${JIKAN_RATE_LIMIT_REQUESTS:-60}
     - JIKAN_MICRO_CACHING_ENABLED=${JIKAN_MICRO_CACHING_ENABLED:-true}
@@ -821,9 +789,15 @@ services:
     depends_on:
       jikan-mongo:
         condition: service_healthy
+      shared-redis:
+        condition: service_healthy
+      jikan-typesense:
+        condition: service_healthy
     volumes: []
-  postersplus:
-    image: ghcr.io/umbraprojects/postersplus@sha256:646e16e12120a14b0d3e642c233121d52cf3cfdda55b9701c080f2af96c32cc2
+  jikan-typesense:
+    image: typesense/typesense:0.24.1
+    deploy:
+      replicas: ${AIO_ANIME_REPLICAS:-0}
     restart: unless-stopped
     logging:
       driver: json-file
@@ -831,41 +805,36 @@ services:
         max-size: 10m
         max-file: '3'
         compress: 'true'
-    mem_limit: ${POSTERSPLUS_MEM_LIMIT:-384m}
-    pids_limit: 128
+    mem_limit: ${JIKAN_TYPESENSE_MEM_LIMIT:-1024m}
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
-    ports:
-    - ${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_POSTERSPLUS:-9039}:8000
+    entrypoint:
+    - /bin/sh
+    - -c
+    - set -- --data-dir=/data; if [ -n "$$JIKAN_TYPESENSE_API_KEY" ]; then set -- "$@" "--api-key=$$JIKAN_TYPESENSE_API_KEY";
+      fi; exec /opt/typesense-server "$@"
+    environment:
+    - JIKAN_TYPESENSE_API_KEY=${JIKAN_TYPESENSE_API_KEY:-}
     healthcheck:
       test:
       - CMD
-      - python3
+      - bash
       - -c
-      - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)
+      - exec 3<>/dev/tcp/127.0.0.1/8108 && printf 'GET /health HTTP/1.0\r\n\r\n' >&3 && grep -q '"ok":true' <&3
       interval: 15s
       timeout: 5s
       retries: 5
-      start_period: 20s
-    environment:
-    - PORT=8000
-    - TMDB_API_KEY=${TMDB_API_KEY:-}
-    - MDBLIST_API_KEY=${MDBLIST_API_KEY:-}
-    - RPDB_API_KEY=${RPDB_API_KEY:-}
-    - ACCESS_KEY=${POSTERSPLUS_ACCESS_KEY:-${ADDON_PASSWORD:-admin}}
-    - AIOSTREAMS_URL=http://aiostreams:3000
-    - CACHE_DIR=/app/cache
+      start_period: 15s
     volumes:
-    - postersplus-data:/app/cache
+    - jikan-typesense-data:/data
     networks:
       stremio-net:
         aliases:
-        - postersplus
-    depends_on:
-      init-configs:
-        condition: service_completed_successfully
-  subsense:
-    image: nepiraw/stremio-subsense:2.4.3
+        - jikan-typesense
+  pictorium:
+    image: ghcr.io/eful97/pictorium@sha256:423177a227a5081f990cc090cff37cefae7aa93bec15eb45d0b382a6435b2584
     restart: unless-stopped
     logging:
       driver: json-file
@@ -873,44 +842,82 @@ services:
         max-size: 10m
         max-file: '3'
         compress: 'true'
-    mem_limit: ${SUBSENSE_MEM_LIMIT:-384m}
-    pids_limit: 200
+    mem_limit: ${PICTORIUM_MEM_LIMIT:-512m}
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
-    dns:
-    - 1.1.1.1
-    - 8.8.8.8
     ports:
-    - ${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_SUBSENSE:-3100}:3100
+    - ${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_PICTORIUM:-8090}:8080
     healthcheck:
       test:
       - CMD-SHELL
-      - curl -fsSL http://127.0.0.1:3100/ > /dev/null || exit 1
+      - wget -qO- http://127.0.0.1:8080/api/health?probe=1 >/dev/null 2>&1 || exit 1
       interval: 15s
       timeout: 5s
       retries: 5
       start_period: 20s
     environment:
-    - PORT=3100
-    - HOST=0.0.0.0
-    - NODE_OPTIONS=--max-old-space-size=192
-    - SUBSENSE_ENCRYPTION_KEY=${SECRET_KEY:-e2c019d4536f9a039b56f8f1dfba8919634e2c8846bb1999252c79213bc01b09}
-    - REDIS_URL=redis://shared-redis:6379/1
-    - WARP_ENABLED=${SUBSENSE_WARP_ENABLED:-false}
-    - LOG_LEVEL=info
-    - OPENSUBTITLES_API_KEY=${OPENSUBTITLES_API_KEY:-}
-    - SUBDL_API_KEY=${SUBDL_API_KEY:-}
-    - SUBSOURCE_API_KEY=${SUBSOURCE_API_KEY:-}
-    - WYZIE_API_KEY=${WYZIE_API_KEY:-}
+    - PICTORIUM_TMDB_KEY=${TMDB_API_KEY:-}
+    - PICTORIUM_MDBLIST_KEY=${MDBLIST_API_KEY:-}
+    - PICTORIUM_TVDB_API_KEY=${TVDB_API_KEY:-}
+    - PICTORIUM_ADMIN_TOKEN=${PICTORIUM_ADMIN_TOKEN:-}
+    - PICTORIUM_QUALITY_SOURCE=${PICTORIUM_QUALITY_SOURCE:-justwatch}
     volumes:
-    - subsense-data:/app/data
+    - pictorium-data:/data
     networks:
       stremio-net:
         aliases:
-        - subsense
-        - stremio-subsense
+        - pictorium
     depends_on:
-    - shared-redis
+      init-configs:
+        condition: service_completed_successfully
+  bttrsubs:
+    image: ${AIO_IMAGE_PREFIX:-ghcr.io/ooflyeyesoo/aio-local}-bttrsubs:${AIO_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+        compress: 'true'
+    mem_limit: ${BTTRSUBS_MEM_LIMIT:-256m}
+    pids_limit: 128
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    ports:
+    - ${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_BTTRSUBS:-7000}:7000
+    environment:
+    - CONFIG_SECRET=${BTTRSUBS_CONFIG_SECRET:-${SECRET_KEY:-}}
+    - PUBLIC_BASE_URL=${BTTRSUBS_PUBLIC_URL:-http://bttrsubs:7000}
+    - ADMIN_PASSWORD=${ADDON_PASSWORD:-}
+    - ADDON_PASSWORD=${ADDON_PASSWORD:-}
+    - AIOSTREAMS_BASE=http://aiostreams:3000
+    - OWN_AIOSTREAMS=${BASE_URL:-}
+    - ALLOWED_AIOSTREAMS=http://aiostreams:3000
+    - OPENSUBTITLES_API_KEY=${OPENSUBTITLES_API_KEY:-}
+    - PORT=7000
+    volumes:
+    - bttrsubs-data:/app/cache
+    healthcheck:
+      test:
+      - CMD
+      - node
+      - -e
+      - 'fetch(''http://127.0.0.1:7000/manifest.json'').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))'
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      stremio-net:
+        aliases:
+        - bttrsubs
+    depends_on:
+      aiostreams:
+        condition: service_healthy
   shared-redis:
     image: redis:8-alpine
     restart: unless-stopped
@@ -941,41 +948,6 @@ services:
         aliases:
         - shared-redis
         - redis
-  init-postgres:
-    image: ${AIO_IMAGE_PREFIX:-ghcr.io/ooflyeyesoo/aio-local}-postgres-init:${AIO_IMAGE_TAG:-latest}
-    restart: 'no'
-    logging:
-      driver: json-file
-      options:
-        max-size: 10m
-        max-file: '3'
-        compress: 'true'
-    mem_limit: 128m
-    pids_limit: 64
-    security_opt:
-    - no-new-privileges:true
-    depends_on:
-      shared-postgres:
-        condition: service_healthy
-    environment:
-    - PGPASSWORD=${POSTGRES_PASSWORD:-postgres_supersecret_db_pass_2026}
-    volumes: []
-    entrypoint:
-    - sh
-    - -c
-    - "if [ -f /init-databases.sh ]; then\n  exec sh /init-databases.sh\nelse\n  echo \"[init-postgres] Waiting for shared-postgres...\"\
-      \n  until psql -h shared-postgres -U postgres -d postgres -c \"SELECT 1;\" >/dev/null 2>&1; do sleep 1; done\n  for\
-      \ db in zilean aiometadata; do\n    psql -h shared-postgres -U postgres -d postgres -c \"CREATE DATABASE $$db;\" 2>/dev/null\
-      \ || true\n  done\n  psql -h shared-postgres -U postgres -d postgres -c \"ALTER SYSTEM SET synchronous_commit = 'on';\
-      \ ALTER SYSTEM SET autovacuum_vacuum_scale_factor = '0.05'; ALTER SYSTEM SET autovacuum_vacuum_cost_limit = '200'; ALTER\
-      \ SYSTEM SET checkpoint_completion_target = '0.9'; ALTER SYSTEM SET maintenance_work_mem = '128MB'; ALTER SYSTEM SET\
-      \ work_mem = '32MB'; ALTER SYSTEM SET shared_buffers = '256MB'; ALTER SYSTEM SET effective_cache_size = '512MB'; ALTER\
-      \ SYSTEM SET max_connections = '50'; SELECT pg_reload_conf();\" 2>/dev/null || true\n  echo \"[init-postgres] Done!\"\
-      \n  exit 0\nfi\n"
-    networks:
-      stremio-net:
-        aliases:
-        - init-postgres
   shared-postgres:
     image: postgres:16-alpine
     restart: unless-stopped
@@ -997,7 +969,7 @@ services:
 
       '
     environment:
-    - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres_supersecret_db_pass_2026}
+    - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-}
     volumes:
     - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -1013,6 +985,12 @@ services:
         aliases:
         - shared-postgres
         - postgres
+    entrypoint:
+    - sh
+    - -c
+    - printf %s LS0gQXV0b21hdGljYWxseSBjcmVhdGUgZGF0YWJhc2VzIGZvciBaaWxlYW4gYW5kIEFJT01ldGFkYXRhIG9uIGZpcnN0IFBvc3RncmVzIGluaXRpYWxpemF0aW9uClNFTEVDVCAnQ1JFQVRFIERBVEFCQVNFIHppbGVhbicgV0hFUkUgTk9UIEVYSVNUUyAoU0VMRUNUIEZST00gcGdfZGF0YWJhc2UgV0hFUkUgZGF0bmFtZSA9ICd6aWxlYW4nKVxnZXhlYwpTRUxFQ1QgJ0NSRUFURSBEQVRBQkFTRSBhaW9tZXRhZGF0YScgV0hFUkUgTk9UIEVYSVNUUyAoU0VMRUNUIEZST00gcGdfZGF0YWJhc2UgV0hFUkUgZGF0bmFtZSA9ICdhaW9tZXRhZGF0YScpXGdleGVjCg==
+      | base64 -d > /docker-entrypoint-initdb.d/01-init-dbs.sql && exec docker-entrypoint.sh "$@"
+    - --
 networks:
   stremio-net:
     driver: bridge
@@ -1022,10 +1000,10 @@ volumes:
   aiostreams-data: {}
   prowlarr-data: {}
   aiometadata-data: {}
-  postersplus-data: {}
+  pictorium-data: {}
   lumiere-db-data: {}
-  stremthru-data: {}
+  bttrsubs-data: {}
   jikan-mongo-data: {}
-  subsense-data: {}
+  jikan-typesense-data: {}
   redis-data: {}
   postgres-data: {}

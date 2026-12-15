@@ -69,6 +69,10 @@ function makeElement(tagName = 'div', id = '') {
         }
       }
     },
+    appendChild(node) {
+      this.append(node);
+      return node;
+    },
     replaceChildren(...nodes) {
       this.children = [];
       this.append(...nodes);
@@ -143,7 +147,18 @@ function createServicesEnv(options = {}) {
       }
       return nodes.get(id);
     },
-    querySelectorAll() { return []; },
+    querySelectorAll(selector) {
+      if (selector === '[data-resources-for]') {
+        const found = [];
+        const walk = (node) => {
+          if (node?.dataset && 'resourcesFor' in node.dataset) found.push(node);
+          for (const child of node?.children || []) walk(child);
+        };
+        for (const root of nodes.values()) walk(root);
+        return found;
+      }
+      return [];
+    },
   };
 
   const integrationsData = options.integrations || [];
@@ -172,6 +187,7 @@ function createServicesEnv(options = {}) {
       calls.push({ path, options: reqOptions });
       if (options.api) return options.api(path, reqOptions);
       if (path === '/api/integrations') return { integrations: integrationsData };
+      if (path.startsWith('/api/logs')) return { success: true, logs: options.logs || '' };
       if (path === '/api/lumiere/stats') return { success: true, online: true, phase: 'idle', ready: true, docs: 125000, episodes: 2100000 };
       if (path === '/api/restart') return { success: true, message: 'Restart initiated.' };
       return { success: true };
@@ -186,7 +202,21 @@ function createServicesEnv(options = {}) {
     source.indexOf('async function refreshServices()'),
     source.indexOf('let isPollSetupInFlight = false;')
   );
-  vm.runInContext(viewerCode + '\n' + servicesCode, context);
+  const cardResourcesCode = source.slice(
+    source.indexOf('function formatCardCheckedAt('),
+    source.indexOf('function buildDiagnosticsSummary(')
+  );
+  vm.runInContext(viewerCode + '\n' + servicesCode + '\n' + cardResourcesCode, context);
+
+  // Stats HUD wiring lives inside initShortcutsAndHUD in the full app; slice
+  // just that segment (button consts through the HUD listeners) so tests can
+  // click the toggle without booting the whole shortcuts init.
+  const hudBase = source.indexOf('function initShortcutsAndHUD()');
+  const hudStart = source.indexOf("const toggleHudBtn", hudBase);
+  const hudEnd = source.indexOf('const launchEmbeddedBtn', hudStart);
+  if (hudBase !== -1 && hudStart !== -1 && hudEnd !== -1) {
+    vm.runInContext(source.slice(hudStart, hudEnd), context);
+  }
 
   if (options.trackViewer !== false) {
     const origOpen = context.openServiceViewer;
@@ -256,6 +286,11 @@ test('index.html preserves required Services IDs and filter controls', () => {
     'services-summary',
     'services-summary-dot',
     'services-online-pill',
+    'service-status-strip',
+    'log-alerts-card',
+    'log-alerts-list',
+    'log-alerts-count',
+    'log-alerts-clear',
     'service-filter-bar',
     'filter-services-all',
     'filter-services-online',
@@ -277,8 +312,8 @@ test('refreshServices renders status pills, role badges, normalized service keys
       { name: 'AIOStreams', group: 'Core', enabled: true, reachable: true, proxyUrl: '/service-proxy/aiostreams/', uiUrl: 'http://server:3001' },
       { name: 'Byparr', group: 'Indexers', enabled: true, reachable: true, uiUrl: 'http://server:8191' },
       { name: 'Anime Kitsu', group: 'Metadata', enabled: true, starting: true, reachable: false, uiUrl: 'http://server:7005' },
-      { name: 'SubSense', group: 'Subtitles', enabled: true, reachable: false, uiUrl: 'http://server:3100' },
-      { name: 'StremThru', group: 'Proxies', enabled: false, reachable: false },
+      { name: 'BttrSubs', group: 'Subtitles', enabled: true, reachable: false, uiUrl: 'http://server:7001' },
+      { name: 'Pictorium', group: 'Metadata', enabled: false, reachable: false },
       { name: 'LumiereDB', group: 'Metadata', enabled: true, reachable: true, proxyUrl: '/service-proxy/lumiere-db/' },
     ],
   });
@@ -289,7 +324,7 @@ test('refreshServices renders status pills, role badges, normalized service keys
   const grid = env.nodes.get('service-grid');
   assert.equal(grid.children.length, 6);
 
-  const [aioCard, byparrCard, kitsuCard, subsenseCard, stremthruCard, lumiereCard] = grid.children;
+  const [aioCard, byparrCard, kitsuCard, bttrCard, postersCard, lumiereCard] = grid.children;
 
   // Status pills: Online, Starting, Stopped, Profile Off
   assert.equal(aioCard.querySelector('.service-state').textContent, 'Online');
@@ -298,18 +333,18 @@ test('refreshServices renders status pills, role badges, normalized service keys
   assert.equal(kitsuCard.querySelector('.service-state').textContent, 'Starting');
   assert.equal(kitsuCard.dataset.serviceState, 'starting');
 
-  assert.equal(subsenseCard.querySelector('.service-state').textContent, 'Stopped');
-  assert.equal(subsenseCard.dataset.serviceState, 'unreachable');
+  assert.equal(bttrCard.querySelector('.service-state').textContent, 'Stopped');
+  assert.equal(bttrCard.dataset.serviceState, 'unreachable');
 
-  assert.equal(stremthruCard.querySelector('.service-state').textContent, 'Profile Off');
-  assert.equal(stremthruCard.dataset.serviceState, 'profile-disabled');
+  assert.equal(postersCard.querySelector('.service-state').textContent, 'Profile Off');
+  assert.equal(postersCard.dataset.serviceState, 'profile-disabled');
 
   // Role badges
   assert.equal(aioCard.querySelector('.service-role-badge').textContent, 'Debrid/Store');
   assert.equal(byparrCard.querySelector('.service-role-badge').textContent, 'Indexer');
   assert.equal(kitsuCard.querySelector('.service-role-badge').textContent, 'Metadata');
-  assert.equal(subsenseCard.querySelector('.service-role-badge').textContent, 'Media/Subtitles');
-  assert.equal(stremthruCard.querySelector('.service-role-badge').textContent, 'Tunnel/Proxy');
+  assert.equal(bttrCard.querySelector('.service-role-badge').textContent, 'Media/Subtitles');
+  assert.equal(postersCard.querySelector('.service-role-badge').textContent, 'Metadata');
 
   // Normalized service keys for Logs & Restart
   assert.equal(byparrCard.dataset.serviceKey, 'flaresolverr');
@@ -327,13 +362,13 @@ test('refreshServices renders status pills, role badges, normalized service keys
   assert.equal(env.viewerCalls[0].name, 'AIOStreams');
   assert.equal(env.viewerCalls[0].url, '/service-proxy/aiostreams/');
 
-  // Restart button present only on active restartable services (omitted on Profile Off StremThru)
+  // Restart button present only on active restartable services (omitted on Profile Off Pictorium)
   assert.ok(aioCard.querySelector('.service-restart-btn'));
   assert.ok(byparrCard.querySelector('.service-restart-btn'));
   assert.ok(kitsuCard.querySelector('.service-restart-btn'));
-  assert.ok(subsenseCard.querySelector('.service-restart-btn'));
+  assert.ok(bttrCard.querySelector('.service-restart-btn'));
   assert.ok(lumiereCard.querySelector('.service-restart-btn'));
-  assert.equal(stremthruCard.querySelector('.service-restart-btn'), null);
+  assert.equal(postersCard.querySelector('.service-restart-btn'), null);
 
   // Summary & counter pill & filter counts
   assert.equal(env.nodes.get('services-summary').textContent, '3 of 5 enabled services reachable · 1 optional off');
@@ -342,6 +377,60 @@ test('refreshServices renders status pills, role badges, normalized service keys
   assert.equal(env.nodes.get('filter-count-all').textContent, '6');
   assert.equal(env.nodes.get('filter-count-online').textContent, '3');
   assert.equal(env.nodes.get('filter-count-attention').textContent, '2');
+
+  // Request-flow strip: headline plus one node per enabled service,
+  // chain order starting with AIOStreams (disabled Pictorium excluded).
+  const strip = env.nodes.get('service-status-strip');
+  assert.equal(strip.querySelector('.service-flow-headline').textContent, '2 need attention');
+  const flowNodes = strip.children.filter((child) => child.className === 'service-flow-node');
+  assert.equal(flowNodes.length, 5);
+  assert.equal(flowNodes[0].dataset.serviceKey, 'aiostreams');
+  assert.equal(flowNodes[0].dataset.state, 'online');
+  assert.ok(flowNodes.some((child) => child.dataset.state === 'attention'));
+
+  // Setup-state chips (Easy Scripts dots): reachable = set up,
+  // profile-off = not set up.
+  const aioSetup = aioCard.querySelector('.service-setup-dot');
+  assert.equal(aioSetup.dataset.setupState, 'set-up');
+  assert.match(aioSetup.textContent, /Set up/);
+  const postersSetup = postersCard.querySelector('.service-setup-dot');
+  assert.equal(postersSetup.dataset.setupState, 'not-set-up');
+  assert.match(postersSetup.textContent, /Not set up/);
+
+  // Fold toggle hides the card body and flips its affordance.
+  const foldBtn = aioCard.querySelector('.service-fold-btn');
+  assert.ok(foldBtn, 'service card has a fold button');
+  assert.equal(foldBtn.textContent, '▾');
+  foldBtn.click();
+  assert.equal(aioCard.classList.contains('is-folded'), true);
+  assert.equal(foldBtn.textContent, '▸');
+  foldBtn.click();
+  assert.equal(aioCard.classList.contains('is-folded'), false);
+});
+
+test('log alerts digest surfaces recent warning and error lines and opens logs on click', async () => {
+  const env = createServicesEnv({
+    integrations: [
+      { name: 'AIOStreams', enabled: true, reachable: true, uiUrl: 'http://server:3001' },
+    ],
+    logs: [
+      '2026-12-12 INFO startup complete',
+      '2026-12-12 ERROR auth failed for profile x',
+      '2026-12-12 WARN slow upstream response',
+      '2026-12-12 ERROR second failure here',
+    ].join('\n'),
+  });
+  await vm.runInContext('refreshServices()', env.context);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const card = env.nodes.get('log-alerts-card');
+  assert.equal(card.hidden, false);
+  assert.match(env.nodes.get('log-alerts-count').textContent, /3 lines/);
+  const list = env.nodes.get('log-alerts-list');
+  assert.equal(list.children.length, 3);
+  assert.match(list.children[0].textContent, /second failure/);
+  list.children[0].click();
+  assert.deepEqual(env.logCalls, ['aiostreams']);
 });
 
 test('Open UI falls back to external link when service URL cannot be embedded', async () => {
@@ -492,6 +581,34 @@ test('openServiceViewer hides Stats HUD for admin dashboards and reveals it for 
   assert.equal(env.nodes.get('btn-toggle-stats-hud').style.display, '');
 });
 
+test('Stats HUD paints live values from the embedded player video element', () => {
+  const env = createServicesEnv({ trackViewer: false });
+  const dialog = env.document.getElementById('service-frame-modal');
+  dialog.showModal = () => { dialog.open = true; };
+  vm.runInContext("openServiceViewer('AIOStreams Web Player', 'http://server:3001/jellyfin/web/')", env.context);
+
+  const fakeVideo = {
+    videoWidth: 1920, videoHeight: 1080, paused: false,
+    currentTime: 100, duration: 6000,
+    currentSrc: 'http://server:3001/stream.m3u8', src: '',
+    buffered: {length: 1, start: () => 90, end: () => 132},
+    getVideoPlaybackQuality: () => ({totalVideoFrames: 2400, droppedVideoFrames: 7}),
+  };
+  env.nodes.get('service-frame-iframe').contentDocument = {
+    querySelector: (sel) => (sel === 'video' ? fakeVideo : null),
+  };
+
+  env.nodes.get('btn-toggle-stats-hud').click();
+  assert.equal(env.nodes.get('player-stats-hud').style.display, 'block');
+  assert.equal(env.nodes.get('hud-stat-resolution').textContent, '1920×1080');
+  assert.equal(env.nodes.get('hud-stat-buffer').textContent, '32.0 s ahead');
+  assert.equal(env.nodes.get('hud-stat-latency').textContent, '7');
+  assert.equal(env.nodes.get('hud-stat-delivery').textContent, 'HLS adaptive');
+
+  env.nodes.get('btn-toggle-stats-hud').click();
+  assert.equal(env.nodes.get('player-stats-hud').style.display, 'none');
+});
+
 test('refreshServices renders AIOStreams player/quick actions and LumiereDB stats extras', async () => {
   const env = createServicesEnv({
     integrations: [
@@ -519,7 +636,7 @@ test('refreshServices renders AIOStreams player/quick actions and LumiereDB stat
   assert.equal(playerLink.href, 'http://server:3001/jellyfin/web/');
   const aioQuick = byText(aioCard, 'Quick settings ↗');
   assert.ok(aioQuick, 'Expected Quick settings link on AIOStreams card');
-  assert.equal(aioQuick.href, '#quick-setting-streaming');
+  assert.equal(aioQuick.href, '#step-streaming-providers');
   const jellyfinBtn = byText(aioCard, 'Jellyfin URL ⧉');
   assert.ok(jellyfinBtn, 'Expected Jellyfin URL button on AIOStreams card');
   jellyfinBtn.click();
@@ -527,8 +644,8 @@ test('refreshServices renders AIOStreams player/quick actions and LumiereDB stat
   assert.equal(env.copied[0].text, 'http://server:8088/jellyfin');
 
   // Quick settings links use the per-service anchor
-  assert.equal(byText(metaCard, 'Quick settings ↗').href, '#quick-setting-metadata-preset');
-  assert.equal(byText(zileanCard, 'Quick settings ↗').href, '#quick-setting-zilean');
+  assert.equal(byText(metaCard, 'Quick settings ↗').href, '#step-addon-catalogs');
+  assert.equal(byText(zileanCard, 'Quick settings ↗').href, '#stack-tuning-panel');
 
   // LumiereDB: stats badge populated from /api/lumiere/stats, plus stats/rebuild buttons
   const statsBadge = lumiereCard.querySelector('.service-meta-stats');
@@ -583,7 +700,7 @@ test('AIOStreams card hides the version badge without a version and fills it fro
   const env = createServicesEnv({
     integrations: [AIO_INTEGRATION],
     api: async (path) => {
-      if (path === '/api/env') return { AIOSTREAMS_VERSION: '2.39.0' };
+      if (path === '/api/env') return { AIOSTREAMS_VERSION: '2.39.0', AIOSTREAMS_LATEST_VERSION: '2.40.0' };
       if (path === '/api/integrations') return { integrations: [AIO_INTEGRATION] };
       return { success: true };
     },
@@ -592,7 +709,7 @@ test('AIOStreams card hides the version badge without a version and fills it fro
   await new Promise(setImmediate);
   const aioCard = env.nodes.get('service-grid').children[0];
   const badges = [...aioCard.querySelectorAll('.service-role-badge')].map((el) => el.textContent);
-  assert.ok(badges.includes('v2.39.0'), `Expected async version badge, got ${JSON.stringify(badges)}`);
+  assert.ok(badges.some((text) => text.includes('v2.39.0') && text.includes('↑ v2.40.0')), `Expected async version badge with update hint, got ${JSON.stringify(badges)}`);
 });
 
 test('Re-push config failure notifies an error and re-enables the button', async () => {
@@ -616,4 +733,71 @@ test('Re-push config failure notifies an error and re-enables the button', async
   assert.ok(env.notices.some((notice) => notice.isErr
     && notice.msg.includes('fixture push failed')), 'Expected error notice on re-push failure');
   assert.equal(repushBtn.textContent, 'Re-push config ↻', 'Button label must be restored after failure');
+});
+
+test('mockup-9 infra cards route to service-infra-grid, omit flow strip, and render API external link', async () => {
+  const env = createServicesEnv({
+    integrations: [
+      { name: 'AIOStreams', host: 'aiostreams', group: 'Core', reachable: true, enabled: true, uiUrl: 'http://server:3001' },
+      { name: 'Jikan API', host: 'jikan-api', group: 'Metadata', reachable: true, enabled: true, infra: true, uiUrl: 'http://server:8080/v4' },
+      { name: 'Cloudflare Tunnel', host: 'cloudflared', group: 'Infra', reachable: false, enabled: true, infra: true },
+    ],
+  });
+  await vm.runInContext('refreshServices()', env.context);
+  await new Promise(setImmediate);
+
+  const mainGrid = env.nodes.get('service-grid');
+  const infraGrid = env.nodes.get('service-infra-grid');
+  assert.equal(mainGrid.children.length, 1);
+  assert.equal(infraGrid.children.length, 2);
+
+  // Flow strip excludes infra services
+  const flowStrip = env.nodes.get('service-status-strip');
+  assert.match(flowStrip.textContent, /AIOStreams/);
+  assert.doesNotMatch(flowStrip.textContent, /Jikan API/);
+  assert.doesNotMatch(flowStrip.textContent, /Cloudflare Tunnel/);
+
+  // Jikan API infra card gets external API ↗ link rather than interactive embed click
+  const jikanCard = infraGrid.children[0];
+  assert.equal(jikanCard.classList.contains('service-card-interactive'), false);
+  const apiLink = byText(jikanCard, 'API ↗');
+  assert.ok(apiLink, 'Expected external API link on infra card');
+  assert.equal(apiLink.target, '_blank');
+
+  // Filter applies across both service-grid and service-infra-grid
+  await vm.runInContext("applyServiceFilter('attention')", env.context);
+  assert.equal(mainGrid.children[0].hidden, true);
+  assert.equal(infraGrid.children[0].hidden, true);
+  assert.equal(infraGrid.children[1].hidden, false);
+});
+
+test('updateServiceCardResources paints CPU/MEM mini-bars, aio-tunnel alias, and hides absent containers', async () => {
+  const env = createServicesEnv({
+    integrations: [
+      { name: 'AIOStreams', host: 'aiostreams', group: 'Core', reachable: true, enabled: true },
+      { name: 'PostgreSQL', host: 'shared-postgres', group: 'Infra', reachable: true, enabled: true, infra: true },
+      { name: 'Cloudflare Tunnel', host: 'cloudflared', group: 'Infra', reachable: true, enabled: true, infra: true },
+    ],
+  });
+  await vm.runInContext('refreshServices()', env.context);
+  await new Promise(setImmediate);
+
+  vm.runInContext(`updateServiceCardResources([
+    { name: 'aio-aiostreams-1', cpu_percent: 12.4, mem_percent: 45, mem_used_mb: 1536, mem_limit_mb: 2048 },
+    { name: 'aio-tunnel', cpu_percent: 1.2, mem_percent: 10, mem_used_mb: 64, mem_limit_mb: 512 },
+  ], '2026-12-14T09:05:06Z')`, env.context);
+
+  const mainCard = env.nodes.get('service-grid').children[0];
+  const aioRes = mainCard.querySelector('.service-card-resources');
+  assert.equal(aioRes.hidden, false);
+  assert.match(aioRes.textContent, /12\.4%/);
+  assert.match(aioRes.textContent, /1\.5 GB \/ 2\.0 GB/);
+  assert.match(aioRes.textContent, /checked 09:05:06Z/);
+
+  const infraGrid = env.nodes.get('service-infra-grid');
+  const pgRes = infraGrid.children[0].querySelector('.service-card-resources');
+  const cfRes = infraGrid.children[1].querySelector('.service-card-resources');
+  assert.equal(pgRes.hidden, true, 'Missing container resource host must remain hidden');
+  assert.equal(cfRes.hidden, false, 'aio-tunnel must match cloudflared card');
+  assert.match(cfRes.textContent, /64 MB \/ 512 MB/);
 });

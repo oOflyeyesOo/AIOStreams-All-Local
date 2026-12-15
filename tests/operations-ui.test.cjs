@@ -21,7 +21,6 @@ const EXPECTED_BINDINGS = [
   ['btn-maint-check-updates', 'click'],
   ['btn-restart-stack', 'click'],
   ['refresh-resources', 'click'],
-  ['refresh-search-status', 'click'],
   ['btn-maint-lumiere-stats', 'click'],
   ['btn-maint-lumiere-rebuild', 'click'],
   ['btn-maint-zilean-check', 'click'],
@@ -170,7 +169,6 @@ function operationsEnv() {
     closeLogDialog: () => calls.close.push('closeLogDialog'),
     closeLumiereStatsDialog: () => calls.close.push('closeLumiereStatsDialog'),
     closeServiceViewer: () => calls.close.push('closeServiceViewer'),
-    refreshHealth: () => {},
   });
   const opsFn = source.match(/async function runOperations\(\) \{[\s\S]*?\n\}/)[0];
   vm.runInContext(sharedHelpers + '\n' + opsFn, context);
@@ -186,7 +184,7 @@ test('runOperations binds every operation button (baseline)', async () => {
     assert.ok(node, `runOperations never looked up #${id}`);
     assert.equal(typeof node.handlers[event], 'function', `#${id} is missing its ${event} handler`);
   }
-  assert.equal(EXPECTED_BINDINGS.length, 50, 'baseline list drifted; update it deliberately, not silently');
+  assert.equal(EXPECTED_BINDINGS.length, 49, 'baseline list drifted; update it deliberately, not silently');
   // Dialog backdrop / cancel / submit wiring.
   for (const dialog of DIALOGS) {
     const node = env.nodes.get(dialog.id);

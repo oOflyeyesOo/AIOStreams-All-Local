@@ -206,7 +206,7 @@ def _is_public_url(url_str: str) -> bool:
     try:
         infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
     except OSError:
-        return True
+        return False
     for info in infos:
         sockaddr = info[4]
         if not sockaddr:
@@ -329,8 +329,6 @@ def _check_internal_service(service: str, env_vars: dict, timeout: float, inside
     internal_port, _ = _service_ports(service, env_vars)
     path = spec["path"]
     hosts = [service]
-    if service == "subsense":
-        hosts.append("stremio-subsense")
 
     last_detail = ""
     last_exc = None
@@ -776,6 +774,118 @@ def _probe_http_keepalive(target_origin: str, path: str = "/api/v1/health", time
                 pass
 
 
+_CLOUDFLARE_NETWORKS = tuple(
+    ipaddress.ip_network(cidr)
+    for cidr in (
+        "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22", "104.16.0.0/13",
+        "104.24.0.0/14", "108.162.192.0/18", "131.0.72.0/22", "141.101.64.0/18",
+        "162.158.0.0/15", "172.64.0.0/13", "173.245.48.0/20", "188.114.96.0/20",
+        "190.93.240.0/20", "197.234.240.0/22", "198.41.128.0/17",
+        "2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32",
+        "2405:8100::/32", "2a06:98c0::/29", "2c0f:f248::/32",
+    )
+)
+
+_PUBLIC_IP_CACHE = {"at": 0.0, "ip": ""}
+
+
+def _fetch_public_ip(fetcher=None):
+    """This server's public IP (failure-cached for 5 minutes)."""
+    if fetcher is not None:
+        try:
+            value = str(fetcher() or "").strip()
+            ipaddress.ip_address(value)
+            return value
+        except Exception:
+            return ""
+    now = time.time()
+    if now - _PUBLIC_IP_CACHE["at"] < 300:
+        return _PUBLIC_IP_CACHE["ip"]
+    value = ""
+    try:
+        with urllib.request.urlopen("https://api.ipify.org?format=text", timeout=3) as resp:
+            candidate = resp.read(64).decode("utf-8", "replace").strip()
+        ipaddress.ip_address(candidate)
+        value = candidate
+    except Exception:
+        value = ""
+    _PUBLIC_IP_CACHE.update(at=now, ip=value)
+    return value
+
+
+def _resolve_host_ips(host):
+    infos = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    return sorted({info[4][0] for info in infos if info and info[4]})
+
+
+def dns_points_here(env_map, resolver=None, public_ip_fetcher=None):
+    """Verdict: does the configured public domain resolve to this server?
+
+    Tunnel/proxied setups resolve to the Cloudflare edge, which is the
+    expected correct answer. Direct-DNS setups must resolve to this
+    server's public IP. Unknown hosts stay quiet (no warning).
+    """
+    env_map = env_map or {}
+    domain = str(env_map.get("CLOUDFLARE_PUBLIC_HOST") or os.environ.get("CLOUDFLARE_PUBLIC_HOST") or "").strip().lower()
+    if domain:
+        domain = domain.split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0].rstrip(".")
+    if not domain:
+        base_url = str(env_map.get("BASE_URL") or os.environ.get("BASE_URL") or "").strip()
+        host = (urllib.parse.urlsplit(base_url).hostname or "").lower().rstrip(".") if "://" in base_url else ""
+        try:
+            ipaddress.ip_address(host)
+            host = ""
+        except Exception:
+            pass
+        if host and "." in host and "localhost" not in host:
+            domain = host
+    if not domain:
+        return {
+            "status": "skipped", "domain": "", "resolved": [], "publicIp": "",
+            "message": "No public domain configured yet (set BASE_URL to your domain, or push Cloudflare DNS), so there is nothing to verify.",
+        }
+    try:
+        resolved = list(resolver(domain) if resolver is not None else _resolve_host_ips(domain))
+    except Exception as exc:
+        return {
+            "status": "unknown", "domain": domain, "resolved": [], "publicIp": "",
+            "message": f"Could not resolve {domain} ({exc.__class__.__name__}).",
+        }
+    if not resolved:
+        return {
+            "status": "unknown", "domain": domain, "resolved": [], "publicIp": "",
+            "message": f"{domain} returned no addresses.",
+        }
+
+    def _is_cloudflare(addr):
+        try:
+            ip = ipaddress.ip_address(addr)
+        except Exception:
+            return False
+        return any(ip in net for net in _CLOUDFLARE_NETWORKS)
+
+    if all(_is_cloudflare(addr) for addr in resolved):
+        return {
+            "status": "ok", "domain": domain, "resolved": resolved, "publicIp": "",
+            "message": f"{domain} resolves to Cloudflare's edge — correct for Tunnel/proxied setups.",
+        }
+    public_ip = _fetch_public_ip(public_ip_fetcher)
+    if public_ip and public_ip in resolved:
+        return {
+            "status": "ok", "domain": domain, "resolved": resolved, "publicIp": public_ip,
+            "message": f"{domain} points at this server ({public_ip}).",
+        }
+    if public_ip:
+        return {
+            "status": "warn", "domain": domain, "resolved": resolved, "publicIp": public_ip,
+            "message": f"{domain} resolves to {', '.join(resolved)}, but this server's public IP is {public_ip} — update the DNS record to point here.",
+        }
+    return {
+        "status": "unknown", "domain": domain, "resolved": resolved, "publicIp": "",
+        "message": f"{domain} resolves to {', '.join(resolved)}; could not determine this server's public IP to compare.",
+    }
+
+
 def check_streaming_and_cloudflare_health(
     env_vars: dict = None,
     origin_url: str = None,
@@ -875,6 +985,23 @@ def check_streaming_and_cloudflare_health(
             None,
             f"BASE_URL ({base_url}) and FORCE_PROXY_URL ({force_proxy_url}) are aligned",
         ))
+
+    try:
+        dns_verdict = dns_points_here(env_map)
+    except Exception as exc:  # verdict helper must never break the run
+        dns_verdict = {"status": "unknown", "domain": "", "message": f"DNS verdict failed ({exc.__class__.__name__})."}
+    checks.append(_make_check(
+        "dns:points-here",
+        "Domain Points Here",
+        "cloudflare",
+        dns_verdict.get("domain") or "—",
+        dns_verdict.get("status") in ("ok", "skipped"),
+        dns_verdict.get("status") if dns_verdict.get("status") in ("ok", "warn", "skipped") else "warn",
+        False,
+        None,
+        dns_verdict.get("message") or "",
+        "Point the domain's DNS record at this server (or push it via Cloudflare DNS), then re-run checks." if dns_verdict.get("status") == "warn" else None,
+    ))
 
     ka_ok, ka_ms, ka_detail = _probe_http_keepalive(target_origin, timeout=timeout)
     checks.append(_make_check(

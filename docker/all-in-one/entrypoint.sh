@@ -14,12 +14,10 @@ export AIO_STARTUP_ONLY=true
 # 1. Setup persistent storage & runtime directories
 mkdir -p /data/aiostreams \
          /data/prowlarr \
-         /data/subsense \
-         /data/stremthru \
+         /data/bttrsubs \
          /data/redis \
          /data/postgres \
          /data/aiometadata \
-         /data/postersplus \
          /data/lumiere-db \
          /var/log \
          /etc/docker \
@@ -200,14 +198,14 @@ if [ "$daemon_ready" = "true" ]; then
     mkdir -p /runtime
     rm -f /runtime/appliance-startup-failed
 
-    # The controller starts SubSense separately so an optional subtitle service
+    # The controller starts BttrSubs separately so an optional subtitle service
     # cannot prevent the network-connected portal from becoming available.
     # Filter out optional services scaled to 0 replicas so DinD boot does not
     # build, pull, or start disabled services (e.g., anime-kitsu, jikan-*, cloudflared).
     compose_json=$(docker compose config --format json)
     enabled_services=$(printf '%s' "$compose_json" | python3 -c "import json, sys; cfg=json.load(sys.stdin); print('\n'.join(k for k, v in cfg.get('services', {}).items() if v.get('deploy', {}).get('replicas') != 0))")
     mapfile -t build_services < <(printf '%s' "$compose_json" | python3 -c "import json, sys; cfg=json.load(sys.stdin); print('\n'.join(k for k, v in cfg.get('services', {}).items() if 'build' in v and v.get('deploy', {}).get('replicas') != 0))" | sed -e '/^$/d')
-    mapfile -t startup_services < <(printf '%s\n' "$enabled_services" | sed -e '/^subsense$/d' -e '/^stack-bootstrap$/d' -e '/^$/d')
+    mapfile -t startup_services < <(printf '%s\n' "$enabled_services" | sed -e '/^bttrsubs$/d' -e '/^stack-bootstrap$/d' -e '/^$/d')
 
     # Build the patched services before starting them; do not silently use an
     # upstream image in place of a service with a local build definition.
@@ -278,11 +276,10 @@ if [ "$daemon_ready" = "true" ]; then
     echo " • AIOStreams Portal:     http://localhost:3001"
     echo " • AIOMetadata:           http://localhost:4005"
     echo " • Posters+:              http://localhost:9039"
-    echo " • SubSense Subtitles:    http://localhost:3100"
+    echo " • BttrSubs Subtitles:    http://localhost:7000"
     echo " • Anime Kitsu:           http://localhost:7005"
     echo " • Prowlarr Indexers:     http://localhost:9696"
     echo " • Zilean Hash Cache:     http://localhost:8181"
-    echo " • StremThru Proxy UI:    http://localhost:8080"
     echo "=================================================================="
     echo ""
 

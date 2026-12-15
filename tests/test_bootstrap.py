@@ -68,23 +68,36 @@ class BootstrapTests(unittest.TestCase):
             ))
             self.assertEqual(env_path.read_text(encoding="utf-8"), "BASE_URL=https://new.example\n")
 
-    def test_optional_metadata_is_skipped_when_dependencies_are_unavailable(self):
-        with patch.object(bootstrap, "wait_for_postersplus", return_value=False), \
-             patch.object(bootstrap, "wait_for_aiometadata") as wait_metadata, \
+    def test_optional_metadata_is_skipped_when_aiometadata_is_unavailable(self):
+        # Pictorium is an enhancement, never a gate: its absence no longer
+        # skips metadata setup. Only AIOMetadata itself being unreachable
+        # skips the optional section. (Renamed from the old
+        # both-dependencies contract when the gate was decoupled.)
+        with patch.object(bootstrap, "wait_for_pictorium", return_value=False), \
+             patch.object(bootstrap, "wait_for_aiometadata", return_value=False), \
              patch.object(bootstrap, "setup_aiometadata_tamtaro") as configure_metadata:
             self.assertIsNone(bootstrap.setup_optional_metadata())
-        wait_metadata.assert_not_called()
         configure_metadata.assert_not_called()
 
-    def test_optional_metadata_configures_only_after_both_dependencies_are_ready(self):
-        with patch.object(bootstrap, "wait_for_postersplus", return_value=True), \
+    def test_optional_metadata_configures_without_posters_when_unavailable(self):
+        with patch.object(bootstrap, "wait_for_pictorium", return_value=False), \
              patch.object(bootstrap, "wait_for_aiometadata", return_value=True), \
              patch.object(bootstrap, "setup_aiometadata_tamtaro", return_value="http://aiometadata:4005/manifest.json") as configure_metadata:
             self.assertEqual(
                 bootstrap.setup_optional_metadata(),
                 "http://aiometadata:4005/manifest.json",
             )
-        configure_metadata.assert_called_once_with()
+        configure_metadata.assert_called_once_with(pictorium_available=False)
+
+    def test_optional_metadata_configures_with_posters_when_ready(self):
+        with patch.object(bootstrap, "wait_for_pictorium", return_value=True), \
+             patch.object(bootstrap, "wait_for_aiometadata", return_value=True), \
+             patch.object(bootstrap, "setup_aiometadata_tamtaro", return_value="http://aiometadata:4005/manifest.json") as configure_metadata:
+            self.assertEqual(
+                bootstrap.setup_optional_metadata(),
+                "http://aiometadata:4005/manifest.json",
+            )
+        configure_metadata.assert_called_once_with(pictorium_available=True)
 
     def test_prowlarr_indexer_setup_skips_existing_definitions(self):
         schemas = [
@@ -320,7 +333,7 @@ class BootstrapTests(unittest.TestCase):
              patch.object(bootstrap, "tune_prowlarr_indexers"), \
              patch.object(bootstrap, "setup_usenet_indexer"), \
              patch.object(bootstrap, "sync_aiostreams_native_usenet"), \
-             patch.object(bootstrap, "wait_for_postersplus", return_value=True), \
+             patch.object(bootstrap, "wait_for_pictorium", return_value=True), \
              patch.object(bootstrap, "wait_for_aiometadata", return_value=True), \
              request_mock, \
              patch.object(bootstrap, "setup_aiostreams_default_user",
@@ -342,7 +355,7 @@ class BootstrapTests(unittest.TestCase):
         exit_code, configure, output = self._run_main_with_metadata_requests({"error": 401})
         self.assertEqual(exit_code, 2)
         configure.assert_called_once()
-        self.assertIn("Section summary: 1 section(s) did not complete: Posters+/AIOMetadata.", output)
+        self.assertIn("Section summary: 1 section(s) did not complete: Pictorium/AIOMetadata.", output)
 
     def test_metadata_rotation_without_tmdb_key_still_fails_closed(self):
         # The rotation path is untouched by the degraded-success fix: a
@@ -399,7 +412,7 @@ class BootstrapTests(unittest.TestCase):
             bootstrap.preserve_player_users({}, {})
 
     def test_legacy_aiostreams_profile_rotation_returns_updated_link(self):
-        replies = [{"error": 401}, {"error": 401}, {"success": True},
+        replies = [{"error": 401}, {"success": True},
                    {"success": True, "data": {"encryptedPassword": "new-link-token"}}]
         with patch.dict(bootstrap.os.environ, {"AIO_PASSWORD_PREVIOUS": "before-password"}), \
              patch.object(bootstrap, "ADDON_PASSWORD", "after-password"), \
@@ -429,12 +442,16 @@ class BootstrapTests(unittest.TestCase):
         )
 
     def test_subtitles_use_configured_path_even_without_optional_keys(self):
-        with patch.object(bootstrap,"make_request",return_value={}):
-            config=bootstrap.build_default_config(probe_services=False)
-        subtitle=next(p for p in config['presets'] if p['instanceId']=='subsense-local')
-        self.assertNotEqual(subtitle['options']['manifestUrl'],'http://subsense:3100/manifest.json')
-        self.assertEqual(subtitle['options']['resources'],['subtitles'])
-        self.assertFalse(any(p['instanceId']=='aiometadata-local' for p in config['presets']))
+        # BttrSubs serves subtitles beneath its per-configuration install
+        # URL; with BTTRSUBS_MANIFEST_URL set the preset carries it verbatim.
+        with patch.dict(os.environ, {"BTTRSUBS_MANIFEST_URL": "http://bttrsubs:7000/tok123/manifest.json"}), \
+             patch.object(bootstrap, "make_request", return_value={}):
+            config = bootstrap.build_default_config(probe_services=False)
+        subtitle = next(p for p in config['presets'] if p['instanceId'] == 'bttrsubs-local')
+        self.assertEqual(subtitle['options']['manifestUrl'], 'http://bttrsubs:7000/tok123/manifest.json')
+        self.assertEqual(subtitle['options']['resources'], ['subtitles'])
+        self.assertEqual(subtitle['options']['timeout'], 11000)
+        self.assertFalse(any(p['instanceId'] == 'aiometadata-local' for p in config['presets']))
 
 
     def test_usenet_uses_native_nzb_route_and_skips_torrent_sources_without_debrid(self):
@@ -569,14 +586,15 @@ class BootstrapTests(unittest.TestCase):
         self.assertNotIn("nzbdav", config["proxy"].get("proxiedServices"))
         self.assertNotIn("infinidysk", config["proxy"].get("proxiedServices"))
 
-    def test_stremthru_store_preset_configured_with_debrid(self):
+    def test_library_preset_configured_with_debrid(self):
         with patch.object(bootstrap, "PREMIUMIZE_API_KEY", "mock-prem-key"):
             config = bootstrap.build_default_config(probe_services=False)
-            store_preset = next((p for p in config.get("presets", []) if p["type"] == "stremthruStore"), None)
-            self.assertIsNotNone(store_preset)
-            self.assertTrue(store_preset["enabled"])
-            self.assertEqual(store_preset["instanceId"], "stremthru-store-local")
-            self.assertIn("catalog", store_preset["options"]["resources"])
+            library_preset = next((p for p in config.get("presets", []) if p["type"] == "library"), None)
+            self.assertIsNotNone(library_preset)
+            self.assertTrue(library_preset["enabled"])
+            self.assertIn("premiumize", library_preset["options"]["services"])
+            self.assertIn("catalog", library_preset["options"]["resources"])
+            self.assertFalse(any(p["type"] == "stremthruStore" for p in config.get("presets", [])))
 
     def test_optional_tvdb_key_does_not_block_aiostreams_config(self):
         with patch.object(bootstrap, "TVDB_API_KEY", "optional-tvdb-key"):
@@ -738,31 +756,19 @@ class BootstrapTests(unittest.TestCase):
             self.assertEqual(knaben_p['options']['mediaTypes'], ['anime'])
             self.assertEqual(knaben_p['options']['name'], 'Knaben (Anime)')
 
-    def test_bento_anime_preset_with_service_wrap(self):
+    def test_bento_preset_is_stripped_from_base_config(self):
+        # Bento removal: a template-carried or saved bento preset must
+        # never reach the built config, even when its manifest is
+        # reachable and a debrid service is configured.
+        bento = {'type': 'custom', 'instanceId': 'bento-anime', 'enabled': True,
+                 'options': {'name': 'Bento (Unified Anime)',
+                             'manifestUrl': 'https://bento.fixture.invalid/manifest.json'}}
         with patch.object(bootstrap, 'PREMIUMIZE_API_KEY', 'valid-mock-key'), \
              patch.object(bootstrap, 'is_url_reachable', return_value=True):
-            config = bootstrap.build_default_config(probe_services=False)
-            bento = next((p for p in config.get('presets', []) if p.get('instanceId') == 'bento-anime'), None)
-            self.assertIsNotNone(bento)
-            self.assertTrue(bento['enabled'])
-            self.assertEqual(bento['type'], 'custom')
-            self.assertFalse(bento['options']['resultPassthrough'])
-            self.assertIn('stream', bento['options']['resources'])
-            self.assertIn('bento.tweakapps.uk', bento['options']['manifestUrl'])
-
-    def test_bento_preset_requires_debrid_service(self):
-        with patch.object(bootstrap, 'PREMIUMIZE_API_KEY', ''), \
-             patch.object(bootstrap, 'REALDEBRID_API_KEY', ''), \
-             patch.object(bootstrap, 'TORBOX_API_KEY', ''), \
-             patch.object(bootstrap, 'ALLDEBRID_API_KEY', ''), \
-             patch.object(bootstrap, 'DEBRIDLINK_API_KEY', ''), \
-             patch.object(bootstrap, 'EASYDEBRID_API_KEY', ''), \
-             patch.object(bootstrap, 'OFFCLOUD_API_KEY', ''), \
-             patch.object(bootstrap, 'SEEDR_API_KEY', ''), \
-             patch.object(bootstrap, 'is_url_reachable', return_value=True):
-            config = bootstrap.build_default_config(probe_services=False)
-            bento = next((p for p in config.get('presets', []) if p.get('instanceId') == 'bento-anime'), None)
-            self.assertIsNone(bento)
+            config = bootstrap.build_default_config(
+                probe_services=False, base_config={'presets': [bento]})
+        self.assertFalse(any('bento' in (p.get('instanceId') or '')
+                             for p in config.get('presets', [])))
 
     def test_prowlarr_provisions_anime_trackers_when_schemas_available(self):
         schemas = [
@@ -1061,25 +1067,31 @@ class BootstrapTests(unittest.TestCase):
             with patch.dict(os.environ, {"WEB_ROOT": td}):
                 config = bootstrap.build_default_config(probe_services=False)
                 self.assertEqual(config.get("preferredLanguages"), ["Japanese"])
-                self.assertEqual(config.get("preferredSubtitleLanguages"), ["English"])
+                # No subtitle field exists in AIOStreams v2.39.x userData.
+                self.assertNotIn("preferredSubtitleLanguages", config)
 
-    def test_opensubtitles_api_key_passed_to_subsense_when_set(self):
-        captured = []
+    def test_aiometadata_local_preset_is_not_duplicated(self):
+        # Regression guard: the custom-addon elif chain must append the
+        # aiometadata preset exactly once (a severed chain once appended it
+        # again via the generic custom fallback, and AIOStreams rejected
+        # the whole profile with USER_INVALID_CONFIG).
+        with patch.object(bootstrap, "is_url_reachable", return_value=True):
+            config = bootstrap.build_default_config(
+                aiometadata_manifest="http://aiometadata:4005/stremio/fixture/manifest.json",
+                probe_services=True,
+            )
+        matches = [p for p in config["presets"] if p.get("instanceId") == "aiometadata-local"]
+        self.assertEqual(len(matches), 1)
 
-        def fake_request(url, method="GET", data=None, headers=None, timeout=12):
-            if url.endswith("/api/config/encrypt"):
-                captured.append(data)
-                return {"encrypted": "enc-subsense-token"}
-            return {}
-
-        with patch.dict(os.environ, {"OPENSUBTITLES_API_KEY": "os-fixture-key"}), \
-             patch.object(bootstrap, "make_request", side_effect=fake_request):
-            config = bootstrap.build_default_config(probe_services=True)
-
-        self.assertEqual(len(captured), 1)
-        self.assertEqual(captured[0]["config"].get("openSubtitlesApiKey"), "os-fixture-key")
-        sub = next(p for p in config["presets"] if p["instanceId"] == "subsense-local")
-        self.assertEqual(sub["options"]["manifestUrl"], "http://subsense:3100/enc-subsense-token/manifest.json")
+    def test_bttrsubs_preset_omitted_until_manifest_url_configured(self):
+        # Without BTTRSUBS_MANIFEST_URL the BttrSubs preset is omitted with
+        # guidance (the operator creates a configuration in its UI first);
+        # subtitle keys in env no longer flow anywhere (per-person keys
+        # live in BttrSubs' encrypted install URL server-side).
+        with patch.dict(os.environ, {"OPENSUBTITLES_API_KEY": "os-fixture-key",
+                                      "BTTRSUBS_MANIFEST_URL": ""}):
+            config = bootstrap.build_default_config(probe_services=False)
+        self.assertFalse(any(p["instanceId"] == "bttrsubs-local" for p in config["presets"]))
 
     def test_builtin_proxy_updates_stale_base_url_for_public_domain(self):
         base = {
@@ -1240,7 +1252,7 @@ class BootstrapSecurityHardeningTests(unittest.TestCase):
                 "srv=srv-secret!",
                 "idx=idx-secret!",
                 "short=p@s4",
-                "url=http://postersplus:8000/?access_key=admin",
+                "url=http://pictorium:8080/api/poster/movie/27205?access_key=admin",
             )
         rendered = out.getvalue()
         for sensitive in (
@@ -1338,3 +1350,99 @@ class BootstrapSecurityHardeningTests(unittest.TestCase):
             dest_srv.server_close()
             t1.join()
             t2.join()
+
+    def test_auto_configure_bttrsubs_generates_manifest_and_falls_back_gracefully(self):
+        class FakeResp:
+            def __init__(self, status, body):
+                self.status = status
+                self._body = body.encode("utf-8")
+
+            def read(self):
+                return self._body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        class FakeOpener:
+            def __init__(self):
+                self.requests = []
+
+            def open(self, req, timeout=None):
+                self.requests.append((req.full_url, req.data))
+                if req.full_url.endswith("/login"):
+                    return FakeResp(200, '{"next":"/configure"}')
+                return FakeResp(200, '{"manifestUrl":"http://bttrsubs:7000/auto123/manifest.json"}')
+
+        opener = FakeOpener()
+        with patch.dict(os.environ, {"BTTRSUBS_MANIFEST_URL": "", "ADDON_PASSWORD": "test-addon-pw", "OPENSUBTITLES_API_KEY": "os-key-123",
+                                     "SUBSOURCE_API_KEY": "sub-key", "SUBDL_API_KEY": "dl-key",
+                                     "WYZIE_API_KEY": "wyzie-key"}), \
+             patch.object(bootstrap, "is_url_reachable", return_value=True), \
+             patch("urllib.request.build_opener", return_value=opener):
+            url = bootstrap.auto_configure_bttrsubs("user-uuid-1", "secret-pw")
+
+        self.assertEqual(url, "http://bttrsubs:7000/auto123/manifest.json")
+        self.assertEqual(len(opener.requests), 2)
+        cfg_body = json.loads(opener.requests[1][1].decode("utf-8"))
+        self.assertEqual(cfg_body["aiostreamsId"], "user-uuid-1")
+        self.assertTrue(cfg_body["opensubtitles"])
+        # Enriched payload carries the wizard's exact chip values and the
+        # keyed-source API keys from env (never printed, sent only to BttrSubs).
+        self.assertEqual(cfg_body["languages"], ["English Dub", "English Subtitles"])
+        self.assertEqual(cfg_body["subsource"], "sub-key")
+        self.assertEqual(cfg_body["subdl"], "dl-key")
+        self.assertEqual(cfg_body["wyzie"], "wyzie-key")
+        self.assertTrue(cfg_body["thesubtitledb"])
+        self.assertTrue(cfg_body["gestdown"])
+
+        with patch.dict(os.environ, {"BTTRSUBS_MANIFEST_URL": ""}), \
+             patch.object(bootstrap, "is_url_reachable", return_value=False):
+            self.assertIsNone(bootstrap.auto_configure_bttrsubs("user-uuid-1", "secret-pw"))
+
+    def test_auto_configure_bttrsubs_falls_back_to_minimal_payload(self):
+        # If BttrSubs rejects the enriched payload, auto-configure retries
+        # once with the minimal shape instead of giving up entirely.
+        import urllib.error as urlerror
+
+        class FakeResp:
+            def __init__(self, status, body):
+                self.status = status
+                self._body = body.encode("utf-8")
+
+            def read(self):
+                return self._body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        class FlakyOpener:
+            def __init__(self):
+                self.requests = []
+                self.configure_calls = 0
+
+            def open(self, req, timeout=None):
+                self.requests.append((req.full_url, req.data))
+                if req.full_url.endswith("/login"):
+                    return FakeResp(200, '{"next":"/configure"}')
+                self.configure_calls += 1
+                if self.configure_calls == 1:
+                    raise urlerror.HTTPError(req.full_url, 400, "Bad Request", {}, None)
+                return FakeResp(200, '{"manifestUrl":"http://bttrsubs:7000/minimal1/manifest.json"}')
+
+        opener = FlakyOpener()
+        with patch.dict(os.environ, {"BTTRSUBS_MANIFEST_URL": "", "ADDON_PASSWORD": "test-addon-pw"}), \
+             patch.object(bootstrap, "is_url_reachable", return_value=True), \
+             patch("urllib.request.build_opener", return_value=opener):
+            url = bootstrap.auto_configure_bttrsubs("user-uuid-1", "secret-pw")
+
+        self.assertEqual(url, "http://bttrsubs:7000/minimal1/manifest.json")
+        self.assertEqual(opener.configure_calls, 2)
+        minimal_body = json.loads(opener.requests[2][1].decode("utf-8"))
+        self.assertEqual(minimal_body["languages"], ["English"])
+        self.assertNotIn("subsource", minimal_body)

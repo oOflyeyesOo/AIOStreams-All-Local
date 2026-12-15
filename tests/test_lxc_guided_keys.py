@@ -182,7 +182,7 @@ class GuidedLxcKeysTests(unittest.TestCase):
             '[[ "$AIO_ENV_FILE" == "./import.env" ]]\n'
             '[[ "$AIO_INDEXERS_FILE" == "./import.json" ]]\n',
             {"import.env": "REALDEBRID_API_KEY=fixture-only\n", "import.json": "{}\n"},
-            answers=["1"],
+            answers=["1", ""],
         )
         self.assert_ok(result)
         self.assertIn("Detected existing AIOStreams/DockTun LXC", result.stdout + result.stderr)
@@ -197,6 +197,7 @@ class GuidedLxcKeysTests(unittest.TestCase):
             '[[ "$WIZARD_RAN" == "1" ]]\n'
             '[[ "$AIO_ENV_FILE" == "./import.env" ]]\n'
             '[[ "$AIO_INDEXERS_FILE" == "./import.json" ]]\n',
+            answers=[""],
         )
         self.assert_ok(result)
         self.assertIn("KEYS_STEP_RAN", result.stdout + result.stderr)
@@ -244,11 +245,10 @@ class GuidedLxcKeysTests(unittest.TestCase):
         answers = ["y", "fixture-new", "", "", "", "", "",
                    "y", "", "", "", "",
                    "n", "n", "n", "n", "n", "n"]
-        mode_check = '[[ "$(stat -c %a ./keys.env)" == 600 ]]\n' if os.name != "nt" else ""
         result, files = self.run_fixture(
             "wizard_build_keys_file ./keys.env\n"
-            + mode_check
-            + "if read -r _leftover <&3; then exit 91; fi\n",
+            "case \"$(uname -s)\" in MINGW*|MSYS*|CYGWIN*) ;; *) [[ \"$(stat -c %a ./keys.env)\" == 600 ]] || exit 92 ;; esac\n"
+            "if read -r _leftover <&3; then exit 91; fi\n",
             {"keys.env": original},
             answers=answers,
         )

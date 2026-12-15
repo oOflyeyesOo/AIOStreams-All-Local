@@ -27,11 +27,15 @@ class IndexerValidationTests(unittest.TestCase):
             opened.assert_not_called()
 
     def test_equivalent_api_endpoint_and_xml_caps(self):
-        with patch("tools.indexer_validation.OPENER.open", return_value=io.BytesIO(b"<caps><searching/></caps>")) as opened:
+        caps = io.BytesIO(b"<caps><searching/></caps>")
+        search = io.BytesIO(b'<rss version="2.0"><channel/></rss>')
+        with patch("tools.indexer_validation.OPENER.open", side_effect=[caps, search]) as opened:
             result = validate_indexer(self.settings, "saved", "https://INDEXER.fixture:443/base/api/")
         self.assertEqual(result["status"], "valid")
-        self.assertIn("authorization has not been tested", result["detail"])
-        self.assertEqual(opened.call_args.args[0].full_url, "https://indexer.fixture/base/api?t=caps&apikey=private-fixture")
+        self.assertTrue(result["searchVerified"])
+        self.assertIn("passed a search test", result["detail"])
+        self.assertEqual(opened.call_args_list[0].args[0].full_url, "https://indexer.fixture/base/api?t=caps&apikey=private-fixture")
+        self.assertEqual(opened.call_args_list[1].args[0].full_url, "https://indexer.fixture/base/api?t=search&q=test&limit=1&apikey=private-fixture")
 
     def test_html_errors_and_oversized_responses_are_not_valid(self):
         for body in (b"<html>Login</html>", b'<error description="private-fixture"/>',
@@ -81,6 +85,40 @@ class IndexerValidationTests(unittest.TestCase):
             server.server_close()
             worker.join()
 
+    def test_caps_apilimits_report_daily_quotas(self):
+        caps = io.BytesIO(b'<caps xmlns="http://www.newznab.com/atomic/2.0"><limits><apilimits apimax="1000" grabmax="5000"/></limits></caps>')
+        search = io.BytesIO(b'<rss version="2.0"><channel/></rss>')
+        with patch("tools.indexer_validation.OPENER.open", side_effect=[caps, search]):
+            result = validate_indexer(self.settings, "fixture-key", "https://indexer.fixture/base")
+        self.assertEqual(result["status"], "valid")
+        self.assertEqual(result["apiLimit"], 1000)
+        self.assertEqual(result["grabLimit"], 5000)
+        self.assertIn("1000", result["detail"])
+
+    def test_search_auth_error_rejects_the_key(self):
+        for code in ("100", "101", "102"):
+            with self.subTest(code=code), patch(
+                "tools.indexer_validation.OPENER.open",
+                side_effect=[
+                    io.BytesIO(b"<caps><searching/></caps>"),
+                    io.BytesIO(f'<error code="{code}" description="Invalid API key"/>'.encode()),
+                ],
+            ):
+                result = validate_indexer(self.settings, "fixture-key", "https://indexer.fixture/base")
+            self.assertEqual(result["status"], "rejected")
+            self.assertIn("API key", result["detail"])
+            self.assertNotIn("fixture-key", result["detail"])
+
+    def test_unknown_limits_are_reported_as_none(self):
+        with patch(
+            "tools.indexer_validation.OPENER.open",
+            side_effect=[io.BytesIO(b"<caps><searching/></caps>"), io.BytesIO(b'<rss version="2.0"><channel/></rss>')],
+        ):
+            result = validate_indexer(self.settings, "fixture-key", "https://indexer.fixture/base")
+        self.assertEqual(result["status"], "valid")
+        self.assertIsNone(result["apiLimit"])
+        self.assertIsNone(result["grabLimit"])
+
     def test_ssrf_targets_and_private_dns_resolutions_are_blocked(self):
         for bad_url in (
             "http://127.0.0.1:8088",
@@ -114,11 +152,11 @@ class IndexerValidationTests(unittest.TestCase):
         public_info = [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", 443))]
         with (
             patch("tools.usenet_config.socket.getaddrinfo", return_value=public_info),
-            patch("tools.indexer_validation.OPENER.open", return_value=io.BytesIO(b"<caps><searching/></caps>")) as opened,
+            patch("tools.indexer_validation.OPENER.open", side_effect=[io.BytesIO(b"<caps><searching/></caps>"), io.BytesIO(b'<rss version="2.0"><channel/></rss>')]) as opened,
         ):
             result = validate_indexer({}, "fixture-key", "https://public-indexer.example")
             self.assertEqual(result["status"], "valid")
-            opened.assert_called_once()
+            self.assertEqual(opened.call_count, 2)
 
     def test_indexer_address_blocks_literal_and_resolved_ssrf_targets(self):
         from tools.usenet_config import indexer_address
@@ -148,3 +186,13 @@ class IndexerValidationTests(unittest.TestCase):
         public_info = [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", None))]
         with patch("tools.usenet_config.socket.getaddrinfo", return_value=public_info):
             self.assertEqual(indexer_address("https://public.example/"), "https://public.example")
+
+    def test_validate_indexer_supports_embedded_apikey_with_saved_sentinel(self):
+        embedded_settings = {"NZB_INDEXER_URL": "https://indexer.fixture/base?t=caps&apikey=embedded-fixture"}
+        for url_arg in (None, "https://indexer.fixture/base?t=caps", "https://indexer.fixture/base"):
+            caps = io.BytesIO(b"<caps><searching/></caps>")
+            search = io.BytesIO(b'<rss version="2.0"><channel/></rss>')
+            with self.subTest(url_arg=url_arg), patch("tools.indexer_validation.OPENER.open", side_effect=[caps, search]) as opened:
+                result = validate_indexer(embedded_settings, "saved", url_arg)
+            self.assertEqual(result["status"], "valid")
+            self.assertEqual(opened.call_args_list[0].args[0].full_url, "https://indexer.fixture/base/api?t=caps&apikey=embedded-fixture")

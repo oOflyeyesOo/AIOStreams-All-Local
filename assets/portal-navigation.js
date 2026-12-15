@@ -11,22 +11,50 @@
     const taskGroups = new Map();
     const pageLinks = new Map();
     const groupedPages = {
-      diagnostics: { description: 'Check service health or investigate a playback and connection problem.', labels: ['Health', 'Troubleshooting'] },
-      tools: { description: 'Maintain your stack, manage updates and protect your configuration.', labels: ['Maintenance', 'Import & export'] },
-      users: { description: 'Share your player with separate profiles and watch history.', labels: ['Player users'] }
+      'services-health': { description: 'Watch the fleet, open a service, or investigate a problem.', labels: ['Services', 'Health', 'Troubleshooting'] },
+      tools: { description: 'Maintain your stack, manage updates and protect your configuration.', labels: ['Maintenance', 'Import & export', 'Activity', 'Stack tuning'] },
+      people: { description: 'Share your player with separate profiles and watch history.', labels: ['Player users'] }
     };
+    // Ops-terminal page headers: every page opens with a `$ ~/path`
+    // mono title and a one-line lede (mockups 8/9 blend).
+    const pagePaths = {
+      home: '~/home', streaming: '~/streaming', 'catalog-playback': '~/catalog',
+      extras: '~/extras', 'remote-access': '~/remote',
+      'services-health': '~/services --health', people: '~/people', tools: '~/tools'
+    };
+    const pageLedes = {
+      home: 'Your stack at a glance: what is running, what needs attention, and the one link your players need.',
+      streaming: 'Accounts and providers that find your streams: debrid, Usenet, and the optional extras.',
+      'catalog-playback': 'What appears in your players: catalogs, artwork, anime metadata, subtitles, and playback preferences.',
+      extras: 'Anime sources and live TV — the optional catalogs that round out your players.',
+      'remote-access': 'Reach your stack from outside your network through a Cloudflare Tunnel.'
+    };
+    // Eight pages; no dedicated Setup page and no Quick-settings hub: each
+    // section lives where it belongs and Home carries status plus connect.
     const definitions = [
-      ['overview', 'Overview', ['startup-readiness', 'ready-actions', 'manifest', 'quick-settings', 'playback-test-card']],
-      ['setup', 'Setup', ['setup']],
-      ['users', 'Users', ['player-users']],
-      ['services', 'Services', ['integrations']],
-      ['diagnostics', 'Diagnostics', ['telemetry', 'operations']],
-      ['tools', 'Tools', ['maintenance', 'configuration-tools']]
+      ['home', 'Home', ['startup-readiness', 'home-guide', 'ready-actions', 'manifest', 'quick-settings-group', 'playback-test-card']],
+      ['streaming', 'Streaming', ['step-streaming-providers']],
+      ['catalog-playback', 'Catalog & playback', ['step-addon-catalogs']],
+      ['extras', 'Extras', ['anime-section-card', 'live-tv-section']],
+      ['remote-access', 'Access & Network', ['step-admin-network']],
+      ['services-health', 'Services & Health', ['integrations', 'telemetry', 'operations']],
+      ['people', 'People', ['player-users']],
+      ['tools', 'Tools', ['maintenance', 'configuration-tools', 'activity-journal', 'stack-tuning-panel']]
     ];
     main.insertBefore(host, doc.querySelector('.workspace-grid'));
-    // Setup output stays available on every page, even while Overview is hidden.
+    // Setup output stays available on every page, even while Home is hidden.
     const progress = doc.getElementById('progress-panel');
     if (progress) main.insertBefore(progress, host);
+    // Sections that leave #setup-form keep their inputs serialized with it.
+    const setupForm = doc.getElementById('setup-form');
+    function stampFormMembership(root) {
+      if (!setupForm) return;
+      for (const selector of ['input', 'select', 'textarea']) {
+        for (const element of root.querySelectorAll(selector)) {
+          if (!element.getAttribute('form')) element.setAttribute('form', 'setup-form');
+        }
+      }
+    }
     for (const [name, title, ids] of definitions) {
       const page = doc.createElement('section');
       page.className = 'portal-page';
@@ -35,19 +63,20 @@
       pages[name] = page;
       host.appendChild(page);
       const grouped = groupedPages[name];
+      const heading = doc.createElement('header');
+      heading.className = 'portal-page-header';
+      const titleNode = doc.createElement('h1');
+      titleNode.textContent = pagePaths[name] || '~/' + name;
+      const description = doc.createElement('p');
+      description.textContent = grouped ? grouped.description : (pageLedes[name] || '');
+      heading.append(titleNode, description);
+      page.appendChild(heading);
       let subnav;
       if (grouped) {
-        const heading = doc.createElement('header');
-        heading.className = 'portal-page-header';
-        const titleNode = doc.createElement('h1');
-        titleNode.textContent = title;
-        const description = doc.createElement('p');
-        description.textContent = grouped.description;
-        heading.append(titleNode, description);
         subnav = doc.createElement('nav');
         subnav.className = 'portal-page-subnav';
         subnav.setAttribute('aria-label', title + ' sections');
-        page.append(heading, subnav);
+        page.appendChild(subnav);
         panels.set(page, []);
         pageLinks.set(page, []);
       }
@@ -55,7 +84,11 @@
         const node = doc.getElementById(id);
         if (!node) continue;
         const group = node.parentElement?.matches('details.tool-group') ? node.parentElement : node;
+        // Only sections that came out of #setup-form keep form membership;
+        // panels like the Home status card never belonged to it.
+        const belongsToForm = setupForm ? setupForm.contains(node) : false;
         page.appendChild(group);
+        if (belongsToForm) stampFormMembership(group);
         if (grouped) {
           group.classList.add('portal-page-group');
           group.dataset.pagePanel = id;
@@ -71,32 +104,6 @@
         }
       }
     }
-    const quickSettingLocations = [
-      {id: 'streaming-mode', selector: '.streaming-mode-section', target: 'quick-setting-streaming', title: 'Choose streaming mode in Overview quick settings'},
-      {id: 'aiometadata-template', selector: '.template-selector-box', target: 'quick-setting-metadata-preset', title: 'Choose and apply a catalog preset in Overview quick settings'},
-      {id: 'enable-torrentio', target: 'quick-control-torrentio', title: 'Manage Torrentio in Overview quick settings'},
-      {id: 'enable-dmm', target: 'quick-control-dmm', title: 'Manage Zilean in Overview quick settings'},
-      {id: 'zilean-pause-scraping', target: 'quick-control-zilean-pause', title: 'Manage Zilean background imports in Overview quick settings'},
-      {id: 'enable-remuxdb', target: 'quick-control-remuxdb', title: 'Manage RemuxDB in Overview quick settings'},
-      {id: 'jellyfin-enabled', target: 'quick-control-jellyfin', title: 'Manage the Web Player bridge in Overview quick settings'},
-      {id: 'aio-precache-next-episode', target: 'quick-control-precache', title: 'Manage episode pre-cache in Overview quick settings'}
-    ];
-    for (const setting of quickSettingLocations) {
-      const control = doc.getElementById(setting.id);
-      const source = setting.selector ? control?.closest(setting.selector) : control?.closest('label');
-      const target = doc.getElementById(setting.target);
-      if (!source || !target || !source.parentElement) continue;
-      const shortcut = doc.createElement('a');
-      shortcut.className = 'quick-setting-location';
-      shortcut.href = '#quick-settings';
-      shortcut.textContent = setting.title + ' ↗';
-      source.replaceWith(shortcut);
-      source.classList.add('quick-setting-source-control');
-      if (control?.tagName === 'INPUT' || control?.tagName === 'SELECT') {
-        control.setAttribute('form', 'setup-form');
-      }
-      target.appendChild(source);
-    }
     // Task navigation moves whole cards so all controls, values and listeners survive.
     const tasks = {
       operations: [
@@ -106,11 +113,10 @@
         ['scrapers', 'Scrapers & speed', ['btn-probe-flaresolverr', 'btn-run-benchmark']]
       ],
       maintenance: [
-        ['readiness', 'Readiness', ['readiness-output', 'refresh-search-status']],
+        ['readiness', 'Readiness', ['readiness-output']],
         ['backups', 'Backups', ['btn-refresh-backups', 'btn-export-encrypted-bundle']],
         ['updates', 'Updates', ['show-update-plan']],
-        ['storage', 'Storage', ['refresh-resources', 'clean-cache']],
-        ['player', 'Player', ['btn-save-player-prefs']]
+        ['storage', 'Storage', ['refresh-resources', 'clean-cache']]
       ]
     };
     for (const [id, taskDefinitions] of Object.entries(tasks)) {
@@ -140,7 +146,76 @@
       }
       taskGroups.set(section, groups);
     }
-    // These shells are now empty. Dialogs and setup progress remain outside all pages.
+    // Intra-section tabs (mockup 9): split the big setup cards into
+    // one-topic panels reusing the task-panel show/hide machinery.
+    // Blocks are MOVED (never recreated) so values and listeners
+    // survive; only direct children are picked, stub-DOM safe.
+    const directSectionChild = (section, spec) => {
+      const kids = Array.from(section.children || []);
+      if (spec.startsWith('#')) return kids.find((kid) => kid.id === spec.slice(1)) || null;
+      if (spec.startsWith('details.')) {
+        const cls = spec.slice('details.'.length);
+        return kids.find((kid) => kid.tagName === 'DETAILS' && kid.classList && kid.classList.contains(cls)) || null;
+      }
+      if (spec.startsWith('.')) {
+        const cls = spec.slice(1);
+        return kids.find((kid) => kid.classList && kid.classList.contains(cls)) || null;
+      }
+      return null;
+    };
+    const sectionTabs = [
+      ['step-streaming-providers', [
+        ['debrid', 'Debrid', ['#debrid-provider-container']],
+        ['usenet', 'Usenet', ['#usenet-primary-container']],
+        ['easynews', 'EasyNews', ['#easynews-provider-container']]
+      ]],
+      ['step-addon-catalogs', [
+        ['catalogs', 'Catalogs & metadata', ['.section-divider', '.template-selector-box', '#metadata-fields', '#public-databases-panel', '#service-quick-settings']],
+        ['subtitles-tracking', 'Subtitles & tracking', ['#subtitles-extras-panel', '#tracking-scrobbling-panel']],
+        ['playback-jellyfin', 'Playback & Jellyfin', ['#playback-caching-panel', '#player-prefs-card']]
+      ]],
+      ['step-admin-network', [
+        ['access', 'Addresses & password', ['.step-settings-grid', '.endpoints-grid', '#aio-anime-replicas']],
+        ['cloudflare', 'Cloudflare tunnel', ['#remote-access-guide']]
+      ]]
+    ];
+    for (const [sectionId, tabDefinitions] of sectionTabs) {
+      const section = doc.getElementById(sectionId);
+      if (!section) continue;
+      const groups = [];
+      for (const [key, title, specs] of tabDefinitions) {
+        const blocks = specs.map((spec) => directSectionChild(section, spec)).filter(Boolean);
+        if (!blocks.length) continue;
+        const panel = doc.createElement('div');
+        panel.className = 'portal-task-panel';
+        panel.id = 'portal-task-' + key;
+        panel.dataset.portalTask = key;
+        panel.setAttribute('aria-label', title);
+        for (const block of blocks) {
+          panel.appendChild(block);
+          if (block.tagName === 'DETAILS') block.open = true;
+        }
+        groups.push({ panel, link: null });
+      }
+      if (!groups.length) continue;
+      const nav = doc.createElement('nav');
+      nav.className = 'portal-task-nav';
+      nav.setAttribute('aria-label', sectionId + ' sections');
+      for (const group of groups) {
+        const link = doc.createElement('a');
+        link.href = '#' + group.panel.id;
+        link.textContent = group.panel.getAttribute('aria-label');
+        nav.appendChild(link);
+        group.link = link;
+      }
+      const header = Array.from(section.children || []).find((kid) => kid.classList && kid.classList.contains('setup-step-header'));
+      section.insertBefore(nav, header ? (header.nextSibling || section.firstChild) : section.firstChild);
+      for (const group of groups) section.appendChild(group.panel);
+      taskGroups.set(section, groups);
+    }
+    // These shells are now empty. Dialogs, setup progress and the parked
+    // #setup form shell (its footer submits the same coordinator) stay
+    // outside all pages; the CSS hides the emptied shells.
     doc.querySelector('.workspace-grid')?.classList.add('portal-empty-shell');
     doc.getElementById('advanced-tools')?.classList.add('portal-empty-shell');
     const readiness = doc.getElementById('startup-readiness');
@@ -174,47 +249,21 @@
       if (typeof value !== 'string') return value;
       let id = value.replace(/^#/, '');
       try { id = decodeURIComponent(id); } catch (_) { return null; }
+      // Legacy aliases: old bookmarks land on the page that owns the content.
       if (id === 'health') id = 'telemetry';
+      if (id === 'setup') id = 'step-admin-network';
       return doc.getElementById(id);
-    }
-    // Setup wizard: the three step cards live in #setup-form, each inside
-    // a <details class="tool-group">. The stepper is the existing
-    // #setup-section-nav (in nav order); Prev/Next are plain anchors to the
-    // step hashes, so switching steps goes through showTarget and never
-    // submits the form. A missing nav or a changed wrapper means the wizard
-    // quietly does not engage rather than hiding the wrong thing.
-    const setupSteps = [];
-    const setupNav = doc.querySelector('.setup-section-nav');
-    if (setupNav) {
-      for (const link of setupNav.children) {
-        if (link.tagName !== 'A') continue;
-        const id = (link.getAttribute('href') || '').replace(/^#/, '');
-        const card = id ? doc.getElementById(id) : null;
-        const wrapper = card?.parentElement;
-        if (!card || !wrapper || wrapper.tagName !== 'DETAILS' || !wrapper.classList.contains('tool-group')) continue;
-        setupSteps.push({ id, card, wrapper, link });
-      }
     }
     function showTarget(value, focus = false) {
       const target = targetFor(value);
       const page = target?.closest('[data-portal-page]');
       // Global status/dialog targets must not unexpectedly hide the current page.
       if (!page && value && value !== '#') return false;
-      const active = page || pages.overview;
+      const active = page || pages.home;
       for (const section of Object.values(pages)) section.hidden = section !== active;
-      statusSummary.hidden = active === pages.overview;
-      if (active === pages.setup) {
-        // A target inside a step shows only that step; landing on Setup
-        // itself (or on a part outside any step) shows all steps, so the
-        // page still opens as the full form until a step is chosen.
-        const stepCard = target?.closest('.setup-step-card');
-        const activeStep = setupSteps.find(step => step.card === stepCard);
-        for (const step of setupSteps) {
-          step.wrapper.hidden = activeStep ? step !== activeStep : false;
-          if (activeStep === step) step.link.setAttribute('aria-current', 'step');
-          else step.link.removeAttribute('aria-current');
-        }
-      }
+      statusSummary.hidden = active === pages.home;
+      const sessionChip = doc.getElementById('topbar-session');
+      if (sessionChip) sessionChip.textContent = 'session: ' + active.dataset.portalPage;
       if (panels.has(active)) {
         const groups = panels.get(active);
         const selected = target?.closest('[data-page-panel]') || groups[0];
@@ -236,6 +285,20 @@
           panel.hidden = panel !== selected;
           if (panel === selected) link.setAttribute('aria-current', 'page');
           else link.removeAttribute('aria-current');
+        }
+        // Legacy mode/scope toggles hide these blocks independently of
+        // the tab panels; unhide the selected panel's block so a tab
+        // never renders blank (mode itself is left untouched).
+        const legacyShow = (id) => {
+          const el = doc.getElementById(id);
+          if (el?.style) el.style.display = 'block';
+          if (el && 'hidden' in el) el.hidden = false;
+        };
+        if (section.id === 'step-streaming-providers') {
+          if (selected?.dataset?.portalTask === 'debrid') legacyShow('debrid-provider-container');
+          if (selected?.dataset?.portalTask === 'usenet') legacyShow('usenet-primary-container');
+        } else if (section.id === 'step-admin-network' && selected?.dataset?.portalTask === 'cloudflare') {
+          legacyShow('remote-access-guide');
         }
       }
       let ancestor = target;

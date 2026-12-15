@@ -23,7 +23,7 @@ let providerKey;
 try{
   const install=JSON.parse(fs.readFileSync('/data/aiostreams_install.json','utf8'));
   let user;
-  for(const password of new Set([process.env.ADDON_PASSWORD || 'admin','admin_local_secret'])){
+  for(const password of new Set([process.env.ADDON_PASSWORD].filter(Boolean))){
     const auth=Buffer.from(install.uuid+':'+password).toString('base64');
     const response=await fetch('http://127.0.0.1:3000/api/v1/user',{headers:{Authorization:'Basic '+auth}});
     if(response.ok){

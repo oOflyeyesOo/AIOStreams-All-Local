@@ -49,15 +49,15 @@ def prepare_metadata_template(template, settings, existing=None):
             catalog["enabled"] = False
         if "simkl" in source and "personal" in source and not keys.get("simklTokenId"):
             catalog["enabled"] = False
-    poster_key = settings.get("POSTERSPLUS_ACCESS_KEY") or settings.get("ADDON_PASSWORD") or "admin"
-    poster_base = settings.get("POSTERSPLUS_CONTAINER_URL") or "http://postersplus:8000"
-    configured_poster = settings.get("POSTERSPLUS_URL")
+    poster_base = settings.get("PICTORIUM_CONTAINER_URL") or "http://pictorium:8080"
+    configured_poster = settings.get("PICTORIUM_URL")
     if configured_poster and "127.0.0.1" not in configured_poster and "localhost" not in configured_poster:
         poster_base = configured_poster
-    poster_url = poster_base.rstrip("/") + "/poster?stremio_id={id}&type={type}&shape={shape}"
-    poster_url += "&access_key=" + urllib.parse.quote(poster_key, safe="")
-    config["customPosterUrl"] = poster_url
-    config.setdefault("customArt", {}).update({"posterUrl": poster_url, "proxy": True})
+    poster_url = poster_base.rstrip("/") + "/api/poster/{type}/{tmdb_id|imdb_id}?shape={shape}"
+    config["posterRatingProvider"] = "custom"
+    config["customPosterUrlPattern"] = poster_url
+    config.pop("customPosterUrl", None)
+    config.pop("customArt", None)
     config["usePosterProxy"] = True
     return config
 

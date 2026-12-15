@@ -159,6 +159,17 @@ class RepushConfigTests(unittest.TestCase):
                         config = bootstrap.build_default_config(probe_services=False)
             self.assertEqual(enabled_anime_presets(config), expected)
 
+    @staticmethod
+    def _isolated_makedirs_patch():
+        real_makedirs = os.makedirs
+
+        def _isolated_makedirs(path, *args, **kwargs):
+            if str(path).replace(os.sep, "/").startswith("/data"):
+                raise OSError("isolated unit test")
+            return real_makedirs(path, *args, **kwargs)
+
+        return patch.object(bootstrap.os, "makedirs", side_effect=_isolated_makedirs)
+
     def test_push_config_only_preserves_saved_aiometadata_preset_and_player_profiles(self):
         saved_manifest = "http://aiometadata:4005/stremio/profile-1/compressed/manifest.json"
         saved_user = {
@@ -187,18 +198,14 @@ class RepushConfigTests(unittest.TestCase):
                 return {"data": {"profiles": [{"uuid": "u-1", "id": 1, "alias": "local"}]}}
             return {}
 
-        def _isolated_makedirs(path, *args, **kwargs):
-            if str(path).startswith("/data"):
-                raise OSError("isolated unit test")
-            return os.makedirs(path, *args, **kwargs)
-
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "aiostreams_install.json").write_text(
                 json.dumps({"uuid": "u-1", "encrypted_password": "enc-1"}), encoding="utf-8"
             )
             with patch.dict(os.environ, {"AIOMETADATA_PROFILE_UUID": ""}, clear=False), \
+                    patch.object(bootstrap, "ADDON_PASSWORD", "test-password"), \
                     patch.object(bootstrap, "DATA_AIOSTREAMS", tmp), \
-                    patch.object(bootstrap.os, "makedirs", side_effect=_isolated_makedirs), \
+                    self._isolated_makedirs_patch(), \
                     patch.object(bootstrap, "make_request", side_effect=fake_request), \
                     patch.object(bootstrap, "update_env_file", return_value=True), \
                     contextlib.redirect_stdout(io.StringIO()):
@@ -233,11 +240,6 @@ class RepushConfigTests(unittest.TestCase):
                 return {"data": {"profiles": [{"uuid": "u-1", "id": 1, "alias": "local"}]}}
             return {}
 
-        def _isolated_makedirs(path, *args, **kwargs):
-            if str(path).startswith("/data"):
-                raise OSError("isolated unit test")
-            return os.makedirs(path, *args, **kwargs)
-
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "aiostreams_install.json").write_text(
                 json.dumps({"uuid": "u-1", "encrypted_password": "enc-1"}), encoding="utf-8"
@@ -246,8 +248,9 @@ class RepushConfigTests(unittest.TestCase):
                         "AIOMETADATA_PROFILE_UUID": "uuid-from-env",
                         "AIOMETADATA_URL": "http://aiometadata:4005",
                     }, clear=False), \
+                    patch.object(bootstrap, "ADDON_PASSWORD", "test-password"), \
                     patch.object(bootstrap, "DATA_AIOSTREAMS", tmp), \
-                    patch.object(bootstrap.os, "makedirs", side_effect=_isolated_makedirs), \
+                    self._isolated_makedirs_patch(), \
                     patch.object(bootstrap, "make_request", side_effect=fake_request), \
                     patch.object(bootstrap, "update_env_file", return_value=True), \
                     contextlib.redirect_stdout(io.StringIO()):
@@ -264,7 +267,7 @@ class RepushConfigTests(unittest.TestCase):
         )
 
     def test_push_config_only_omits_aiometadata_when_offline_or_unconfigured(self):
-        with patch.dict(os.environ, {"AIOMETADATA_PROFILE_UUID": "uuid-offline"}, clear=False), \
+        with patch.dict(os.environ, {"AIOMETADATA_PROFILE_UUID": "uuid-offline", "AIO_AIOMETADATA_PROBE_ATTEMPTS": "1"}, clear=False), \
                 patch.object(bootstrap, "is_url_reachable",
                              side_effect=lambda url, timeout=1.0: "aiometadata" not in url), \
                 contextlib.redirect_stdout(io.StringIO()):

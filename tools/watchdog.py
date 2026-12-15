@@ -19,7 +19,6 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
 import sys
 import time
 import urllib.error
@@ -36,6 +35,20 @@ if hasattr(sys.stderr, "reconfigure"):
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
+
+
+def _docker_run(args, timeout=10):
+    """Run one docker command.
+
+    Host mode (systemd service, single-pass probe) runs the CLI directly.
+    Inside the portal container the command travels through the Compose
+    controller instead, because the portal has no Docker socket of its own.
+    """
+    try:
+        from tools import docker_transport
+    except ImportError:
+        import docker_transport
+    return docker_transport.run(args, timeout=timeout)
 
 
 try:
@@ -110,15 +123,15 @@ def is_running_in_docker() -> bool:
 _WATCHDOG_PROBE_ORDER = (
     "aiostreams",
     "aiometadata",
-    "subsense",
+    "bttrsubs",
     "anime-kitsu",
-    "stremthru",
     "zilean",
     "prowlarr",
     "flaresolverr",
-    "postersplus",
+    "pictorium",
     "lumiere-db",
     "jikan-api",
+    "jikan-typesense",
 )
 
 
@@ -256,22 +269,20 @@ def get_webhook_url() -> str:
     return _env_file_value(_resolve_env_file(), "DISCORD_WEBHOOK_URL")
 
 
-_DEFAULT_PROWLARR_API_KEY = "prowlarr_internal_secret_key_99"
-
-
 def get_prowlarr_api_key(env_file: Path = None) -> str:
-    """Resolve the Prowlarr API key: environment, then the project .env, then the default.
+    """Resolve the Prowlarr API key: environment, then the project .env.
 
     Installs generate a unique PROWLARR_API_KEY into .env. A host-run watchdog does
-    not have it in its process environment, and falling straight back to the
-    published default made the indexer probe fail with 401 and silently report
-    zero indexers. Mirrors how get_webhook_url() already consults .env.
+    not have it in its process environment, so the .env lookup matters; there is
+    deliberately no hardcoded fallback — a wrong published default only made
+    the indexer probe fail with 401 and silently report zero indexers. Mirrors
+    how get_webhook_url() already consults .env.
     """
     key = os.environ.get("PROWLARR_API_KEY", "").strip()
     if key:
         return key
     target_env = env_file if env_file is not None else _resolve_env_file()
-    return _env_file_value(target_env, "PROWLARR_API_KEY").strip() or _DEFAULT_PROWLARR_API_KEY
+    return _env_file_value(target_env, "PROWLARR_API_KEY").strip()
 
 
 def send_discord_alert(title: str, description: str, color: int = 0x3498DB, fields: list = None) -> bool:
@@ -329,8 +340,25 @@ def send_discord_alert(title: str, description: str, color: int = 0x3498DB, fiel
                 return True
             return False
     except Exception as e:
-        print(f"  [!] Failed to deliver Discord webhook: {e}", file=sys.stderr)
+        err_text = str(e).replace(webhook_url, "[REDACTED]") if webhook_url else str(e)
+        print(f"  [!] Failed to deliver Discord webhook: {err_text}", file=sys.stderr)
         return False
+
+
+def _sanitize_probe_error(err: Exception) -> str:
+    """Return a bounded, secret-free error summary for probe results."""
+    webhook = get_webhook_url()
+    prowlarr_key = os.environ.get("PROWLARR_API_KEY", "").strip()
+    if isinstance(err, urllib.error.URLError):
+        raw = str(err.reason) if hasattr(err, "reason") else type(err).__name__
+    else:
+        raw = f"Probe failed ({type(err).__name__})"
+    if webhook:
+        raw = raw.replace(webhook, "[REDACTED]")
+    if prowlarr_key and len(prowlarr_key) >= 4:
+        raw = raw.replace(prowlarr_key, "[REDACTED]")
+    raw = re.sub(r"([?&](?:api[_-]?key|apikey|token|secret|password|key)=)[^&\s]+", r"\1[REDACTED]", raw, flags=re.I)
+    return raw[:240]
 
 
 def probe_single_endpoint(endpoint: dict, timeout: float = 3.5) -> dict:
@@ -364,9 +392,9 @@ def probe_single_endpoint(endpoint: dict, timeout: float = 3.5) -> dict:
         if not healthy:
             error_msg = f"HTTP {he.code}"
     except urllib.error.URLError as ue:
-        error_msg = str(ue.reason) if hasattr(ue, "reason") else str(ue)
+        error_msg = _sanitize_probe_error(ue)
     except Exception as e:
-        error_msg = str(e)
+        error_msg = _sanitize_probe_error(e)
 
     elapsed_ms = round((time.monotonic() - start_time) * 1000.0, 1)
 
@@ -406,12 +434,12 @@ def _expected_compose_project() -> str:
         if val:
             return val
     try:
-        res = subprocess.run(
+        res = _docker_run(
             [
                 "docker", "ps", "--filter", "label=com.docker.compose.service=aiostreams",
                 "--format", '{{ .Label "com.docker.compose.project" }}',
             ],
-            capture_output=True, text=True, timeout=5,
+            timeout=5,
         )
         if res.returncode == 0:
             for line in res.stdout.splitlines():
@@ -440,14 +468,14 @@ def _container_is_managed(container_name: str) -> bool:
     restarts a container it cannot positively identify as its own.
     """
     try:
-        res = subprocess.run(
+        res = _docker_run(
             [
                 "docker", "inspect", "--format",
                 '{{ index .Config.Labels "com.docker.compose.project" }}|'
                 '{{ index .Config.Labels "com.docker.compose.service" }}',
                 container_name,
             ],
-            capture_output=True, text=True, timeout=10,
+            timeout=10,
         )
     except Exception:
         return False
@@ -471,9 +499,9 @@ def check_memory_pressure(threshold_percent: float = 95.0, auto_restart: bool = 
     alerts = []
     now = time.monotonic()
     try:
-        res = subprocess.run(
+        res = _docker_run(
             ["docker", "stats", "--no-stream", "--format", "{{.Name}}\t{{.MemPerc}}"],
-            capture_output=True, text=True, timeout=10
+            timeout=10
         )
         if res.returncode != 0:
             return []
@@ -624,7 +652,7 @@ def get_zilean_stats() -> dict:
             "status": "unhealthy",
             "status_code": 0,
             "latency_ms": elapsed,
-            "error": str(e),
+            "error": _sanitize_probe_error(e),
             "engine": "DMM Hash Search"
         }
 
@@ -632,11 +660,10 @@ def get_zilean_stats() -> dict:
 def restart_container(container_name: str) -> bool:
     """Trigger a docker container restart."""
     try:
-        res = subprocess.run(["docker", "restart", container_name],
-                             capture_output=True, text=True, timeout=30)
+        res = _docker_run(["docker", "restart", container_name], timeout=30)
         return res.returncode == 0
     except Exception as e:
-        print(f"  [!] Error restarting container {container_name}: {e}", file=sys.stderr)
+        print(f"  [!] Error restarting container {container_name}: {type(e).__name__}", file=sys.stderr)
         return False
 
 
@@ -834,8 +861,27 @@ def get_watchdog_telemetry() -> dict:
     }
 
 
-def run_daemon(interval: int = 60, max_failures: int = 3, auto_restart: bool = True):
+def default_watchdog_interval(env_file: Path = None) -> int:
+    """Resolve the default watchdog probe interval from WATCHDOG_INTERVAL (10-3600s, default 60)."""
+    raw = os.environ.get("WATCHDOG_INTERVAL", "").strip()
+    if not raw:
+        raw = _env_file_value(env_file or _resolve_env_file(), "WATCHDOG_INTERVAL").strip()
+    if raw:
+        try:
+            val = int(raw)
+            if 10 <= val <= 3600:
+                return val
+        except (TypeError, ValueError):
+            pass
+    return 60
+
+
+def run_daemon(interval: int = None, max_failures: int = 3, auto_restart: bool = True):
     """Run watchdog loop indefinitely."""
+    if interval is None:
+        interval = default_watchdog_interval()
+    else:
+        interval = max(10, min(3600, int(interval)))
     print(f"\n=========================================================================")
     print(f"  AIO Local Self-Healing Watchdog Daemon Active")
     print(f"=========================================================================")
@@ -862,7 +908,7 @@ def main():
     parser = argparse.ArgumentParser(description="AIO Local Stack Self-Healing Watchdog Daemon")
     parser.add_argument("--check-once", "--probe", action="store_true", help="Run a single health probe pass and exit")
     parser.add_argument("--daemon", action="store_true", help="Run continuously in background daemon loop")
-    parser.add_argument("--interval", type=int, default=60, help="Check interval in seconds for daemon mode (default: 60)")
+    parser.add_argument("--interval", type=int, default=None, help="Check interval in seconds for daemon mode (default: WATCHDOG_INTERVAL or 60)")
     parser.add_argument("--max-failures", type=int, default=3, help="Consecutive failures before restart (default: 3)")
     parser.add_argument("--mem-threshold", type=float, default=95.0, help="Memory percentage threshold for auto-restart (default: 95.0)")
     parser.add_argument("--no-restart", action="store_true", help="Disable automatic container restarts")

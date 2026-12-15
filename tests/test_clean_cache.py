@@ -17,20 +17,18 @@ class TestCleanCache(unittest.TestCase):
         self.temp_dir = Path(tempfile.mkdtemp(prefix="aio-test-clean-cache-"))
 
         # Setup mock directory structures
-        self.hashlists = self.temp_dir / "data" / "stremthru" / "hashlists"
-        self.imdb = self.temp_dir / "data" / "stremthru" / "imdb"
-        self.cache = self.temp_dir / "data" / "stremthru" / "cache"
-        self.posters = self.temp_dir / "data" / "postersplus"
+        self.hashlists = self.temp_dir / "data" / "prowlarr" / "logs"
+        self.imdb = self.temp_dir / "data" / "pictorium" / "logs"
+        self.posters = self.temp_dir / "data" / "pictorium"
         self.pycache = self.temp_dir / "subdir" / "__pycache__"
 
-        for p in (self.hashlists, self.imdb, self.cache, self.posters, self.pycache):
+        for p in (self.hashlists, self.imdb, self.posters, self.pycache):
             p.mkdir(parents=True, exist_ok=True)
 
         # Create dummy dummy files
         (self.hashlists / "test1.torrent").write_bytes(b"x" * 1024)
         (self.hashlists / "test2.torrent").write_bytes(b"y" * 2048)
         (self.imdb / "title.basics.tsv").write_bytes(b"z" * 4096)
-        (self.cache / "temp.cache").write_bytes(b"c" * 512)
         (self.posters / "poster.jpg").write_bytes(b"p" * 8192)
         (self.pycache / "module.cpython-311.pyc").write_bytes(b"b" * 256)
 
@@ -88,9 +86,9 @@ class TestCleanCache(unittest.TestCase):
         self.assertFalse((self.posters / "poster.jpg").exists())
         self.assertFalse((self.pycache / "module.cpython-311.pyc").exists())
 
-    def test_cleans_prowlarr_and_postersplus_logs_and_preserves_symlink_safety(self):
+    def test_cleans_prowlarr_and_pictorium_logs_and_preserves_symlink_safety(self):
         prowlarr_logs = self.temp_dir / "data" / "prowlarr" / "logs"
-        posters_logs = self.temp_dir / "data" / "postersplus" / "logs"
+        posters_logs = self.temp_dir / "data" / "pictorium" / "logs"
         prowlarr_logs.mkdir(parents=True, exist_ok=True)
         posters_logs.mkdir(parents=True, exist_ok=True)
         (prowlarr_logs / "prowlarr.txt").write_bytes(b"l" * 512)

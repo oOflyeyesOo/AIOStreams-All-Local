@@ -9,6 +9,9 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
+import urllib.parse
+import base64
 from collections import deque
 from tools.release_manager import apply_images, decode_lock
 from tools.env_secrets import parse_env_line
@@ -35,9 +38,12 @@ COMPOSE_FILE = os.environ.get('AIO_COMPOSE_FILE', 'docker-compose.yml')
 SOCKET = '/runtime/control.sock'
 LOCK = threading.Lock()
 JOB = {'status': 'idle', 'step': 'Ready to configure', 'logs': deque(maxlen=80), 'exit_code': None}
-RESTART_SERVICES = {'aiostreams', 'zilean', 'prowlarr', 'aiometadata', 'subsense',
-                    'cloudflared', 'shared-postgres', 'shared-redis', 'stremthru',
-                    'bento', 'anime-kitsu', 'lumiere-db', 'postersplus', 'flaresolverr', 'jikan-api'}
+RESTART_SERVICES = {'aiostreams', 'zilean', 'prowlarr', 'aiometadata', 'bttrsubs',
+                    'cloudflared', 'shared-postgres', 'shared-redis',
+                    'anime-kitsu', 'lumiere-db', 'pictorium', 'flaresolverr', 'jikan-api'}
+# Containers whose logs the portal may request. The portal serves its own
+# "setup" pseudo-container from the job snapshot, so it is not listed here.
+LOG_CONTAINERS = RESTART_SERVICES | {'portal', 'controller', 'jikan-mongo'}
 
 
 def restart_service(service):
@@ -60,6 +66,321 @@ def restart_service(service):
             JOB.update(status='failed', step='Restart needs attention', exit_code=1)
 
 
+def service_logs(container, tail):
+    """Return recent logs for one allowlisted service in this Compose project."""
+    if container not in LOG_CONTAINERS:
+        return 400, {'container': container, 'error': 'Unknown or unsupported container name.'}
+    try:
+        own = command_json(['docker', 'inspect', os.environ['HOSTNAME']])[0]
+        project, _ = project_identity(own)
+        found = subprocess.run(['docker', 'ps', '-aq',
+                                '--filter', f'label=com.docker.compose.project={project}',
+                                '--filter', f'label=com.docker.compose.service={container}'],
+                               capture_output=True, text=True, timeout=8)
+        ids = found.stdout.split()
+        if found.returncode != 0 or not ids or not re.fullmatch(r'[a-f0-9]{12,64}', ids[0]):
+            return 404, {'container': container, 'error': f'No container found for {container} in this project.'}
+        res = subprocess.run(['docker', 'logs', '--tail', str(min(max(tail, 1), 200)), ids[0]],
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                             errors='replace', timeout=8)
+        if res.returncode != 0:
+            return 502, {'container': container, 'error': 'Could not read container logs.'}
+        return 200, {'container': container, 'logs': res.stdout[-65536:].strip()}
+    except Exception as error:
+        return 502, {'container': container, 'error': f'Log lookup failed: {redact(str(error))}'}
+
+
+def rebuild_lumiere():
+    """Run the one fixed LumiereDB rebuild command in this Compose project."""
+    try:
+        own = command_json(['docker', 'inspect', os.environ['HOSTNAME']])[0]
+        project, _ = project_identity(own)
+        selected = subprocess.run(['docker', 'ps', '--filter',
+                                    f'label=com.docker.compose.project={project}',
+                                    '--filter', 'label=com.docker.compose.service=lumiere-db',
+                                    '--format', '{{.ID}}'],
+                                   capture_output=True, text=True, timeout=8)
+        targets = selected.stdout.strip().splitlines()
+        if selected.returncode != 0 or len(targets) != 1:
+            return 503, {'success': False,
+                          'error': 'Could not find one running Lumiere service in this stack. Check service status before rebuilding.'}
+        res = subprocess.run(['docker', 'exec', targets[0], '/app/api', 'rebuild'],
+                             capture_output=True, text=True, timeout=15)
+        if res.returncode != 0:
+            return 502, {'success': False, 'error': 'Lumiere rejected the rebuild request. Check its service logs.'}
+        return 200, {'success': True}
+    except Exception as error:
+        return 502, {'success': False, 'error': f'Lumiere rebuild failed: {redact(str(error))}'}
+
+
+_DOCKER_READY = {'value': False, 'at': 0.0}
+
+
+def docker_ready():
+    """Cheap daemon-availability probe for the portal status card, cached 5 s."""
+    now = time.monotonic()
+    if now - _DOCKER_READY['at'] < 5.0:
+        return _DOCKER_READY['value']
+    try:
+        res = subprocess.run(['docker', 'info'], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, timeout=2)
+        value = res.returncode == 0
+    except Exception:
+        value = False
+    _DOCKER_READY.update(value=value, at=now)
+    return value
+
+
+# Exact docker command shapes the tools may transport through the
+# controller. Anything not matching one of these is refused.
+INSPECT_FORMATS = (
+    '{{ index .Config.Labels "com.docker.compose.project" }}|'
+    '{{ index .Config.Labels "com.docker.compose.service" }}',
+    '{{index .Config.Labels "com.docker.compose.project"}}',
+    '{{.HostConfig.NetworkMode}}',
+    '{{.State.Status}} {{.State.Running}}',
+)
+PS_PROJECT_SCAN = ['docker', 'ps', '--filter', 'label=com.docker.compose.service=aiostreams',
+                   '--format', '{{ .Label "com.docker.compose.project" }}']
+PS_ALL_TABLE = ['docker', 'ps', '-a', '--format',
+                 '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.State}}\t{{.Command}}\t{{.Labels}}\t{{.Networks}}']
+STATS_FORMATS = ('{{.Name}}\t{{.MemPerc}}',
+                  '{{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.NetIO}}\t{{.PIDs}}')
+
+
+def _own_project():
+    own = command_json(['docker', 'inspect', os.environ['HOSTNAME']])[0]
+    return project_identity(own)[0]
+
+
+def _label_line(name):
+    """Return (project, service) labels for one container, or None."""
+    res = subprocess.run(['docker', 'inspect', '--format',
+                          '{{ index .Config.Labels "com.docker.compose.project" }}|'
+                          '{{ index .Config.Labels "com.docker.compose.service" }}', name],
+                         capture_output=True, text=True, timeout=10)
+    if res.returncode != 0 or '|' not in res.stdout:
+        return None
+    project, service = (part.strip() for part in res.stdout.strip().split('|', 1))
+    if not project or not service:
+        return None
+    return project, service
+
+
+def _project_container_ids():
+    project = _own_project()
+    listing = subprocess.run(['docker', 'ps', '-q', '--filter',
+                             f'label=com.docker.compose.project={project}'],
+                            capture_output=True, text=True, timeout=12)
+    return set(listing.stdout.split()) if listing.returncode == 0 else set()
+
+
+_DANGEROUS_PSQL_RE = re.compile(
+    r'(?:\b(?:pg_read_\w*|pg_ls_\w*|pg_stat_file|pg_sleep|pg_terminate_backend|'
+    r'pg_cancel_backend|pg_reload_conf|pg_rotate_logfile|lo_\w*|dblink\w*|'
+    r'copy|set_config|create|drop|alter|insert|update|delete|truncate|grant|'
+    r'revoke|execute|call|do)\b|--|/\*|\*/|\\)',
+    re.IGNORECASE,
+)
+
+
+def _psql_query_ok(query):
+    """Only single read-only SELECT statements may ride the psql -c shapes."""
+    if not isinstance(query, str):
+        return False
+    text = query.strip()
+    if text.endswith(';'):
+        text = text[:-1].rstrip()
+    if not text or ';' in text or '\\!' in text:
+        return False
+    lowered = text.lower()
+    if not lowered.startswith('select '):
+        return False
+    return _DANGEROUS_PSQL_RE.search(lowered) is None
+
+
+def _exec_argv_ok(args):
+    """Exact argv shapes for the postgres maintenance programs.
+
+    Trailing arguments used to be unconstrained, which let a socket caller
+    append psql meta-commands or COPY ... TO PROGRAM. Every production
+    caller (doctor/backup) uses one of the shapes below.
+    """
+    stdin = len(args) > 2 and args[2] == '-i'
+    offset = 1 if stdin else 0
+    if len(args) < 4 + offset:
+        return False
+    rest = args[3 + offset:]
+    if rest == ['pg_isready', '-U', 'postgres', '-d', 'postgres']:
+        return not stdin
+    if (len(rest) == 10 and rest[:9] == ['pg_dump', '-U', 'postgres', '--clean', '--if-exists',
+                                          '--create', '--no-owner', '--no-privileges', '--dbname']
+            and re.fullmatch(r'[A-Za-z0-9_.-]+', rest[9])):
+        return not stdin
+    if rest and rest[0] == 'psql':
+        if stdin:
+            return rest in (
+                ['psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1'],
+                ['psql', '-U', 'postgres', '-f', '/docker-entrypoint-initdb.d/01-init-dbs.sql'],
+            )
+        if len(rest) == 7 and rest[1:6] == ['-U', 'postgres', '-d', 'postgres', '-tAc']:
+            return _psql_query_ok(rest[6])
+        if len(rest) == 6 and rest[1:5] == ['-U', 'postgres', '-At', '-c']:
+            return _psql_query_ok(rest[5])
+    return False
+
+
+def _validate_docker_args(args):
+    """Allowlist one exact docker command shape. Returns (ok, error)."""
+    if not isinstance(args, list) or len(args) < 3 or args[0] != 'docker':
+        return False, 'Only docker commands are transported.'
+    if args[1] == 'inspect' and len(args) == 5:
+        flag_at = next((i for i, flag in enumerate(args[2:4], start=2)
+                        if flag in ('--format', '-f')), None)
+        if flag_at is not None and args[flag_at + 1] in INSPECT_FORMATS:
+            return True, None
+        return False, 'Unsupported docker inspect invocation.'
+    if args[1] == 'ps':
+        if args == PS_PROJECT_SCAN or args == PS_ALL_TABLE:
+            return True, None
+        if '-q' in args and '--filter' in args:
+            filters = [args[i + 1] for i, a in enumerate(args) if a == '--filter']
+            shaped = (all(re.fullmatch(r'label=com\.docker\.compose\.(project|service)=[\w][\w.-]*', f)
+                          for f in filters)
+                      and all(a in ('docker', 'ps', '-q', '--filter') or a in filters for a in args)
+                      and len(args) == 2 * len(filters) + 2 + 1)
+            if shaped:
+                return True, None
+        return False, 'Unsupported docker ps invocation.'
+    if args[1] == 'stats':
+        if args[:4] == ['docker', 'stats', '--no-stream', '--format'] and args[4] in STATS_FORMATS:
+            if all(re.fullmatch(r'[a-f0-9]{12,64}', arg) for arg in args[5:]):
+                return True, None
+        return False, 'Unsupported docker stats invocation.'
+    if args == ['docker', 'info', '--format', '{{.MemTotal}}']:
+        return True, None
+    if args[1] == 'restart' and len(args) == 3:
+        return True, None
+    if args[1] == 'logs' and len(args) == 5 and args[2] == '--tail':
+        return True, None
+    if args[1] == 'exec':
+        if _exec_argv_ok(args):
+            return True, None
+        return False, 'Unsupported docker exec invocation.'
+    if args[1] == 'compose':
+        if 'ps' not in args:
+            return False, 'Only docker compose ps is transported.'
+        if '--project-directory' not in args:
+            return False, 'Unsupported docker compose invocation.'
+        root_at = args.index('--project-directory') + 1
+        directory = args[root_at] if root_at < len(args) else ''
+        if directory not in (str(ROOT), '/workspace'):
+            return False, 'Unsupported compose project directory.'
+        allowed_roots = (Path(ROOT).resolve(), Path('/workspace').resolve())
+        files = [args[i + 1] if i + 1 < len(args) else '' for i, a in enumerate(args) if a == '-f']
+        if not all(f and any(Path(f).resolve().is_relative_to(root) for root in allowed_roots) for f in files):
+            return False, 'Unsupported compose file.'
+        if args.count('ps') == 1 and '-q' in args and args[-2] == 'ps' and args[-1] in LOG_CONTAINERS:
+            return True, None
+        return False, 'Unsupported docker compose ps invocation.'
+    return False, 'Unsupported docker command.'
+
+
+def docker_run(args, input_bytes=None, timeout=30):
+    """Run one allowlisted docker command, scoped to this Compose project."""
+    ok, error = _validate_docker_args(args)
+    if not ok:
+        return 404, {'error': error}
+    try:
+        if args[1] == 'restart':
+            labels = _label_line(args[2])
+            if labels is None or labels[0] != _own_project():
+                return 404, {'error': 'Refusing to restart a container outside this stack.'}
+            if labels[1] not in RESTART_SERVICES:
+                return 400, {'error': f'Unsupported service: {labels[1]}.'}
+        elif args[1] == 'inspect':
+            target = args[4] if args[2] in ('--format', '-f') else args[2]
+            labels = _label_line(target)
+            if labels is None or labels[0] != _own_project():
+                return 404, {'error': 'Container is outside this Compose project.'}
+        elif args[1] == 'logs':
+            if not args[3].isdigit() or int(args[3]) > 200:
+                return 400, {'error': 'Unsupported log tail.'}
+            if args[4] not in _project_container_ids():
+                return 404, {'error': 'Container is outside this Compose project.'}
+        elif args[1] == 'exec':
+            offset = 1 if args[2] == '-i' else 0
+            labels = _label_line(args[2 + offset])
+            if labels is None or labels[0] != _own_project() or labels[1] != 'shared-postgres':
+                return 404, {'error': "Exec is limited to this project's shared-postgres."}
+            if input_bytes and args[2] != '-i':
+                return 400, {'error': 'Stdin is only accepted for psql restore execs.'}
+        res = subprocess.run(args, capture_output=True, input=input_bytes, timeout=timeout)
+        return 200, {
+            'returncode': res.returncode,
+            'stdout': base64.b64encode(res.stdout or b'').decode('ascii'),
+            'stderr': base64.b64encode(res.stderr or b'').decode('ascii'),
+        }
+    except subprocess.TimeoutExpired:
+        return 504, {'error': 'Docker command timed out.'}
+    except Exception as run_error:
+        return 502, {'error': f'Docker command failed: {redact(str(run_error))}'}
+
+
+def manage_tunnel(action, token=None):
+    """Run the local cloudflared lifecycle inside this Compose project."""
+    if action not in ('start', 'stop', 'restart', 'status'):
+        return 400, {'success': False, 'action': action, 'error': 'Unknown tunnel action.'}
+    if action in ('start', 'restart') and not token:
+        return 400, {'success': False, 'action': action,
+                      'error': 'Cloudflare Tunnel Token is not configured. Enter your tunnel token first.'}
+    try:
+        project = _own_project()
+        run_env = dict(os.environ)
+        if action in ('start', 'restart'):
+            run_env['AIO_TUNNEL_REPLICAS'] = '1'
+            run_env['CLOUDFLARE_TUNNEL_TOKEN'] = token
+        compose = ['docker', 'compose', '-p', project, '--project-directory', str(ROOT),
+                   '-f', str(ROOT / COMPOSE_FILE)]
+        if action == 'start':
+            cmd = compose + ['up', '-d', 'cloudflared']
+        elif action == 'stop':
+            cmd = compose + ['stop', 'cloudflared']
+        elif action == 'restart':
+            cmd = compose + ['up', '-d', '--force-recreate', 'cloudflared']
+        else:
+            cmd = compose + ['ps', 'cloudflared', '--format', 'json']
+        res = subprocess.run(cmd, env=run_env, capture_output=True, text=True, timeout=60)
+        output = (res.stdout or res.stderr or '').strip()
+        if res.returncode != 0:
+            return 502, {'success': False, 'action': action,
+                         'output': redact(output), 'error': redact(output) or 'docker compose failed.'}
+        if action in ('start', 'restart'):
+            time.sleep(1.0)
+            selected = subprocess.run(compose + ['ps', '--all', '-q', 'cloudflared'],
+                                      capture_output=True, text=True, timeout=15)
+            ids = (selected.stdout or '').strip().splitlines()
+            if selected.returncode != 0 or len(ids) != 1:
+                return 502, {'success': False, 'action': action, 'status': 'unknown',
+                             'error': "Could not locate this stack's tunnel container. Check service status and retry."}
+            insp = subprocess.run(['docker', 'inspect', '-f', '{{.State.Status}} {{.State.Running}}', ids[0]],
+                                  capture_output=True, text=True, timeout=10)
+            if (insp.stdout or '').strip().lower() != 'running true':
+                logs_res = subprocess.run(['docker', 'logs', '--tail', '6', ids[0]],
+                                          capture_output=True, text=True, timeout=10)
+                err_log = (logs_res.stdout or logs_res.stderr or '').strip()
+                subprocess.run(compose + ['stop', 'cloudflared'], capture_output=True, timeout=15)
+                return 502, {'success': False, 'action': action, 'status': 'failed',
+                             'error': redact(f'aio-tunnel container failed to run '
+                                             f'({err_log or "container exited immediately"}). '
+                                             'Verify your Cloudflare Tunnel Token is valid.')}
+            return 200, {'success': True, 'action': action, 'status': 'running',
+                         'output': 'aio-tunnel container is running. Cloudflare connectivity has not been verified.'}
+        return 200, {'success': True, 'action': action, 'status': 'ok', 'output': redact(output)}
+    except Exception as tunnel_error:
+        return 502, {'success': False, 'action': action, 'error': redact(str(tunnel_error))}
+
+
 def host_path(path, host_root):
     if path == '/workspace' or path.startswith('/workspace/'):
         return host_root.rstrip('/') + path[len('/workspace'):]
@@ -67,8 +388,11 @@ def host_path(path, host_root):
 
 
 def daemon_host_path(path):
-    # Linux Compose inside the helper needs Docker Desktop's daemon-side path,
-    # rather than interpreting a Windows drive as a relative Linux pathname.
+    # Bind sources only: the daemon normalizes /run/desktop/mnt/host/... for
+    # bind mounts, but its BuildKit rejects that form as a build context
+    # ("path not found") while accepting the native Windows path. So bind
+    # sources are translated here and build contexts are passed through raw
+    # (see rewrite_mount_paths).
     if re.match(r'^[A-Za-z]:[\\/]', path):
         tail = re.sub('/+', '/', path[2:].replace('\\', '/')).lstrip('/')
         return '/run/desktop/mnt/host/' + path[0].lower() + '/' + tail
@@ -76,14 +400,19 @@ def daemon_host_path(path):
 
 
 def rewrite_mount_paths(config, host_root):
-    """Translate host bind sources, never container destinations or environment values."""
+    """Translate host bind sources, never container destinations or environment values.
+
+    Build contexts are deliberately left untouched: the rendered config
+    carries them as absolute /workspace paths, and compose inside this
+    container streams them client-side from the bind mount. Rewriting them
+    to host paths breaks on current Docker Desktop (its BuildKit rejects
+    the /run/desktop form, and the Linux compose client treats a Windows
+    path as relative).
+    """
     for service in config['services'].values():
         for mount in service.get('volumes', []):
             if mount.get('type') == 'bind':
-                mount['source'] = host_path(mount['source'], host_root)
-        build = service.get('build')
-        if isinstance(build, dict) and build.get('context'):
-            build['context'] = host_path(build['context'], host_root)
+                mount['source'] = daemon_host_path(host_path(mount['source'], host_root))
     return config
 
 
@@ -97,7 +426,15 @@ def project_identity(inspect):
     host_root = next((mount['Source'] for mount in inspect['Mounts'] if mount['Destination'] == '/workspace'), None)
     if not project or not host_root:
         raise RuntimeError('Controller must be started by the project Compose file')
-    return project, daemon_host_path(host_root)
+    # Docker Desktop reports Windows bind sources in its Unix form
+    # (/run/desktop/mnt/host/c/... or /mnt/c/...). Convert back to the
+    # native Windows path: rewrite_mount_paths re-translates for binds and
+    # passes the native form to build contexts, which BuildKit requires.
+    match = re.match(r'^/(?:run/desktop/mnt/host|mnt)/([A-Za-z])/(.*)$', host_root)
+    if match:
+        drive, tail = match.groups()
+        host_root = drive.upper() + ':\\' + tail.replace('/', '\\')
+    return project, host_root
 
 
 def read_env_values():
@@ -126,14 +463,27 @@ def redact(line):
         lines = (ROOT / '.env').read_text().splitlines()
     except OSError:
         lines = []
+    private = set()
     for entry in lines:
         parsed = parse_env_line(entry)
         if parsed is None:
             continue
         key, value = parsed
-        if len(value) >= 6 and any(item in key for item in ('KEY', 'PASSWORD', 'TOKEN', 'ENCRYPTED', 'SECRET', 'MANIFEST_URL', 'USENET_PASS', 'USENET_USER')):
-            line = line.replace(value, '[REDACTED]')
-    return re.sub(r'(/stremio/)[^/\s]+/[^/\s]+', r'\1[REDACTED]', line.rstrip())
+        if any(item in key for item in ('KEY', 'PASSWORD', 'TOKEN', 'ENCRYPTED', 'SECRET', 'MANIFEST_URL', 'WEBHOOK', 'AIO_LIVE_TV_', 'AIO_LIVE_TV_XTREAM_URL', 'DISCORD_WEBHOOK_URL', 'TORRENTIO_URL', 'NZB_INDEXER_URL', 'USENET_PASS', 'USENET_USER')):
+            if len(value) >= 4:
+                private.add(value)
+            if key.endswith('_B64'):
+                try:
+                    decoded = base64.b64decode(value).decode('utf-8', 'replace')
+                except Exception:
+                    decoded = ''
+                if len(decoded) >= 4:
+                    private.add(decoded)
+    for value in sorted(private, key=len, reverse=True):
+        line = line.replace(value, '[REDACTED]').replace(urllib.parse.quote(value, safe=''), '[REDACTED]')
+    line = re.sub(r'(/stremio/)[^/\s]+/[^/\s]+', r'\1[REDACTED]', line)
+    line = re.sub(r'(/jellyfin/)[^/\s]+/[^/\s]+', r'\1[REDACTED]', line)
+    return re.sub(r'([?&](?:api[_-]?key|apikey|access[_-]?(?:key|token)|secret|auth|token|password|key)=)[^&\s]+', r'\1[REDACTED]', line.rstrip(), flags=re.IGNORECASE)
 
 
 def log_command(arguments, step, timeout=900, allowed_codes=(0,)):
@@ -154,6 +504,39 @@ def log_command(arguments, step, timeout=900, allowed_codes=(0,)):
         if code not in allowed_codes:
             raise RuntimeError(f'{step} failed; see setup details')
         return code
+
+
+def ensure_jikan_seeded(compose_run):
+    """Seed Jikan's fast metadata sets when its database is empty.
+
+    Direct lookups scrape MAL on demand, but the genre/producer endpoints
+    serve from Jikan's own database, which starts empty — and those are
+    exactly what AIOMetadata warm-up fetches. The current-season and
+    schedule indexers are deliberately excluded here: they self-call the
+    API hundreds of times and MAL throttles them into HTTP 500s, while the
+    container's own scheduler retries them in the background. Each step
+    runs independently; seeding counts as done once genres answer.
+    Returns True when seeding ran. Idempotent: gated on the genres
+    endpoint actually being empty, so steady-state applies skip it.
+    """
+    def _genres_empty():
+        probe = subprocess.run(
+            compose_run + ['exec', '-T', 'jikan-api', 'wget', '-qO-', 'http://127.0.0.1:8080/v4/genres/anime'],
+            capture_output=True, text=True, timeout=30)
+        if probe.returncode != 0:
+            raise RuntimeError('Local Jikan probe failed')
+        return '"data":[]' in (probe.stdout or '').replace(' ', '')
+
+    if not _genres_empty():
+        return False
+    for command in ('indexer:genres', 'indexer:common'):
+        try:
+            log_command(compose_run + ['exec', '-T', 'jikan-api', 'php', 'artisan', command],
+                        f'Seeding local Jikan ({command})', timeout=600)
+        except (RuntimeError, OSError) as error:
+            with LOCK:
+                JOB['logs'].append(redact(f'Warning: {error}. Seeding step {command} skipped; the Jikan scheduler will retry it.'))
+    return not _genres_empty()
 
 
 def apply():
@@ -199,42 +582,69 @@ def apply():
         services = [name for name in candidate_services if name not in disabled]
         if disabled:
             log_command(run + ['rm', '-s', '-f'] + disabled, 'Stopping disabled optional services')
+        # Some services ship only as a locally built image (anime-kitsu today);
+        # no registry copy exists to pull. Build them before the --no-build up
+        # steps so enabling them cannot abort the apply with "No such image"
+        # on hosts that never ran a build (DockTun / cheat-sheet deployments).
+        build_services = [name for name in services
+                          if rendered['services'][name].get('build')]
+        if build_services:
+            log_command(run + ['build'] + build_services, 'Building locally-built images')
         databases = [name for name in ('shared-postgres', 'shared-redis', 'jikan-mongo') if name in services]
         up = ['up', '-d', '--no-deps', '--no-build', '--wait', '--wait-timeout', '600']
         if databases:
             log_command(run + up + databases, 'Applying database settings')
-        for initializer in ('init-postgres', 'init-configs'):
+        for initializer in ('init-configs',):
             if initializer in rendered['services']:
                 log_command(run + ['run', '--rm', '--no-deps', initializer], 'Preparing application storage')
         # --no-deps is essential: portal depends on controller, and following that
         # dependency could replace this very controller halfway through its job.
-        applications = [name for name in services if name not in databases and name != 'subsense']
+        applications = [name for name in services if name not in databases]
         if applications:
-            missing_builds = []
-            for name in applications:
-                svc = rendered['services'].get(name, {})
-                if svc.get('build'):
-                    img = svc.get('image') or f'{project}-{name}'
-                    if subprocess.run(['docker', 'image', 'inspect', img], capture_output=True).returncode != 0:
-                        missing_builds.append(name)
-            if missing_builds:
-                log_command(run + ['build'] + missing_builds, 'Building local service images')
-            log_command(run + up + applications, 'Applying keys and starting services')
-        if 'subsense' in services:
             try:
-                subtitle_up = ['up', '-d', '--no-deps', '--no-build', '--wait', '--wait-timeout', '30']
-                log_command(run + subtitle_up + ['subsense'], 'Starting optional SubSense subtitles', timeout=90)
+                log_command(run + up + applications, 'Applying keys and starting services')
             except (RuntimeError, OSError) as error:
-                # Log it now, not only on the success path at the end of
-                # apply(): if a later step fails, the warning used to be
-                # dropped with it and never reached the portal diagnostics.
+                # One unhealthy service must not stop the apply: bootstrap
+                # still runs, and a genuinely dead core service (aiostreams)
+                # fails there with a clearer error than this up-step would.
                 with LOCK:
-                    JOB['logs'].append(redact(f'Warning: {error}. Setup can continue without SubSense.'))
+                    JOB['logs'].append(redact(f'Warning: {error}. Continuing so bootstrap can still run.'))
         bootstrap_code = log_command(
             run + ['run', '--rm', '--no-deps', 'stack-bootstrap'],
             'Connecting indexers, metadata, subtitles and players',
             allowed_codes=(0, 2),
         )
+        # Local Jikan serves AIOMetadata's MAL data. The bootstrap resolves
+        # the base URL (local when reachable, Tenrai cloud otherwise) and
+        # persists it to .env for the aiometadata container env. Seed the
+        # fast metadata sets when the local database is empty, and recreate
+        # AIOMetadata when either the base changed or seeding ran, so its
+        # warm-up caches come from the right source in a single apply.
+        if 'jikan-api' in services:
+            try:
+                seeded = ensure_jikan_seeded(run)
+            except (RuntimeError, OSError) as error:
+                with LOCK:
+                    JOB['logs'].append(redact(f'Warning: {error}. Local Jikan seeding skipped.'))
+                seeded = False
+            jikan_base_changed = (
+                read_env_values().get('JIKAN_API_BASE', '').rstrip('/')
+                != env_values.get('JIKAN_API_BASE', '').rstrip('/'))
+            if (seeded or jikan_base_changed) and 'aiometadata' in services:
+                # The rendered config baked in the pre-bootstrap env; patch
+                # the resolved Jikan base in (mirroring the alias refresh
+                # for aiostreams below) so the recreate lands in this apply.
+                new_base = read_env_values().get('JIKAN_API_BASE', '').rstrip('/')
+                if new_base:
+                    aiom_env = rendered['services']['aiometadata'].setdefault('environment', {})
+                    aiom_env['JIKAN_API_BASE'] = new_base
+                    aiom_env['JIKAN_API_URL'] = new_base
+                    Path(temporary).write_text(json.dumps(rendered))
+                try:
+                    log_command(run + up + ['aiometadata'], 'Refreshing AIOMetadata metadata source')
+                except (RuntimeError, OSError) as error:
+                    with LOCK:
+                        JOB['logs'].append(redact(f'Warning: {error}. AIOMetadata restart skipped; it will pick up the new Jikan base on its next restart.'))
         aio = rendered['services'].get('aiostreams', {}).get('environment', {})
         if 'aiostreams' in applications and (ROOT / '.env').is_file():
             # Import the refreshed profile link before declaring the stack ready.
@@ -273,14 +683,70 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(value).encode())
 
     def do_GET(self):
-        if self.path != '/status':
-            self.respond(404, {'error': 'Unknown action'})
+        url = urllib.parse.urlsplit(self.path)
+        if url.path == '/status':
+            with LOCK:
+                snapshot = {**JOB, 'logs': list(JOB['logs'])}
+            self.respond(200, snapshot)
             return
-        with LOCK:
-            snapshot = {**JOB, 'logs': list(JOB['logs'])}
-        self.respond(200, snapshot)
+        if url.path == '/docker-ready':
+            self.respond(200, {'ready': docker_ready()})
+            return
+        if url.path == '/logs':
+            query = urllib.parse.parse_qs(url.query)
+            container = (query.get('container') or [''])[0].strip()
+            try:
+                tail = int((query.get('tail') or ['60'])[0] or 60)
+            except ValueError:
+                tail = 60
+            status, payload = service_logs(container, max(1, min(tail, 500)))
+            self.respond(status, payload)
+            return
+        self.respond(404, {'error': 'Unknown action'})
 
     def do_POST(self):
+        if self.path == '/rebuild-lumiere':
+            # Synchronous one-shot: there is no job state to queue behind.
+            status, payload = rebuild_lumiere()
+            self.respond(status, payload)
+            return
+        if self.path == '/tunnel':
+            try:
+                length = int(self.headers.get('Content-Length') or 0)
+            except (ValueError, TypeError):
+                self.respond(400, {'success': False, 'error': 'Invalid tunnel payload.'})
+                return
+            if length < 0 or length > 8192:
+                self.respond(413, {'success': False, 'error': 'Tunnel payload too large.'})
+                return
+            try:
+                body = json.loads(self.rfile.read(length)) if length > 0 else {}
+                if not isinstance(body, dict):
+                    raise ValueError('Tunnel payload must be an object')
+                action = str(body.get('action') or '')
+                token = str(body.get('token') or '')
+            except Exception:
+                self.respond(400, {'success': False, 'error': 'Invalid tunnel payload.'})
+                return
+            status, payload = manage_tunnel(action, token or None)
+            self.respond(status, payload)
+            return
+        if self.path == '/docker-run':
+            try:
+                length = int(self.headers.get('Content-Length') or 0)
+                if length <= 0 or length > 32 * 1024 * 1024:
+                    self.respond(413, {'error': 'Invalid docker-run payload size.'})
+                    return
+                body = json.loads(self.rfile.read(length))
+                args = body.get('args')
+                input_bytes = base64.b64decode(body.get('input') or '') or None
+                timeout = min(max(int(body.get('timeout') or 30), 1), 600)
+            except Exception:
+                self.respond(400, {'error': 'Invalid docker-run payload.'})
+                return
+            status, payload = docker_run(args, input_bytes=input_bytes, timeout=timeout)
+            self.respond(status, payload)
+            return
         service = self.path.removeprefix('/restart/') if self.path.startswith('/restart/') else None
         if self.path != '/apply' and service not in RESTART_SERVICES:
             self.respond(404, {'error': 'Unknown action'})

@@ -106,10 +106,8 @@ No live account permissions or deployed settings changed. Not merged or publishe
 4. Follow up with a streaming-capable single-port gateway and candidate-image promotion after release acceptance. The existing admin proxy must not carry video.
 
 Current slice: focused navigation and explicit LAN address repair implemented on the
-working branch. Validation: 420 Python tests (two skipped), 74 UI tests, desktop/mobile
-navigation fixture, structural audit and source/manager/appliance Compose validation.
-Navigation fixture: `docker compose -f compose.test.yml run --build --rm navigation-tests`.
-This checks navigation with synthetic settings, not end-to-end provider playback.
+working branch. Validation: 420 Python tests (two skipped), 74 UI tests,
+structural audit and source/manager/appliance Compose validation.
 Published-address detection cannot infer custom outer Docker mappings automatically;
 keep explicit custom addresses. A shared streaming ingress and release promotion gates
 remain follow-up work; no images or main-branch changes were published in this slice.

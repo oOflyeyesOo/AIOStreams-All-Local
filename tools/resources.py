@@ -21,13 +21,26 @@ if hasattr(sys.stdout, "reconfigure"):
         pass
 
 
+def _docker_run(args, timeout=12, check=False):
+    """Run one docker command.
+
+    Host mode runs the CLI directly; inside the portal container the command
+    travels through the Compose controller (the portal has no Docker socket).
+    """
+    try:
+        from tools import docker_transport
+    except ImportError:
+        import docker_transport
+    return docker_transport.run(args, timeout=timeout, check=check)
+
+
 AIO_CONTAINERS = {
     "aiostreams", "zilean", "prowlarr",
-    "flaresolverr", "stremthru", "cloudflared",
-    "aio-tunnel", "anime-kitsu", "aiometadata", "postersplus", "stremio-subsense",
+    "flaresolverr", "cloudflared",
+    "aio-tunnel", "anime-kitsu", "aiometadata", "pictorium", "bttrsubs",
     "shared-redis", "shared-postgres", "lumiere-db",
     "jikan-api", "jikan-mongo",
-    "aio-portal", "stack-bootstrap", "init-configs", "init-postgres", "aio-stack"
+    "aio-portal", "stack-bootstrap", "init-configs", "aio-stack"
 }
 
 
@@ -39,9 +52,9 @@ def resolve_compose_project() -> str:
     hostname = os.environ.get("HOSTNAME")
     if hostname:
         try:
-            inspect_res = subprocess.run(
+            inspect_res = _docker_run(
                 ["docker", "inspect", hostname, "--format", '{{index .Config.Labels "com.docker.compose.project"}}'],
-                capture_output=True, text=True, timeout=5
+                timeout=5
             )
             if inspect_res.returncode == 0:
                 found = inspect_res.stdout.strip()
@@ -54,8 +67,10 @@ def resolve_compose_project() -> str:
 
 def parse_bytes(val_str: str) -> float:
     """Parse docker memory string like '279.3MiB' or '1.85GiB' or '512kB' to megabytes (MB)."""
+    if not isinstance(val_str, str):
+        return 0.0
     val_str = val_str.strip()
-    match = re.match(r"^([\d.]+)\s*([a-zA-Z]+)$", val_str)
+    match = re.match(r"^(\d+(?:\.\d+)?)\s*([a-zA-Z]+)$", val_str)
     if not match:
         return 0.0
     num = float(match.group(1))
@@ -83,16 +98,16 @@ def get_stack_resources(filter_aio: bool = True) -> dict:
     project = resolve_compose_project() if filter_aio else None
     try:
         if project:
-            listing = subprocess.run(["docker", "ps", "-q", "--filter",
-                                      f"label=com.docker.compose.project={project}"],
-                                     capture_output=True, text=True, check=True, timeout=12)
+            listing = _docker_run(["docker", "ps", "-q", "--filter",
+                                   f"label=com.docker.compose.project={project}"],
+                                  timeout=12, check=True)
             ids = listing.stdout.split()
             if not ids:
                 return {"success": True, "containers": [], "container_count": 0,
                         "total_mem_mb": 0, "total_mem_gb": 0, "total_cpu_percent": 0,
                         "host_limit_gb": 0, "host_mem_percent": 0}
             cmd.extend(ids)
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=12)
+        res = _docker_run(cmd, timeout=12)
         if res.returncode != 0:
             return {
                 "success": False,
@@ -111,8 +126,8 @@ def get_stack_resources(filter_aio: bool = True) -> dict:
     total_cpu_perc = 0.0
     host_limit_mb = 0.0
     try:
-        memory = subprocess.run(["docker", "info", "--format", "{{.MemTotal}}"],
-                                capture_output=True, text=True, check=True, timeout=12)
+        memory = _docker_run(["docker", "info", "--format", "{{.MemTotal}}"],
+                              timeout=12, check=True)
         host_limit_mb = int(memory.stdout.strip()) / (1024 * 1024)
     except (OSError, ValueError, subprocess.SubprocessError):
         pass

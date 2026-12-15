@@ -22,6 +22,54 @@ import urllib.parse
 import urllib.request
 
 
+def _docker_run(args, timeout=10):
+    """Run one docker command.
+
+    Host mode runs the CLI directly; inside the portal container the command
+    travels through the Compose controller (the portal has no Docker socket).
+    """
+    try:
+        from tools import docker_transport
+    except ImportError:
+        import docker_transport
+    return docker_transport.run(args, timeout=timeout)
+
+
+def _tunnel_via_controller(action, token):
+    """Run the tunnel lifecycle on the Compose controller.
+
+    The portal container has no Docker socket, so the compose sequence for
+    aio-tunnel runs next to the other privileged stack operations, over the
+    controller's unix socket. The token is already normalized by the caller
+    and only crosses the local socket boundary.
+    """
+    import http.client
+    class _Connection(http.client.HTTPConnection):
+        def connect(self):
+            self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.sock.settimeout(60)
+            self.sock.connect(os.environ["COMPOSE_CONTROL_SOCKET"])
+
+    payload = json.dumps({"action": action, "token": token or ""}).encode("utf-8")
+    connection = _Connection("controller", timeout=60)
+    try:
+        connection.request("POST", "/tunnel", payload,
+                            {"Content-Type": "application/json",
+                             "Content-Length": str(len(payload))})
+        response = connection.getresponse()
+        data = json.loads(response.read())
+    except Exception as error:
+        return {"success": False, "action": action,
+                "error": f"The Compose controller is unreachable: {error}"}
+    finally:
+        connection.close()
+    if not isinstance(data, dict):
+        data = {"success": False, "action": action, "error": "Invalid controller response."}
+    if response.status != 200 and data.get("success"):
+        data = {**data, "success": False}
+    return data
+
+
 def _extract_compose_project_label(labels_l: str) -> str:
     """Extract the lowercase com.docker.compose.project value from docker ps labels."""
     if "com.docker.compose.project=" not in labels_l:
@@ -171,8 +219,8 @@ def fetch_cloudflare_tunnel_token(api_token: str, account_id: str, tunnel_id: st
         except Exception:
             pass
         return {"success": False, "error": err_msg}
-    except Exception as e:
-        return {"success": False, "error": f"Failed to connect to Cloudflare API: {str(e)}"}
+    except Exception:
+        return {"success": False, "error": "Failed to connect to Cloudflare API. Check network connectivity and try again."}
 
 
 def _parse_port(value, default: int) -> int:
@@ -209,9 +257,9 @@ def _classify_networks(raw_networks: str, cid: str = "") -> tuple[list[str], str
     networks = [n.strip() for n in (raw_networks or "").split(",") if n.strip()]
     if not networks and cid:
         try:
-            insp = subprocess.run(
+            insp = _docker_run(
                 ["docker", "inspect", "-f", "{{.HostConfig.NetworkMode}}", cid],
-                capture_output=True, text=True, timeout=4
+                timeout=4
             )
             mode = (insp.stdout or "").strip()
             if insp.returncode == 0 and mode:
@@ -293,14 +341,14 @@ def check_cloudflare_containers() -> dict:
     Cloudflare connector containers running on the host, including network topology.
     """
     try:
-        res = subprocess.run(
+        res = _docker_run(
             ["docker", "ps", "-a", "--format", "{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.State}}\t{{.Command}}\t{{.Labels}}\t{{.Networks}}"],
-            capture_output=True, text=True, timeout=8
+            timeout=8
         )
         if res.returncode != 0:
             return {"available": False, "error": res.stderr.strip() or "Docker ps command failed", "containers": []}
-    except Exception as e:
-        return {"available": False, "error": str(e), "containers": []}
+    except Exception:
+        return {"available": False, "error": "Unable to inspect Docker containers.", "containers": []}
 
     local_tunnel = None
     external_connectors = []
@@ -696,8 +744,8 @@ def push_cloudflare_dns(
             except Exception:
                 pass
             return {"success": False, "error": f"Cloudflare API Error ({e.code}): {err_msg}"}
-        except Exception as e:
-            return {"success": False, "error": f"Failed to connect to Cloudflare API: {str(e)}"}
+        except Exception:
+            return {"success": False, "error": "Failed to connect to Cloudflare API. Check network connectivity and try again."}
 
         if not data.get("success"):
             errors = data.get("errors", [])
@@ -738,8 +786,8 @@ def push_cloudflare_dns(
         req = urllib.request.Request(query_url, headers=headers, method="GET")
         with urllib.request.urlopen(req, timeout=12) as resp:
             rec_data = json.loads(resp.read().decode("utf-8"))
-    except Exception as e:
-        return {"success": False, "error": f"Failed to query existing DNS records in zone '{zone_name}': {str(e)}"}
+    except Exception:
+        return {"success": False, "error": f"Failed to query existing DNS records in zone '{zone_name}'."}
 
     existing_record = None
     if rec_data.get("success") and rec_data.get("result"):
@@ -783,8 +831,8 @@ def push_cloudflare_dns(
         except Exception:
             pass
         return {"success": False, "error": err_msg}
-    except Exception as e:
-        return {"success": False, "error": f"Failed to save DNS record: {str(e)}"}
+    except Exception:
+        return {"success": False, "error": "Failed to save DNS record."}
 
     if not save_result.get("success"):
         errors = save_result.get("errors", [])
@@ -854,9 +902,9 @@ def push_cloudflare_dns(
         except urllib.error.HTTPError as he:
             ingress_action = "failed"
             ingress_error = f"HTTP {he.code}"
-        except Exception as ex:
+        except Exception:
             ingress_action = "failed"
-            ingress_error = str(ex)
+            ingress_error = "unexpected error"
 
     msg = f"✓ Successfully {action} Cloudflare CNAME: {clean_host} ➜ {clean_target} (Proxied: ON) in zone '{zone_name}'."
     if ingress_configured:
@@ -929,6 +977,11 @@ def manage_local_tunnel(action: str, cwd: str = None, token: str = None) -> dict
             }
         run_env["CLOUDFLARE_TUNNEL_TOKEN"] = normalize_tunnel_token(env_token)
 
+    if os.environ.get("COMPOSE_CONTROL_SOCKET"):
+        # The portal container has no Docker socket: the tunnel lifecycle runs
+        # on the Compose controller, next to the other privileged operations.
+        return _tunnel_via_controller(action, env_token)
+
     compose = ["docker", "compose"]
     root = Path(cwd or ".")
     project = (
@@ -955,9 +1008,14 @@ def manage_local_tunnel(action: str, cwd: str = None, token: str = None) -> dict
     elif action == "status":
         cmd.extend(["ps", "cloudflared", "--format", "json"])
 
+    def _mask_token(text: str) -> str:
+        if token and text:
+            return text.replace(token, "[REDACTED]")
+        return text
+
     try:
         res = subprocess.run(cmd, cwd=cwd, env=run_env, capture_output=True, text=True, timeout=30)
-        output = (res.stdout or res.stderr or "").strip()
+        output = _mask_token((res.stdout or res.stderr or "").strip())
         if res.returncode != 0:
             return {"success": False, "action": action, "output": output, "error": output}
 
@@ -972,20 +1030,20 @@ def manage_local_tunnel(action: str, cwd: str = None, token: str = None) -> dict
                 return {"success": False, "action": action, "status": "unknown",
                         "error": "Could not locate this stack's tunnel container. Check Docker access and retry."}
             container_id = container_ids[0]
-            insp = subprocess.run(
+            insp = _docker_run(
                 ["docker", "inspect", "-f", "{{.State.Status}} {{.State.Running}}", container_id],
-                capture_output=True, text=True, timeout=8
+                timeout=8
             )
             insp_out = (insp.stdout or "").strip().lower()
             if insp.returncode != 0:
                 return {"success": False, "action": action, "status": "unknown",
                         "error": "Could not verify the local tunnel container. Check Docker access and retry."}
             if insp_out != "running true":
-                logs_res = subprocess.run(
+                logs_res = _docker_run(
                     ["docker", "logs", "--tail", "6", container_id],
-                    capture_output=True, text=True, timeout=8
+                    timeout=8
                 )
-                err_log = (logs_res.stdout or logs_res.stderr or "").strip()
+                err_log = _mask_token((logs_res.stdout or logs_res.stderr or "").strip())
                 subprocess.run(compose + ["stop", "cloudflared"], cwd=cwd, env=run_env, capture_output=True, timeout=10)
                 return {
                     "success": False,
@@ -1025,5 +1083,5 @@ def manage_local_tunnel(action: str, cwd: str = None, token: str = None) -> dict
                     pass
             result["status"] = tunnel_status
         return result
-    except Exception as e:
-        return {"success": False, "action": action, "error": str(e)}
+    except Exception:
+        return {"success": False, "action": action, "error": "Tunnel management command failed."}
