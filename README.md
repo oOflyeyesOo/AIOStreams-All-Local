@@ -27,10 +27,34 @@ Self-hosting a fast streaming setup usually means juggling a dozen dashboards, i
   - **Catalog & playback** — Metadata providers, poster overlays, and subtitle preferences.
   - **Extras** — Optional services such as **Anime Kitsu** and **Jikan**.
   - **Access & Network** — Custom domains, reverse-proxy snippets, and Cloudflare Tunnel controls.
-  - **Services** — Inspect, start, or restart individual services without touching the terminal.
+  - **Services & Health** — Inspect, restart, or troubleshoot individual services and view live health telemetry.
   - **People** — Create family or guest Web Player profiles with optional PINs.
-  - **Health** — Live system health, endpoint checks, and diagnostics.
-  - **Tools** — Backups, restore, cache cleanup, and config import/export.
+  - **Tools** — Backups, restore, cache cleanup, memory limits, and config import/export.
+
+### Portal Screenshots
+
+<table>
+  <tr>
+    <td width="50%">
+      <strong>Home — Guided setup &amp; Addon Hub</strong><br>
+      <a href="docs/screenshots/portal-home.png"><img src="docs/screenshots/portal-home.png" alt="Portal Home — Guided setup and Addon Hub" width="100%"></a>
+    </td>
+    <td width="50%">
+      <strong>Streaming — Debrid, Usenet &amp; Hybrid</strong><br>
+      <a href="docs/screenshots/portal-streaming.png"><img src="docs/screenshots/portal-streaming.png" alt="Portal Streaming — Debrid, Usenet, and Hybrid modes" width="100%"></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <strong>Catalog &amp; playback — Metadata, posters &amp; tuning</strong><br>
+      <a href="docs/screenshots/portal-catalog.png"><img src="docs/screenshots/portal-catalog.png" alt="Portal Catalog &amp; playback — Metadata presets and tuning" width="100%"></a>
+    </td>
+    <td width="50%">
+      <strong>Services &amp; Health — 13-service fleet &amp; status flow</strong><br>
+      <a href="docs/screenshots/portal-services.png"><img src="docs/screenshots/portal-services.png" alt="Portal Services &amp; Health — Service fleet and status flow" width="100%"></a>
+    </td>
+  </tr>
+</table>
 
 ---
 
