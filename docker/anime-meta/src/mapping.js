@@ -56,9 +56,25 @@ function toPreview(entry, type) {
  * `baseId` is the requested title id (`kitsu:1`, `mal:5114`, ...), so
  * video ids keep the caller's ID space and stream resolution is unchanged.
  */
-function kitsuEpisodeVideos(episodes, baseId) {
+function slugify(value) {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function applyImdbEpisode(video, imdbLookup, absoluteEpisode) {
+  if (typeof imdbLookup !== 'function') return;
+  const hit = imdbLookup(absoluteEpisode);
+  if (!hit) return;
+  if (hit.imdbId) video.imdb_id = hit.imdbId;
+  if (Number.isInteger(hit.imdbSeason)) video.imdbSeason = hit.imdbSeason;
+  if (Number.isInteger(hit.imdbEpisode)) video.imdbEpisode = hit.imdbEpisode;
+}
+
+function kitsuEpisodeVideos(episodes, baseId, imdbLookup) {
   if (!Array.isArray(episodes)) return [];
-  return episodes
+  const videos = episodes
     .map((ep) => {
       const attrs = (ep && ep.attributes) || ep || {};
       const number = Number.isInteger(attrs.number) ? attrs.number : null;
@@ -84,6 +100,15 @@ function kitsuEpisodeVideos(episodes, baseId) {
     })
     .filter(Boolean)
     .sort((a, b) => a.season - b.season || a.episode - b.episode);
+  // absoluteEpisode is the running index in sorted order (MAL-entry-global
+  // episode when the Kitsu entry maps 1:1), used for the AniBridge IMDb lookup.
+  let absolute = 0;
+  for (const video of videos) {
+    absolute += 1;
+    video.absoluteEpisode = absolute;
+    applyImdbEpisode(video, imdbLookup, absolute);
+  }
+  return videos;
 }
 
 /** Stremio full meta for one Yomi /anime/{id}/full payload. */
@@ -110,6 +135,16 @@ function toMeta(full, characters, opts = {}) {
   if (genres.length) meta.genres = genres;
   if (typeof full.score === 'number') meta.imdbRating = String(full.score);
   if (typeof opts.imdbId === 'string' && /^tt\d+$/.test(opts.imdbId)) meta.imdb_id = opts.imdbId;
+  if (typeof opts.logo === 'string' && opts.logo) meta.logo = opts.logo;
+  const slug = slugify(nameOf(full));
+  if (slug) meta.slug = slug;
+  if (meta.imdb_id) {
+    meta.links = [{
+      name: typeof full.score === 'number' ? String(full.score) : 'IMDb',
+      category: 'imdb',
+      url: `https://www.imdb.com/title/${meta.imdb_id}`,
+    }];
+  }
   const year = yearOf(full);
   if (year) {
     meta.releaseInfo = String(year);
@@ -140,12 +175,17 @@ function toMeta(full, characters, opts = {}) {
   if (!isMovie && Array.isArray(opts.videos) && opts.videos.length) {
     meta.videos = opts.videos;
   } else if (!isMovie && Number.isInteger(full.episodes) && full.episodes > 0) {
-    meta.videos = Array.from({ length: full.episodes }, (_, i) => ({
-      id: `${metaId}:${i + 1}`,
-      title: `Episode ${i + 1}`,
-      season: 1,
-      episode: i + 1,
-    }));
+    meta.videos = Array.from({ length: full.episodes }, (_, i) => {
+      const video = {
+        id: `${metaId}:${i + 1}`,
+        title: `Episode ${i + 1}`,
+        season: 1,
+        episode: i + 1,
+        absoluteEpisode: i + 1,
+      };
+      applyImdbEpisode(video, opts.imdbLookup, i + 1);
+      return video;
+    });
   }
 
   return meta;
@@ -179,4 +219,4 @@ function anilistPreview(media, type) {
   return preview;
 }
 
-module.exports = { toPreview, toMeta, kitsuEpisodeVideos, anilistPreview, yearOf, posterOf, genreNames };
+module.exports = { toPreview, toMeta, kitsuEpisodeVideos, anilistPreview, yearOf, posterOf, genreNames, slugify };

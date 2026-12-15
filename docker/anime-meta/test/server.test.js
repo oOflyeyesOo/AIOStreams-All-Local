@@ -127,6 +127,21 @@ const kitsu = http.createServer((req, res) => {
       ],
     })(req, res);
   }
+  if (p === '/api/edge/trending/anime') {
+    return json(200, {
+      data: [{
+        id: '42',
+        attributes: {
+          canonicalTitle: 'Fullmetal Alchemist: Brotherhood',
+          posterImage: { large: 'https://cdn.example/fma.jpg' },
+          startDate: '2009-04-05',
+          averageRating: '90.0',
+        },
+        relationships: { genres: { data: [{ id: '1', type: 'genres' }] } },
+      }],
+      included: [{ id: '1', type: 'genres', attributes: { name: 'Action' } }],
+    })(req, res);
+  }
   if (p === '/api/edge/anime') return json(200, { data: [{ id: '42' }] })(req, res);
   return json(404, { error: 'nf' })(req, res);
 });
@@ -202,7 +217,10 @@ const lumiere = http.createServer((req, res) => {
   process.env.YUNA_BASE_URL = `http://127.0.0.1:${yunaPort}/api/v2`;
   process.env.LUMIERE_API_BASE = `http://127.0.0.1:${lumierePort}`;
 
-  const { server } = require('../src/server');
+  process.env.ANIME_META_REFRESH_DISABLED = 'true';
+process.env.ANIME_META_DATA_DIR = '.test-nodata';
+
+const { server } = require('../src/server');
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   const get = async (p) => {
@@ -297,6 +315,11 @@ const lumiere = http.createServer((req, res) => {
   r = await get('/meta/series/mal:403.json');
   assert.strictEqual(r.status, 200);
   assert.strictEqual('imdb_id' in r.body.meta, false);
+
+  // Kitsu-sourced catalogs resolve to mal: previews via crosswalk
+  r = await get('/catalog/anime/yomi-trending.json');
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.body.metas[0].id, 'mal:5114');
 
   server.close();
   lumiere.close();

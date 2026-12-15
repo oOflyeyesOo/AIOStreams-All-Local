@@ -60,8 +60,9 @@ def run(args, timeout=30, text=True, input=None, check=False):
     and only reaches allowlisted command shapes on the controller.
     """
     if not controller_available():
+        extra = {"encoding": "utf-8", "errors": "replace"} if text else {}
         return subprocess.run(args, capture_output=True, text=text,
-                              input=input, check=check, timeout=timeout)
+                              input=input, check=check, timeout=timeout, **extra)
 
     if not isinstance(args, list) or not all(isinstance(a, (str, int)) for a in args):
         raise RuntimeError("Docker transport requires a flat argv list")

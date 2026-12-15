@@ -16,10 +16,32 @@
 // Dependency-free on purpose: node:http + global fetch only.
 
 const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
 const { toPreview, toMeta, kitsuEpisodeVideos, anilistPreview } = require('./mapping');
 const { loadCrosswalk } = require('./crosswalk');
+const { startNightlyRefresh, makeEpisodeLookup } = require('./refresh');
 
-const crosswalk = loadCrosswalk();
+const DATA_DIR = process.env.ANIME_META_DATA_DIR || '/app/data';
+
+function readJsonIfExists(filePath) {
+  try {
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+const dataCrosswalkPath = path.join(DATA_DIR, 'crosswalk.json');
+let crosswalk = fs.existsSync(dataCrosswalkPath) ? loadCrosswalk(dataCrosswalkPath) : loadCrosswalk();
+let episodeIndex = readJsonIfExists(path.join(DATA_DIR, 'anibridge-index.json')) || {};
+let kitsuSnapshots = readJsonIfExists(path.join(DATA_DIR, 'kitsu-catalogs.json')) || null;
+let datasetUpdatedAt = null;
+try {
+  datasetUpdatedAt = fs.statSync(dataCrosswalkPath).mtime.toISOString();
+} catch {
+  datasetUpdatedAt = null;
+}
 const {
   getMappings,
   getAnilistMalId,
@@ -29,7 +51,22 @@ const {
   getByAnidbId,
   getAnilistCatalog,
   findImdbIdByTitle,
+  getKitsuCatalog,
+  findLogoByTvdbId,
 } = require('./external');
+
+startNightlyRefresh({
+  onCrosswalk: (idx) => {
+    crosswalk = idx;
+    datasetUpdatedAt = new Date().toISOString();
+  },
+  onEpisodeIndex: (idx) => {
+    episodeIndex = idx;
+  },
+  onSnapshots: (snapshots) => {
+    kitsuSnapshots = snapshots;
+  },
+});
 
 const PORT = Number.parseInt(process.env.PORT, 10) || 7006;
 const YOMI_BASE_URL = (process.env.YOMI_BASE_URL || 'http://jikan-api:8080/v4').replace(/\/+$/, '');
@@ -97,11 +134,39 @@ const CATALOGS = [
     extra: SKIP_EXTRA,
     anilistSort: 'POPULARITY_DESC',
   },
+  {
+    id: 'yomi-trending',
+    name: 'Yomi Trending',
+    type: 'anime',
+    extra: GENRE_EXTRA,
+    kitsuKind: 'trending',
+  },
+  {
+    id: 'yomi-upcoming',
+    name: 'Yomi Upcoming',
+    type: 'anime',
+    extra: GENRE_EXTRA,
+    kitsuKind: 'upcoming',
+  },
+  {
+    id: 'yomi-ova',
+    name: 'Yomi OVAs',
+    type: 'movie',
+    extra: GENRE_EXTRA,
+    kitsuKind: 'ova',
+  },
+  {
+    id: 'yomi-special',
+    name: 'Yomi Specials',
+    type: 'movie',
+    extra: GENRE_EXTRA,
+    kitsuKind: 'special',
+  },
 ];
 
 const MANIFEST = {
   id: 'yomi.anime-meta',
-  version: '0.5.0',
+  version: '0.6.0',
   name: 'Yomi Anime (Local)',
   description: 'Self-hosted anime catalogs and rich per-title metadata from the local Yomi API (Jikan-compatible), with Kitsu/AniList/AniDB ID resolution.',
   resources: ['catalog', 'meta'],
@@ -178,6 +243,52 @@ async function resolveGenreId(name) {
   return map.get(String(name || '').trim().toLowerCase()) || null;
 }
 
+async function resolveKitsuToMal(kitsuId) {
+  const record = crosswalk.byKitsuId(kitsuId);
+  if (record && record.malId) return record.malId;
+  const relations = await getRelations('kitsu', kitsuId, 'myanimelist');
+  const malId = relations && Number.parseInt(relations.myanimelist, 10);
+  return malId > 0 ? malId : null;
+}
+
+async function handleKitsuCatalog(res, catalog, type, page, extras) {
+  const snapshot = kitsuSnapshots && kitsuSnapshots[catalog.kitsuKind];
+  if (Array.isArray(snapshot) && snapshot.length) {
+    let metas = snapshot;
+    if (extras.genre) {
+      const wanted = String(extras.genre).toLowerCase();
+      metas = metas.filter(
+        (m) => Array.isArray(m.genres) && m.genres.some((g) => String(g).toLowerCase() === wanted)
+      );
+    }
+    const start = (page - 1) * CATALOG_PAGE_SIZE;
+    return sendJson(
+      res,
+      200,
+      { metas: metas.slice(start, start + CATALOG_PAGE_SIZE) },
+      'public, max-age=1800, stale-while-revalidate=86400'
+    );
+  }
+  const entries = await getKitsuCatalog(catalog.kitsuKind, page);
+  const metas = [];
+  for (const entry of entries) {
+    const malId = await resolveKitsuToMal(entry.kitsuId);
+    if (!malId) continue;
+    const preview = {
+      id: `mal:${malId}`,
+      type,
+      name: entry.name,
+      posterShape: 'poster',
+    };
+    if (entry.poster) preview.poster = entry.poster;
+    if (entry.year) preview.releaseInfo = String(entry.year);
+    if (entry.rating) preview.imdbRating = entry.rating;
+    if (entry.genres && entry.genres.length) preview.genres = entry.genres;
+    metas.push(preview);
+  }
+  return sendJson(res, 200, { metas }, 'public, max-age=1800, stale-while-revalidate=86400');
+}
+
 async function handleCatalog(res, type, id, extraSegment) {
   const catalog = CATALOGS.find((c) => c.id === id && c.type === type);
   if (!catalog) return sendJson(res, 404, { metas: [] });
@@ -192,6 +303,9 @@ async function handleCatalog(res, type, id, extraSegment) {
       const media = await getAnilistCatalog(catalog.anilistSort, page);
       const metas = media.map((m) => anilistPreview(m, type)).filter(Boolean);
       return sendJson(res, 200, { metas }, 'public, max-age=1800, stale-while-revalidate=86400');
+    }
+    if (catalog.kitsuKind) {
+      return await handleKitsuCatalog(res, catalog, type, page, extras);
     }
 
     let pathname;
@@ -301,6 +415,14 @@ async function handleMeta(res, type, id) {
       ? charsResult.value.data
       : [];
 
+  const record = crosswalk.byMalId(malId);
+  let imdbId = record ? record.imdbId : null;
+  if (!imdbId) {
+    const yearMatch = /^(\d{4})/.exec(String((full.aired && full.aired.from) || ''));
+    imdbId = await findImdbIdByTitle(full.title_english || full.title, yearMatch ? Number(yearMatch[1]) : null);
+  }
+  const imdbLookup = makeEpisodeLookup(episodeIndex, malId, imdbId);
+
   // Rich episode videos from Kitsu when identifiable; synthesized otherwise.
   let videos = null;
   let kitsuId = resolved.kitsuId;
@@ -309,17 +431,12 @@ async function handleMeta(res, type, id) {
   }
   if (kitsuId) {
     const episodes = await getEpisodes(kitsuId);
-    const mapped = kitsuEpisodeVideos(episodes, id);
+    const mapped = kitsuEpisodeVideos(episodes, id, imdbLookup);
     if (mapped.length) videos = mapped;
   }
-
-  const record = crosswalk.byMalId(malId);
-  let imdbId = record ? record.imdbId : null;
-  if (!imdbId) {
-    const yearMatch = /^(\d{4})/.exec(String((full.aired && full.aired.from) || ''));
-    imdbId = await findImdbIdByTitle(full.title_english || full.title, yearMatch ? Number(yearMatch[1]) : null);
-  }
-  const meta = toMeta(full, characters, { metaId: id, videos, imdbId });
+  const epEntry = episodeIndex ? episodeIndex[String(malId)] : null;
+  const logo = epEntry && epEntry.tvdbId ? await findLogoByTvdbId(epEntry.tvdbId) : null;
+  const meta = toMeta(full, characters, { metaId: id, videos, imdbId, logo, imdbLookup });
   return sendJson(res, 200, { meta }, 'public, max-age=3600, stale-while-revalidate=86400');
 }
 
@@ -329,7 +446,7 @@ const server = http.createServer(async (req, res) => {
     const segments = pathname.split('/').filter(Boolean).map(decodeURIComponent);
 
     if (req.method === 'GET' && pathname === '/health') {
-      return sendJson(res, 200, { status: 'ok', name: 'anime-meta', crosswalkEntries: crosswalk.entries });
+      return sendJson(res, 200, { status: 'ok', name: 'anime-meta', crosswalkEntries: crosswalk.entries, datasetUpdatedAt, anibridgeLoaded: Object.keys(episodeIndex).length > 0 });
     }
     if (req.method === 'GET' && pathname === '/manifest.json') {
       return sendJson(res, 200, MANIFEST);

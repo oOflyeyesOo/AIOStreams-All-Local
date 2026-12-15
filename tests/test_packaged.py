@@ -45,7 +45,7 @@ class PackagedPortalTests(unittest.TestCase):
                     self.assertEqual(service.get('profiles'), ['test'], label)
                 else:
                     self.assertNotIn('profiles', service, f'{label}:{name} should not define profiles')
-            for gated_anime in ('anime-kitsu', 'anime-meta', 'jikan-api'):
+            for gated_anime in ('anime-meta', 'jikan-api'):
                 self.assertEqual(config['services'][gated_anime]['deploy']['replicas'], '${AIO_ANIME_REPLICAS:-0}')
             self.assertEqual(config['services']['cloudflared']['deploy']['replicas'], '${AIO_TUNNEL_REPLICAS:-0}')
         self.assertIn('AIO_ANIME_REPLICAS=${AIO_ANIME_REPLICAS:-0}', manager['services']['portal']['environment'])
@@ -54,7 +54,7 @@ class PackagedPortalTests(unittest.TestCase):
         if shutil.which('docker'):
             avail = subprocess.run(['docker', 'compose', 'version'], capture_output=True)
             if avail.returncode == 0:
-                gated = {'anime-kitsu': 'AIO_ANIME_REPLICAS', 'anime-meta': 'AIO_ANIME_REPLICAS', 'jikan-api': 'AIO_ANIME_REPLICAS',
+                gated = {'anime-meta': 'AIO_ANIME_REPLICAS', 'jikan-api': 'AIO_ANIME_REPLICAS',
                          'cloudflared': 'AIO_TUNNEL_REPLICAS'}
                 for flags, expected_replicas in (
                     ({'AIO_ANIME_REPLICAS': '0', 'AIO_TUNNEL_REPLICAS': '0'}, 0),
@@ -197,9 +197,9 @@ class PackagedPortalTests(unittest.TestCase):
 
     def test_stack_check_respects_optional_anime_replicas(self):
         from tests import check_stack
-        self.assertNotIn('anime-kitsu', check_stack.active_checks({'AIO_ANIME_REPLICAS': '0'}))
-        self.assertIn('anime-kitsu', check_stack.active_checks({'AIO_ANIME_REPLICAS': '1'}))
-        self.assertIn('anime-kitsu', check_stack.active_checks({'COMPOSE_PROFILES': 'all'}))
+        self.assertNotIn('anime-meta', check_stack.active_checks({'AIO_ANIME_REPLICAS': '0'}))
+        self.assertIn('anime-meta', check_stack.active_checks({'AIO_ANIME_REPLICAS': '1'}))
+        self.assertIn('anime-meta', check_stack.active_checks({'COMPOSE_PROFILES': 'all'}))
 
     def test_check_optional_live_matches_direct_newznab_routes(self):
         presets = [
@@ -269,8 +269,8 @@ class PackagedPortalTests(unittest.TestCase):
             self.assertIn('AIO_ANIME_REPLICAS=1\n', updated)
             self.assertIn('SECRET_KEY=custom-existing-secret\n', updated)
 
-    def test_anime_kitsu_dockerfile_runs_as_non_root_node_user(self):
-        dockerfile = (ROOT / 'docker/anime-kitsu/Dockerfile').read_text(encoding='utf-8')
+    def test_anime_meta_dockerfile_runs_as_non_root_node_user(self):
+        dockerfile = (ROOT / 'docker/anime-meta/Dockerfile').read_text(encoding='utf-8')
         self.assertRegex(dockerfile, r'(?m)^USER\s+node\s*$')
         self.assertIn('--chown=node:node', dockerfile)
 

@@ -4,8 +4,18 @@ const assert=require('node:assert/strict');const fs=require('node:fs');const {ch
  const browser=await chromium.launch({headless:true});
  try {
   const page=await browser.newPage({viewport:{width:1100,height:850}});
+  page.setDefaultTimeout(60000);
   const html=fs.readFileSync('/runner/ui/index.html','utf8');
-  const block=html.slice(html.indexOf('<details id="player-users"'),html.indexOf('</details>',html.indexOf('<details id="player-users"'))+10);
+  // The Users panel shipped as <details id="player-users"> and was later
+  // converted to a <section> driven by portal navigation visibility.
+  // Support both structures so the acceptance flow stays testable.
+  const detailsStart=html.indexOf('<details id="player-users"');
+  const sectionStart=html.indexOf('<section id="player-users"');
+  const isDetails=detailsStart>=0;
+  const start=isDetails?detailsStart:sectionStart;
+  assert.ok(start>=0,'player-users panel not found in index.html');
+  const closeTag=isDetails?'</details>':'</section>';
+  const block=html.slice(start,html.indexOf(closeTag,start)+closeTag.length);
   await page.setContent('<html><head><style>'+fs.readFileSync('/runner/ui/app.css','utf8')+'</style></head><body><main style="padding:20px">'+block+'</main></body></html>');
   await page.evaluate(()=>{
    window.calls=[];window.copies=[];let users=[];let rev=0;
@@ -18,7 +28,12 @@ const assert=require('node:assert/strict');const fs=require('node:fs');const {ch
   });
   await page.addScriptTag({path:'/runner/ui/player-users.js'});
   assert.equal(await page.evaluate(()=>calls.length),0);
-  await page.locator('#player-users > summary').click();
+  if(isDetails){
+   await page.locator('#player-users > summary').click();
+  } else {
+   await page.evaluate(()=>document.dispatchEvent(new Event('portal:navigation')));
+   await page.waitForFunction(()=>window.calls.length>0);
+  }
   await page.locator('#player-user-name').fill('Alex');
   await page.getByRole('button',{name:'Add shared profile',exact:true}).click();
   await page.getByText('PIN — copy it now:').waitFor();
@@ -30,9 +45,13 @@ const assert=require('node:assert/strict');const fs=require('node:fs');const {ch
   await page.setViewportSize({width:390,height:850});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await page.screenshot({path:'/tmp/player-users-mobile.png'});
-  await page.locator('#player-users > summary').click();
+  if(isDetails){
+   await page.locator('#player-users > summary').click();
+  } else {
+   await page.evaluate(()=>{document.getElementById('player-users').hidden=true;document.dispatchEvent(new Event('portal:navigation'));});
+  }
   await page.waitForFunction(()=>document.getElementById('player-users-status').textContent==='');
   assert.equal(await page.locator('#player-users-status').textContent(),'');
   console.log('PASS: Users form, create, copy link/PIN, close clears PIN, desktop/mobile layout');
  } finally {await browser.close();}
-})().catch(()=>{console.error('FAIL: Users browser acceptance');process.exitCode=1;});
+})().catch((e)=>{console.error('FAIL: Users browser acceptance');console.error(e&&e.stack||e);process.exitCode=1;});

@@ -188,3 +188,59 @@ is now hand edits > Fribb > Otaku-Mappings at image-build time only —
 zero runtime cost, output unchanged while the file is empty
 (36,356 entries). Otaku-Mappings remains bundled under the owner's
 explicit authorization (2026-12-14); its repo carries no license.
+
+## Addendum 2026-12-14 (4) — anime-kitsu parity absorbed into anime-meta (v0.6.0)
+
+Parity inventory against upstream TheBeastLT/stremio-kitsu-anime at our pin
+(1420ccb) plus live manifest/meta probes. anime-kitsu ships 31 catalogs,
+a subtitles resource (OpenSubtitles by mapped IMDb id), a configurable
+/custom-catalogs page, and richer meta: fanart.tv clearlogo, slug,
+external links, and per-video imdb_id/imdbSeason/imdbEpisode/
+absoluteEpisode. Its ID conversion already runs on the same Yuna
+relations service anime-meta uses.
+
+Decisions taken for the lean absorption:
+- Subtitles: BttrSubs already serves the subtitles resource for tt: and
+  kitsu: ids in this stack, so anime-meta adds no subtitles resource and
+  removing the anime-kitsu service loses nothing there.
+- The /configure page and 20 custom catalogs are skipped; per-user
+  personalization already lives in AIOMetadata profiles. Static
+  trending/upcoming/ova/special catalogs were added instead.
+- Logo: fanart.tv clearlogo keyed by TVDB id from the nightly AniBridge
+  index, gated on FANART_APIKEY and cached in memory; absent without a key.
+- slug and IMDb links are derived locally (slugified title; imdb link
+  named by score, matching upstream's format).
+- absoluteEpisode is the running index across sorted Kitsu seasons,
+  i.e. the MAL-entry-global episode number.
+
+Corrected AniBridge finding (verified live against the downloaded
+mappings.min.json): there are NO imdb_show edges for shows — the graph
+links mal<->tvdb<->tmdb<->anidb<->anilist only (distribution counts sum
+exactly to 79,010 descriptors with no imdb_show provider; imdb_movie
+exists for movies). Per-video IMDb numbering therefore bridges via TMDB
+season scopes on tmdb_show targets (mal ranges -> tmdb season ranges,
+which mirror IMDb numbering), combined with the show's IMDb id from the
+crosswalk/Lumiere at runtime. The compact index holds 6,888 shows /
+542,967 bytes. An earlier note claiming imdb_show targets under mal keys
+was wrong and is superseded by this addendum.
+
+Kitsu API caps page[limit] at 20 (limit=25 returns HTTP 400); all Kitsu
+catalog fetches now use 20.
+
+Nightly refresher (src/refresh.js): an in-process 24h timer (startup run
+when the on-disk crosswalk is older than 20h or the AniBridge index is
+missing/empty) rebuilds, into the /app/data volume: the merged crosswalk
+(Fribb + Otaku + hand-edits overlay, JS port incl. node:sqlite), the
+AniBridge episode index, and Kitsu catalog snapshots. Every step
+soft-fails and keeps the last good dataset; /health exposes
+datasetUpdatedAt and anibridgeLoaded. Runtime resolution is therefore
+mostly local datasets plus local Yomi/Lumiere; live third-party calls
+remain only for uncached detail (Kitsu episodes/titles, AniList
+catalogs, Yuna fallback, fanart logo).
+
+Live-verified direct (bypassing the player meta cache, which can hold a
+pre-refresh response for up to an hour): mal:5114 carries fanart logo,
+slug, IMDb link, and videos[0] imdb_id=tt1355642 imdbSeason=1
+imdbEpisode=1 absoluteEpisode=1; kitsu:1 likewise; ova catalog populated
+(18 metas); /health entries=36356 anibridgeLoaded=true. The separate
+anime-kitsu service is removed once parity is verified this way.

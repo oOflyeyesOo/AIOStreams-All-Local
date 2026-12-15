@@ -59,7 +59,7 @@ class SystemBenchmarkTests(unittest.TestCase):
 
         allowed_hosts = {
             "portal", "aiostreams", "prowlarr", "flaresolverr", "zilean",
-            "aiometadata", "anime-kitsu", "pictorium", "subsense",
+            "aiometadata", "anime-meta", "pictorium", "subsense",
             "stremthru", "lumiere-db",
         }
         requested_hosts = {
@@ -83,7 +83,7 @@ class SystemBenchmarkTests(unittest.TestCase):
 
         self.assertEqual(http.call_count, 1)
         skipped = [probe["name"] for probe in report["probes"] if probe["status"] == "SKIP"]
-        self.assertIn("Anime Kitsu", skipped)
+        self.assertIn("Yomi Anime Meta", skipped)
         self.assertIn("Shared Redis", skipped)
         self.assertIn("Zilean local search", skipped)
 

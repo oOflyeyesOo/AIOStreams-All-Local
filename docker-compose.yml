@@ -579,39 +579,6 @@ services:
   # 6. LOCAL CATALOGS & METADATA
   # ============================================================================
 
-  # Anime Kitsu (TheBeastLT's anime catalog addon built directly from source)
-  anime-kitsu:
-    build:
-      context: .
-      dockerfile: docker/anime-kitsu/Dockerfile
-    container_name: anime-kitsu
-    deploy:
-      replicas: ${AIO_ANIME_REPLICAS:-0}
-    restart: unless-stopped
-    logging: *default-logging
-    mem_limit: ${KITSU_MEM_LIMIT:-256m}
-    pids_limit: 128
-    security_opt:
-      - no-new-privileges:true
-    ports:
-      - "${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_ANIME_KITSU:-7005}:7000"
-    healthcheck:
-      test: ["CMD-SHELL", "node -e \"http=require('http');http.get('http://localhost:7000/manifest.json',r=>{process.exit(r.statusCode===200?0:1)})\" || exit 1"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
-    environment:
-      - PORT=7000
-      - NODE_OPTIONS=--max-old-space-size=128
-      - FANART_APIKEY=${FANART_API_KEY:-}
-      - ANILIST_TOKEN=${ANILIST_TOKEN:-}
-      - ANILIST_CLIENT_SECRET=${ANILIST_CLIENT_SECRET:-}
-    networks:
-      stremio-net:
-        aliases:
-          - anime-kitsu
-
   # Anime Meta (internal Yomi catalog/meta addon for AIOStreams: rich anime
   # catalogs + per-title MAL metadata in the web player; no streams, no
   # client-side install). Backed by the local Yomi service (jikan-api).
@@ -640,6 +607,10 @@ services:
       - PORT=7006
       - YOMI_BASE_URL=${YOMI_BASE_URL:-http://jikan-api:8080/v4}
       - LUMIERE_API_BASE=${LUMIERE_API_BASE:-http://lumiere-db:8000}
+      - FANART_APIKEY=${FANART_API_KEY:-}
+      - ANIME_META_DATA_DIR=/app/data
+    volumes:
+      - ./data/anime-meta:/app/data
     networks:
       stremio-net:
         aliases:

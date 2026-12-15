@@ -18,7 +18,7 @@ services:
       - "${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_AIOMETADATA:-4005}:4005"   # AIOMetadata Catalogs & Ratings (loopback; catalogs merge into AIOStreams)
       - "${INTERNAL_BIND_IP:-127.0.0.1}:8090:8090"   # Pictorium Posters
       - "${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_BTTRSUBS:-7000}:7000"   # BttrSubs Subtitle Addon
-      - "${INTERNAL_BIND_IP:-127.0.0.1}:7005:7005"   # Anime Kitsu Catalog Provider
+      - "${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_ANIME_META:-7006}:7006"   # Yomi Anime Meta Catalog Provider
       - "${INTERNAL_BIND_IP:-127.0.0.1}:8181:8181"   # Zilean DMM Cache
       - "${INTERNAL_BIND_IP:-127.0.0.1}:9696:9696"   # Prowlarr Indexer Manager
       - "${INTERNAL_BIND_IP:-127.0.0.1}:8001:8001"   # Jikan Anime DB API (Optional)

@@ -346,7 +346,7 @@ def check_cloudflare_containers() -> dict:
             timeout=8
         )
         if res.returncode != 0:
-            return {"available": False, "error": res.stderr.strip() or "Docker ps command failed", "containers": []}
+            return {"available": False, "error": (res.stderr or "").strip() or "Docker ps command failed", "containers": []}
     except Exception as e:
         return {"available": False, "error": str(e), "containers": []}
 
@@ -356,7 +356,7 @@ def check_cloudflare_containers() -> dict:
         os.environ.get("AIO_PROJECT_NAME", "").strip()
         or os.environ.get("COMPOSE_PROJECT_NAME", "").strip()
     ).lower()
-    lines = res.stdout.strip().splitlines()
+    lines = (res.stdout or "").strip().splitlines()
     if not project:
         hostname = os.environ.get("HOSTNAME", "").strip().lower()
         if hostname:

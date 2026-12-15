@@ -29,7 +29,7 @@ Self-hosting a fast, private streaming setup normally means deploying a dozen se
 - **Local Subtitles (`BttrSubs`)**
   Aggregates OpenSubtitles, SubDL, SubSource, and YIFY subtitles through a local Redis-backed service.
 - **Optional Self-Hosted Anime (`AIO_ANIME_REPLICAS=1`)**
-  Enable the Anime toggle in the Setup Portal to run the lean local anime stack — **Anime Kitsu**, **Yomi** (your own anime database), and **anime-meta** (nicer catalogs and title pages). No MongoDB, no Typesense — just a couple of small containers. Leave it off on very small VMs.
+  Enable the Anime toggle in the Setup Portal to run the lean local anime stack — **Yomi** (your own anime database) and **Yomi Anime Meta** (rich catalogs and title pages). No MongoDB, no Typesense — just a couple of small containers. Leave it off on very small VMs.
 - **Portal Operations & Multi-User Controls (`aio-portal` · port `8088`)**
   - **Setup & Stack Tuning**: Masked secret indicators (`SAVED`), unsaved-changes guard, editable `ZILEAN_*` / `TZ` settings, and single-service or full-stack restarts directly from Settings.
   - **Player Users**: Create isolated family/guest Web Player invite links with optional 8-digit PINs and separate or shared watch history.

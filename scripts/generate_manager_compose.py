@@ -8,7 +8,6 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGED = {
     'portal': 'portal', 'controller': 'controller', 'aiostreams': 'aiostreams',
-    'anime-kitsu': 'kitsu',
     'stack-bootstrap': 'bootstrap', 'stack-check': 'bootstrap',
     'jikan-api': 'jikan-api',
     'anime-meta': 'anime-meta',

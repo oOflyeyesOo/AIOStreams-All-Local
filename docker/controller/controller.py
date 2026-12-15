@@ -40,7 +40,7 @@ LOCK = threading.Lock()
 JOB = {'status': 'idle', 'step': 'Ready to configure', 'logs': deque(maxlen=80), 'exit_code': None}
 RESTART_SERVICES = {'aiostreams', 'zilean', 'prowlarr', 'aiometadata', 'bttrsubs',
                     'cloudflared', 'shared-postgres', 'shared-redis',
-                    'anime-kitsu', 'anime-meta', 'lumiere-db', 'pictorium', 'flaresolverr', 'jikan-api'}
+                    'anime-meta', 'lumiere-db', 'pictorium', 'flaresolverr', 'jikan-api'}
 # Containers whose logs the portal may request. The portal serves its own
 # "setup" pseudo-container from the job snapshot, so it is not listed here.
 LOG_CONTAINERS = RESTART_SERVICES | {'portal', 'controller'}

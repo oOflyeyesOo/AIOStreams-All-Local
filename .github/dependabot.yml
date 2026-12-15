@@ -37,11 +37,6 @@ updates:
       interval: "weekly"
     open-pull-requests-limit: 5
   - package-ecosystem: "docker"
-    directory: "/docker/anime-kitsu"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-  - package-ecosystem: "docker"
     directory: "/docker/controller"
     schedule:
       interval: "weekly"

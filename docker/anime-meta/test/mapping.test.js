@@ -61,7 +61,7 @@ test('full meta maps TV to series with synthesized episode videos', () => {
   assert.deepStrictEqual(meta.cast, ['Edward Elric', 'Alphonse Elric']);
   assert.deepStrictEqual(meta.trailers, [{ source: 'abc123', type: 'Trailer' }]);
   assert.strictEqual(meta.videos.length, 64);
-  assert.deepStrictEqual(meta.videos[0], { id: 'mal:5114:1', title: 'Episode 1', season: 1, episode: 1 });
+  assert.deepStrictEqual(meta.videos[0], { id: 'mal:5114:1', title: 'Episode 1', season: 1, episode: 1, absoluteEpisode: 1 });
   assert.strictEqual(meta.videos[63].id, 'mal:5114:64');
   assert.strictEqual(meta.background, 'https://cdn.example/large.jpg');
 });
@@ -119,6 +119,7 @@ test('kitsu episode videos map titles, dates, thumbnails and runtime', () => {
     title: 'First',
     season: 1,
     episode: 1,
+    absoluteEpisode: 1,
     released: '2020-04-01T00:00:00.000Z',
     thumbnail: 'https://cdn.example/ep1.jpg',
   });
@@ -168,4 +169,40 @@ test('full meta carries imdb_id only from a valid opts.imdbId', () => {
   assert.strictEqual('imdb_id' in toMeta(FULL, []), false);
   assert.strictEqual('imdb_id' in toMeta(FULL, [], { imdbId: '12345' }), false);
   assert.strictEqual('imdb_id' in toMeta(FULL, [], { imdbId: '' }), false);
+});
+
+test('full meta carries slug and imdb links', () => {
+  const meta = toMeta(FULL, [], { imdbId: 'tt1355642' });
+  assert.strictEqual(meta.slug, 'fullmetal-alchemist-brotherhood');
+  assert.deepStrictEqual(meta.links, [
+    { name: '9.09', category: 'imdb', url: 'https://www.imdb.com/title/tt1355642' },
+  ]);
+  const noImdb = toMeta(FULL, []);
+  assert.strictEqual(noImdb.slug, 'fullmetal-alchemist-brotherhood');
+  assert.strictEqual('links' in noImdb, false);
+});
+
+test('kitsu episode videos carry absoluteEpisode and imdb lookup fields', () => {
+  const episodes = [
+    { attributes: { number: 2, seasonNumber: 1, canonicalTitle: 'Second' } },
+    { attributes: { number: 1, seasonNumber: 1, canonicalTitle: 'First' } },
+  ];
+  const lookup = (abs) => (abs === 2 ? { imdbId: 'tt1355642', imdbSeason: 1, imdbEpisode: 2 } : null);
+  const videos = kitsuEpisodeVideos(episodes, 'mal:5114', lookup);
+  assert.strictEqual(videos[0].absoluteEpisode, 1);
+  assert.strictEqual(videos[0].title, 'First');
+  assert.strictEqual('imdb_id' in videos[0], false);
+  assert.strictEqual(videos[1].absoluteEpisode, 2);
+  assert.strictEqual(videos[1].imdb_id, 'tt1355642');
+  assert.strictEqual(videos[1].imdbEpisode, 2);
+});
+
+test('synthesized fallback videos carry absoluteEpisode and lookup fields', () => {
+  const meta = toMeta(
+    { ...FULL, episodes: 3 },
+    [],
+    { imdbLookup: (abs) => (abs === 3 ? { imdbId: 'tt1355642', imdbSeason: 1, imdbEpisode: 3 } : null) }
+  );
+  assert.strictEqual(meta.videos[2].absoluteEpisode, 3);
+  assert.strictEqual(meta.videos[2].imdbEpisode, 3);
 });

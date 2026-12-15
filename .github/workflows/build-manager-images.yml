@@ -61,7 +61,6 @@ jobs:
           - {name: controller, target: controller, file: docker/packaged/Dockerfile}
           - {name: aiostreams, target: aiostreams, file: docker/packaged/Dockerfile}
           - {name: bootstrap, target: bootstrap, file: docker/packaged/Dockerfile}
-          - {name: kitsu, target: '', file: docker/anime-kitsu/Dockerfile}
           - {name: jikan-api, target: jikan-api, file: docker/packaged/Dockerfile}
           - {name: bttrsubs, target: bttrsubs, file: docker/packaged/Dockerfile}
     steps:

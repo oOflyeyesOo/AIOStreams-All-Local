@@ -17,6 +17,10 @@ from tools import reachability
 
 ROOT = Path(__file__).resolve().parents[1]
 
+# _is_public_url() requires DNS resolution to a public IP; test hosts such as
+# watch.example.com do not resolve, so stub getaddrinfo with a public answer.
+_PUBLIC_DNS = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+
 
 def _extract_host_container_ports(port_spec: str) -> tuple[int, int]:
     """Extract (default_host_port, container_port) from a Compose port mapping string."""
@@ -77,7 +81,7 @@ class TestComposePortConsistency(unittest.TestCase):
             SERVICE_PORT_MAP["zilean"],
             SERVICE_PORT_MAP["pictorium"],
             SERVICE_PORT_MAP["bttrsubs"],
-            SERVICE_PORT_MAP["anime-kitsu"],
+            SERVICE_PORT_MAP["anime-meta"],
             SERVICE_PORT_MAP["jikan-api"],
         ):
             self.assertIn((host_port, host_port), aio_ports)
@@ -117,17 +121,17 @@ class TestReachabilityModule(unittest.TestCase):
         self.assertIn("aiostreams", core)
         self.assertIn("aiometadata", core)
         self.assertIn("lumiere-db", core)
-        self.assertNotIn("anime-kitsu", core)
+        self.assertNotIn("anime-meta", core)
         self.assertNotIn("jikan-api", core)
 
         anime = reachability.active_reachability_services({"AIO_ANIME_REPLICAS": "1"})
-        self.assertIn("anime-kitsu", anime)
+        self.assertIn("anime-meta", anime)
         self.assertIn("jikan-api", anime)
         for _, host, _, _ in INTEGRATIONS:
             self.assertIn(host, anime)
 
         legacy = reachability.active_reachability_services({"COMPOSE_PROFILES": "all"})
-        self.assertIn("anime-kitsu", legacy)
+        self.assertIn("anime-meta", legacy)
         self.assertIn("jikan-api", legacy)
 
     def test_run_reachability_checks_full_pass_with_external_3001_origin(self):
@@ -153,6 +157,7 @@ class TestReachabilityModule(unittest.TestCase):
              patch("tools.reachability._in_container", return_value=True), \
              patch("tools.reachability._probe_http", side_effect=fake_probe_http), \
              patch("tools.reachability._probe_http_keepalive", return_value=(True, 2.0, "HTTP/1.1 keep-alive reused cleanly (200, 200)")), \
+             patch("tools.reachability.socket.getaddrinfo", return_value=_PUBLIC_DNS), \
              patch("tools.reachability._probe_http_details", side_effect=fake_probe_details):
             report = reachability.run_reachability_checks(
                 env_vars={
@@ -260,6 +265,7 @@ class TestReachabilityModule(unittest.TestCase):
 
         with patch("tools.reachability.check_cloudflare_containers", return_value={"available": False, "external_connectors": [], "has_external": False}), \
              patch("tools.reachability._in_container", return_value=False), \
+             patch("tools.reachability.socket.getaddrinfo", return_value=_PUBLIC_DNS), \
              patch("tools.reachability._probe_http", side_effect=fake_probe):
             report = reachability.run_reachability_checks(
                 env_vars={"AIO_ANIME_REPLICAS": "0", "BASE_URL": "https://watch.example.com"},
@@ -427,6 +433,7 @@ class TestReachabilityModule(unittest.TestCase):
         with patch("tools.reachability.check_cloudflare_containers", return_value=mock_containers), \
              patch("tools.reachability._probe_http", return_value=(True, 200, 1.0, "HTTP 200", None)), \
              patch("tools.reachability._probe_http_keepalive", return_value=(True, 2.0, "HTTP/1.1 keep-alive reused cleanly (200, 200)")), \
+             patch("tools.reachability.socket.getaddrinfo", return_value=_PUBLIC_DNS), \
              patch("tools.reachability._probe_http_details", side_effect=fake_details):
             report = reachability.run_reachability_checks(
                 env_vars={
@@ -463,6 +470,7 @@ class TestReachabilityModule(unittest.TestCase):
 
         with patch("tools.reachability.check_cloudflare_containers", return_value=mock_containers), \
              patch("tools.reachability._probe_http_keepalive", return_value=(False, 2.0, "Origin closed HTTP/1.1 connection instead of keeping alive")), \
+             patch("tools.reachability.socket.getaddrinfo", return_value=_PUBLIC_DNS), \
              patch("tools.reachability._probe_http_details", side_effect=fake_details_bad):
             bad_checks = reachability.check_streaming_and_cloudflare_health(
                 env_vars={
@@ -570,6 +578,7 @@ class TestReachabilityModule(unittest.TestCase):
 
         with patch("tools.reachability.check_cloudflare_containers", return_value=mock_containers), \
              patch("tools.reachability._probe_http_keepalive", return_value=(True, 1.5, "OK")), \
+             patch("tools.reachability.socket.getaddrinfo", return_value=_PUBLIC_DNS), \
              patch("tools.reachability._probe_http_details", side_effect=fake_details):
             checks = reachability.check_streaming_and_cloudflare_health(
                 env_vars={"USENET_ENABLED": "true", "JELLYFIN_ENABLED": "false"},

@@ -6,7 +6,6 @@ INTEGRATIONS = (
     ("Reclassified", "flaresolverr", 8191, "Indexers"),
     ("Zilean", "zilean", 8181, "Indexers"),
     ("AIOMetadata", "aiometadata", 4005, "Metadata"),
-    ("Anime Kitsu", "anime-kitsu", 7000, "Metadata"),
     ("Yomi Anime Meta", "anime-meta", 7006, "Metadata"),
     ("Pictorium", "pictorium", 8080, "Metadata"),
     ("BttrSubs", "bttrsubs", 7000, "Subtitles"),
@@ -36,7 +35,6 @@ SERVICE_PORT_MAP = {
     "flaresolverr": (8191, 8191, "PORT_FLARESOLVERR"),
     "zilean": (8181, 8181, "PORT_ZILEAN"),
     "bttrsubs": (7000, 7000, "PORT_BTTRSUBS"),
-    "anime-kitsu": (7000, 7005, "PORT_ANIME_KITSU"),
     "anime-meta": (7006, 7006, "PORT_ANIME_META"),
     "lumiere-db": (8000, 8000, "PORT_LUMIERE_DB"),
     "jikan-api": (8080, 8001, "PORT_JIKAN_API"),
@@ -51,7 +49,6 @@ SERVICE_CONTAINERS = {}
 
 # Optional services gated by Compose replica env flags; absent hosts are always on.
 OPTIONAL_SERVICE_REPLICAS = {
-    "anime-kitsu": "AIO_ANIME_REPLICAS",
     "anime-meta": "AIO_ANIME_REPLICAS",
     "jikan-api": "AIO_ANIME_REPLICAS",
     "cloudflared": "AIO_TUNNEL_REPLICAS",
@@ -63,7 +60,6 @@ MANAGED_SERVICES = frozenset({
     "flaresolverr",
     "zilean",
     "aiometadata",
-    "anime-kitsu",
     "anime-meta",
     "pictorium",
     "bttrsubs",
@@ -92,7 +88,6 @@ HEALTH_PROBES = {
     "flaresolverr": {"path": "/", "expected_code": [200], "critical": False, "host_exposed": True},
     "zilean": {"path": "/dmm/filtered?query=ping", "expected_code": [200], "critical": False, "host_exposed": True},
     "aiometadata": {"path": "/health/live", "expected_code": [200], "critical": True, "host_exposed": True},
-    "anime-kitsu": {"path": "/manifest.json", "expected_code": [200], "critical": False, "host_exposed": True},
     "anime-meta": {"path": "/manifest.json", "expected_code": [200], "critical": False, "host_exposed": True},
     "pictorium": {"path": "/api/health?probe=1", "expected_code": [200], "critical": False, "host_exposed": True},
     "bttrsubs": {"path": "/manifest.json", "expected_code": [200], "critical": False, "host_exposed": True},

@@ -124,7 +124,6 @@ _WATCHDOG_PROBE_ORDER = (
     "aiostreams",
     "aiometadata",
     "bttrsubs",
-    "anime-kitsu",
     "zilean",
     "prowlarr",
     "flaresolverr",

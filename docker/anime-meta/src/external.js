@@ -11,6 +11,8 @@ const ANILIST_URL = process.env.ANILIST_URL || 'https://graphql.anilist.co';
 const YUNA_BASE_URL = (process.env.YUNA_BASE_URL || 'https://relations.yuna.moe/api/v2').replace(/\/+$/, '');
 const LUMIERE_API_BASE = (process.env.LUMIERE_API_BASE || '').replace(/\/+$/, '');
 const LUMIERE_TIMEOUT_MS = 1500;
+const FANART_API_KEY = process.env.FANART_APIKEY || '';
+const FANART_API_BASE = 'https://webservice.fanart.tv/v3';
 const TIMEOUT_MS = 8000;
 // Kitsu rejects page[limit] above 20 with a 400; page through instead.
 const EPISODE_PAGE_SIZE = 20;
@@ -224,6 +226,91 @@ async function findImdbIdByTitle(title, year) {
   return result;
 }
 
+const KITSU_CATALOG_PAGE_SIZE = 20;
+
+function kitsuCatalogPath(kind, page) {
+  const offset = (Math.max(page, 1) - 1) * KITSU_CATALOG_PAGE_SIZE;
+  const paging = `page[limit]=${KITSU_CATALOG_PAGE_SIZE}&page[offset]=${offset}`;
+  switch (kind) {
+    case 'trending':
+      return `/trending/anime?${paging}`;
+    case 'upcoming':
+      return `/anime?filter[status]=upcoming&sort=startDate&include=genres&${paging}`;
+    case 'ova':
+      return `/anime?filter[subtype]=OVA&sort=-averageRating&include=genres&${paging}`;
+    case 'special':
+      return `/anime?filter[subtype]=special&sort=-averageRating&include=genres&${paging}`;
+    default:
+      return null;
+  }
+}
+
+async function getKitsuCatalog(kind, page) {
+  const path = kitsuCatalogPath(kind, page);
+  if (!path) return [];
+  try {
+    const json = await fetchJson(`${KITSU_BASE_URL}${path}`, {
+      headers: { accept: 'application/vnd.api+json' },
+    });
+    const included = Array.isArray(json && json.included) ? json.included : [];
+    const genreNameById = new Map();
+    for (const inc of included) {
+      if (inc && inc.type === 'genres' && inc.attributes && inc.attributes.name) {
+        genreNameById.set(String(inc.id), inc.attributes.name);
+      }
+    }
+    const entries = Array.isArray(json && json.data) ? json.data : [];
+    const results = [];
+    for (const entry of entries) {
+      const kitsuId = intOrNull(entry && entry.id);
+      if (!kitsuId) continue;
+      const attrs = entry.attributes || {};
+      const genreIds = entry.relationships && entry.relationships.genres && Array.isArray(entry.relationships.genres.data)
+        ? entry.relationships.genres.data
+        : [];
+      const genres = genreIds.map((g) => genreNameById.get(String(g && g.id))).filter(Boolean);
+      const avg = Number(attrs.averageRating);
+      results.push({
+        kitsuId,
+        name: attrs.canonicalTitle || (attrs.titles && (attrs.titles.en_us || attrs.titles.en_jp)) || null,
+        poster: (attrs.posterImage && (attrs.posterImage.large || attrs.posterImage.original)) || null,
+        year: attrs.startDate ? Number.parseInt(String(attrs.startDate).slice(0, 4), 10) || null : null,
+        rating: Number.isFinite(avg) && avg > 0 ? (avg / 20).toFixed(1) : null,
+        genres,
+      });
+    }
+    return results.filter((e) => e.name);
+  } catch (err) {
+    console.warn('[anime-meta] kitsu catalog failed:', err.message);
+    return [];
+  }
+}
+
+const logoCache = new Map();
+
+async function findLogoByTvdbId(tvdbId) {
+  if (!FANART_API_KEY || !Number.isInteger(tvdbId) || tvdbId <= 0) return null;
+  if (logoCache.has(tvdbId)) return logoCache.get(tvdbId);
+  let result = null;
+  try {
+    const res = await fetch(`${FANART_API_BASE}/tv/${tvdbId}?api_key=${FANART_API_KEY}`, {
+      signal: AbortSignal.timeout(3000),
+      headers: { accept: 'application/json' },
+    });
+    if (res.ok) {
+      const json = await res.json();
+      const logos = json && Array.isArray(json.clearlogo) ? json.clearlogo : [];
+      const pick = logos.find((l) => l && l.lang === 'en' && l.url) || logos.find((l) => l && l.url) || null;
+      if (pick) result = pick.url;
+    }
+  } catch (err) {
+    result = null;
+  }
+  if (logoCache.size >= 10000) logoCache.clear();
+  logoCache.set(tvdbId, result);
+  return result;
+}
+
 module.exports = {
   getMappings,
   getAnilistMalId,
@@ -233,4 +320,6 @@ module.exports = {
   getByAnidbId,
   getAnilistCatalog,
   findImdbIdByTitle,
+  getKitsuCatalog,
+  findLogoByTvdbId,
 };

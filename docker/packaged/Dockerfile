@@ -131,9 +131,13 @@ WORKDIR /app
 
 COPY --chown=node:node docker/anime-meta/src ./src
 COPY --from=anime-meta-build --chown=node:node /build/crosswalk.json ./src/data/crosswalk.json
+COPY --chown=node:node docker/anime-meta/data/crosswalk-edits.json ./src/data/crosswalk-edits.json
+
+RUN install -d -o node -g node /app/data
 
 USER node
 EXPOSE 7006
+VOLUME ["/app/data"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||7006)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"

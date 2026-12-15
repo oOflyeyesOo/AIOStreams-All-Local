@@ -422,7 +422,7 @@ def launch_setup():
 
 HOST_PORT_MAP = {
     "aiostreams": 3001, "aiometadata": 4005, "zilean": 8181,
-    "prowlarr": 9696, "flaresolverr": 8191, "anime-kitsu": 7005, "pictorium": 8090,
+    "prowlarr": 9696, "flaresolverr": 8191, "pictorium": 8090,
     "bttrsubs": 7000, "lumiere-db": 8000,
     "jikan-api": 8001
 }
@@ -430,7 +430,7 @@ SERVICE_UI_PATHS = {
     "aiostreams": "/configure", "aiometadata": "/configure",
     "prowlarr": "/",
     "bttrsubs": "/configure", "pictorium": "/",
-    "anime-kitsu": "/", "lumiere-db": "/stats",
+    "lumiere-db": "/stats",
     "jikan-api": "/v4",
 }
 
@@ -442,7 +442,6 @@ INTERNAL_SERVICE_TARGETS = {
     "flaresolverr": ("flaresolverr", 8191, 8191),
     "pictorium": ("pictorium", 8080, 8090),
     "bttrsubs": ("bttrsubs", 7000, 7000),
-    "anime-kitsu": ("anime-kitsu", 7000, 7005),
     "lumiere-db": ("lumiere-db", 8000, 8000),
     "jikan-api": ("jikan-api", 8080, 8001),
 }
@@ -4499,7 +4498,7 @@ button:hover {{ background: #0369a1; }}
         safe_containers = {
             "aiostreams", "portal", "controller", "flaresolverr",
             "prowlarr", "zilean", "shared-postgres", "shared-redis",
-            "pictorium", "anime-kitsu", "anime-meta", "bttrsubs",
+            "pictorium", "anime-meta", "bttrsubs",
             "aiometadata", "lumiere-db", "setup",
             "jikan-api", "cloudflared"
         }
@@ -4755,7 +4754,7 @@ button:hover {{ background: #0369a1; }}
                     allowed_services = {
                         "aiostreams", "zilean", "prowlarr", "aiometadata",
                         "bttrsubs", "cloudflared", "shared-postgres", "shared-redis",
-                        "anime-kitsu", "lumiere-db",
+                        "lumiere-db",
                         "pictorium", "flaresolverr", "jikan-api",
                     }
                     if candidate not in allowed_services:

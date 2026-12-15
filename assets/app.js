@@ -2185,7 +2185,7 @@ async function refreshServices() {
   const strip = document.getElementById('service-status-strip');
   if (strip) {
     strip.replaceChildren?.();
-    const chainOrder = ['aiostreams', 'aiometadata', 'prowlarr', 'zilean', 'lumiere-db', 'bttrsubs', 'pictorium', 'jikan-api', 'anime-kitsu'];
+    const chainOrder = ['aiostreams', 'aiometadata', 'prowlarr', 'zilean', 'lumiere-db', 'bttrsubs', 'pictorium', 'jikan-api'];
     const ordered = flowEntries
       .filter((entry) => entry.service.enabled !== false)
       .sort((a, b) => {
@@ -2293,7 +2293,7 @@ async function refreshServices() {
 
 const LOG_ALERT_KEYS = new Set([
   'aiostreams', 'aiometadata', 'prowlarr', 'zilean', 'lumiere-db',
-  'bttrsubs', 'pictorium', 'anime-kitsu', 'anime-meta', 'jikan-api',
+  'bttrsubs', 'pictorium', 'anime-meta', 'jikan-api',
   'flaresolverr', 'shared-postgres', 'shared-redis', 'portal',
   'controller', 'cloudflared',
 ]);
@@ -2376,11 +2376,12 @@ const SERVICE_KEY_MAP = {
   flaresolverr: 'flaresolverr',
   zilean: 'zilean',
   aiometadata: 'aiometadata',
-  animekitsu: 'anime-kitsu',
-  'anime-kitsu': 'anime-kitsu',
   posters: 'pictorium',
   postersplus: 'pictorium',
   bttrsubs: 'bttrsubs',
+  yomianimemeta: 'anime-meta',
+  animemeta: 'anime-meta',
+  'anime-meta': 'anime-meta',
   lumieredb: 'lumiere-db',
   'lumiere-db': 'lumiere-db',
   cloudflared: 'cloudflared',
@@ -2399,7 +2400,7 @@ const SERVICE_KEY_MAP = {
 const RESTARTABLE_SERVICES = new Set([
   'aiostreams', 'zilean', 'prowlarr', 'aiometadata',
   'bttrsubs', 'cloudflared', 'shared-postgres', 'shared-redis',
-  'anime-kitsu', 'anime-meta', 'lumiere-db',
+  'anime-meta', 'lumiere-db',
   'pictorium', 'flaresolverr', 'jikan-api',
 ]);
 
@@ -2409,7 +2410,6 @@ const SERVICE_CATALOG = {
   flaresolverr: { role: 'Indexer', tone: 'indexer', summary: 'Challenge solver for indexers' },
   zilean: { role: 'Indexer', tone: 'indexer', summary: 'DebridMediaManager hash indexer' },
   aiometadata: { role: 'Metadata', tone: 'metadata', summary: 'Catalogs, lists & metadata' },
-  'anime-kitsu': { role: 'Metadata', tone: 'metadata', summary: 'Anime catalog & Kitsu IDs' },
   'anime-meta': { role: 'Metadata', tone: 'metadata', summary: 'Yomi anime catalogs & rich MAL metadata' },
   pictorium: { role: 'Metadata', tone: 'metadata', summary: 'Dynamic poster & rating artwork' },
   'lumiere-db': { role: 'Metadata', tone: 'metadata', summary: 'Local IMDb search index' },

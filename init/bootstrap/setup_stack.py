@@ -1850,19 +1850,6 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
         },
         {
             "type": "custom",
-            "instanceId": "anime-kitsu-local",
-            "enabled": True,
-            "options": {
-                "name": "Anime Kitsu (Local)",
-                "manifestUrl": "http://anime-kitsu:7000/manifest.json",
-                "libraryAddon": False,
-                "resultPassthrough": False,
-                "forceToTop": False,
-                "timeout": 8000
-            }
-        },
-        {
-            "type": "custom",
             "instanceId": "anime-meta-local",
             "enabled": True,
             "options": {
@@ -2039,22 +2026,6 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
                 opts["services"] = ["aiostreams"]
                 opts["timeout"] = int(opts.get("timeout") or 8000)
                 opts["resources"] = ["stream"]
-
-    # Ensure Anime Kitsu is present for local Kitsu ID mapping
-    if not any(p.get("instanceId") == "anime-kitsu-local" for p in presets):
-        presets.append({
-            "type": "custom",
-            "instanceId": "anime-kitsu-local",
-            "enabled": True,
-            "options": {
-                "name": "Anime Kitsu (Local)",
-                "manifestUrl": "http://anime-kitsu:7000/manifest.json",
-                "libraryAddon": False,
-                "resultPassthrough": False,
-                "forceToTop": False,
-                "timeout": 8000
-            }
-        })
 
 
     # Ensure the internal Yomi anime-meta addon is present (catalog + rich
@@ -2558,8 +2529,8 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
     usenet_presets = [p for p in validated_presets if p.get("type") == "newznab" or p.get("instanceId") == "prowlarr-usenet"]
     # Then the internal Yomi anime-meta addon: among matching-prefix meta
     # candidates it must win for mal:/kitsu:/anilist: so the rich Yomi meta
-    # is used; anime-kitsu/AIOMetadata remain fallback candidates (and
-    # still own anidb:/subtitles). Catalog order follows addon order too.
+    # is used; AIOMetadata remains a fallback candidate. Catalog order
+    # follows addon order too.
     meta_presets = [p for p in validated_presets if p.get("instanceId") == "anime-meta-local"]
     other_presets = [p for p in validated_presets if p not in usenet_presets and p not in meta_presets]
     validated_presets = usenet_presets + meta_presets + other_presets

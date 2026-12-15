@@ -10,9 +10,9 @@ AIOMetadata is always on as part of the core stack. The example configuration se
 The available catalogs and metadata depend on the selected AIOMetadata template
 and the upstream service.
 
-`anime-kitsu`, `jikan-api` (Yomi — our lean self-hosted anime database), and
-`anime-meta` (extra anime catalogs and nicer title pages) are optional
-services gated by `AIO_ANIME_REPLICAS` (default `0`). With the toggle off,
+`anime-meta` (extra anime catalogs and nicer title pages) and `jikan-api`
+(Yomi — our lean self-hosted anime database) are optional services gated by
+`AIO_ANIME_REPLICAS` (default `0`). With the toggle off,
 anime metadata uses the public Tenrai API; with it on, requests go to your
 local Yomi instead.
 

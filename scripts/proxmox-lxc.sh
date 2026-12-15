@@ -520,7 +520,7 @@ Options:
       --aio-compose <host_file>   Optional host compose YAML pre-staged into AIOStreams dir if absent
       --aio-repo <git_url>        Optional HTTPS/SSH Git URL cloned into AIOStreams dir if absent
       --aio-branch <ref>          Optional Git branch or tag for --aio-repo
-      --aio-anime <yes|no>        Enable or disable local Anime Kitsu & Jikan containers
+      --aio-anime <yes|no>        Enable or disable local Yomi Anime Meta & Jikan containers
                                   and native anime sources (default: no; stages
                                   AIO_ANIME_REPLICAS=0|1 and ENABLE_ANIME_SOURCES)
       --aio-profiles <list>       [deprecated alias] Maps legacy Compose profiles
