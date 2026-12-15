@@ -8,6 +8,7 @@
 
 const KITSU_BASE_URL = (process.env.KITSU_BASE_URL || 'https://kitsu.app/api/edge').replace(/\/+$/, '');
 const ANILIST_URL = process.env.ANILIST_URL || 'https://graphql.anilist.co';
+const YUNA_BASE_URL = (process.env.YUNA_BASE_URL || 'https://relations.yuna.moe/api/v2').replace(/\/+$/, '');
 const TIMEOUT_MS = 8000;
 // Kitsu rejects page[limit] above 20 with a 400; page through instead.
 const EPISODE_PAGE_SIZE = 20;
@@ -70,11 +71,42 @@ async function getAnilistMalId(anilistId) {
 }
 
 /**
- * Find the Kitsu entry for a MAL id by title search, verified through each
- * candidate's mappings (Kitsu has no reverse mal_id filter). Best-effort:
- * returns the kitsu id or null.
+ * Cross-source ID relations via the Yuna relations API — the same service
+ * the upstream anime-kitsu addon uses for ID conversion
+ * (lib/id_convert.js @1420ccb). Source names: myanimelist, kitsu,
+ * anilist, anidb. Returns the raw relations object ({kitsu, myanimelist,
+ * anilist, anidb} subset) or null.
+ */
+async function getRelations(source, id, include) {
+  try {
+    const relations = await fetchJson(
+      `${YUNA_BASE_URL}/ids?source=${source}&id=${id}&include=${include}`
+    );
+    return relations && typeof relations === 'object' ? relations : null;
+  } catch (err) {
+    console.warn('[anime-meta] yuna relations failed:', err.message);
+    return null;
+  }
+}
+
+/** AniDB id -> { malId, kitsuId } via Yuna (AniList/Kitsu expose no AniDB lookup). */
+async function getByAnidbId(anidbId) {
+  const relations = await getRelations('anidb', anidbId, 'myanimelist,kitsu,anilist');
+  if (!relations) return null;
+  const malId = intOrNull(relations.myanimelist);
+  if (!malId) return null;
+  return { malId, kitsuId: intOrNull(relations.kitsu) };
+}
+
+/**
+ * Find the Kitsu entry for a MAL id. Primary: Yuna relations. Fallback:
+ * title search verified through each candidate's mappings (Kitsu has no
+ * reverse mal_id filter). Best-effort: returns the kitsu id or null.
  */
 async function findKitsuIdByMalId(malId, titleHint) {
+  const relations = await getRelations('myanimelist', malId, 'kitsu');
+  const viaYuna = relations && intOrNull(relations.kitsu);
+  if (viaYuna) return viaYuna;
   if (!titleHint) return null;
   try {
     const json = await fetchJson(
@@ -116,4 +148,35 @@ async function getEpisodes(kitsuId) {
   return episodes;
 }
 
-module.exports = { getMappings, getAnilistMalId, findKitsuIdByMalId, getEpisodes };
+/**
+ * One AniList catalog page (TRENDING_DESC / POPULARITY_DESC).
+ * Returns raw Media entries or [] on failure.
+ */
+async function getAnilistCatalog(sort, page) {
+  try {
+    const json = await fetchJson(ANILIST_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        query:
+          'query ($page: Int, $sort: [MediaSort]) { Page(page: $page, perPage: 25) { media(sort: $sort, type: ANIME) { idMal title { english romaji } coverImage { extraLarge large } averageScore seasonYear genres description } } }',
+        variables: { page, sort: [sort] },
+      }),
+    });
+    const media = json && json.data && json.data.Page && json.data.Page.media;
+    return Array.isArray(media) ? media : [];
+  } catch (err) {
+    console.warn('[anime-meta] anilist catalog failed:', err.message);
+    return [];
+  }
+}
+
+module.exports = {
+  getMappings,
+  getAnilistMalId,
+  findKitsuIdByMalId,
+  getEpisodes,
+  getRelations,
+  getByAnidbId,
+  getAnilistCatalog,
+};

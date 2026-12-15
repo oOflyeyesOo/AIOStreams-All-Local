@@ -150,4 +150,32 @@ function toMeta(full, characters, opts = {}) {
   return meta;
 }
 
-module.exports = { toPreview, toMeta, kitsuEpisodeVideos, yearOf, posterOf, genreNames };
+/** Stremio meta preview for one AniList catalog Media entry (idMal required). */
+function anilistPreview(media, type) {
+  const malId = media && Number.isInteger(media.idMal) ? media.idMal : null;
+  if (!malId) return null;
+  const title = media.title || {};
+  const preview = {
+    id: `mal:${malId}`,
+    type: type === 'movie' ? 'movie' : 'anime',
+    name: title.english || title.romaji || undefined,
+    posterShape: 'poster',
+  };
+  const cover = media.coverImage || {};
+  const poster = cover.extraLarge || cover.large;
+  if (poster) preview.poster = poster;
+  if (Number.isInteger(media.seasonYear)) preview.releaseInfo = String(media.seasonYear);
+  if (typeof media.averageScore === 'number') preview.imdbRating = String(media.averageScore / 10);
+  if (Array.isArray(media.genres) && media.genres.length) preview.genres = media.genres;
+  if (typeof media.description === 'string' && media.description) {
+    const clean = media.description
+      .replace(/<br\s*\/?>/gi, ' ')
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (clean) preview.description = clean;
+  }
+  return preview;
+}
+
+module.exports = { toPreview, toMeta, kitsuEpisodeVideos, anilistPreview, yearOf, posterOf, genreNames };

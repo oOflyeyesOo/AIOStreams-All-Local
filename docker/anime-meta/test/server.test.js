@@ -93,16 +93,48 @@ const kitsu = http.createServer((req, res) => {
 const anilist = http.createServer((req, res) => {
   let body = '';
   req.on('data', (c) => (body += c));
-  req.on('end', () => json(200, { data: { Media: { idMal: 5114 } } })(req, res));
+  req.on('end', () => {
+    let parsed = {};
+    try { parsed = JSON.parse(body || '{}'); } catch { parsed = {}; }
+    const query = String(parsed.query || '');
+    if (query.includes('Page(')) {
+      const sort = parsed.variables && parsed.variables.sort && parsed.variables.sort[0];
+      const media =
+        sort === 'POPULARITY_DESC'
+          ? [{ idMal: 16498, title: { english: 'Attack on Titan' }, coverImage: { extraLarge: 'https://cdn.example/aot.jpg' }, averageScore: 84, seasonYear: 2013, genres: ['Action'], description: 'Titans.' }]
+          : [{ idMal: 64340, title: { english: 'Overgeared' }, coverImage: { extraLarge: 'https://cdn.example/og.jpg' }, averageScore: 80, seasonYear: 2026, genres: ['Action'], description: 'A gamer.' }];
+      return json(200, { data: { Page: { media } } })(req, res);
+    }
+    return json(200, { data: { Media: { idMal: 5114 } } })(req, res);
+  });
+});
+
+const yuna = http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://127.0.0.1');
+  if (url.pathname === '/api/v2/ids') {
+    const source = url.searchParams.get('source');
+    const id = url.searchParams.get('id');
+    if (source === 'anidb' && id === '23') return json(200, { kitsu: 1, myanimelist: 1, anilist: 1 })(req, res);
+    if (source === 'myanimelist' && id === '5114') return json(200, { kitsu: 42 })(req, res);
+    if (source === 'kitsu' && id === '42') return json(200, { myanimelist: 5114 })(req, res);
+    return json(200, {})(req, res);
+  }
+  return json(404, { error: 'nf' })(req, res);
 });
 
 (async () => {
   const listen = (srv) => new Promise((r) => srv.listen(0, '127.0.0.1', () => r(srv.address().port)));
-  const [yomiPort, kitsuPort, anilistPort] = [await listen(yomi), await listen(kitsu), await listen(anilist)];
+  const [yomiPort, kitsuPort, anilistPort, yunaPort] = [
+    await listen(yomi),
+    await listen(kitsu),
+    await listen(anilist),
+    await listen(yuna),
+  ];
 
   process.env.YOMI_BASE_URL = `http://127.0.0.1:${yomiPort}/v4`;
   process.env.KITSU_BASE_URL = `http://127.0.0.1:${kitsuPort}/api/edge`;
   process.env.ANILIST_URL = `http://127.0.0.1:${anilistPort}/graphql`;
+  process.env.YUNA_BASE_URL = `http://127.0.0.1:${yunaPort}/api/v2`;
 
   const { server } = require('../src/server');
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -115,9 +147,10 @@ const anilist = http.createServer((req, res) => {
   // Manifest parity surface
   let r = await get('/manifest.json');
   assert.strictEqual(r.status, 200);
-  assert.deepStrictEqual(r.body.idPrefixes, ['kitsu:', 'mal:', 'anilist:']);
+  assert.deepStrictEqual(r.body.idPrefixes, ['kitsu:', 'mal:', 'anilist:', 'anidb:']);
   const catalogIds = r.body.catalogs.map((c) => c.id);
   assert.ok(catalogIds.includes('yomi-search') && catalogIds.includes('yomi-last-videos'));
+  assert.ok(catalogIds.includes('anilist-trending') && catalogIds.includes('anilist-popular'));
   const popular = r.body.catalogs.find((c) => c.id === 'yomi-popular');
   assert.deepStrictEqual(popular.extra.map((e) => e.name), ['genre', 'skip']);
 
@@ -143,8 +176,15 @@ const anilist = http.createServer((req, res) => {
   assert.strictEqual(r.body.meta.id, 'anilist:9999');
   assert.strictEqual(r.body.meta.name, 'Fullmetal Alchemist: Brotherhood');
 
-  // Unresolvable / unsupported id spaces fall back (404)
+  // anidb: meta resolves via Yuna relations (anidb:23 -> mal:1)
   r = await get('/meta/series/anidb:23.json');
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.body.meta.id, 'anidb:23');
+  assert.strictEqual(r.body.meta.name, 'Cowboy Bebop');
+  assert.strictEqual(r.body.meta.videos.length, 26);
+
+  // Unresolvable ids fall back (404)
+  r = await get('/meta/series/anidb:999999.json');
   assert.strictEqual(r.status, 404);
   r = await get('/meta/series/kitsu:999.json');
   assert.strictEqual(r.status, 404);
@@ -160,6 +200,15 @@ const anilist = http.createServer((req, res) => {
   assert.strictEqual(r.status, 200);
   assert.strictEqual(r.body.metas[0].id, 'mal:1');
 
+  // AniList catalogs
+  r = await get('/catalog/anime/anilist-trending.json');
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.body.metas[0].id, 'mal:64340');
+  assert.strictEqual(r.body.metas[0].name, 'Overgeared');
+  assert.strictEqual(r.body.metas[0].imdbRating, '8');
+  r = await get('/catalog/anime/anilist-popular.json');
+  assert.strictEqual(r.body.metas[0].id, 'mal:16498');
+
   // Last-videos resume catalog preserves requested title ids
   r = await get('/catalog/series/yomi-last-videos/lastVideosIds=kitsu:42:1,mal:1:3.json');
   assert.strictEqual(r.status, 200);
@@ -169,6 +218,7 @@ const anilist = http.createServer((req, res) => {
   yomi.close();
   kitsu.close();
   anilist.close();
+  yuna.close();
   console.log('server.test.js: OK');
   process.exit(0);
 })().catch((e) => {

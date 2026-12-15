@@ -16,8 +16,16 @@
 // Dependency-free on purpose: node:http + global fetch only.
 
 const http = require('node:http');
-const { toPreview, toMeta, kitsuEpisodeVideos } = require('./mapping');
-const { getMappings, getAnilistMalId, findKitsuIdByMalId, getEpisodes } = require('./external');
+const { toPreview, toMeta, kitsuEpisodeVideos, anilistPreview } = require('./mapping');
+const {
+  getMappings,
+  getAnilistMalId,
+  findKitsuIdByMalId,
+  getEpisodes,
+  getRelations,
+  getByAnidbId,
+  getAnilistCatalog,
+} = require('./external');
 
 const PORT = Number.parseInt(process.env.PORT, 10) || 7006;
 const YOMI_BASE_URL = (process.env.YOMI_BASE_URL || 'http://jikan-api:8080/v4').replace(/\/+$/, '');
@@ -71,16 +79,30 @@ const CATALOGS = [
     extra: [{ name: 'lastVideosIds', isRequired: true }],
     lastVideos: true,
   },
+  {
+    id: 'anilist-trending',
+    name: 'AniList Trending',
+    type: 'anime',
+    extra: SKIP_EXTRA,
+    anilistSort: 'TRENDING_DESC',
+  },
+  {
+    id: 'anilist-popular',
+    name: 'AniList Most Popular',
+    type: 'anime',
+    extra: SKIP_EXTRA,
+    anilistSort: 'POPULARITY_DESC',
+  },
 ];
 
 const MANIFEST = {
   id: 'yomi.anime-meta',
-  version: '0.2.0',
+  version: '0.3.0',
   name: 'Yomi Anime (Local)',
-  description: 'Self-hosted anime catalogs and rich per-title metadata from the local Yomi API (Jikan-compatible).',
+  description: 'Self-hosted anime catalogs and rich per-title metadata from the local Yomi API (Jikan-compatible), with Kitsu/AniList/AniDB ID resolution.',
   resources: ['catalog', 'meta'],
   types: ['anime', 'series', 'movie'],
-  idPrefixes: ['kitsu:', 'mal:', 'anilist:'],
+  idPrefixes: ['kitsu:', 'mal:', 'anilist:', 'anidb:'],
   catalogs: CATALOGS.map((c) => ({
     type: c.type,
     id: c.id,
@@ -162,6 +184,11 @@ async function handleCatalog(res, type, id, extraSegment) {
     if (catalog.lastVideos) {
       return await handleLastVideos(res, extras.lastVideosIds || '');
     }
+    if (catalog.anilistSort) {
+      const media = await getAnilistCatalog(catalog.anilistSort, page);
+      const metas = media.map((m) => anilistPreview(m, type)).filter(Boolean);
+      return sendJson(res, 200, { metas }, 'public, max-age=1800, stale-while-revalidate=86400');
+    }
 
     let pathname;
     if (catalog.searchPath) {
@@ -199,17 +226,29 @@ function titleIdOf(videoId) {
 }
 
 async function resolveTitleId(titleId) {
-  const match = /^(kitsu|mal|anilist):(\d+)$/.exec(titleId || '');
+  const match = /^(kitsu|mal|anilist|anidb):(\d+)$/.exec(titleId || '');
   if (!match) return null;
   const [, prefix, raw] = match;
   const id = Number.parseInt(raw, 10);
   if (prefix === 'mal') return { malId: id, kitsuId: null };
+  if (prefix === 'anidb') {
+    // No AniDB lookup on AniList/Kitsu (verified: AniList GraphQL has no
+    // idAnidb, Kitsu rejects external-id filters) — Yuna relations is the
+    // crosswalk, same service the upstream anime-kitsu addon relies on.
+    return getByAnidbId(id);
+  }
   if (prefix === 'kitsu') {
     const mappings = await getMappings(id);
-    return mappings ? { malId: mappings.malId, kitsuId: id } : null;
+    if (mappings && mappings.malId) return { malId: mappings.malId, kitsuId: id };
+    const relations = await getRelations('kitsu', id, 'myanimelist');
+    const malId = relations && Number.parseInt(relations.myanimelist, 10);
+    return malId > 0 ? { malId, kitsuId: id } : null;
   }
   const malId = await getAnilistMalId(id);
-  return malId ? { malId, kitsuId: null } : null;
+  if (malId) return { malId, kitsuId: null };
+  const relations = await getRelations('anilist', id, 'myanimelist,kitsu');
+  const viaYuna = relations && Number.parseInt(relations.myanimelist, 10);
+  return viaYuna > 0 ? { malId: viaYuna, kitsuId: Number.parseInt(relations.kitsu, 10) || null } : null;
 }
 
 async function handleLastVideos(res, lastVideosIds) {

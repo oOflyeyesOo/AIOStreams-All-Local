@@ -1,6 +1,6 @@
 const assert = require('node:assert');
 const { test } = require('node:test');
-const { toPreview, toMeta, kitsuEpisodeVideos } = require('../src/mapping');
+const { toPreview, toMeta, kitsuEpisodeVideos, anilistPreview } = require('../src/mapping');
 
 const TOP_ENTRY = {
   mal_id: 5114,
@@ -132,6 +132,27 @@ test('full meta prefers provided videos over synthesized ones', () => {
   const provided = [{ id: 'mal:5114:1', title: 'Real Title', season: 1, episode: 1 }];
   const meta = toMeta(FULL, [], { videos: provided });
   assert.deepStrictEqual(meta.videos, provided);
+});
+
+test('anilist preview maps idMal, score/10 and stripped description', () => {
+  const preview = anilistPreview(
+    {
+      idMal: 64340,
+      title: { english: 'Overgeared', romaji: 'Tempal' },
+      coverImage: { extraLarge: 'https://cdn.example/a.jpg' },
+      averageScore: 80,
+      seasonYear: 2026,
+      genres: ['Action'],
+      description: 'A gamer<br>plays.',
+    },
+    'anime'
+  );
+  assert.strictEqual(preview.id, 'mal:64340');
+  assert.strictEqual(preview.name, 'Overgeared');
+  assert.strictEqual(preview.imdbRating, '8');
+  assert.strictEqual(preview.releaseInfo, '2026');
+  assert.strictEqual(preview.description, 'A gamer plays.');
+  assert.strictEqual(anilistPreview({ idMal: null }, 'anime'), null);
 });
 
 test('full meta maps Movie type and emits no videos', () => {
