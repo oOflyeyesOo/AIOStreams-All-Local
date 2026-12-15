@@ -9,6 +9,8 @@
 const KITSU_BASE_URL = (process.env.KITSU_BASE_URL || 'https://kitsu.app/api/edge').replace(/\/+$/, '');
 const ANILIST_URL = process.env.ANILIST_URL || 'https://graphql.anilist.co';
 const YUNA_BASE_URL = (process.env.YUNA_BASE_URL || 'https://relations.yuna.moe/api/v2').replace(/\/+$/, '');
+const LUMIERE_API_BASE = (process.env.LUMIERE_API_BASE || '').replace(/\/+$/, '');
+const LUMIERE_TIMEOUT_MS = 1500;
 const TIMEOUT_MS = 8000;
 // Kitsu rejects page[limit] above 20 with a 400; page through instead.
 const EPISODE_PAGE_SIZE = 20;
@@ -171,6 +173,57 @@ async function getAnilistCatalog(sort, page) {
   }
 }
 
+// Local IMDb index (LumiereDB, already running in the stack): fills
+// imdb_id gaps the crosswalk lacks. Exact normalized-title match only —
+// a near miss is worse than no IMDb ID — with the year as tie-breaker.
+const imdbTitleCache = new Map();
+
+function normalizeTitle(value) {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function findImdbIdByTitle(title, year) {
+  if (!LUMIERE_API_BASE || !title) return null;
+  const wanted = normalizeTitle(title);
+  if (!wanted) return null;
+  const yearKey = Number.isInteger(year) ? year : null;
+  const cacheKey = `${wanted}|${yearKey === null ? '' : yearKey}`;
+  if (imdbTitleCache.has(cacheKey)) return imdbTitleCache.get(cacheKey);
+
+  let result = null;
+  try {
+    const res = await fetch(`${LUMIERE_API_BASE}/search?query=${encodeURIComponent(title)}`, {
+      // fetchJson forces the 8s upstream timeout; Lumiere is local, fail fast.
+      signal: AbortSignal.timeout(LUMIERE_TIMEOUT_MS),
+      headers: { accept: 'application/json' },
+    });
+    if (res.ok) {
+      const json = await res.json();
+      const items = json && Array.isArray(json.items) ? json.items : [];
+      const exact = items.filter(
+        (item) => item && typeof item.tconst === 'string' && /^tt\d+$/.test(item.tconst)
+          && normalizeTitle(item.primaryTitle) === wanted
+      );
+      let pick = null;
+      if (exact.length === 1) pick = exact[0];
+      else if (exact.length > 1 && yearKey !== null) {
+        const byYear = exact.filter((item) => item.startYear === yearKey);
+        if (byYear.length === 1) pick = byYear[0];
+      }
+      if (pick) result = pick.tconst;
+    }
+  } catch (err) {
+    result = null;
+  }
+  if (imdbTitleCache.size >= 10000) imdbTitleCache.clear();
+  imdbTitleCache.set(cacheKey, result);
+  return result;
+}
+
 module.exports = {
   getMappings,
   getAnilistMalId,
@@ -179,4 +232,5 @@ module.exports = {
   getRelations,
   getByAnidbId,
   getAnilistCatalog,
+  findImdbIdByTitle,
 };

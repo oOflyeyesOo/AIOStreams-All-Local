@@ -639,6 +639,7 @@ services:
     environment:
       - PORT=7006
       - YOMI_BASE_URL=${YOMI_BASE_URL:-http://jikan-api:8080/v4}
+      - LUMIERE_API_BASE=${LUMIERE_API_BASE:-http://lumiere-db:8000}
     networks:
       stremio-net:
         aliases:

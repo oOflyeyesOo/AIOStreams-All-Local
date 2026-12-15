@@ -106,6 +106,53 @@ instead of failing the meta.
 - **cedya77/anime-offline-database** (ODbL/DbCL) and **Fribb** remain
   the two drop-in datasets; Fribb is the adopted one per above.
 
+## Addendum 2026-12-14 (3) — multi-outlet comparison: Jellyfin/Kodi patterns + LumiereDB
+
+Primary sources fetched this pass (upgrading earlier search-snippet-only notes):
+
+- **Jellyfin `jellyfin-plugin-anidb`** (GPL-2.0): mapping precedence is
+  user `mapping-overrides.json` > AniBridge mappings > Anime-Lists; both
+  downloads are cached and refetched only when the publisher signals a
+  change; AniDB supplies a daily titles dump for name matching plus
+  sequel/prequel relations used to place episodes into seasons (walked
+  against library episode counts for split/merged seasons). Options
+  include `IgnoreSeason` absolute mode and `PublishMappedIds` (off by
+  default: writes TVDB/TMDB ids onto items so artwork providers keyed by
+  them can fetch art).
+- **Kodi** (TVDB scraper settings + AniDB scraper mod): season order can
+  be DVD / Absolute (single season, no fallback when absolute data is
+  missing) / Aired (default). The AniDB scraper puts specials in S0 with
+  type ranges (OP/ED "C" 101–199, trailers 201–299, parodies 301–399,
+  other 401–499) and accepts a personal mapping URL containing only the
+  changed mappings. AMSA (Dingmatt, Plex) similarly separates
+  episode→AniDB-entry mapping from TVDB season placement.
+
+Decisions against our lean model (unchanged in spirit): our precedence
+hand-edits > Fribb > Otaku mirrors Jellyfin's user-overrides > AniBridge >
+Anime-Lists, with build-time pinned bundles instead of runtime downloads
+— simpler and offline-friendly for a single-box AIO install. A
+`PublishMappedIds` analogue (tvdb_id/tmdb_id in meta) stays deferred: no
+verified consumer keys off those fields in Stremio meta, while imdb_id
+(added earlier) is the one with a real consumer. Runtime personal-
+override files stay deferred for the same reason — the build-time edits
+overlay covers the curated single-box case at zero runtime cost.
+Absolute numbering needs no code: provider videos keep their
+season/episode (required for stream matching) and synthesized fallback
+videos are already gap-free.
+
+- **LumiereDB (already in this stack)**: the local `lumiere-db` service is
+  an IMDb title index. Verified live: `GET /search?query=<title>` returns
+  items with only `tconst`, `titleType`, `startYear`, `primaryTitle`,
+  `originalTitle`, `akaTitles`, `popularity` (wrong params return an
+  empty list, not an error). It is now used by anime-meta (v0.5.0) to
+  fill `imdb_id` gaps the crosswalks lack, under a strict rule:
+  normalized exact `primaryTitle` match, year as tie-breaker, otherwise
+  no id — a sample of 8 gap MALs gave 3 safe exact hits and 4 misses
+  (naive first-hit would have picked a wrong 2025 remake for MAL 959).
+  Items carry no TVDB/TMDB ids, ratings or genres, so the deferred axes
+  are not obtainable there. Env-gated (`LUMIERE_API_BASE`), 1.5s timeout,
+  in-memory cache, fails soft to no id.
+
 ## Addendum 2026-12-14 (2) — multi-outlet comparison: Kometa, AniBridge, Jellyfin, HAMA
 
 Compared how other outlets solve anime IDs/numbering, to keep our logic

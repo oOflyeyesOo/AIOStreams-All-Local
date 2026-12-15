@@ -39,6 +39,40 @@ const FULL_1 = {
   demographics: [],
 };
 
+const FULL_435 = {
+  mal_id: 435,
+  title: 'Magic Knight Rayearth',
+  title_english: 'Magic Knight Rayearth',
+  images: { jpg: { image_url: 'https://cdn.example/s.jpg', large_image_url: 'https://cdn.example/l.jpg' } },
+  trailer: { youtube_id: null },
+  type: 'TV',
+  episodes: 77,
+  synopsis: 'Three girls are whisked to Cephiro.',
+  score: 7.2,
+  year: 1994,
+  aired: { from: '1994-10-17T00:00:00+00:00' },
+  genres: [{ name: 'Adventure' }],
+  themes: [],
+  demographics: [],
+};
+
+const FULL_403 = {
+  mal_id: 403,
+  title: 'Hanaukyou Maid-tai',
+  title_english: 'Hanaukyou Maid-tai',
+  images: { jpg: { image_url: 'https://cdn.example/s.jpg', large_image_url: 'https://cdn.example/l.jpg' } },
+  trailer: { youtube_id: null },
+  type: 'TV',
+  episodes: 12,
+  synopsis: 'A maid mansion comedy.',
+  score: 6.8,
+  year: 1999,
+  aired: { from: '1999-07-27T00:00:00+00:00' },
+  genres: [{ name: 'Comedy' }],
+  themes: [],
+  demographics: [],
+};
+
 function json(status, body) {
   return (req, res) => {
     res.writeHead(status, { 'content-type': 'application/json' });
@@ -63,6 +97,10 @@ const yomi = http.createServer((req, res) => {
   }
   if (p === '/v4/anime/1/full') return json(200, { data: FULL_1 })(req, res);
   if (p === '/v4/anime/1/characters') return json(200, { data: [] })(req, res);
+  if (p === '/v4/anime/435/full') return json(200, { data: FULL_435 })(req, res);
+  if (p === '/v4/anime/435/characters') return json(200, { data: [] })(req, res);
+  if (p === '/v4/anime/403/full') return json(200, { data: FULL_403 })(req, res);
+  if (p === '/v4/anime/403/characters') return json(200, { data: [] })(req, res);
   if (p === '/v4/genres/anime') return json(200, { data: [{ mal_id: 1, name: 'Action' }] })(req, res);
   return json(404, { error: 'nf' })(req, res);
 });
@@ -125,22 +163,44 @@ const yuna = http.createServer((req, res) => {
   return json(404, { error: 'nf' })(req, res);
 });
 
+// Fake LumiereDB (local IMDb index): /search?query=<title> -> { items }
+const lumiere = http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://127.0.0.1');
+  if (url.pathname === '/search') {
+    const q = url.searchParams.get('query') || '';
+    if (q.includes('Rayearth')) {
+      return json(200, {
+        items: [
+          { tconst: 'tt9999999', titleType: 'tvSeries', startYear: 2026, primaryTitle: 'Magic Knight Rayearth' },
+          { tconst: 'tt0112057', titleType: 'tvSeries', startYear: 1994, primaryTitle: 'Magic Knight Rayearth' },
+        ],
+      })(req, res);
+    }
+    return json(200, {
+      items: [{ tconst: 'tt0000001', titleType: 'tvSeries', startYear: 2009, primaryTitle: 'Completely Different' }],
+    })(req, res);
+  }
+  return json(404, { error: 'nf' })(req, res);
+});
+
 (async () => {
   const listen = (srv) => new Promise((r) => srv.listen(0, '127.0.0.1', () => r(srv.address().port)));
-  const [yomiPort, kitsuPort, anilistPort, yunaPort] = [
+  const [yomiPort, kitsuPort, anilistPort, yunaPort, lumierePort] = [
     await listen(yomi),
     await listen(kitsu),
     await listen(anilist),
     await listen(yuna),
+    await listen(lumiere),
   ];
 
   const crosswalkFixture = path.join(os.tmpdir(), `anime-meta-crosswalk-${Date.now()}.json`);
-  fs.writeFileSync(crosswalkFixture, JSON.stringify([[5114, 9999, 42, 777, 'tt1355642'], [1, 1, 1, 23, 'tt0213338']]));
+  fs.writeFileSync(crosswalkFixture, JSON.stringify([[5114, 9999, 42, 777, 'tt1355642'], [1, 1, 1, 23, 'tt0213338'], [435, 435, 435, 0], [403, 403, 403, 0]]));
   process.env.ANIME_META_CROSSWALK_PATH = crosswalkFixture;
   process.env.YOMI_BASE_URL = `http://127.0.0.1:${yomiPort}/v4`;
   process.env.KITSU_BASE_URL = `http://127.0.0.1:${kitsuPort}/api/edge`;
   process.env.ANILIST_URL = `http://127.0.0.1:${anilistPort}/graphql`;
   process.env.YUNA_BASE_URL = `http://127.0.0.1:${yunaPort}/api/v2`;
+  process.env.LUMIERE_API_BASE = `http://127.0.0.1:${lumierePort}`;
 
   const { server } = require('../src/server');
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -152,7 +212,7 @@ const yuna = http.createServer((req, res) => {
 
   // Local crosswalk loaded from the fixture file
   let r = await get('/health');
-  assert.strictEqual(r.body.crosswalkEntries, 2);
+  assert.strictEqual(r.body.crosswalkEntries, 4);
 
   // Manifest parity surface
   r = await get('/manifest.json');
@@ -227,7 +287,19 @@ const yuna = http.createServer((req, res) => {
   assert.strictEqual(r.status, 200);
   assert.deepStrictEqual(r.body.metas.map((m) => m.id), ['kitsu:42', 'mal:1']);
 
+  // Lumiere gap-fill: crosswalk lacks imdb for these MALs; the exact
+  // normalized-title + year match on the local IMDb index supplies it
+  // (2026 decoy with the same title must be rejected by year).
+  r = await get('/meta/series/mal:435.json');
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.body.meta.imdb_id, 'tt0112057');
+  // No exact title match -> no imdb_id key at all (never guess).
+  r = await get('/meta/series/mal:403.json');
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual('imdb_id' in r.body.meta, false);
+
   server.close();
+  lumiere.close();
   yomi.close();
   kitsu.close();
   anilist.close();

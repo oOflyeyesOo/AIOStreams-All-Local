@@ -28,6 +28,7 @@ const {
   getRelations,
   getByAnidbId,
   getAnilistCatalog,
+  findImdbIdByTitle,
 } = require('./external');
 
 const PORT = Number.parseInt(process.env.PORT, 10) || 7006;
@@ -100,7 +101,7 @@ const CATALOGS = [
 
 const MANIFEST = {
   id: 'yomi.anime-meta',
-  version: '0.4.0',
+  version: '0.5.0',
   name: 'Yomi Anime (Local)',
   description: 'Self-hosted anime catalogs and rich per-title metadata from the local Yomi API (Jikan-compatible), with Kitsu/AniList/AniDB ID resolution.',
   resources: ['catalog', 'meta'],
@@ -313,7 +314,12 @@ async function handleMeta(res, type, id) {
   }
 
   const record = crosswalk.byMalId(malId);
-  const meta = toMeta(full, characters, { metaId: id, videos, imdbId: record ? record.imdbId : null });
+  let imdbId = record ? record.imdbId : null;
+  if (!imdbId) {
+    const yearMatch = /^(\d{4})/.exec(String((full.aired && full.aired.from) || ''));
+    imdbId = await findImdbIdByTitle(full.title_english || full.title, yearMatch ? Number(yearMatch[1]) : null);
+  }
+  const meta = toMeta(full, characters, { metaId: id, videos, imdbId });
   return sendJson(res, 200, { meta }, 'public, max-age=3600, stale-while-revalidate=86400');
 }
 
