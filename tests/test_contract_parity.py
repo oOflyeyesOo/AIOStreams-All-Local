@@ -47,6 +47,13 @@ SERVICE_OPTION_KEYS = {
     "JIKAN_RATE_LIMIT_DURATION",
     "JIKAN_MICRO_CACHING_ENABLED",
     "JIKAN_MICRO_CACHING_DURATION",
+    "ZILEAN_CPU_LIMIT",
+    "ZILEAN_CPU_SHARES",
+    "ZILEAN_USE_LUCENE",
+    "BUILTIN_DEFAULT_ZILEAN_TIMEOUT",
+    "LUMIERE_SUGGEST_TIMEOUT_MS",
+    "BACKUP_KEEP_LAST",
+    "WATCHDOG_INTERVAL",
 }
 
 MEM_LIMIT_KEYS = {
@@ -56,6 +63,11 @@ MEM_LIMIT_KEYS = {
     "AIOSTREAMS_MEM_LIMIT",
     "POSTGRES_MEM_LIMIT",
     "PICTORIUM_MEM_LIMIT",
+    "PROWLARR_MEM_LIMIT",
+    "BTTRSUBS_MEM_LIMIT",
+    "KITSU_MEM_LIMIT",
+    "LUMIERE_MEM_LIMIT",
+    "REDIS_MEM_LIMIT",
 }
 
 INTENTIONAL_NON_IMPORT_KEYS = {
@@ -79,9 +91,7 @@ INTENTIONAL_NON_IMPORT_KEYS = {
 INTENTIONAL_BACKEND_ONLY_BUNDLE_KEYS = {
     "COMPOSE_PROFILES",  # Legacy key migrated in filterImportedBundleEnv() to AIO_ANIME_REPLICAS / AIO_TUNNEL_REPLICAS
 }
-INTENTIONAL_FRONTEND_ONLY_BUNDLE_KEYS = {
-    "BUILTIN_DEFAULT_ZILEAN_TIMEOUT",  # Legacy frontend bundle import key retained for backward compatibility
-}
+INTENTIONAL_FRONTEND_ONLY_BUNDLE_KEYS = set()
 PUBLIC_GET_ROUTES = {
     "/manifest.json",  # Public Stremio manifest redirect
 }
@@ -167,6 +177,18 @@ class ContractParityTests(unittest.TestCase):
                             "AIOSTREAMS_MEM_LIMIT": "1024M",
                             "POSTGRES_MEM_LIMIT": "1g",
                             "PICTORIUM_MEM_LIMIT": "",
+                            "PROWLARR_MEM_LIMIT": "384m",
+                            "BTTRSUBS_MEM_LIMIT": "256m",
+                            "KITSU_MEM_LIMIT": "256m",
+                            "LUMIERE_MEM_LIMIT": "512m",
+                            "REDIS_MEM_LIMIT": "256m",
+                            "ZILEAN_CPU_LIMIT": "1.5",
+                            "ZILEAN_CPU_SHARES": "512",
+                            "ZILEAN_USE_LUCENE": "true",
+                            "BUILTIN_DEFAULT_ZILEAN_TIMEOUT": "5000",
+                            "LUMIERE_SUGGEST_TIMEOUT_MS": "2000",
+                            "BACKUP_KEEP_LAST": "14",
+                            "WATCHDOG_INTERVAL": "120",
                         },
                     }
                     conn.request("POST", "/api/config-import", json.dumps(payload), {"Authorization": auth_hdr})
@@ -176,16 +198,21 @@ class ContractParityTests(unittest.TestCase):
                     self.assertEqual(resp.status, 200, body)
                     self.assertTrue(body.get("success"))
 
-                    bad_payload = {
-                        "format": "aio-local-config-v1",
-                        "values": {"ZILEAN_MEM_LIMIT": "3072mb"},
-                    }
-                    conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
-                    conn.request("POST", "/api/config-import", json.dumps(bad_payload), {"Authorization": auth_hdr})
-                    bad_resp = conn.getresponse()
-                    bad_resp.read()
-                    conn.close()
-                    self.assertEqual(bad_resp.status, 400)
+                    for invalid_values in (
+                        {"ZILEAN_MEM_LIMIT": "3072mb"},
+                        {"ZILEAN_CPU_LIMIT": "0.1"},
+                        {"ZILEAN_CPU_SHARES": "8"},
+                        {"BACKUP_KEEP_LAST": "101"},
+                        {"WATCHDOG_INTERVAL": "5"},
+                        {"LUMIERE_SUGGEST_TIMEOUT_MS": "50"},
+                    ):
+                        bad_payload = {"format": "aio-local-config-v1", "values": invalid_values}
+                        conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+                        conn.request("POST", "/api/config-import", json.dumps(bad_payload), {"Authorization": auth_hdr})
+                        bad_resp = conn.getresponse()
+                        bad_resp.read()
+                        conn.close()
+                        self.assertEqual(bad_resp.status, 400, invalid_values)
                 finally:
                     server.shutdown()
                     server.server_close()

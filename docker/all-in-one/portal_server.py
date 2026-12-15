@@ -85,6 +85,7 @@ ALLOWED_SAVE_ENV_KEYS = {
     "STREAMING_MODE", "BACKUP_SCHEDULE", "ADDON_PASSWORD", "TZ",
     "ENABLE_ANIME_SOURCES", "ENABLE_TORRENTIO", "TORRENTIO_URL", "ENABLE_DMM",
     "ZILEAN_ENABLE_SCRAPING", "ZILEAN_SCRAPE_SCHEDULE", "ZILEAN_BATCH_SIZE", "ZILEAN_THREADS", "ZILEAN_GC_SERVER",
+    "ZILEAN_CPU_LIMIT", "ZILEAN_CPU_SHARES", "ZILEAN_USE_LUCENE", "BUILTIN_DEFAULT_ZILEAN_TIMEOUT",
     "ENABLE_REMUXDB", "JELLYFIN_ENABLED", "JELLYFIN_PIN_SIGN_IN",
     "AIO_PRECACHE_NEXT_EPISODE", "AIO_PRECACHE_FAILOVER",
     "AIO_AUTO_REMOVE_DOWNLOADS", "AIO_PRELOAD_STREAMS", "AIO_AUTOPLAY_METHOD",
@@ -105,13 +106,15 @@ ALLOWED_SAVE_ENV_KEYS = {
     "MEDIA_INFO_PROBE", "MEDIA_INFO_PROBE_ON", "BTTRSUBS_PUBLIC_URL", "CACHE_WARMUP_ON_STARTUP",
     "STREAM_CACHE_TTL", "PIPELINE_CACHE_TTL", "PICTORIUM_QUALITY_SOURCE", "LUMIERE_SUGGEST_ENABLED",
     "PORT_PICTORIUM", "SCRAPER_TIMEOUT_MS", "AIO_ROOT_REDIRECT_TO_PLAYER",
-    "LUMIERE_SEARCH_RESULT_LIMIT", "LUMIERE_SEARCH_TIMEOUT_MS", "LUMIERE_SEARCH_TTL_SECONDS",
-    "ETL_POLL_INTERVAL", "ETL_REBUILD_WINDOW",
+    "LUMIERE_SEARCH_RESULT_LIMIT", "LUMIERE_SEARCH_TIMEOUT_MS", "LUMIERE_SEARCH_TTL_SECONDS", "LUMIERE_SUGGEST_TIMEOUT_MS",
+    "ETL_POLL_INTERVAL", "ETL_REBUILD_WINDOW", "BACKUP_KEEP_LAST", "WATCHDOG_INTERVAL",
     "JIKAN_RATE_LIMIT_REQUESTS", "JIKAN_RATE_LIMIT_DURATION",
     "JIKAN_MICRO_CACHING_ENABLED", "JIKAN_MICRO_CACHING_DURATION",
     "PROWLARR_EXTRA_INDEXERS", "FLARESOLVERR_LOG_LEVEL", "JIKAN_API_BASE",
     "ZILEAN_MEM_LIMIT", "FLARESOLVERR_MEM_LIMIT", "AIOMETADATA_MEM_LIMIT",
     "AIOSTREAMS_MEM_LIMIT", "POSTGRES_MEM_LIMIT", "PICTORIUM_MEM_LIMIT",
+    "PROWLARR_MEM_LIMIT", "BTTRSUBS_MEM_LIMIT", "KITSU_MEM_LIMIT",
+    "LUMIERE_MEM_LIMIT", "REDIS_MEM_LIMIT",
     "USENET_ENABLED", "USENET_HOST", "USENET_PORT", "USENET_USER", "USENET_PASS",
     "USENET_CONNECTIONS", "USENET_SSL", "USENET_PRIORITY", "USENET_PAR2_REBUILD",
     "USENET_EXTRA_SERVERS", "USENET_EXTRA_INDEXERS",
@@ -242,6 +245,30 @@ def validate_zilean_and_tz_updates(updates):
         if gc_val not in ("0", "1"):
             raise ValueError("ZILEAN_GC_SERVER must be 0 or 1")
         updates["ZILEAN_GC_SERVER"] = gc_val
+    if "ZILEAN_CPU_LIMIT" in updates and str(updates["ZILEAN_CPU_LIMIT"]).strip():
+        try:
+            cpu_lim = float(str(updates["ZILEAN_CPU_LIMIT"]).strip())
+        except ValueError as exc:
+            raise ValueError("ZILEAN_CPU_LIMIT must be between 0.25 and 16.0") from exc
+        if not math.isfinite(cpu_lim) or cpu_lim < 0.25 or cpu_lim > 16.0:
+            raise ValueError("ZILEAN_CPU_LIMIT must be between 0.25 and 16.0")
+        updates["ZILEAN_CPU_LIMIT"] = f"{cpu_lim:g}"
+    if "ZILEAN_CPU_SHARES" in updates and str(updates["ZILEAN_CPU_SHARES"]).strip():
+        try:
+            shares = int(str(updates["ZILEAN_CPU_SHARES"]).strip())
+        except ValueError as exc:
+            raise ValueError("ZILEAN_CPU_SHARES must be between 16 and 10240") from exc
+        if shares < 16 or shares > 10240:
+            raise ValueError("ZILEAN_CPU_SHARES must be between 16 and 10240")
+        updates["ZILEAN_CPU_SHARES"] = str(shares)
+    if "BUILTIN_DEFAULT_ZILEAN_TIMEOUT" in updates and str(updates["BUILTIN_DEFAULT_ZILEAN_TIMEOUT"]).strip():
+        try:
+            z_to = int(str(updates["BUILTIN_DEFAULT_ZILEAN_TIMEOUT"]).strip())
+        except ValueError as exc:
+            raise ValueError("BUILTIN_DEFAULT_ZILEAN_TIMEOUT must be between 500 and 60000") from exc
+        if z_to < 500 or z_to > 60000:
+            raise ValueError("BUILTIN_DEFAULT_ZILEAN_TIMEOUT must be between 500 and 60000")
+        updates["BUILTIN_DEFAULT_ZILEAN_TIMEOUT"] = str(z_to)
     if "TZ" in updates and updates["TZ"].strip():
         tz_val = updates["TZ"].strip()
         if not re.fullmatch(r"[A-Za-z0-9_/+.-]{1,64}", tz_val):
@@ -255,7 +282,7 @@ _BOOL_ENV_KEYS = (
     "AIO_AUTO_REMOVE_DOWNLOADS", "AIO_PRELOAD_STREAMS", "AIO_ARE_YOU_STILL_THERE",
     "AIO_PRECACHE_FAILOVER", "AIO_LIVE_TV_ENABLED", "USENET_PAR2_REBUILD",
     "MEDIA_INFO_PROBE", "CACHE_WARMUP_ON_STARTUP", "LUMIERE_SUGGEST_ENABLED",
-    "AIO_ROOT_REDIRECT_TO_PLAYER", "JIKAN_MICRO_CACHING_ENABLED",
+    "AIO_ROOT_REDIRECT_TO_PLAYER", "JIKAN_MICRO_CACHING_ENABLED", "ZILEAN_USE_LUCENE",
 )
 _LIVE_TV_URL_KEYS = ("AIO_LIVE_TV_M3U_URL", "AIO_LIVE_TV_XMLTV_URL", "AIO_LIVE_TV_XTREAM_SERVER")
 _POSITIVE_INT_ENV_KEYS = (
@@ -263,14 +290,17 @@ _POSITIVE_INT_ENV_KEYS = (
     "AIO_RESULT_LIMIT_GLOBAL", "AIO_RESULT_LIMIT_RESOLUTION",
     "STREAM_CACHE_TTL", "PIPELINE_CACHE_TTL",
     "SCRAPER_TIMEOUT_MS", "LUMIERE_SEARCH_RESULT_LIMIT",
-    "LUMIERE_SEARCH_TIMEOUT_MS", "LUMIERE_SEARCH_TTL_SECONDS",
+    "LUMIERE_SEARCH_TIMEOUT_MS", "LUMIERE_SEARCH_TTL_SECONDS", "LUMIERE_SUGGEST_TIMEOUT_MS",
     "JIKAN_RATE_LIMIT_REQUESTS", "JIKAN_RATE_LIMIT_DURATION",
-    "JIKAN_MICRO_CACHING_DURATION",
+    "JIKAN_MICRO_CACHING_DURATION", "ZILEAN_CPU_SHARES", "BUILTIN_DEFAULT_ZILEAN_TIMEOUT",
+    "BACKUP_KEEP_LAST", "WATCHDOG_INTERVAL",
 )
 _PORT_ENV_KEYS = ("PORT_PORTAL", "PORT_AIOSTREAMS", "PORT_AIOMETADATA", "PORT_BTTRSUBS", "PORT_PICTORIUM", "USENET_PORT")
 _MEM_LIMIT_ENV_KEYS = (
     "ZILEAN_MEM_LIMIT", "FLARESOLVERR_MEM_LIMIT", "AIOMETADATA_MEM_LIMIT",
     "AIOSTREAMS_MEM_LIMIT", "POSTGRES_MEM_LIMIT", "PICTORIUM_MEM_LIMIT",
+    "PROWLARR_MEM_LIMIT", "BTTRSUBS_MEM_LIMIT", "KITSU_MEM_LIMIT",
+    "LUMIERE_MEM_LIMIT", "REDIS_MEM_LIMIT",
 )
 
 
@@ -299,7 +329,7 @@ def validate_env_field_updates(updates, require_http_nzb=False):
                     raise ValueError
             except (ValueError, TypeError):
                 raise ValueError(f"{nkey} must be a whole number of 1 or more")
-    for key in ("ENABLE_DMM", "ZILEAN_ENABLE_SCRAPING"):
+    for key in ("ENABLE_DMM", "ZILEAN_ENABLE_SCRAPING", "ZILEAN_USE_LUCENE"):
         if key in updates:
             updates[key] = "true" if str(updates[key]).strip().lower() in ("true", "1") else "false"
     validate_zilean_and_tz_updates(updates)
@@ -348,6 +378,21 @@ def validate_env_field_updates(updates, require_http_nzb=False):
     if updates.get("LUMIERE_SEARCH_RESULT_LIMIT"):
         if int(updates["LUMIERE_SEARCH_RESULT_LIMIT"]) > 50:
             raise ValueError("LUMIERE_SEARCH_RESULT_LIMIT must be between 1 and 50")
+    if updates.get("LUMIERE_SUGGEST_TIMEOUT_MS"):
+        suggest_to = int(updates["LUMIERE_SUGGEST_TIMEOUT_MS"])
+        if suggest_to < 100 or suggest_to > 30000:
+            raise ValueError("LUMIERE_SUGGEST_TIMEOUT_MS must be between 100 and 30000")
+        updates["LUMIERE_SUGGEST_TIMEOUT_MS"] = str(suggest_to)
+    if updates.get("BACKUP_KEEP_LAST"):
+        keep_n = int(updates["BACKUP_KEEP_LAST"])
+        if keep_n < 1 or keep_n > 100:
+            raise ValueError("BACKUP_KEEP_LAST must be between 1 and 100")
+        updates["BACKUP_KEEP_LAST"] = str(keep_n)
+    if updates.get("WATCHDOG_INTERVAL"):
+        wd_int = int(updates["WATCHDOG_INTERVAL"])
+        if wd_int < 10 or wd_int > 3600:
+            raise ValueError("WATCHDOG_INTERVAL must be between 10 and 3600")
+        updates["WATCHDOG_INTERVAL"] = str(wd_int)
     if updates.get("ETL_POLL_INTERVAL"):
         poll_val = str(updates["ETL_POLL_INTERVAL"]).strip()
         if not re.fullmatch(r"[1-9]\d*[smhd]", poll_val):
@@ -2306,7 +2351,7 @@ def get_cached_watchdog_telemetry(max_age=3.0):
             return {
                 "timestamp": datetime.now(timezone.utc).isoformat(),
                 "resources": {},
-                "watchdog": {"healthy_count": 0, "total_probed": 0, "services": [], "overall": "unknown", "error": str(e)},
+                "watchdog": {"healthy_count": 0, "total_probed": 0, "services": [], "overall": "unknown", "error": "Watchdog telemetry unavailable"},
                 "zilean": {},
                 "indexer_health": {},
             }
@@ -3880,6 +3925,7 @@ button:hover {{ background: #0369a1; }}
             "ENABLE_ANIME_SOURCES", "STREAMING_MODE", "BACKUP_SCHEDULE",
             "ENABLE_TORRENTIO", "TORRENTIO_URL", "ENABLE_DMM", "ZILEAN_ENABLE_SCRAPING",
             "ZILEAN_SCRAPE_SCHEDULE", "ZILEAN_BATCH_SIZE", "ZILEAN_THREADS", "ZILEAN_GC_SERVER", "TZ", "ENABLE_REMUXDB",
+            "ZILEAN_CPU_LIMIT", "ZILEAN_CPU_SHARES", "ZILEAN_USE_LUCENE", "BUILTIN_DEFAULT_ZILEAN_TIMEOUT",
             "JELLYFIN_ENABLED", "JELLYFIN_PIN_SIGN_IN", "AIO_PRECACHE_NEXT_EPISODE",
             "AIO_AUTO_REMOVE_DOWNLOADS", "AIO_PRELOAD_STREAMS", "AIO_AUTOPLAY_METHOD",
             "AIO_ARE_YOU_STILL_THERE", "AIO_AYST_EPISODES", "AIO_AYST_COOLDOWN_MINUTES",
@@ -3899,13 +3945,15 @@ button:hover {{ background: #0369a1; }}
             "MEDIA_INFO_PROBE", "MEDIA_INFO_PROBE_ON", "BTTRSUBS_PUBLIC_URL", "CACHE_WARMUP_ON_STARTUP",
             "STREAM_CACHE_TTL", "PIPELINE_CACHE_TTL", "PICTORIUM_QUALITY_SOURCE", "LUMIERE_SUGGEST_ENABLED",
             "PORT_PICTORIUM", "SCRAPER_TIMEOUT_MS", "AIO_ROOT_REDIRECT_TO_PLAYER",
-            "LUMIERE_SEARCH_RESULT_LIMIT", "LUMIERE_SEARCH_TIMEOUT_MS", "LUMIERE_SEARCH_TTL_SECONDS",
-            "ETL_POLL_INTERVAL", "ETL_REBUILD_WINDOW",
+            "LUMIERE_SEARCH_RESULT_LIMIT", "LUMIERE_SEARCH_TIMEOUT_MS", "LUMIERE_SEARCH_TTL_SECONDS", "LUMIERE_SUGGEST_TIMEOUT_MS",
+            "ETL_POLL_INTERVAL", "ETL_REBUILD_WINDOW", "BACKUP_KEEP_LAST", "WATCHDOG_INTERVAL",
             "JIKAN_RATE_LIMIT_REQUESTS", "JIKAN_RATE_LIMIT_DURATION",
             "JIKAN_MICRO_CACHING_ENABLED", "JIKAN_MICRO_CACHING_DURATION",
             "PROWLARR_EXTRA_INDEXERS", "FLARESOLVERR_LOG_LEVEL", "JIKAN_API_BASE",
             "ZILEAN_MEM_LIMIT", "FLARESOLVERR_MEM_LIMIT", "AIOMETADATA_MEM_LIMIT",
             "AIOSTREAMS_MEM_LIMIT", "POSTGRES_MEM_LIMIT", "PICTORIUM_MEM_LIMIT",
+            "PROWLARR_MEM_LIMIT", "BTTRSUBS_MEM_LIMIT", "KITSU_MEM_LIMIT",
+            "LUMIERE_MEM_LIMIT", "REDIS_MEM_LIMIT",
             "USENET_ENABLED", "USENET_HOST", "USENET_PORT", "USENET_USER",
             "USENET_CONNECTIONS", "USENET_SSL", "USENET_PRIORITY", "NZB_INDEXER_URL", "NZB_INDEXER_API_KEY",
         }
@@ -4099,7 +4147,7 @@ button:hover {{ background: #0369a1; }}
             payload = self.read_json_body(max_size=max_size)
             handler_fn(payload)
         except ValueError as e:
-            body = value_error_payload(e) if value_error_payload else {"success": False, "error": str(e)}
+            body = value_error_payload(e) if value_error_payload else {"success": False, "error": redact_log_text(str(e))}
             self.json_response(body, 400)
         except Exception:
             body = server_error_payload() if server_error_payload else {"success": False, "error": error_message}
@@ -4213,6 +4261,10 @@ button:hover {{ background: #0369a1; }}
                 "ZILEAN_BATCH_SIZE": env_vars.get("ZILEAN_BATCH_SIZE") or "5000",
                 "ZILEAN_THREADS": env_vars.get("ZILEAN_THREADS") or "2",
                 "ZILEAN_GC_SERVER": env_vars.get("ZILEAN_GC_SERVER") or "0",
+                "ZILEAN_CPU_LIMIT": env_vars.get("ZILEAN_CPU_LIMIT") or os.environ.get("ZILEAN_CPU_LIMIT") or "1.0",
+                "ZILEAN_CPU_SHARES": env_vars.get("ZILEAN_CPU_SHARES") or os.environ.get("ZILEAN_CPU_SHARES") or "256",
+                "ZILEAN_USE_LUCENE": env_vars.get("ZILEAN_USE_LUCENE") or os.environ.get("ZILEAN_USE_LUCENE") or "false",
+                "BUILTIN_DEFAULT_ZILEAN_TIMEOUT": env_vars.get("BUILTIN_DEFAULT_ZILEAN_TIMEOUT") or os.environ.get("BUILTIN_DEFAULT_ZILEAN_TIMEOUT") or "5000",
                 "TZ": env_vars.get("TZ") or "UTC",
                 "ENABLE_REMUXDB": env_vars.get("ENABLE_REMUXDB", "true"),
                 "JELLYFIN_ENABLED": env_vars.get("JELLYFIN_ENABLED", "true"),
@@ -4254,6 +4306,8 @@ button:hover {{ background: #0369a1; }}
                 "AIOMETADATA_TEMPLATE": env_vars.get("AIOMETADATA_TEMPLATE", "tamtaro-aiometadata-with-anime.json"),
                 "AIOMETADATA_APPLIED_TEMPLATE": env_vars.get("AIOMETADATA_APPLIED_TEMPLATE", ""),
                 "BACKUP_SCHEDULE": env_vars.get("BACKUP_SCHEDULE", "daily"),
+                "BACKUP_KEEP_LAST": env_vars.get("BACKUP_KEEP_LAST") or os.environ.get("BACKUP_KEEP_LAST") or "7",
+                "WATCHDOG_INTERVAL": env_vars.get("WATCHDOG_INTERVAL") or os.environ.get("WATCHDOG_INTERVAL") or "60",
                 "CLOUDFLARE_TUNNEL_TOKEN_SAVED": bool(cf_token),
                 "CLOUDFLARE_TUNNEL_METADATA": cf_meta,
                 "CLOUDFLARE_ZONE_ID": env_vars.get("CLOUDFLARE_ZONE_ID", "") or os.environ.get("CLOUDFLARE_ZONE_ID", ""),
@@ -4274,6 +4328,7 @@ button:hover {{ background: #0369a1; }}
                 "LUMIERE_SEARCH_RESULT_LIMIT": env_vars.get("LUMIERE_SEARCH_RESULT_LIMIT") or os.environ.get("LUMIERE_SEARCH_RESULT_LIMIT") or "12",
                 "LUMIERE_SEARCH_TIMEOUT_MS": env_vars.get("LUMIERE_SEARCH_TIMEOUT_MS") or os.environ.get("LUMIERE_SEARCH_TIMEOUT_MS") or "5000",
                 "LUMIERE_SEARCH_TTL_SECONDS": env_vars.get("LUMIERE_SEARCH_TTL_SECONDS") or os.environ.get("LUMIERE_SEARCH_TTL_SECONDS") or "86400",
+                "LUMIERE_SUGGEST_TIMEOUT_MS": env_vars.get("LUMIERE_SUGGEST_TIMEOUT_MS") or os.environ.get("LUMIERE_SUGGEST_TIMEOUT_MS") or "1500",
                 "ETL_POLL_INTERVAL": env_vars.get("ETL_POLL_INTERVAL") or os.environ.get("ETL_POLL_INTERVAL") or "12h",
                 "ETL_REBUILD_WINDOW": env_vars.get("ETL_REBUILD_WINDOW") or os.environ.get("ETL_REBUILD_WINDOW") or "03:00-05:00",
                 "JIKAN_RATE_LIMIT_REQUESTS": env_vars.get("JIKAN_RATE_LIMIT_REQUESTS") or os.environ.get("JIKAN_RATE_LIMIT_REQUESTS") or "60",
@@ -4289,6 +4344,11 @@ button:hover {{ background: #0369a1; }}
                 "AIOSTREAMS_MEM_LIMIT": env_vars.get("AIOSTREAMS_MEM_LIMIT") or os.environ.get("AIOSTREAMS_MEM_LIMIT") or "",
                 "POSTGRES_MEM_LIMIT": env_vars.get("POSTGRES_MEM_LIMIT") or os.environ.get("POSTGRES_MEM_LIMIT") or "",
                 "PICTORIUM_MEM_LIMIT": env_vars.get("PICTORIUM_MEM_LIMIT") or os.environ.get("PICTORIUM_MEM_LIMIT") or "",
+                "PROWLARR_MEM_LIMIT": env_vars.get("PROWLARR_MEM_LIMIT") or os.environ.get("PROWLARR_MEM_LIMIT") or "",
+                "BTTRSUBS_MEM_LIMIT": env_vars.get("BTTRSUBS_MEM_LIMIT") or os.environ.get("BTTRSUBS_MEM_LIMIT") or "",
+                "KITSU_MEM_LIMIT": env_vars.get("KITSU_MEM_LIMIT") or os.environ.get("KITSU_MEM_LIMIT") or "",
+                "LUMIERE_MEM_LIMIT": env_vars.get("LUMIERE_MEM_LIMIT") or os.environ.get("LUMIERE_MEM_LIMIT") or "",
+                "REDIS_MEM_LIMIT": env_vars.get("REDIS_MEM_LIMIT") or os.environ.get("REDIS_MEM_LIMIT") or "",
                 "TRAKT_CLIENT_ID_SAVED": bool(env_vars.get("TRAKT_CLIENT_ID")),
                 "SIMKL_CLIENT_ID_SAVED": bool(env_vars.get("SIMKL_CLIENT_ID")),
                 "ANILIST_CLIENT_ID_SAVED": bool(env_vars.get("ANILIST_CLIENT_ID")),
@@ -4822,7 +4882,7 @@ button:hover {{ background: #0369a1; }}
                 "message": "Configuration saved. Choose Connect my stack to apply it.",
             })
         except (ValueError, UnicodeError) as e:
-            self.json_response({"success": False, "error": str(e)}, 400)
+            self.json_response({"success": False, "error": redact_log_text(str(e))}, 400)
         except Exception:
             self.json_response({"success": False, "error": "Internal server error occurred while saving configuration."}, 500)
 
@@ -4858,7 +4918,7 @@ button:hover {{ background: #0369a1; }}
                 return
             self.json_response({"success": False, "error": "Restarting services requires the Compose controller. Run docker compose restart <service> on the host instead."}, 503)
         except ValueError as e:
-            self.json_response({"success": False, "error": str(e)}, 400)
+            self.json_response({"success": False, "error": redact_log_text(str(e))}, 400)
         except Exception:
             self.json_response({"success": False, "error": "Internal server error occurred while restarting stack."}, 500)
 
@@ -4884,7 +4944,7 @@ button:hover {{ background: #0369a1; }}
             backup_dir.mkdir(parents=True, exist_ok=True)
             sys.path.insert(0, str(WEB_ROOT))
             import tools.backup as stack_backup
-            archive = stack_backup.create_backup(backup_dir, Path(WEB_ROOT), keep_last=7, label="manual")
+            archive = stack_backup.create_backup(backup_dir, Path(WEB_ROOT), label="manual")
             if not archive.resolve().is_relative_to(backup_dir.resolve()):
                 raise ValueError("Unsafe backup path")
             try:
@@ -5002,9 +5062,10 @@ button:hover {{ background: #0369a1; }}
                 },
             })
         except PlayerPrefsSyncError as e:
-            self.json_response({"success": False, "error": str(e), "detail": str(e), "preferences": saved}, e.status)
+            safe_err = redact_log_text(str(e))
+            self.json_response({"success": False, "error": safe_err, "detail": safe_err, "preferences": saved}, e.status)
         except ValueError as e:
-            self.json_response({"error": str(e)}, 400)
+            self.json_response({"error": redact_log_text(str(e))}, 400)
         except Exception:
             self.json_response({"error": "Internal server error occurred while saving preferences."}, 500)
 
@@ -5204,8 +5265,11 @@ button:hover {{ background: #0369a1; }}
     def handle_api_backups_prune(self):
         try:
             payload = self.read_json_body()
+            sys.path.insert(0, str(WEB_ROOT))
+            import tools.backup as stack_backup
             try:
-                keep_last = int(payload.get("keep_last", 7))
+                raw_keep = payload.get("keep_last")
+                keep_last = stack_backup.default_keep_last(Path(WEB_ROOT)) if raw_keep is None else int(raw_keep)
                 if keep_last < 1:
                     keep_last = 1
                 elif keep_last > 100:
@@ -5213,8 +5277,6 @@ button:hover {{ background: #0369a1; }}
             except (ValueError, TypeError):
                 self.json_response({"success": False, "error": "keep_last must be a positive integer."}, 400)
                 return
-            sys.path.insert(0, str(WEB_ROOT))
-            import tools.backup as stack_backup
             res = stack_backup.prune_backups(Path(WEB_ROOT) / "backups", keep_last=keep_last, root=Path(WEB_ROOT))
             try:
                 import tools.activity as stack_activity
@@ -5223,7 +5285,7 @@ button:hover {{ background: #0369a1; }}
                 pass
             self.json_response(res)
         except ValueError as e:
-            self.json_response({"success": False, "error": str(e)}, 400)
+            self.json_response({"success": False, "error": redact_log_text(str(e))}, 400)
         except Exception:
             self.json_response({"success": False, "error": "Internal server error occurred while pruning backups."}, 500)
 
@@ -5296,7 +5358,7 @@ button:hover {{ background: #0369a1; }}
                 "message": f"Backup restored from {filename}. Restart the stack to apply restored data."
             })
         except ValueError as e:
-            self.json_response({"success": False, "error": str(e)}, 400)
+            self.json_response({"success": False, "error": redact_log_text(str(e))}, 400)
         except Exception:
             self.json_response({"success": False, "error": "Internal server error occurred while restoring backup."}, 500)
 
@@ -5326,7 +5388,7 @@ button:hover {{ background: #0369a1; }}
             )
             self.json_response(res)
         except ValueError as e:
-            self.json_response({"success": False, "error": str(e)}, 400)
+            self.json_response({"success": False, "error": redact_log_text(str(e))}, 400)
         except Exception:
             self.json_response({"success": False, "error": "Internal server error occurred while cleaning cache."}, 500)
 
@@ -5570,7 +5632,7 @@ button:hover {{ background: #0369a1; }}
 
             self.json_response(res, 200 if res.get("success") else 400)
         except ValueError as e:
-            self.json_response({"success": False, "error": str(e)}, 400)
+            self.json_response({"success": False, "error": redact_log_text(str(e))}, 400)
         except Exception:
             self.json_response({"success": False, "error": "Internal server error occurred while pushing Cloudflare DNS."}, 500)
 
@@ -5611,7 +5673,7 @@ button:hover {{ background: #0369a1; }}
             )
             self.json_response(report, 200)
         except ValueError as e:
-            self.json_response({"success": False, "ok": False, "error": str(e)}, 400)
+            self.json_response({"success": False, "ok": False, "error": redact_log_text(str(e))}, 400)
         except Exception:
             self.json_response({"success": False, "ok": False, "error": "Internal server error occurred while running reachability checks."}, 500)
 
@@ -5646,7 +5708,7 @@ button:hover {{ background: #0369a1; }}
             res = manage_local_tunnel(action, cwd=WEB_ROOT, token=curr_token)
             self.json_response(res, 200 if res.get("success") else 400)
         except ValueError as e:
-            self.json_response({"success": False, "error": str(e)}, 400)
+            self.json_response({"success": False, "error": redact_log_text(str(e))}, 400)
         except Exception:
             self.json_response({"success": False, "error": "Internal server error occurred while managing Cloudflare tunnel."}, 500)
 
