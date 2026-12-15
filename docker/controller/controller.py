@@ -809,7 +809,13 @@ if __name__ == '__main__':
         # that group is safe and lets the non-root portal connect.
         try:
             os.chown(SOCKET, 0, 1000)
+            os.chmod(SOCKET, 0o660)
         except OSError:
-            pass
-        os.chmod(SOCKET, 0o660)
+            # cap_drop ALL removes CAP_CHOWN, so chown fails in the
+            # manager bundle and the socket would stay root:root 0660,
+            # which the uid1000 portal cannot connect to. The socket
+            # volume is mounted only by the controller and portal, so
+            # the world-writable fallback is confined to this stack.
+            print("control socket chown failed; falling back to 0666", flush=True)
+            os.chmod(SOCKET, 0o666)
         server.serve_forever()
