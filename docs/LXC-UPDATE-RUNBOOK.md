@@ -6,7 +6,7 @@ For fresh installs, use [LXC guided setup](LXC-GUIDED-SETUP.md) instead.
 What changes in this update, in brief:
 
 - Redesigned 8-page portal (Home, Streaming, Catalog & playback, Extras,
-  Remote access, Services & Health, People, Tools) with hardened auth.
+  Access & Network, Services & Health, People, Tools) with hardened auth.
 - StremThru replaced by AIOStreams' native Library preset; SubSense
   replaced by BttrSubs; the Bento preset is removed. On the next portal
   apply, saved profiles have retired presets (`stremthruTorz`,
@@ -60,23 +60,24 @@ preserved once set. (The Jikan response cache now lives on the shared
 Redis, DB 0 — hardcoded upstream, so no separate Jikan Redis or
 password.)
 
-## 4. Configure BttrSubs (once)
+## 4. BttrSubs subtitle configuration (auto-wired)
 
-BttrSubs holds its subtitle-provider keys in its own encrypted
-configuration, created once through its UI:
+On stack apply, `setup_stack.py` automatically configures **BttrSubs** via
+`/configure` when `BTTRSUBS_MANIFEST_URL` is unset (using `ADDON_PASSWORD` and
+any configured `OPENSUBTITLES_API_KEY`, `SUBDL_API_KEY`, `SUBSOURCE_API_KEY`,
+or `WYZIE_API_KEY`), saves `BTTRSUBS_MANIFEST_URL` to `.env`, and wires it
+into AIOStreams.
+
+If you want to customize BttrSubs manually or create per-person subtitle
+configs:
 
 1. Open `http://<lxc-host>:7000/configure` and sign in with
    `ADDON_PASSWORD`.
 2. Connect AIOStreams: address `http://aiostreams:3000`, UUID from
    `data/aiostreams/aiostreams_install.json`, password `ADDON_PASSWORD`.
-3. Enter the subtitle keys (SubSource, SubDL, Wyzie; OpenSubtitles is
-   resolved server-side from the stack `.env`), keep the default
-   languages, and create the configuration.
-4. Copy the install URL into `BTTRSUBS_MANIFEST_URL` in `.env`. Treat
-   it like a password: it embeds your encrypted configuration.
-
-Until `BTTRSUBS_MANIFEST_URL` is set, applies simply skip the subtitle
-preset; everything else works.
+3. Enter your subtitle keys, choose languages, and create the configuration.
+4. Copy the install URL into `BTTRSUBS_MANIFEST_URL` in `.env`. Treat it like a
+   password: it embeds your encrypted configuration.
 
 ## 5. Build, pull, and start
 

@@ -1,8 +1,9 @@
-# Remote access
+# Access & Network
 
 The stack can be reached remotely through a Cloudflare Tunnel or an existing
-reverse proxy. Expose only the endpoints your clients need. Keep the setup portal
-(`:8088`) private.
+reverse proxy. Configure canonical addresses and tunnel settings on the
+portal's **Access & Network** page. Expose only the endpoints your clients
+need, and keep the setup portal (`:8088`) private.
 
 ## Cloudflare Tunnel
 
@@ -44,8 +45,12 @@ proxy its host port (default `4005`) separately. Configure TLS at the proxy and
 use the matching HTTPS addresses in the portal.
 
 The optional embedded web player is served by AIOStreams. Its endpoint is
-`/jellyfin/web/` when enabled. The root route may redirect to the player; the
-setup portal remains a separate administrative service.
+`/jellyfin/web/` when enabled, and `AIO_ROOT_REDIRECT_TO_PLAYER` (`true` by
+default) controls whether the AIOStreams root route `/` redirects to the
+player; the setup portal remains a separate administrative service. For
+per-person profiles created under **People**, `your-server/<alias>` routes to
+`/u/<alias>/web/` for the web player and `/u/<alias>/manifest.json` serves
+their Stremio install link.
 
 ## Network and provider notes
 

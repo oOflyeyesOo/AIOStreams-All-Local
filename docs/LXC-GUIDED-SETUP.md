@@ -11,6 +11,8 @@ Run `bash scripts/proxmox-lxc.sh` from a trusted checkout on the Proxmox host. T
 5. Add additional indexers and Usenet servers through the existing interactive builder or import their JSON file. Configure a primary Usenet server before relying on additional servers.
 6. Review the summary and confirm provisioning. The summary reports key names/counts, not secret values.
 
+After provisioning, open the portal to manage ongoing configuration across **Home**, **Streaming**, **Catalog & playback**, **Extras**, **Access & Network**, **Services & Health**, **People** (`/u/<alias>` links), and **Tools** (including `BACKUP_KEEP_LAST`, `WATCHDOG_INTERVAL`, and host RAM presets `Auto`, `4GB`, `8GB`, `16GB+`).
+
 For unattended installation, use `--non-interactive` with `--aio-env-file` and optionally `--aio-indexers-file`. Keep credentials out of command-line arguments and shell history. Preview infrastructure changes with `--non-interactive --dry-run`; a dry run does not verify live provider authentication or playback.
 
 ## Credentials and recovery
