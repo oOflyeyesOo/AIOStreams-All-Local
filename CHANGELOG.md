@@ -72,6 +72,12 @@ security hardening. There is no app version tag for this work yet.
   fallbacks fail closed (`b3835c8`): installs relying on passwordless
   local Postgres access or on built-in fallback credentials will now
   stop instead of falling back.
+- **Proxmox LXC secret generation pruned** (`16e70d9`): fresh
+  Proxmox installs no longer generate the Jikan Mongo/Typesense-era
+  secrets `JIKAN_TYPESENSE_API_KEY` and `JIKAN_REDIS_PASSWORD` (now
+  6 generated secrets, down from 8; `scripts/proxmox-lxc.sh.sha256`
+  regenerated). Existing installs keep working — the old values are
+  simply unused.
 
 ### Portal and UI
 
