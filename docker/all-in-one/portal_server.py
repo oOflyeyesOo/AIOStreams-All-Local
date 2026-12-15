@@ -4499,7 +4499,7 @@ button:hover {{ background: #0369a1; }}
         safe_containers = {
             "aiostreams", "portal", "controller", "flaresolverr",
             "prowlarr", "zilean", "shared-postgres", "shared-redis",
-            "pictorium", "anime-kitsu", "bttrsubs",
+            "pictorium", "anime-kitsu", "anime-meta", "bttrsubs",
             "aiometadata", "lumiere-db", "setup",
             "jikan-api", "cloudflared"
         }

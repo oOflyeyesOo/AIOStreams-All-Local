@@ -1,0 +1,303 @@
+// Yomi Anime Meta (internal): a Stremio catalog+meta addon backed by the
+// local Yomi Jikan-compatible API. Registered in AIOStreams as a custom
+// addon (see init/bootstrap/setup_stack.py, instanceId `anime-meta-local`)
+// so anime discovery and per-title metadata render in the existing web
+// player. It serves no streams and needs no client-side install.
+//
+// Parity target is the anime-kitsu addon (community.anime.kitsu): same
+// catalog/meta surface (top airing/popular/rated with genre filters, a
+// required-search catalog, last-videos resume catalog, skip pagination)
+// and the same ID spaces (kitsu:/mal:/anilist:) so it can replace
+// anime-kitsu without breaking existing library items. Episode videos are
+// enriched from Kitsu when a Kitsu entry can be identified; otherwise they
+// are synthesized from Yomi's episode count. Subtitles are intentionally
+// not served here — BttrSubs owns that resource in this stack.
+//
+// Dependency-free on purpose: node:http + global fetch only.
+
+const http = require('node:http');
+const { toPreview, toMeta, kitsuEpisodeVideos } = require('./mapping');
+const { getMappings, getAnilistMalId, findKitsuIdByMalId, getEpisodes } = require('./external');
+
+const PORT = Number.parseInt(process.env.PORT, 10) || 7006;
+const YOMI_BASE_URL = (process.env.YOMI_BASE_URL || 'http://jikan-api:8080/v4').replace(/\/+$/, '');
+const UPSTREAM_TIMEOUT_MS = 10000;
+const CATALOG_PAGE_SIZE = 25;
+
+const GENRE_EXTRA = [{ name: 'genre' }, { name: 'skip' }];
+const SKIP_EXTRA = [{ name: 'skip' }];
+
+const CATALOGS = [
+  {
+    id: 'yomi-top-airing',
+    name: 'Yomi Top Airing',
+    type: 'anime',
+    extra: GENRE_EXTRA,
+    path: (page) => `/seasons/now?page=${page}&limit=${CATALOG_PAGE_SIZE}`,
+  },
+  {
+    id: 'yomi-popular',
+    name: 'Yomi Most Popular',
+    type: 'anime',
+    extra: GENRE_EXTRA,
+    path: (page) => `/top/anime?filter=bypopularity&page=${page}&limit=${CATALOG_PAGE_SIZE}`,
+  },
+  {
+    id: 'yomi-rating',
+    name: 'Yomi Highest Rated',
+    type: 'anime',
+    extra: GENRE_EXTRA,
+    path: (page) => `/top/anime?page=${page}&limit=${CATALOG_PAGE_SIZE}`,
+  },
+  {
+    id: 'yomi-top-movie',
+    name: 'Yomi Top Movies',
+    type: 'movie',
+    extra: GENRE_EXTRA,
+    path: (page) => `/top/anime?type=movie&page=${page}&limit=${CATALOG_PAGE_SIZE}`,
+  },
+  {
+    id: 'yomi-search',
+    name: 'Yomi Anime Search',
+    type: 'anime',
+    extra: [{ name: 'search', isRequired: true }, { name: 'skip' }],
+    searchPath: (term, page) =>
+      `/anime?q=${encodeURIComponent(term)}&page=${page}&limit=${CATALOG_PAGE_SIZE}`,
+  },
+  {
+    id: 'yomi-last-videos',
+    name: 'Last videos',
+    type: 'series',
+    extra: [{ name: 'lastVideosIds', isRequired: true }],
+    lastVideos: true,
+  },
+];
+
+const MANIFEST = {
+  id: 'yomi.anime-meta',
+  version: '0.2.0',
+  name: 'Yomi Anime (Local)',
+  description: 'Self-hosted anime catalogs and rich per-title metadata from the local Yomi API (Jikan-compatible).',
+  resources: ['catalog', 'meta'],
+  types: ['anime', 'series', 'movie'],
+  idPrefixes: ['kitsu:', 'mal:', 'anilist:'],
+  catalogs: CATALOGS.map((c) => ({
+    type: c.type,
+    id: c.id,
+    name: c.name,
+    extra: c.extra,
+  })),
+  behaviorHints: { configurable: false },
+};
+
+async function getJson(pathname) {
+  const res = await fetch(`${YOMI_BASE_URL}${pathname}`, {
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    headers: { accept: 'application/json' },
+  });
+  if (!res.ok) {
+    const err = new Error(`Yomi ${pathname} -> ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+  return res.json();
+}
+
+function sendJson(res, status, body, cacheControl) {
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    'content-type': 'application/json',
+    'cache-control': cacheControl || 'no-store',
+  });
+  res.end(payload);
+}
+
+function parseExtras(extraSegment) {
+  const out = {};
+  if (!extraSegment) return out;
+  for (const [key, value] of new URLSearchParams(decodeURIComponent(extraSegment))) {
+    out[key] = value;
+  }
+  return out;
+}
+
+function pageOf(extras) {
+  const skip = Number.parseInt(extras.skip, 10);
+  const safeSkip = Number.isInteger(skip) && skip > 0 ? skip : 0;
+  return Math.floor(safeSkip / CATALOG_PAGE_SIZE) + 1;
+}
+
+// Genre name -> MAL genre/theme/demographic id, cached on first use.
+let genreCache = null;
+async function resolveGenreId(name) {
+  if (!genreCache) {
+    genreCache = (async () => {
+      const map = new Map();
+      for (const filter of ['genres', 'themes', 'demographics']) {
+        try {
+          const json = await getJson(`/genres/anime?filter=${filter}`);
+          for (const g of json.data || []) {
+            if (g && g.name && Number.isInteger(g.mal_id)) {
+              map.set(String(g.name).toLowerCase(), g.mal_id);
+            }
+          }
+        } catch {
+          // A failed group just leaves those names unresolvable.
+        }
+      }
+      return map;
+    })();
+  }
+  const map = await genreCache;
+  return map.get(String(name || '').trim().toLowerCase()) || null;
+}
+
+async function handleCatalog(res, type, id, extraSegment) {
+  const catalog = CATALOGS.find((c) => c.id === id && c.type === type);
+  if (!catalog) return sendJson(res, 404, { metas: [] });
+  const extras = parseExtras(extraSegment);
+  const page = pageOf(extras);
+
+  try {
+    if (catalog.lastVideos) {
+      return await handleLastVideos(res, extras.lastVideosIds || '');
+    }
+
+    let pathname;
+    if (catalog.searchPath) {
+      const term = String(extras.search || '').trim();
+      if (!term) return sendJson(res, 200, { metas: [] });
+      pathname = catalog.searchPath(term, page);
+    } else if (extras.genre) {
+      const genreId = await resolveGenreId(extras.genre);
+      if (!genreId) return sendJson(res, 200, { metas: [] });
+      pathname =
+        `/anime?genres=${genreId}&order_by=members&sort=desc` +
+        `&page=${page}&limit=${CATALOG_PAGE_SIZE}`;
+    } else {
+      pathname = catalog.path(page);
+    }
+
+    const { data } = await getJson(pathname);
+    const metas = (Array.isArray(data) ? data : []).map((e) => toPreview(e, type)).filter(Boolean);
+    return sendJson(res, 200, { metas }, 'public, max-age=1800, stale-while-revalidate=86400');
+  } catch (err) {
+    // A bad upstream query (e.g. a too-short search term) is an empty
+    // catalog, not a 502 — the player renders "no results" either way.
+    if (err && err.status === 400) return sendJson(res, 200, { metas: [] });
+    throw err;
+  }
+}
+
+/** Split a Stremio video id (prefix:id[:episode]) into its title id. */
+function titleIdOf(videoId) {
+  const parts = String(videoId || '').split(':');
+  if (parts.length < 2) return null;
+  const numeric = Number.parseInt(parts[1], 10);
+  if (!Number.isInteger(numeric) || numeric <= 0) return null;
+  return `${parts[0]}:${numeric}`;
+}
+
+async function resolveTitleId(titleId) {
+  const match = /^(kitsu|mal|anilist):(\d+)$/.exec(titleId || '');
+  if (!match) return null;
+  const [, prefix, raw] = match;
+  const id = Number.parseInt(raw, 10);
+  if (prefix === 'mal') return { malId: id, kitsuId: null };
+  if (prefix === 'kitsu') {
+    const mappings = await getMappings(id);
+    return mappings ? { malId: mappings.malId, kitsuId: id } : null;
+  }
+  const malId = await getAnilistMalId(id);
+  return malId ? { malId, kitsuId: null } : null;
+}
+
+async function handleLastVideos(res, lastVideosIds) {
+  const titleIds = [...new Set(String(lastVideosIds).split(',').map(titleIdOf).filter(Boolean))];
+  const metas = [];
+  for (const titleId of titleIds.slice(0, 20)) {
+    try {
+      const resolved = await resolveTitleId(titleId);
+      if (!resolved || !resolved.malId) continue;
+      const { data: full } = await getJson(`/anime/${resolved.malId}/full`);
+      const preview = toPreview(full, 'series');
+      if (!preview) continue;
+      preview.id = titleId;
+      metas.push(preview);
+    } catch {
+      // One stale library id must not break the whole resume row.
+    }
+  }
+  return sendJson(res, 200, { metas }, 'public, max-age=300, stale-while-revalidate=3600');
+}
+
+async function handleMeta(res, type, id) {
+  const resolved = await resolveTitleId(id);
+  if (!resolved || !resolved.malId) return sendJson(res, 404, { meta: {} });
+  const { malId } = resolved;
+
+  const [fullResult, charsResult] = await Promise.allSettled([
+    getJson(`/anime/${malId}/full`),
+    getJson(`/anime/${malId}/characters`),
+  ]);
+  if (fullResult.status === 'rejected') throw fullResult.reason;
+  const full = fullResult.value && fullResult.value.data;
+  if (!full || !Number.isInteger(full.mal_id)) return sendJson(res, 404, { meta: {} });
+  const characters =
+    charsResult.status === 'fulfilled' && Array.isArray(charsResult.value.data)
+      ? charsResult.value.data
+      : [];
+
+  // Rich episode videos from Kitsu when identifiable; synthesized otherwise.
+  let videos = null;
+  let kitsuId = resolved.kitsuId;
+  if (!kitsuId && String(full.type || '').toLowerCase() !== 'movie') {
+    kitsuId = await findKitsuIdByMalId(malId, full.title_english || full.title);
+  }
+  if (kitsuId) {
+    const episodes = await getEpisodes(kitsuId);
+    const mapped = kitsuEpisodeVideos(episodes, id);
+    if (mapped.length) videos = mapped;
+  }
+
+  const meta = toMeta(full, characters, { metaId: id, videos });
+  return sendJson(res, 200, { meta }, 'public, max-age=3600, stale-while-revalidate=86400');
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const { pathname } = new URL(req.url, 'http://localhost');
+    const segments = pathname.split('/').filter(Boolean).map(decodeURIComponent);
+
+    if (req.method === 'GET' && pathname === '/health') {
+      return sendJson(res, 200, { status: 'ok', name: 'anime-meta' });
+    }
+    if (req.method === 'GET' && pathname === '/manifest.json') {
+      return sendJson(res, 200, MANIFEST);
+    }
+    // /catalog/:type/:id.json and /catalog/:type/:id/:extra.json
+    if (req.method === 'GET' && segments[0] === 'catalog' && segments.length >= 3) {
+      const idSegment = segments[2].replace(/\.json$/, '');
+      const extraSegment = segments.slice(3).join('/').replace(/\.json$/, '') || null;
+      return await handleCatalog(res, segments[1], idSegment, extraSegment);
+    }
+    // /meta/:type/:id.json
+    if (req.method === 'GET' && segments[0] === 'meta' && segments.length >= 3) {
+      const idSegment = segments.slice(2).join('/').replace(/\.json$/, '');
+      return await handleMeta(res, segments[1], idSegment);
+    }
+    return sendJson(res, 404, { error: 'not found' });
+  } catch (err) {
+    const status = err && err.status === 404 ? 404 : 502;
+    console.error('[anime-meta]', err && err.message ? err.message : err);
+    return sendJson(res, status, { error: 'upstream failure' });
+  }
+});
+
+if (require.main === module) {
+  server.listen(PORT, () => {
+    console.log(`[anime-meta] listening on ${PORT}, YOMI_BASE_URL=${YOMI_BASE_URL}`);
+  });
+}
+
+module.exports = { server, MANIFEST, CATALOGS };

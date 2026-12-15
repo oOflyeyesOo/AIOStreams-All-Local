@@ -2293,7 +2293,7 @@ async function refreshServices() {
 
 const LOG_ALERT_KEYS = new Set([
   'aiostreams', 'aiometadata', 'prowlarr', 'zilean', 'lumiere-db',
-  'bttrsubs', 'pictorium', 'anime-kitsu', 'jikan-api',
+  'bttrsubs', 'pictorium', 'anime-kitsu', 'anime-meta', 'jikan-api',
   'flaresolverr', 'shared-postgres', 'shared-redis', 'portal',
   'controller', 'cloudflared',
 ]);
@@ -2399,7 +2399,7 @@ const SERVICE_KEY_MAP = {
 const RESTARTABLE_SERVICES = new Set([
   'aiostreams', 'zilean', 'prowlarr', 'aiometadata',
   'bttrsubs', 'cloudflared', 'shared-postgres', 'shared-redis',
-  'anime-kitsu', 'lumiere-db',
+  'anime-kitsu', 'anime-meta', 'lumiere-db',
   'pictorium', 'flaresolverr', 'jikan-api',
 ]);
 
@@ -2410,6 +2410,7 @@ const SERVICE_CATALOG = {
   zilean: { role: 'Indexer', tone: 'indexer', summary: 'DebridMediaManager hash indexer' },
   aiometadata: { role: 'Metadata', tone: 'metadata', summary: 'Catalogs, lists & metadata' },
   'anime-kitsu': { role: 'Metadata', tone: 'metadata', summary: 'Anime catalog & Kitsu IDs' },
+  'anime-meta': { role: 'Metadata', tone: 'metadata', summary: 'Yomi anime catalogs & rich MAL metadata' },
   pictorium: { role: 'Metadata', tone: 'metadata', summary: 'Dynamic poster & rating artwork' },
   'lumiere-db': { role: 'Metadata', tone: 'metadata', summary: 'Local IMDb search index' },
   bttrsubs: { role: 'Media/Subtitles', tone: 'subtitles', summary: 'Retimed subtitles synced to your file' },

@@ -1861,6 +1861,19 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
                 "timeout": 8000
             }
         },
+        {
+            "type": "custom",
+            "instanceId": "anime-meta-local",
+            "enabled": True,
+            "options": {
+                "name": "Yomi Anime Meta (Local)",
+                "manifestUrl": "http://anime-meta:7006/manifest.json",
+                "libraryAddon": False,
+                "resultPassthrough": False,
+                "pinPosition": "top",
+                "timeout": 10000
+            }
+        },
     ])
 
     removed_preset_ids = set()
@@ -2040,6 +2053,25 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
                 "resultPassthrough": False,
                 "forceToTop": False,
                 "timeout": 8000
+            }
+        })
+
+
+    # Ensure the internal Yomi anime-meta addon is present (catalog + rich
+    # MAL metadata for the web player; catalogs only surface when the
+    # service is reachable, which the validation loop below checks).
+    if not any(p.get("instanceId") == "anime-meta-local" for p in presets):
+        presets.append({
+            "type": "custom",
+            "instanceId": "anime-meta-local",
+            "enabled": True,
+            "options": {
+                "name": "Yomi Anime Meta (Local)",
+                "manifestUrl": "http://anime-meta:7006/manifest.json",
+                "libraryAddon": False,
+                "resultPassthrough": False,
+                "pinPosition": "top",
+                "timeout": 10000
             }
         })
 
@@ -2491,6 +2523,15 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
                     validated_presets.append(p)
                 else:
                     print(f"[AIOStreams Setup] ℹ️ Anime Kitsu not reachable; omitting from active presets.", flush=True)
+            elif pid == "anime-meta-local":
+                opts["resources"] = ["catalog", "meta"]
+                murl = opts.get("manifestUrl", "http://anime-meta:7006/manifest.json")
+                if reachable(murl, timeout=1.0):
+                    p["enabled"] = True
+                    print(f"[AIOStreams Setup] ✓ Yomi Anime Meta (Local) is online and active.", flush=True)
+                    validated_presets.append(p)
+                else:
+                    print(f"[AIOStreams Setup] ℹ️ Yomi Anime Meta not reachable; omitting from active presets.", flush=True)
             elif pid == "bento-anime" or "bento" in pid:
                 # Bento removed; template-carried and saved-config copies are stripped.
                 removed_preset_ids.add(pid)
@@ -2515,8 +2556,13 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
     validated_presets = [p for p in validated_presets if not is_deprecated_preset(p)]
     # Order Usenet presets first so NZB indexers are queried and resolved with priority
     usenet_presets = [p for p in validated_presets if p.get("type") == "newznab" or p.get("instanceId") == "prowlarr-usenet"]
-    other_presets = [p for p in validated_presets if p not in usenet_presets]
-    validated_presets = usenet_presets + other_presets
+    # Then the internal Yomi anime-meta addon: among matching-prefix meta
+    # candidates it must win for mal:/kitsu:/anilist: so the rich Yomi meta
+    # is used; anime-kitsu/AIOMetadata remain fallback candidates (and
+    # still own anidb:/subtitles). Catalog order follows addon order too.
+    meta_presets = [p for p in validated_presets if p.get("instanceId") == "anime-meta-local"]
+    other_presets = [p for p in validated_presets if p not in usenet_presets and p not in meta_presets]
+    validated_presets = usenet_presets + meta_presets + other_presets
     valid_preset_ids = {p.get("instanceId") for p in validated_presets if isinstance(p, dict) and p.get("instanceId")}
     valid_preset_types = {p.get("type") for p in validated_presets if isinstance(p, dict) and p.get("type")}
 
