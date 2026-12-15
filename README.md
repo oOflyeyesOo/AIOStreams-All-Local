@@ -29,11 +29,32 @@ Self-hosting a fast, private streaming setup normally means deploying a dozen se
 - **Local Subtitles (`BttrSubs`)**
   Aggregates OpenSubtitles, SubDL, SubSource, and YIFY subtitles through a local Redis-backed service.
 - **Optional Self-Hosted Anime (`AIO_ANIME_REPLICAS=1`)**
-  Enable the Anime toggle in the Setup Portal to run the lean local anime stack — **Yomi** (your own anime database) and **Yomi Anime Meta** (rich catalogs and title pages). No MongoDB, no Typesense — just a couple of small containers. Leave it off on very small VMs.
+  Enable the Anime toggle in the Setup Portal to run the lean local anime stack — **Yomi** (your own Jikan-compatible anime database in one small Node + SQLite container) and **Yomi Anime Meta** (rich anime catalogs and title pages built into your existing addon — MAL/Kitsu/AniList/AniDB IDs, logos, and episode lists with IMDb bridging). Dataset lists refresh nightly in the background, so everyday browsing stays fast and mostly offline. No MongoDB, no Typesense — just two small containers. Leave it off on very small VMs.
 - **Portal Operations & Multi-User Controls (`aio-portal` · port `8088`)**
   - **Setup & Stack Tuning**: Masked secret indicators (`SAVED`), unsaved-changes guard, editable `ZILEAN_*` / `TZ` settings, and single-service or full-stack restarts directly from Settings.
+  - **Catalog Templates**: Start from a metadata catalog preset (copy or download the JSON) instead of hand-writing AIOMetadata config.
   - **Player Users**: Create isolated family/guest Web Player invite links with optional 8-digit PINs and separate or shared watch history.
   - **Diagnostics & Tools**: Real-time container CPU/RAM telemetry, endpoint watchdog, copyable redacted diagnostics report, automated backups/restore, cache cleanup, and config import/export.
+
+---
+
+## Services at a Glance
+
+| Service | Port | What it does | Runs |
+|---|---|---|---|
+| Setup Portal (`aio-portal`) | `8088` | One-page setup, provisioning, health, logs, backups, restarts | Always |
+| AIOStreams | `3001` | Aggregates debrid/Usenet/torrent streams, dedupes and ranks them | Always |
+| AIOMetadata | `4005` | Catalogs, posters, ratings, and title pages for Stremio/Nuvio | Always |
+| Pictorium (Posters+) | `8090` | Poster artwork and metadata enrichment for catalogs | Always |
+| Prowlarr | `9696` | Torrent indexer manager feeding stream search | Always |
+| Reclassified (FlareSolverr) | `8191` | Cloudflare bypass so protected indexers stay reachable | Always |
+| Zilean | `8181` | Local Debrid Media Manager cache — millisecond hash lookups | Always |
+| BttrSubs | `7000` | Local subtitles from OpenSubtitles, SubDL, SubSource, and YIFY | Always |
+| LumiereDB | `8000` | Fast local metadata search powering catalogs | Always |
+| PostgreSQL + Redis (shared) | internal | Databases and cache shared by the core services | Always |
+| Yomi API (`jikan-api`) | `8001` | Your own lean Jikan-compatible anime database (SQLite) | Optional — anime |
+| Yomi Anime Meta | `7006` | Anime catalogs and rich title pages inside your addon | Optional — anime |
+| Cloudflare Tunnel (`cloudflared`) | internal | Publishes AIOStreams/AIOMetadata on your domain with TLS | Optional — tunnel |
 
 ---
 
@@ -126,7 +147,8 @@ Run without `--non-interactive` for the [guided installer](docs/LXC-GUIDED-SETUP
 | **`8088`** | **Setup Portal (`aio-portal`)** | **LAN / VPN / localhost only** — never expose publicly without authentication and firewalling. |
 | **`3001`** | **AIOStreams** | Expose via Cloudflare Tunnel or reverse proxy (`BASE_URL`) for remote Stremio / Nuvio playback. |
 | **`4005`** | **AIOMetadata** | Expose via Cloudflare Tunnel or reverse proxy (`AIOMETADATA_HOST`) for remote catalog browsing. |
-| Internal (`9696`, `8181`, `8191`, `8080`, `3100`, `9039`, `8001`, `7005`) | Supporting Services | Bound to `127.0.0.1` (`INTERNAL_BIND_IP`) by default; accessible safely inside the Portal's Service Viewer. |
+| **`7006` / `8001`** (optional) | **Yomi Anime Meta / Yomi API** | Off unless anime is enabled; expose like `4005` only if you want remote anime catalogs. |
+| Internal (`9696`, `8181`, `8191`, `7000`, `8000`, `8090`, `5432`, `6379`) | Supporting Services | Bound to `127.0.0.1` (`INTERNAL_BIND_IP`) by default; accessible safely inside the Portal's Service Viewer. |
 
 ---
 
