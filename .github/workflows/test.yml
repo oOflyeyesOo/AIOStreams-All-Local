@@ -81,7 +81,7 @@ jobs:
         run: |
           docker build -f docker/packaged/Dockerfile --target portal -t aio-feature-tools .
           docker compose -p aio-feature-tests -f compose.test.yml up -d --wait shared-postgres
-          docker run --rm -e AIO_PROJECT_NAME=aio-feature-tests -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/src:ro" --entrypoint python3 aio-feature-tools /src/tests/check_backup_restore_live.py
+          docker run --rm --user root -e AIO_PROJECT_NAME=aio-feature-tests -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/src:ro" --entrypoint python3 aio-feature-tools /src/tests/check_backup_restore_live.py
       - name: Clean up test project
         if: always()
         run: |
