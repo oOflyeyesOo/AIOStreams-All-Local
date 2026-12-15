@@ -115,6 +115,12 @@ This project is for people who want the services under their own Docker host
 and value one place to configure them. If you would rather not maintain a
 server, a hosted option may be a better fit.
 
+**Measured basics (Yomi, local):** image **217 MB** · **≈1 s** from container
+start to healthy on an already-pulled image with an empty volume · warm
+**manifest ≈3 ms** and warm **title page (kitsu:1) ≈258 ms** (medians of 5; a
+cold title page took ≈2.6 s). Full comparison benchmarks:
+[docs/BENCHMARKS.md](docs/BENCHMARKS.md)
+
 ---
 
 ## Setup portal screenshots
