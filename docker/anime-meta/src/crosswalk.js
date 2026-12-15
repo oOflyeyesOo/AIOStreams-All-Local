@@ -18,12 +18,13 @@ function loadCrosswalk(filePath) {
   try {
     const tuples = JSON.parse(fs.readFileSync(filePath || process.env.ANIME_META_CROSSWALK_PATH || DEFAULT_PATH, 'utf8'));
     if (!Array.isArray(tuples)) throw new Error('crosswalk is not an array');
-    for (const [malId, anilistId, kitsuId, anidbId] of tuples) {
+    for (const [malId, anilistId, kitsuId, anidbId, imdbId] of tuples) {
       const record = {
         malId: malId || null,
         anilistId: anilistId || null,
         kitsuId: kitsuId || null,
         anidbId: anidbId || null,
+        imdbId: typeof imdbId === 'string' && imdbId ? imdbId : null,
       };
       if (record.malId) byMal.set(record.malId, record);
       if (record.anilistId) byAnilist.set(record.anilistId, record);

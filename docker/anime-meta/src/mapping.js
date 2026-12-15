@@ -109,6 +109,7 @@ function toMeta(full, characters, opts = {}) {
   const genres = genreNames(full);
   if (genres.length) meta.genres = genres;
   if (typeof full.score === 'number') meta.imdbRating = String(full.score);
+  if (typeof opts.imdbId === 'string' && /^tt\d+$/.test(opts.imdbId)) meta.imdb_id = opts.imdbId;
   const year = yearOf(full);
   if (year) {
     meta.releaseInfo = String(year);

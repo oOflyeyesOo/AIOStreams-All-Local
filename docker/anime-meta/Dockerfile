@@ -4,16 +4,21 @@
 # official image, same approach as docker/yomi/Dockerfile.
 
 FROM node:24-alpine AS build
-RUN apk add --no-cache git
+RUN apk add --no-cache git python3
 WORKDIR /build
 # Fribb anime-lists crosswalk, pinned by commit (owner-authorized;
 # attribution in scripts/extract-crosswalk.js). Extracted to compact
 # [mal, anilist, kitsu, anidb] tuples so runtime resolution stays local.
 ARG FRIBB_REF=aeaaf9b5b1647be4aa20541b669c017d127d22a8
+ARG OTAKU_REF=58f5e5799c3513fc047f308ce54c9c5435befed9
 RUN git init fribb && cd fribb && git remote add origin https://github.com/Fribb/anime-lists.git && \
     git fetch --depth=1 origin "$FRIBB_REF" && git checkout --detach FETCH_HEAD && rm -rf .git
 COPY scripts/extract-crosswalk.js ./extract-crosswalk.js
-RUN node extract-crosswalk.js fribb/anime-list-full.json crosswalk.json
+COPY scripts/merge-crosswalk.py ./merge-crosswalk.py
+RUN git init otaku && cd otaku && git remote add origin https://github.com/Goldenfreddy0703/Otaku-Mappings.git && \
+    git fetch --depth=1 origin "$OTAKU_REF" && git checkout --detach FETCH_HEAD && rm -rf .git
+RUN node extract-crosswalk.js fribb/anime-list-full.json fribb-tuples.json \
+    && python3 merge-crosswalk.py fribb-tuples.json otaku/anime_mappings.db crosswalk.json
 
 FROM alpine:3.22
 LABEL org.opencontainers.image.title="anime-meta" \

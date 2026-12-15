@@ -162,3 +162,10 @@ test('full meta maps Movie type and emits no videos', () => {
   assert.strictEqual(meta.trailers, undefined);
   assert.strictEqual(meta.cast, undefined);
 });
+
+test('full meta carries imdb_id only from a valid opts.imdbId', () => {
+  assert.strictEqual(toMeta(FULL, [], { imdbId: 'tt1355642' }).imdb_id, 'tt1355642');
+  assert.strictEqual('imdb_id' in toMeta(FULL, []), false);
+  assert.strictEqual('imdb_id' in toMeta(FULL, [], { imdbId: '12345' }), false);
+  assert.strictEqual('imdb_id' in toMeta(FULL, [], { imdbId: '' }), false);
+});

@@ -135,7 +135,7 @@ const yuna = http.createServer((req, res) => {
   ];
 
   const crosswalkFixture = path.join(os.tmpdir(), `anime-meta-crosswalk-${Date.now()}.json`);
-  fs.writeFileSync(crosswalkFixture, JSON.stringify([[5114, 9999, 42, 777], [1, 1, 1, 23]]));
+  fs.writeFileSync(crosswalkFixture, JSON.stringify([[5114, 9999, 42, 777, 'tt1355642'], [1, 1, 1, 23, 'tt0213338']]));
   process.env.ANIME_META_CROSSWALK_PATH = crosswalkFixture;
   process.env.YOMI_BASE_URL = `http://127.0.0.1:${yomiPort}/v4`;
   process.env.KITSU_BASE_URL = `http://127.0.0.1:${kitsuPort}/api/edge`;
@@ -172,6 +172,7 @@ const yuna = http.createServer((req, res) => {
   assert.strictEqual(r.body.meta.videos[0].id, 'mal:5114:1');
   assert.strictEqual(r.body.meta.videos[0].thumbnail, 'https://cdn.example/ep1.jpg');
   assert.deepStrictEqual(r.body.meta.cast, ['Edward Elric']);
+  assert.strictEqual(r.body.meta.imdb_id, 'tt1355642');
 
   // kitsu: meta — Kitsu mappings + rich episodes, id space preserved
   r = await get('/meta/series/kitsu:42.json');
@@ -192,6 +193,7 @@ const yuna = http.createServer((req, res) => {
   assert.strictEqual(r.status, 200);
   assert.strictEqual(r.body.meta.id, 'anidb:23');
   assert.strictEqual(r.body.meta.name, 'Cowboy Bebop');
+  assert.strictEqual(r.body.meta.imdb_id, 'tt0213338');
   assert.strictEqual(r.body.meta.videos.length, 26);
 
   // Unresolvable ids fall back (404)

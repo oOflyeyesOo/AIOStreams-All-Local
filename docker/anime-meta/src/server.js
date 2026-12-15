@@ -100,7 +100,7 @@ const CATALOGS = [
 
 const MANIFEST = {
   id: 'yomi.anime-meta',
-  version: '0.3.0',
+  version: '0.4.0',
   name: 'Yomi Anime (Local)',
   description: 'Self-hosted anime catalogs and rich per-title metadata from the local Yomi API (Jikan-compatible), with Kitsu/AniList/AniDB ID resolution.',
   resources: ['catalog', 'meta'],
@@ -312,7 +312,8 @@ async function handleMeta(res, type, id) {
     if (mapped.length) videos = mapped;
   }
 
-  const meta = toMeta(full, characters, { metaId: id, videos });
+  const record = crosswalk.byMalId(malId);
+  const meta = toMeta(full, characters, { metaId: id, videos, imdbId: record ? record.imdbId : null });
   return sendJson(res, 200, { meta }, 'public, max-age=3600, stale-while-revalidate=86400');
 }
 
