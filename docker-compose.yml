@@ -103,6 +103,7 @@ services:
       - PICTORIUM_URL=${PICTORIUM_URL:-http://pictorium:8080}
       - PICTORIUM_CONTAINER_URL=${PICTORIUM_CONTAINER_URL:-http://pictorium:8080}
       - PROWLARR_URL=${PROWLARR_URL:-http://prowlarr:9696}
+      - PROWLARR_API_KEY=${PROWLARR_API_KEY:-}
       - FLARESOLVERR_URL=${FLARESOLVERR_URL:-http://flaresolverr:8191}
       - ZILEAN_URL=${ZILEAN_URL:-http://zilean:8181}
       - ADDON_PASSWORD=${ADDON_PASSWORD:-}
