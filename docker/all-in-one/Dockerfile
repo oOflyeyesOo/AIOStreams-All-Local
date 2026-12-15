@@ -39,9 +39,8 @@ RUN chmod +x /usr/local/bin/entrypoint.sh /app/setup.sh /app/docker/all-in-one/p
 # 3001: AIOStreams Super-Addon
 # 4005: AIOMetadata
 # 7000: BttrSubs Subtitles
-# 7005: Anime Kitsu
 # 8181: Zilean
 # 9696: Prowlarr
-EXPOSE 8088 3001 8086 4005 7000 8000 7005 8181 9696
+EXPOSE 8088 3001 8086 4005 7000 8000 8181 9696
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

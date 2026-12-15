@@ -65,7 +65,7 @@ MEM_LIMIT_KEYS = {
     "PICTORIUM_MEM_LIMIT",
     "PROWLARR_MEM_LIMIT",
     "BTTRSUBS_MEM_LIMIT",
-    "KITSU_MEM_LIMIT",
+    "ANIME_META_MEM_LIMIT",
     "LUMIERE_MEM_LIMIT",
     "REDIS_MEM_LIMIT",
 }
@@ -179,7 +179,7 @@ class ContractParityTests(unittest.TestCase):
                             "PICTORIUM_MEM_LIMIT": "",
                             "PROWLARR_MEM_LIMIT": "384m",
                             "BTTRSUBS_MEM_LIMIT": "256m",
-                            "KITSU_MEM_LIMIT": "256m",
+                            "ANIME_META_MEM_LIMIT": "256m",
                             "LUMIERE_MEM_LIMIT": "512m",
                             "REDIS_MEM_LIMIT": "256m",
                             "ZILEAN_CPU_LIMIT": "1.5",

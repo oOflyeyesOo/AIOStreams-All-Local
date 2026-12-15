@@ -78,7 +78,6 @@ class TestEnvSecrets(unittest.TestCase):
             self.assertEqual(len(generated["POSTGRES_PASSWORD"]), 64)
             self.assertEqual(len(generated["ADDON_PASSWORD"]), 64)
             self.assertEqual(len(generated["BTTRSUBS_CONFIG_SECRET"]), 64)
-            self.assertEqual(len(generated["JIKAN_TYPESENSE_API_KEY"]), 64)
 
 
 if __name__ == "__main__":

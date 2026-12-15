@@ -90,7 +90,7 @@ interface; do this only on a trusted network with suitable firewall rules.
 Per-service memory limits are configured via `*_MEM_LIMIT` environment variables
 (for example `AIOSTREAMS_MEM_LIMIT`, `ZILEAN_MEM_LIMIT`, `FLARESOLVERR_MEM_LIMIT`,
 `AIOMETADATA_MEM_LIMIT`, `POSTGRES_MEM_LIMIT`, `PICTORIUM_MEM_LIMIT`,
-`PROWLARR_MEM_LIMIT`, `BTTRSUBS_MEM_LIMIT`, `KITSU_MEM_LIMIT`,
+`PROWLARR_MEM_LIMIT`, `BTTRSUBS_MEM_LIMIT`, `ANIME_META_MEM_LIMIT`,
 `LUMIERE_MEM_LIMIT`, and `REDIS_MEM_LIMIT`). You can apply **Auto**, **4GB**,
 **8GB**, or **16GB+** host RAM presets or adjust individual limits in the
 portal's **Tools → Stack tuning** section.

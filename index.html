@@ -696,11 +696,11 @@
       </div>
       <span id="anime-status-pill" class="quick-status-pill" data-state="off">Off · Saves ~800 MiB RAM</span>
     </div>
-    <p class="anime-section-desc">Enable or disable the full self-hosted anime pipeline with one switch — managing the local Kitsu/Jikan Docker containers, AIOMetadata anime catalogs, and native anime torrent sources together.</p>
+    <p class="anime-section-desc">Enable or disable the full self-hosted anime pipeline with one switch — managing the local Yomi anime Docker containers, AIOMetadata anime catalogs, and native anime torrent sources together.</p>
     <div class="anime-master-bar">
       <label class="optional-service anime-master-toggle" for="enable-anime-support">
         <input id="enable-anime-support" type="checkbox">
-        <span>Enable Anime Support (Catalogs, Native Sources &amp; Local Kitsu/Jikan)</span>
+        <span>Enable Anime Support (Catalogs, Native Sources &amp; Local Yomi)</span>
       </label>
       <p id="anime-profile-sync-note" class="field-help anime-sync-note" hidden>Anime container toggle changed — click <strong>Connect my stack</strong> to save and apply the change.</p>
     </div>
@@ -1145,8 +1145,8 @@
           </select>
         </div>
         <div class="op-input-group">
-          <label class="field-label" for="kitsu-mem-limit">Anime Kitsu</label>
-          <select id="kitsu-mem-limit" aria-label="Anime Kitsu memory limit">
+          <label class="field-label" for="anime-meta-mem-limit">Yomi Anime Meta</label>
+          <select id="anime-meta-mem-limit" aria-label="Yomi Anime Meta memory limit">
             <option value="128m">128m</option>
             <option value="256m" selected>256m (Default)</option>
             <option value="384m">384m</option>
@@ -1596,6 +1596,7 @@
         <option value="bttrsubs">bttrsubs</option>
         <option value="lumiere-db">lumiere-db</option>
         <option value="jikan-api">jikan-api</option>
+        <option value="anime-meta">anime-meta</option>
         <option value="cloudflared">cloudflared</option>
         <option value="shared-postgres">shared-postgres</option>
         <option value="shared-redis">shared-redis</option>

@@ -2486,14 +2486,9 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
                     if pid:
                         removed_preset_ids.add(pid)
             elif pid == "anime-kitsu-local":
-                opts["resources"] = ["catalog", "meta"]
-                murl = opts.get("manifestUrl", "http://anime-kitsu:7000/manifest.json")
-                if reachable(murl, timeout=1.0):
-                    p["enabled"] = True
-                    print(f"[AIOStreams Setup] ✓ Anime Kitsu (Local) is online and active.", flush=True)
-                    validated_presets.append(p)
-                else:
-                    print(f"[AIOStreams Setup] ℹ️ Anime Kitsu not reachable; omitting from active presets.", flush=True)
+                # anime-kitsu service removed (replaced by anime-meta); strip saved copies.
+                removed_preset_ids.add(pid)
+                continue
             elif pid == "anime-meta-local":
                 opts["resources"] = ["catalog", "meta"]
                 murl = opts.get("manifestUrl", "http://anime-meta:7006/manifest.json")

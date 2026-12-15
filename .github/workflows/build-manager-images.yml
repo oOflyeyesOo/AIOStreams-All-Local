@@ -69,6 +69,7 @@ jobs:
           - {name: aiostreams, target: aiostreams, file: docker/packaged/Dockerfile}
           - {name: bootstrap, target: bootstrap, file: docker/packaged/Dockerfile}
           - {name: jikan-api, target: jikan-api, file: docker/packaged/Dockerfile}
+          - {name: anime-meta, target: anime-meta, file: docker/packaged/Dockerfile}
           - {name: bttrsubs, target: bttrsubs, file: docker/packaged/Dockerfile}
     steps:
       - uses: actions/checkout@v7
@@ -233,7 +234,7 @@ jobs:
           - {name: controller}
           - {name: aiostreams}
           - {name: bootstrap}
-          - {name: kitsu}
+          - {name: anime-meta}
           - {name: jikan-api}
           - {name: bttrsubs}
     steps:

@@ -390,7 +390,7 @@ class ApplianceTests(unittest.TestCase):
 
         cap_drop_services = (
             'stack-check', 'controller', 'portal', 'stack-bootstrap', 'cloudflared',
-            'anime-kitsu', 'lumiere-db', 'jikan-typesense', 'pictorium', 'bttrsubs',
+            'anime-meta', 'lumiere-db', 'pictorium', 'bttrsubs',
         )
         read_only_services = ('stack-check', 'controller', 'cloudflared')
         secret_default_re = re.compile(
@@ -408,6 +408,4 @@ class ApplianceTests(unittest.TestCase):
                 self.assertTrue(services[svc_name].get('read_only'), f'{filename}:{svc_name} missing read_only')
                 self.assertIn('/tmp', services[svc_name].get('tmpfs', []), f'{filename}:{svc_name} missing /tmp tmpfs')
 
-            entrypoint_text = ' '.join(services['jikan-typesense'].get('entrypoint', []))
-            self.assertIn('$$JIKAN_TYPESENSE_API_KEY', entrypoint_text, f'{filename}:jikan-typesense must escape $$JIKAN_TYPESENSE_API_KEY')
             self.assertIn('TRUSTED_IPS=${TRUSTED_IPS:-loopback,linklocal,uniquelocal}', services['aiostreams']['environment'])
