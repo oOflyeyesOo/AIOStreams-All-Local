@@ -8,12 +8,15 @@ const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'assets', 'app.css'), 'utf8');
 const js = fs.readFileSync(path.join(root, 'assets', 'app.js'), 'utf8');
 
-test('inline head script resolves the stored theme before the stylesheet', () => {
-  const scriptAt = html.indexOf("localStorage.getItem('aio-theme')");
+test('head theme.js resolves the stored theme before the stylesheet', () => {
+  const themeJs = fs.readFileSync(path.join(root, 'assets', 'theme.js'), 'utf8');
+  const scriptAt = html.indexOf('/assets/theme.js');
   const cssAt = html.indexOf('/assets/app.css');
-  assert.ok(scriptAt > -1, 'head script reads aio-theme');
-  assert.ok(cssAt > -1 && scriptAt < cssAt, 'head script runs before app.css');
-  assert.match(html, /document\.documentElement\.dataset\.theme/);
+  assert.ok(scriptAt > -1, 'head loads theme.js');
+  assert.ok(cssAt > -1 && scriptAt < cssAt, 'theme.js runs before app.css');
+  assert.ok(!html.includes("localStorage.getItem('aio-theme')"), 'no inline theme script remains');
+  assert.match(themeJs, /localStorage\.getItem\('aio-theme'\)/);
+  assert.match(themeJs, /document\.documentElement\.dataset\.theme/);
 });
 
 test('topbar picker offers system, dark, light, ocean and ember', () => {

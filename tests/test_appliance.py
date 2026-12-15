@@ -214,6 +214,15 @@ class ApplianceTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, 'unique ADDON_PASSWORD'):
                         prepare_env.prepare(root, data, {})
 
+    def test_portal_service_is_readonly_and_cap_dropped_in_both_composes(self):
+        import yaml
+        for name in ('docker-compose.yml', 'compose.manager.yml'):
+            config = yaml.safe_load((ROOT / name).read_text(encoding='utf-8'))
+            portal = config['services']['portal']
+            self.assertIs(portal.get('read_only'), True, name)
+            self.assertEqual(portal.get('cap_drop'), ['ALL'], name)
+            self.assertIn('/tmp', portal.get('tmpfs') or [], name)
+
     def test_entrypoint_uses_networked_portal_and_single_controller_setup(self):
         script = (ROOT / 'docker/all-in-one/entrypoint.sh').read_text()
         self.assertNotIn('--scale portal=0', script)
@@ -360,9 +369,9 @@ class ApplianceTests(unittest.TestCase):
                 # flag blocks (Byparr's Camoufox died with EPERM under it).
                 if svc_name != 'flaresolverr':
                     self.assertIn('no-new-privileges:true', svc.get('security_opt', []), f'{filename}:{svc_name} missing no-new-privileges')
-                # jikan-typesense and pictorium deliberately omit pids_limit:
-                # their worker-thread pools crash-loop under a tight PID cap.
-                if svc_name not in ('jikan-typesense', 'pictorium'):
+                # pictorium deliberately omits pids_limit: its
+                # worker-thread pools crash-loop under a tight PID cap.
+                if svc_name != 'pictorium':
                     self.assertIn('pids_limit', svc, f'{filename}:{svc_name} missing pids_limit')
 
     def test_aiostreams_entrypoint_handles_null_substrings_and_logs_patch_errors(self):
@@ -381,7 +390,7 @@ class ApplianceTests(unittest.TestCase):
 
         cap_drop_services = (
             'stack-check', 'controller', 'portal', 'stack-bootstrap', 'cloudflared',
-            'anime-kitsu', 'lumiere-db', 'jikan-typesense', 'pictorium', 'bttrsubs',
+            'jikan-api', 'lumiere-db', 'pictorium', 'bttrsubs',
         )
         read_only_services = ('stack-check', 'controller', 'cloudflared')
         secret_default_re = re.compile(
@@ -399,6 +408,4 @@ class ApplianceTests(unittest.TestCase):
                 self.assertTrue(services[svc_name].get('read_only'), f'{filename}:{svc_name} missing read_only')
                 self.assertIn('/tmp', services[svc_name].get('tmpfs', []), f'{filename}:{svc_name} missing /tmp tmpfs')
 
-            entrypoint_text = ' '.join(services['jikan-typesense'].get('entrypoint', []))
-            self.assertIn('$$JIKAN_TYPESENSE_API_KEY', entrypoint_text, f'{filename}:jikan-typesense must escape $$JIKAN_TYPESENSE_API_KEY')
             self.assertIn('TRUSTED_IPS=${TRUSTED_IPS:-loopback,linklocal,uniquelocal}', services['aiostreams']['environment'])

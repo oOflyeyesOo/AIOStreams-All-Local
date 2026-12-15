@@ -363,12 +363,11 @@ class ControllerTests(unittest.TestCase):
 
         self.assertEqual(seen_env, {'AIO_ANIME_REPLICAS': '1', 'AIO_TUNNEL_REPLICAS': '1'})
 
-    def test_controller_starts_jikan_mongo_before_jikan_api(self):
+    def test_controller_starts_databases_before_jikan_api(self):
         own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
                'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
         config = {'services': {
             'shared-postgres': {},
-            'jikan-mongo': {'deploy': {'replicas': 1}},
             'jikan-api': {'deploy': {'replicas': 1}},
             'stack-bootstrap': {'restart': 'no'},
         }}
@@ -384,7 +383,7 @@ class ControllerTests(unittest.TestCase):
             controller.apply()
 
         self.assertEqual(up_calls[0][0], 'Applying database settings')
-        self.assertEqual(up_calls[0][1], ['shared-postgres', 'jikan-mongo'])
+        self.assertEqual(up_calls[0][1], ['shared-postgres'])
         self.assertEqual(up_calls[1][0], 'Applying keys and starting services')
         self.assertEqual(up_calls[1][1], ['jikan-api'])
 
@@ -522,8 +521,12 @@ class ControllerTests(unittest.TestCase):
                  {},
                  {'JIKAN_API_BASE': 'http://jikan-api:8080/v4'},
                  {'JIKAN_API_BASE': 'http://jikan-api:8080/v4'},
+                 {'JIKAN_API_BASE': 'http://jikan-api:8080/v4'},
              ]), \
              patch.object(controller.subprocess, 'run', side_effect=[
+                 # Legacy PHP Jikan: the Yomi /health probe misses (no Yomi
+                 # payload), so seeding falls through to the genres probe.
+                 Mock(returncode=1, stdout=''),
                  Mock(returncode=0, stdout='{"data":[]}'),
                  Mock(returncode=0, stdout='{"data":[{"mal_id":1}]}'),
              ]), \
@@ -560,6 +563,7 @@ class ControllerTests(unittest.TestCase):
              patch.object(controller, 'read_env_values', side_effect=[
                  {'JIKAN_API_BASE': 'http://jikan-api:8080/v4'},
                  {'JIKAN_API_BASE': 'http://jikan-api:8080/v4/'},
+                 {'JIKAN_API_BASE': 'http://jikan-api:8080/v4/'},
              ]), \
              patch.object(controller.subprocess, 'run',
                           return_value=Mock(returncode=0, stdout=populated)), \
@@ -568,6 +572,78 @@ class ControllerTests(unittest.TestCase):
 
         self.assertFalse(any('indexer:' in arg for _step, args in steps for arg in args))
         self.assertFalse(any(step == 'Refreshing AIOMetadata metadata source' for step, _args in steps))
+        self.assertEqual(controller.JOB['status'], 'complete')
+
+    def test_apply_skips_jikan_seeding_for_yomi(self):
+        own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
+               'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
+        config = {'services': {
+            'aiostreams': {},
+            'aiometadata': {},
+            'jikan-api': {'deploy': {'replicas': 1}},
+            'stack-bootstrap': {'restart': 'no'},
+        }}
+        steps = []
+
+        def command(args, step, **kwargs):
+            steps.append((step, args))
+
+        # Yomi answers /health with its name and scrapes on demand: exactly
+        # one probe run, no genres probe, no indexer seeding. A second
+        # subprocess.run would exhaust the side_effect list and fail here.
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(controller, 'ROOT', Path(directory)), \
+             patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
+             patch.object(controller, 'command_json', side_effect=[[own], config]), \
+             patch.object(controller, 'read_env_values', side_effect=[
+                 {'JIKAN_API_BASE': 'http://jikan-api:8080/v4'},
+                 {'JIKAN_API_BASE': 'http://jikan-api:8080/v4/'},
+                 {'JIKAN_API_BASE': 'http://jikan-api:8080/v4/'},
+             ]), \
+             patch.object(controller.subprocess, 'run', side_effect=[
+                 Mock(returncode=0, stdout='{"status":"ok","name":"Yomi","version":"1.0.0"}'),
+             ]) as run, \
+             patch.object(controller, 'log_command', side_effect=command):
+            controller.apply()
+
+        self.assertEqual(run.call_count, 1)
+        self.assertFalse(any('indexer:' in arg for _step, args in steps for arg in args))
+        self.assertFalse(any(step == 'Refreshing AIOMetadata metadata source' for step, _args in steps))
+        self.assertEqual(controller.JOB['status'], 'complete')
+
+    def test_apply_restarts_aiostreams_when_tier_tag_state_changes(self):
+        own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
+               'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
+        config = {'services': {
+            'aiostreams': {},
+            'aiometadata': {},
+            'jikan-api': {'deploy': {'replicas': 1}},
+            'stack-bootstrap': {'restart': 'no'},
+        }}
+        steps = []
+
+        def command(args, step, **kwargs):
+            steps.append((step, args))
+
+        populated = '{"data":[{"mal_id":1,"name":"Action"}]}'
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(controller, 'ROOT', Path(directory)), \
+             patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
+             patch.object(controller, 'command_json', side_effect=[[own], config]), \
+             patch.object(controller, 'read_env_values', side_effect=[
+                 {'JIKAN_API_BASE': 'http://jikan-api:8080/v4', 'PROWLARR_TIER_TAGS_STATE': 'old-digest'},
+                 {'JIKAN_API_BASE': 'http://jikan-api:8080/v4'},
+                 {'JIKAN_API_BASE': 'http://jikan-api:8080/v4', 'PROWLARR_TIER_TAGS_STATE': 'new-digest'},
+             ]), \
+             patch.object(controller.subprocess, 'run',
+                          return_value=Mock(returncode=0, stdout=populated)), \
+             patch.object(controller, 'log_command', side_effect=command):
+            controller.apply()
+
+        restarted = [args for step, args in steps if step == 'Refreshing Prowlarr indexer tags']
+        self.assertEqual(len(restarted), 1)
+        self.assertIn('restart', restarted[0])
+        self.assertIn('aiostreams', restarted[0])
         self.assertEqual(controller.JOB['status'], 'complete')
 
     def test_handler_routes_logs_and_docker_ready(self):

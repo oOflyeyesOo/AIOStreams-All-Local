@@ -520,7 +520,7 @@ Options:
       --aio-compose <host_file>   Optional host compose YAML pre-staged into AIOStreams dir if absent
       --aio-repo <git_url>        Optional HTTPS/SSH Git URL cloned into AIOStreams dir if absent
       --aio-branch <ref>          Optional Git branch or tag for --aio-repo
-      --aio-anime <yes|no>        Enable or disable local Anime Kitsu & Jikan containers
+      --aio-anime <yes|no>        Enable or disable local Yomi Anime Meta & Jikan containers
                                   and native anime sources (default: no; stages
                                   AIO_ANIME_REPLICAS=0|1 and ENABLE_ANIME_SOURCES)
       --aio-profiles <list>       [deprecated alias] Maps legacy Compose profiles
@@ -537,11 +537,10 @@ Options:
                                   (opt out of the default auto-start)
       --aio-env-file <file>       Host KEY=value file merged into the LXC project
                                   .env before the stack starts (user keys win over
-                                  generated defaults, never over the 8 generated
+                                  generated defaults, never over the 6 generated
                                   secrets ADDON_PASSWORD, SECRET_KEY,
                                   POSTGRES_PASSWORD, PROWLARR_API_KEY,
-                                  PICTORIUM_ADMIN_TOKEN, BTTRSUBS_CONFIG_SECRET,
-                                  JIKAN_REDIS_PASSWORD, JIKAN_TYPESENSE_API_KEY).
+                                  PICTORIUM_ADMIN_TOKEN, BTTRSUBS_CONFIG_SECRET).
                                   Only key names are ever printed, never values;
                                   the file is copied into the LXC with 0600 perms
                                   and is never deleted — remove it from the host
@@ -7360,7 +7359,7 @@ lxc_resolve_aio_urls() {
 
 lxc_render_aio_env() {
   local mode_or_val="$1"
-  local addon_pw="" secret_key="" pg_pw="" prowl_key="" pictorium_token="" bttrsubs_secret="" jikan_redis_pw="" jikan_typesense_key=""
+  local addon_pw="" secret_key="" pg_pw="" prowl_key="" pictorium_token="" bttrsubs_secret=""
   if [[ "$mode_or_val" == "generate" ]]; then
     addon_pw="$(lxc_generate_hex_secret)"
     secret_key="$(lxc_generate_hex_secret)"
@@ -7368,8 +7367,6 @@ lxc_render_aio_env() {
     prowl_key="$(lxc_generate_hex_secret)"
     pictorium_token="$(lxc_generate_hex_secret)"
     bttrsubs_secret="$(lxc_generate_hex_secret)"
-    jikan_redis_pw="$(lxc_generate_hex_secret)"
-    jikan_typesense_key="$(lxc_generate_hex_secret)"
   else
     addon_pw="$mode_or_val"
     secret_key="$mode_or_val"
@@ -7377,8 +7374,6 @@ lxc_render_aio_env() {
     prowl_key="$mode_or_val"
     pictorium_token="$mode_or_val"
     bttrsubs_secret="$mode_or_val"
-    jikan_redis_pw="$mode_or_val"
-    jikan_typesense_key="$mode_or_val"
   fi
   local anime_replicas="0" enable_anime="false" tunnel_replicas="0"
   case "${AIO_ANIME,,}" in
@@ -7416,8 +7411,6 @@ POSTGRES_PASSWORD=${pg_pw}
 PROWLARR_API_KEY=${prowl_key}
 PICTORIUM_ADMIN_TOKEN=${pictorium_token}
 BTTRSUBS_CONFIG_SECRET=${bttrsubs_secret}
-JIKAN_REDIS_PASSWORD=${jikan_redis_pw}
-JIKAN_TYPESENSE_API_KEY=${jikan_typesense_key}
 
 # Public & Internal Endpoints
 BASE_URL=${base_url}
@@ -7504,7 +7497,7 @@ lxc_merge_aio_env_file() {
       continue
     fi
     case "$key" in
-      ADDON_PASSWORD|SECRET_KEY|POSTGRES_PASSWORD|PROWLARR_API_KEY|PICTORIUM_ADMIN_TOKEN|BTTRSUBS_CONFIG_SECRET|JIKAN_REDIS_PASSWORD|JIKAN_TYPESENSE_API_KEY)
+      ADDON_PASSWORD|SECRET_KEY|POSTGRES_PASSWORD|PROWLARR_API_KEY|PICTORIUM_ADMIN_TOKEN|BTTRSUBS_CONFIG_SECRET)
         lxc_log_info "Keeping generated secret '${key}' (the ${source_label} value for a generated secret is ignored)."
         continue
         ;;
@@ -8063,8 +8056,8 @@ This directory is mounted inside the DockTun container as \`/opt/projects/aiostr
 | File / Folder | Purpose |
 |---|---|
 | \`data/\` | Persistent application data directory (\`chmod 2775\`, owned by \`${ADMIN_USER}:docker\` when initially empty). |
-| \`.env.generated\` | Pre-generated \`0600\` env starter containing unique 64-char hex values for \`ADDON_PASSWORD\`, \`SECRET_KEY\`, \`POSTGRES_PASSWORD\`, \`PROWLARR_API_KEY\`, \`PICTORIUM_ADMIN_TOKEN\`, \`BTTRSUBS_CONFIG_SECRET\`, \`JIKAN_REDIS_PASSWORD\`, \`JIKAN_TYPESENSE_API_KEY\`, \`AIO_ANIME_REPLICAS=0|1\`, \`AIO_TUNNEL_REPLICAS=0\`, \`INTERNAL_BIND_IP=127.0.0.1\`, \`BASE_URL=https://${AIO_DOMAIN}\`, \`AIOMETADATA_HOST\`, and \`NODE_OPTIONS=--dns-result-order=ipv4first\`. *(Under \`--template-hygiene\`, regenerated cleanly per key on clone first boot.)* |
-| \`.env.template\` | Non-secret reference template (\`REPLACE_WITH_64_HEX_CHARS\` for all 8 secret keys). Safe to keep in Git. |
+| \`.env.generated\` | Pre-generated \`0600\` env starter containing unique 64-char hex values for \`ADDON_PASSWORD\`, \`SECRET_KEY\`, \`POSTGRES_PASSWORD\`, \`PROWLARR_API_KEY\`, \`PICTORIUM_ADMIN_TOKEN\`, \`BTTRSUBS_CONFIG_SECRET\`, \`AIO_ANIME_REPLICAS=0|1\`, \`AIO_TUNNEL_REPLICAS=0\`, \`INTERNAL_BIND_IP=127.0.0.1\`, \`BASE_URL=https://${AIO_DOMAIN}\`, \`AIOMETADATA_HOST\`, and \`NODE_OPTIONS=--dns-result-order=ipv4first\`. *(Under \`--template-hygiene\`, regenerated cleanly per key on clone first boot.)* |
+| \`.env.template\` | Non-secret reference template (\`REPLACE_WITH_64_HEX_CHARS\` for all 6 secret keys). Safe to keep in Git. |
 | \`nginx-proxy-streaming.conf.example\` | TLS reverse proxy config with \`proxy_buffering off\`, HTTP \`206\` byte-range headers, and WebSocket upgrades (includes Debian 12 Nginx 1.22 \`http2\` note). |
 | \`check-readiness.sh\` | Diagnostic check for \`/dev/net/tun\`, Docker, \`/dev/shm\`, root-disk free space, \`nofile=65536\`, DNS, GPU (\`nvidia-smi\`/\`vainfo\`), UFW + \`DOCKER-USER\`, DockTun \`/healthz\`, stack HTTP endpoints (AIOStreams \`:3001\`, AIOMetadata \`:4005\`, portal \`:8088\` — warn only, the stack may not be deployed yet), and port conflicts. |
 | \`README.md\` | This directory guide (preserved on re-runs or \`--aio-repo\` clones). |
@@ -8676,7 +8669,7 @@ _lxc_filter_bootstrap_env() {
     key="${key%"${key##*[![:space:]]}"}"
     [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
     case "$key" in
-      ADDON_PASSWORD|SECRET_KEY|POSTGRES_PASSWORD|PROWLARR_API_KEY|PICTORIUM_ADMIN_TOKEN|BTTRSUBS_CONFIG_SECRET|JIKAN_REDIS_PASSWORD|JIKAN_TYPESENSE_API_KEY)
+      ADDON_PASSWORD|SECRET_KEY|POSTGRES_PASSWORD|PROWLARR_API_KEY|PICTORIUM_ADMIN_TOKEN|BTTRSUBS_CONFIG_SECRET)
         continue
         ;;
     esac

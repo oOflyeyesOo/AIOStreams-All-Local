@@ -6,7 +6,7 @@ INTEGRATIONS = (
     ("Reclassified", "flaresolverr", 8191, "Indexers"),
     ("Zilean", "zilean", 8181, "Indexers"),
     ("AIOMetadata", "aiometadata", 4005, "Metadata"),
-    ("Anime Kitsu", "anime-kitsu", 7000, "Metadata"),
+    ("Yomi Anime Meta", "anime-meta", 8080, "Metadata"),
     ("Pictorium", "pictorium", 8080, "Metadata"),
     ("BttrSubs", "bttrsubs", 7000, "Subtitles"),
     ("LumiereDB", "lumiere-db", 8000, "Metadata"),
@@ -17,10 +17,9 @@ INTEGRATIONS = (
 # INTEGRATIONS/HEALTH_PROBES — these have no HTTP surface and the
 # reachability/watchdog probe specs derive from INTEGRATIONS.
 INFRA_SERVICES = (
-    ("Jikan API", "jikan-api", 8080, "Metadata"),
+    ("Yomi API (Jikan-compatible)", "jikan-api", 8080, "Metadata"),
     ("PostgreSQL", "shared-postgres", 5432, "Infra"),
     ("Redis (shared)", "shared-redis", 6379, "Infra"),
-    ("Jikan Mongo", "jikan-mongo", 27017, "Infra"),
     ("Cloudflare Tunnel", "cloudflared", 8080, "Infra"),
 )
 
@@ -36,41 +35,38 @@ SERVICE_PORT_MAP = {
     "flaresolverr": (8191, 8191, "PORT_FLARESOLVERR"),
     "zilean": (8181, 8181, "PORT_ZILEAN"),
     "bttrsubs": (7000, 7000, "PORT_BTTRSUBS"),
-    "anime-kitsu": (7000, 7005, "PORT_ANIME_KITSU"),
+    "anime-meta": (8080, 7006, "PORT_ANIME_META"),
     "lumiere-db": (8000, 8000, "PORT_LUMIERE_DB"),
     "jikan-api": (8080, 8001, "PORT_JIKAN_API"),
-    "jikan-typesense": (8108, 8108, "PORT_JIKAN_TYPESENSE"),
 }
 
-# No service currently needs a container-name override in this table: every
-# probed/managed container name matches its service name (the old subsense
-# mapping was retired with the service). The one exception is the portal
-# (container_name: aio-portal in docker-compose.yml), which watchdog never
-# probes. Kept as the canonical lookup for watchdog/tools.
-SERVICE_CONTAINERS = {}
+# Logical inventory host -> real Compose service/container, used where a
+# container name (not the network alias) is needed. anime-meta is no longer
+# a Compose service: the addon routes are served by the Yomi process
+# (jikan-api, container port 8080) and kept reachable as the `anime-meta`
+# network alias, so presets/probes using http://anime-meta:8080 keep working.
+# The portal (container_name: aio-portal) is never probed by watchdog.
+SERVICE_CONTAINERS = {"anime-meta": "jikan-api"}
 
 # Optional services gated by Compose replica env flags; absent hosts are always on.
 OPTIONAL_SERVICE_REPLICAS = {
-    "anime-kitsu": "AIO_ANIME_REPLICAS",
+    "anime-meta": "AIO_ANIME_REPLICAS",
     "jikan-api": "AIO_ANIME_REPLICAS",
-    "jikan-mongo": "AIO_ANIME_REPLICAS",
-    "jikan-typesense": "AIO_ANIME_REPLICAS",
     "cloudflared": "AIO_TUNNEL_REPLICAS",
 }
 
+# Compose service names (not logical aliases): anime-meta is an alias of
+# jikan-api, so it is deliberately absent here.
 MANAGED_SERVICES = frozenset({
     "aiostreams",
     "prowlarr",
     "flaresolverr",
     "zilean",
     "aiometadata",
-    "anime-kitsu",
     "pictorium",
     "bttrsubs",
     "lumiere-db",
     "jikan-api",
-    "jikan-mongo",
-    "jikan-typesense",
     "shared-postgres",
     "shared-redis",
     "cloudflared",
@@ -94,17 +90,13 @@ HEALTH_PROBES = {
     "flaresolverr": {"path": "/", "expected_code": [200], "critical": False, "host_exposed": True},
     "zilean": {"path": "/dmm/filtered?query=ping", "expected_code": [200], "critical": False, "host_exposed": True},
     "aiometadata": {"path": "/health/live", "expected_code": [200], "critical": True, "host_exposed": True},
-    "anime-kitsu": {"path": "/manifest.json", "expected_code": [200], "critical": False, "host_exposed": True},
+    "anime-meta": {"path": "/manifest.json", "expected_code": [200], "critical": False, "host_exposed": True},
     "pictorium": {"path": "/api/health?probe=1", "expected_code": [200], "critical": False, "host_exposed": True},
     "bttrsubs": {"path": "/manifest.json", "expected_code": [200], "critical": False, "host_exposed": True},
     "lumiere-db": {"path": "/health", "expected_code": [200], "critical": False, "host_exposed": False},
     # Not in INTEGRATIONS (it is an optional anime support service), but probed
     # by reachability and the live-stack checker, so it belongs here too.
     "jikan-api": {"path": "/v4", "expected_code": [200], "critical": False, "host_exposed": True},
-    # Internal-only (port unpublished): probed over the container network via
-    # service DNS, same as lumiere-db. Mongo/Redis have no HTTP surface, so
-    # they stay covered by their Compose healthchecks only.
-    "jikan-typesense": {"path": "/health", "expected_code": [200], "critical": False, "host_exposed": False},
 }
 
 

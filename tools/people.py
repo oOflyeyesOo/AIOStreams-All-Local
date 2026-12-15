@@ -28,6 +28,7 @@ import threading
 import time
 import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
@@ -174,6 +175,7 @@ def _view(entry, base):
         'uuid': uuid,
         'createdAt': entry.get('createdAt'),
         'alias': alias,
+        'aiometadataProfileUuid': entry.get('aiometadataProfileUuid') or None,
         'webPlayerUrl': f"{base}/jellyfin/{uuid}/{encrypted}/web/" if uuid and encrypted else None,
         'manifestUrl': f"{base}/stremio/{uuid}/{encrypted}/manifest.json" if uuid and encrypted else None,
         'aliasWebPlayerUrl': f"{base}/u/{alias}/web/" if alias else None,
@@ -343,6 +345,62 @@ def _manifest_ok(uuid, encrypted):
         return False
 
 
+# --- per-person AIOMetadata profiles ------------------------------------------
+
+def _aiometadata_base():
+    return os.environ.get('AIOMETADATA_URL', 'http://aiometadata:4005').rstrip('/')
+
+
+def _clone_aiometadata_profile(password, shared_uuid=None):
+    """Clone the shared AIOMetadata profile for one person (best-effort).
+
+    Loads the shared profile's config and saves it as a new profile under
+    the stack password, returning (profile_uuid, manifest_url) so the
+    child's aiometadata preset can point at their own profile. Any
+    failure returns (None, None): person creation then falls back to the
+    shared manifest, exactly as before per-person profiles existed.
+
+    ``shared_uuid`` comes from the caller's saved env: bootstrap persists
+    AIOMETADATA_PROFILE_UUID to .env, which the long-running portal
+    process never sees in its own environment. Falls back to the process
+    environment when not supplied (tests, direct CLI use).
+    """
+    shared_uuid = (shared_uuid or os.environ.get('AIOMETADATA_PROFILE_UUID') or '').strip()
+    if not shared_uuid:
+        return None, None
+    base = _aiometadata_base()
+    credentials = {'password': password, 'addonPassword': password}
+    try:
+        _pace()
+        req = urllib.request.Request(
+            f'{base}/api/config/load/{shared_uuid}',
+            data=json.dumps(credentials).encode(),
+            headers={'Content-Type': 'application/json'}, method='POST')
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            loaded = json.load(resp)
+        config = loaded.get('config') if isinstance(loaded, dict) else None
+        if not isinstance(config, dict):
+            return None, None
+        _pace()
+        req = urllib.request.Request(
+            f'{base}/api/config/save',
+            data=json.dumps({'config': config, **credentials}).encode(),
+            headers={'Content-Type': 'application/json'}, method='POST')
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            saved = json.load(resp)
+    except Exception:
+        return None, None
+    if not isinstance(saved, dict) or not saved.get('success'):
+        return None, None
+    uuid = saved.get('userUUID') or saved.get('uuid') or saved.get('id')
+    if saved.get('installUrl'):
+        path = urllib.parse.urlsplit(str(saved['installUrl'])).path
+        return uuid, f'{base}{path}'
+    if uuid:
+        return uuid, f'{base}/stremio/{uuid}/manifest.json'
+    return None, None
+
+
 # --- operations ---------------------------------------------------------------
 
 def _merge_strategies(tier):
@@ -351,11 +409,21 @@ def _merge_strategies(tier):
     return dict(CUSTOMIZER_MERGE_STRATEGIES)
 
 
-def build_child_config(main_config, main_uuid, password, tier, fields=None):
+def build_child_config(main_config, main_uuid, password, tier, fields=None,
+                       aiometadata_manifest_url=None):
     child = copy.deepcopy(main_config)
     child.pop('accessKey', None)
     for field, values in _validate_fields(fields).items():
         child[field] = values
+    if aiometadata_manifest_url:
+        for preset in child.get('presets') or ():
+            if not isinstance(preset, dict):
+                continue
+            pid = str(preset.get('instanceId') or '').lower()
+            if pid == 'aiometadata-local' or 'aiometadata' in pid:
+                options = preset.get('options')
+                if isinstance(options, dict):
+                    options['manifestUrl'] = aiometadata_manifest_url
     child['parentConfig'] = {
         'uuid': main_uuid,
         'password': password,
@@ -364,7 +432,8 @@ def build_child_config(main_config, main_uuid, password, tier, fields=None):
     return child
 
 
-def create_person(main_uuid, password, base_url, name, tier='locked', fields=None, registry_path=None):
+def create_person(main_uuid, password, base_url, name, tier='locked', fields=None, registry_path=None,
+                  aiometadata_profile_uuid=None):
     if not main_uuid or not password:
         raise PeopleError('Complete stack setup before adding people.', 409)
     name = _validate_name(name)
@@ -380,7 +449,10 @@ def create_person(main_uuid, password, base_url, name, tier='locked', fields=Non
                for e in registry['people'] if isinstance(e, dict)):
             raise PeopleError('A person with that name already exists.')
         main_config = _fetch_main_config(main_uuid, password)
-        child = build_child_config(main_config, main_uuid, password, tier, fields)
+        aiometadata_uuid, aiometadata_manifest = _clone_aiometadata_profile(
+            password, aiometadata_profile_uuid)
+        child = build_child_config(main_config, main_uuid, password, tier, fields,
+                                   aiometadata_manifest_url=aiometadata_manifest)
         created = _create_child(child, password)
         profile_id, alias = _create_alias(created['uuid'], name, person_id, password)
         entry = {
@@ -392,6 +464,8 @@ def create_person(main_uuid, password, base_url, name, tier='locked', fields=Non
             'parentUuid': main_uuid,
             'profileId': profile_id,
             'alias': alias,
+            'aiometadataProfileUuid': aiometadata_uuid,
+            'aiometadataManifestUrl': aiometadata_manifest,
             'createdAt': datetime.now(timezone.utc).isoformat(),
         }
         registry['people'].append(entry)

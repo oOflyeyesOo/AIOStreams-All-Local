@@ -58,6 +58,19 @@ def main():
         with os.fdopen(descriptor, 'w', encoding='utf-8') as output:
             json.dump({'uuid': uuid, 'encrypted_password': token,
                        'password': FIXTURE_PASSWORD}, output)
+        # Fixture volume is disposable and the password is a public test-only
+        # value; the unprivileged portal (uid 1000) must read this descriptor
+        # back during prepare/verify, and AIOStreams hydrates from it too.
+        try:
+            os.chown(INSTALL, 1000, 1000)
+            # Docker creates /app/data root-owned for the nested fixture
+            # mount; the portal's prepare phase writes its state file there,
+            # and the shared fixture dir must be writable by the portal too.
+            os.chown(INSTALL.parent.parent, 1000, 1000)
+            os.chown(INSTALL.parent, 1000, 1000)
+        except PermissionError:
+            pass
+        os.chmod(INSTALL, 0o644)
         print('PASS: credential-free native fixture created; restart AIOStreams to hydrate alias')
         return 0
     except Exception as error:

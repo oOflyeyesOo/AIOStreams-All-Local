@@ -34,14 +34,14 @@ except ImportError:
 
 # HTTP check URLs derive from the canonical HEALTH_PROBES table (container
 # ports from SERVICE_PORT_MAP). Only the portal entry is local to this
-# checker, and only anime-kitsu needs manifest-content validation.
-_HTTP_CHECK_HOSTS = ("aiostreams", "anime-kitsu", "aiometadata", "prowlarr", "jikan-api")
+# checker, and only anime-meta needs manifest-content validation.
+_HTTP_CHECK_HOSTS = ("aiostreams", "aiometadata", "anime-meta", "prowlarr", "jikan-api")
 HTTP_CHECKS = {"portal": ("http://portal:8088/healthz", False)}
 HTTP_CHECKS.update(
     {
         host: (
             f"http://{host}:{SERVICE_PORT_MAP[host][0]}{HEALTH_PROBES[host]['path']}",
-            host == "anime-kitsu",
+            host == "anime-meta",
         )
         for host in _HTTP_CHECK_HOSTS
     }

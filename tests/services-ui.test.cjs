@@ -311,7 +311,7 @@ test('refreshServices renders status pills, role badges, normalized service keys
     integrations: [
       { name: 'AIOStreams', group: 'Core', enabled: true, reachable: true, proxyUrl: '/service-proxy/aiostreams/', uiUrl: 'http://server:3001' },
       { name: 'Byparr', group: 'Indexers', enabled: true, reachable: true, uiUrl: 'http://server:8191' },
-      { name: 'Anime Kitsu', group: 'Metadata', enabled: true, starting: true, reachable: false, uiUrl: 'http://server:7005' },
+      { name: 'Yomi Anime Meta', group: 'Metadata', enabled: true, starting: true, reachable: false, uiUrl: 'http://server:7006' },
       { name: 'BttrSubs', group: 'Subtitles', enabled: true, reachable: false, uiUrl: 'http://server:7001' },
       { name: 'Pictorium', group: 'Metadata', enabled: false, reachable: false },
       { name: 'LumiereDB', group: 'Metadata', enabled: true, reachable: true, proxyUrl: '/service-proxy/lumiere-db/' },
@@ -348,13 +348,13 @@ test('refreshServices renders status pills, role badges, normalized service keys
 
   // Normalized service keys for Logs & Restart
   assert.equal(byparrCard.dataset.serviceKey, 'flaresolverr');
-  assert.equal(kitsuCard.dataset.serviceKey, 'anime-kitsu');
+  assert.equal(kitsuCard.dataset.serviceKey, 'anime-meta');
   assert.equal(lumiereCard.dataset.serviceKey, 'lumiere-db');
 
   // Inline Logs action uses normalized key
   byparrCard.querySelector('.service-log-link').click();
   kitsuCard.querySelector('.service-log-link').click();
-  assert.deepEqual(env.logCalls, ['flaresolverr', 'anime-kitsu']);
+  assert.deepEqual(env.logCalls, ['flaresolverr', 'anime-meta']);
 
   // Open UI opens embedded viewer for embeddable URL
   aioCard.querySelector('.service-open-btn').click();
@@ -453,7 +453,7 @@ test('filter pill bar filters cards, shows empty state when needed, and preserve
   const current = [
     { name: 'AIOStreams', group: 'Core', enabled: true, reachable: true },
     { name: 'Prowlarr', group: 'Indexers', enabled: true, reachable: false },
-    { name: 'Anime Kitsu', group: 'Metadata', enabled: false, reachable: false },
+    { name: 'Yomi Anime Meta', group: 'Metadata', enabled: false, reachable: false },
   ];
   const env = createServicesEnv({
     api: async (path) => (path === '/api/integrations' ? { integrations: current } : { success: true }),
@@ -468,7 +468,7 @@ test('filter pill bar filters cards, shows empty state when needed, and preserve
   assert.equal(env.nodes.get('filter-services-all').getAttribute('aria-pressed'), 'false');
   assert.equal(grid.children[0].hidden, true);  // AIOStreams (Online)
   assert.equal(grid.children[1].hidden, false); // Prowlarr (Stopped)
-  assert.equal(grid.children[2].hidden, true);  // Anime Kitsu (Profile Off)
+  assert.equal(grid.children[2].hidden, true);  // Yomi Anime Meta (Profile Off)
 
   // Now Prowlarr comes online -> refresh keeps Attention filter active and shows empty state
   current[1].reachable = true;

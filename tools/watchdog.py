@@ -124,14 +124,13 @@ _WATCHDOG_PROBE_ORDER = (
     "aiostreams",
     "aiometadata",
     "bttrsubs",
-    "anime-kitsu",
     "zilean",
     "prowlarr",
     "flaresolverr",
     "pictorium",
     "lumiere-db",
     "jikan-api",
-    "jikan-typesense",
+    "anime-meta",
 )
 
 

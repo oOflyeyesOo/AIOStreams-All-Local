@@ -52,7 +52,7 @@ flags:
 
 | Variable | Services | Behavior |
 | --- | --- | --- |
-| `AIO_ANIME_REPLICAS` | `anime-kitsu`, `jikan-api`, `jikan-mongo`, `jikan-typesense` | `0` by default (off); `1` starts the local anime stack. Turning anime on in the portal's **Extras** page sets `AIO_ANIME_REPLICAS=1` and `ENABLE_ANIME_SOURCES=true`. |
+| `AIO_ANIME_REPLICAS` | `jikan-api` (Yomi; also reachable as the `anime-meta` network alias) | `0` by default (off); `1` starts the local anime stack. Turning anime on in the portal's **Extras** page sets `AIO_ANIME_REPLICAS=1` and `ENABLE_ANIME_SOURCES=true`. |
 | `AIO_TUNNEL_REPLICAS` | `cloudflared` | Derived automatically: `1` when `CLOUDFLARE_TUNNEL_TOKEN` is non-empty, otherwise `0`. |
 
 One internal exception remains: `stack-check` keeps `profiles: ["test"]` so
@@ -64,7 +64,7 @@ On upgrade, `env-init` / `prepare_env.py` automatically converts and removes
 `COMPOSE_PROFILES` from existing `.env` files:
 - `anime`, `anime-db`, or `all` -> `AIO_ANIME_REPLICAS=1` (preserving existing `ENABLE_ANIME_SOURCES`, or defaulting it to `true` if unset).
 - `tunnel` or a non-empty `CLOUDFLARE_TUNNEL_TOKEN` -> `AIO_TUNNEL_REPLICAS=1`.
-- `core` and `scrapers` -> no extra replicas needed because core services are always enabled; previous `scrapers` users now get `anime-kitsu` only when anime support (`AIO_ANIME_REPLICAS=1`) is enabled.
+- `core` and `scrapers` -> no extra replicas needed because core services are always enabled; previous `scrapers` users now get the local Yomi/anime stack only when anime support (`AIO_ANIME_REPLICAS=1`) is enabled.
 
 ## Host ports and network access
 
@@ -90,7 +90,7 @@ interface; do this only on a trusted network with suitable firewall rules.
 Per-service memory limits are configured via `*_MEM_LIMIT` environment variables
 (for example `AIOSTREAMS_MEM_LIMIT`, `ZILEAN_MEM_LIMIT`, `FLARESOLVERR_MEM_LIMIT`,
 `AIOMETADATA_MEM_LIMIT`, `POSTGRES_MEM_LIMIT`, `PICTORIUM_MEM_LIMIT`,
-`PROWLARR_MEM_LIMIT`, `BTTRSUBS_MEM_LIMIT`, `KITSU_MEM_LIMIT`,
+`PROWLARR_MEM_LIMIT`, `BTTRSUBS_MEM_LIMIT`, `JIKAN_API_MEM_LIMIT`,
 `LUMIERE_MEM_LIMIT`, and `REDIS_MEM_LIMIT`). You can apply **Auto**, **4GB**,
 **8GB**, or **16GB+** host RAM presets or adjust individual limits in the
 portal's **Tools → Stack tuning** section.

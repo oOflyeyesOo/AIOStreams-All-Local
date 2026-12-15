@@ -4,7 +4,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from init.service_inventory import APPLICATION_SERVICE_COUNT, INTEGRATIONS
+from init.service_inventory import APPLICATION_SERVICE_COUNT, INTEGRATIONS, SERVICE_CONTAINERS
 
 
 def main():
@@ -16,7 +16,9 @@ def main():
     )
     services = set(result.stdout.split())
     inventory_hosts = {host for _, host, _, _ in INTEGRATIONS}
-    missing = sorted(inventory_hosts - services)
+    # Logical hosts may alias another Compose service (anime-meta -> jikan-api).
+    compose_hosts = {SERVICE_CONTAINERS.get(host, host) for host in inventory_hosts}
+    missing = sorted(compose_hosts - services)
     if missing:
         print("Inventory services missing from Compose: " + ", ".join(missing), file=sys.stderr)
         return 1

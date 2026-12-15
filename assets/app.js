@@ -786,7 +786,7 @@ const MEM_LIMIT_FIELD_DEFS = [
   { id: 'pictorium-mem-limit', key: 'PICTORIUM_MEM_LIMIT', type: 'select', default: '512m' },
   { id: 'prowlarr-mem-limit', key: 'PROWLARR_MEM_LIMIT', type: 'select', default: '384m' },
   { id: 'bttrsubs-mem-limit', key: 'BTTRSUBS_MEM_LIMIT', type: 'select', default: '256m' },
-  { id: 'kitsu-mem-limit', key: 'KITSU_MEM_LIMIT', type: 'select', default: '256m' },
+  { id: 'jikan-api-mem-limit', key: 'JIKAN_API_MEM_LIMIT', type: 'select', default: '256m' },
   { id: 'lumiere-mem-limit', key: 'LUMIERE_MEM_LIMIT', type: 'select', default: '512m' },
   { id: 'redis-mem-limit', key: 'REDIS_MEM_LIMIT', type: 'select', default: '256m' },
 ];
@@ -801,7 +801,7 @@ const MEM_LIMIT_PRESETS = {
     PICTORIUM_MEM_LIMIT: '512m',
     PROWLARR_MEM_LIMIT: '384m',
     BTTRSUBS_MEM_LIMIT: '256m',
-    KITSU_MEM_LIMIT: '256m',
+    JIKAN_API_MEM_LIMIT: '256m',
     LUMIERE_MEM_LIMIT: '512m',
     REDIS_MEM_LIMIT: '256m',
   },
@@ -814,7 +814,7 @@ const MEM_LIMIT_PRESETS = {
     PICTORIUM_MEM_LIMIT: '256m',
     PROWLARR_MEM_LIMIT: '256m',
     BTTRSUBS_MEM_LIMIT: '128m',
-    KITSU_MEM_LIMIT: '128m',
+    JIKAN_API_MEM_LIMIT: '128m',
     LUMIERE_MEM_LIMIT: '256m',
     REDIS_MEM_LIMIT: '128m',
   },
@@ -827,7 +827,7 @@ const MEM_LIMIT_PRESETS = {
     PICTORIUM_MEM_LIMIT: '384m',
     PROWLARR_MEM_LIMIT: '384m',
     BTTRSUBS_MEM_LIMIT: '256m',
-    KITSU_MEM_LIMIT: '256m',
+    JIKAN_API_MEM_LIMIT: '256m',
     LUMIERE_MEM_LIMIT: '512m',
     REDIS_MEM_LIMIT: '256m',
   },
@@ -840,7 +840,7 @@ const MEM_LIMIT_PRESETS = {
     PICTORIUM_MEM_LIMIT: '768m',
     PROWLARR_MEM_LIMIT: '512m',
     BTTRSUBS_MEM_LIMIT: '384m',
-    KITSU_MEM_LIMIT: '384m',
+    JIKAN_API_MEM_LIMIT: '384m',
     LUMIERE_MEM_LIMIT: '768m',
     REDIS_MEM_LIMIT: '384m',
   },
@@ -1114,6 +1114,25 @@ async function loadSettings(options) {
       delete el.dataset.saved;
     }
   }
+  // Dynamic catalog preset list: populate the template select from
+  // /api/templates so new templates appear without an HTML edit.
+  try {
+    const tplData = await api('/api/templates');
+    const tplSelect = document.getElementById('aiometadata-template');
+    if (tplSelect && Array.isArray(tplData?.templates) && tplData.templates.length) {
+      const currentTpl = tplSelect.value;
+      tplSelect.innerHTML = '';
+      for (const tpl of tplData.templates) {
+        const opt = document.createElement('option');
+        opt.value = tpl.name;
+        opt.textContent = tpl.name;
+        tplSelect.appendChild(opt);
+      }
+      if (currentTpl && Array.from(tplSelect.options || []).some((o) => o.value === currentTpl)) {
+        tplSelect.value = currentTpl;
+      }
+    }
+  } catch (_) {}
   const animeReplicasEl = document.getElementById('aio-anime-replicas');
   if (animeReplicasEl) {
     const legacyKey = 'COMPOSE_' + 'PROFILES';
@@ -1696,6 +1715,9 @@ async function showLumiereStats() {
     const date = res.builtAt ? new Date(res.builtAt) : null;
     const builtAt = date && !Number.isNaN(date.getTime()) ? date.toLocaleString() : 'Not reported';
     const genId = res.generationId || 'Not reported';
+    const pollFmt = (v) => { if (!v) return 'Not reported'; const d = new Date(v); return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString(); };
+    const lastPoll = pollFmt(res.lastPollAt);
+    const nextPoll = pollFmt(res.nextPollAt);
 
     content.innerHTML = `
       <div class="lumiere-progress-card">
@@ -1727,6 +1749,8 @@ async function showLumiereStats() {
         <div class="lumiere-detail-row"><span>IMDb Snapshot Date</span><strong>${escapeHtml(datasetDate)}</strong></div>
         <div class="lumiere-detail-row"><span>Current Generation</span><code>${escapeHtml(genId)}</code></div>
         <div class="lumiere-detail-row"><span>Last Index Build</span><strong>${escapeHtml(builtAt)}</strong></div>
+        <div class="lumiere-detail-row"><span>Last Poll</span><strong>${escapeHtml(lastPoll)}</strong></div>
+        <div class="lumiere-detail-row"><span>Next Poll</span><strong>${escapeHtml(nextPoll)}</strong></div>
       </div>
     `;
   } catch (err) {
@@ -2084,7 +2108,15 @@ async function refreshServices() {
     const rawEmbedUrl = service.proxyUrl || service.uiUrl;
     const embedUrl = safeServiceUrl(rawEmbedUrl);
     if (embedUrl && service.enabled !== false) {
-      if (service.infra) {
+      if (serviceKey === 'flaresolverr') {
+        actions.append(makeAction('a', 'service-embed-btn service-open-btn', 'API :8191 ↗', {
+          href: embedUrl,
+          target: '_blank',
+          rel: 'noopener noreferrer',
+          title: 'Open FlareSolverr API',
+          ariaLabel: 'Open FlareSolverr API in new tab',
+        }));
+      } else if (service.infra) {
         actions.append(makeAction('a', 'service-embed-btn service-open-btn', 'API ↗', {
           href: embedUrl,
           target: '_blank',
@@ -2168,6 +2200,10 @@ async function refreshServices() {
       };
       const aioLatest = (typeof cachedEnv !== 'undefined' && cachedEnv && cachedEnv.AIOSTREAMS_LATEST_VERSION) || '';
       appendVersionBadge(aioVersion, aioLatest);
+      const configuredKeys = (typeof cachedEnv !== 'undefined' && cachedEnv && Array.isArray(cachedEnv.configuredKeys)) ? cachedEnv.configuredKeys.length : 0;
+      if (configuredKeys) {
+        body.append(makeEl('div', 'service-meta-stats', { text: `${configuredKeys} provider keys configured` }));
+      }
       if (!aioVersion) {
         api('/api/env').then((env) => {
           const v = env && env.AIOSTREAMS_VERSION;
@@ -2230,6 +2266,64 @@ async function refreshServices() {
       }));
     }
 
+    if (serviceKey === 'cloudflared' && service.enabled !== false) {
+      const tunnelAction = (action, label) => makeAction('button', 'service-log-link', label, {
+        title: `${label} Cloudflare tunnel`,
+        ariaLabel: `${label} Cloudflare tunnel`,
+        onClick: async () => {
+          try {
+            const res = await api('/api/cloudflare/tunnel', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action }),
+            });
+            notify(res?.success ? `✓ Tunnel ${action}` : `Tunnel ${action} failed: ${res?.error || 'Unknown error'}`, !res?.success);
+            if (typeof refreshCloudflareStatus === 'function') await refreshCloudflareStatus();
+          } catch (err) {
+            notify(`Could not ${action} tunnel: ${err.message}`, true);
+          }
+        },
+      });
+      actions.append(tunnelAction('start', 'Tunnel start'), tunnelAction('stop', 'Tunnel stop'), tunnelAction('restart', 'Tunnel restart'));
+    }
+
+    if (serviceKey === 'bttrsubs' || service.host === 'bttrsubs') {
+      body.append(makeEl('div', 'service-meta-stats', {
+        text: service.configured ? 'Configured · BttrSubs manifest URL saved' : 'Not configured · set BTTRSUBS_MANIFEST_URL',
+      }));
+    }
+
+    if (serviceKey === 'zilean' || service.host === 'zilean' || service.name === 'Zilean') {
+      body.append(makeEl('div', 'service-meta-stats', { dataset: { zileanBadge: 'true' }, text: 'Zilean status pending…' }));
+    }
+
+    if (serviceKey === 'jikan-api' || service.host === 'jikan-api') {
+      const widget = makeEl('div', 'service-jikan-widget');
+      const searchInput = makeEl('input', 'service-jikan-input');
+      searchInput.type = 'text';
+      searchInput.placeholder = 'Search anime on Jikan…';
+      const searchOut = makeEl('div', 'service-meta-stats', { text: '' });
+      const runJikanSearch = async () => {
+        const q = searchInput.value.trim();
+        if (!q) return;
+        searchOut.textContent = 'Searching…';
+        try {
+          const res = await api(`/service-proxy/jikan-api/v4/anime?q=${encodeURIComponent(q)}`);
+          const first = res?.data?.[0];
+          searchOut.textContent = first ? `${first.title || 'Result'}${first.year ? ` (${first.year})` : ''}` : 'No results';
+        } catch (_) {
+          searchOut.textContent = 'Jikan search unavailable';
+        }
+      };
+      const searchBtn = makeAction('button', 'service-log-link', 'Try', {
+        title: 'Search Jikan',
+        ariaLabel: 'Search Jikan',
+        onClick: () => runJikanSearch(),
+      });
+      widget.append(searchInput, searchBtn, searchOut);
+      body.append(widget);
+    }
+
     const resourcesEl = makeEl('div', 'service-card-resources', { dataset: { resourcesFor: serviceKey } });
     resourcesEl.hidden = true;
     body.append(resourcesEl, actions);
@@ -2255,7 +2349,7 @@ async function refreshServices() {
   const strip = document.getElementById('service-status-strip');
   if (strip) {
     strip.replaceChildren?.();
-    const chainOrder = ['aiostreams', 'aiometadata', 'prowlarr', 'zilean', 'lumiere-db', 'bttrsubs', 'pictorium', 'jikan-api', 'anime-kitsu'];
+    const chainOrder = ['aiostreams', 'aiometadata', 'prowlarr', 'zilean', 'lumiere-db', 'bttrsubs', 'pictorium', 'jikan-api'];
     const ordered = flowEntries
       .filter((entry) => entry.service.enabled !== false)
       .sort((a, b) => {
@@ -2363,7 +2457,7 @@ async function refreshServices() {
 
 const LOG_ALERT_KEYS = new Set([
   'aiostreams', 'aiometadata', 'prowlarr', 'zilean', 'lumiere-db',
-  'bttrsubs', 'pictorium', 'anime-kitsu', 'jikan-api', 'jikan-mongo',
+  'bttrsubs', 'pictorium', 'anime-meta', 'jikan-api',
   'flaresolverr', 'shared-postgres', 'shared-redis', 'portal',
   'controller', 'cloudflared',
 ]);
@@ -2446,11 +2540,12 @@ const SERVICE_KEY_MAP = {
   flaresolverr: 'flaresolverr',
   zilean: 'zilean',
   aiometadata: 'aiometadata',
-  animekitsu: 'anime-kitsu',
-  'anime-kitsu': 'anime-kitsu',
   posters: 'pictorium',
   postersplus: 'pictorium',
   bttrsubs: 'bttrsubs',
+  yomianimemeta: 'anime-meta',
+  animemeta: 'anime-meta',
+  'anime-meta': 'anime-meta',
   lumieredb: 'lumiere-db',
   'lumiere-db': 'lumiere-db',
   cloudflared: 'cloudflared',
@@ -2463,15 +2558,13 @@ const SERVICE_KEY_MAP = {
   'shared-redis': 'shared-redis',
   redisshared: 'shared-redis',
   redis: 'shared-redis',
-  'jikan-mongo': 'jikan-mongo',
-  jikanmongo: 'jikan-mongo',
   cloudflaretunnel: 'cloudflared',
 };
 
 const RESTARTABLE_SERVICES = new Set([
   'aiostreams', 'zilean', 'prowlarr', 'aiometadata',
   'bttrsubs', 'cloudflared', 'shared-postgres', 'shared-redis',
-  'anime-kitsu', 'lumiere-db',
+  'anime-meta', 'lumiere-db',
   'pictorium', 'flaresolverr', 'jikan-api',
 ]);
 
@@ -2481,21 +2574,21 @@ const SERVICE_CATALOG = {
   flaresolverr: { role: 'Indexer', tone: 'indexer', summary: 'Challenge solver for indexers' },
   zilean: { role: 'Indexer', tone: 'indexer', summary: 'DebridMediaManager hash indexer' },
   aiometadata: { role: 'Metadata', tone: 'metadata', summary: 'Catalogs, lists & metadata' },
-  'anime-kitsu': { role: 'Metadata', tone: 'metadata', summary: 'Anime catalog & Kitsu IDs' },
+  'anime-meta': { role: 'Metadata', tone: 'metadata', summary: 'Yomi anime catalogs & rich MAL metadata' },
   pictorium: { role: 'Metadata', tone: 'metadata', summary: 'Dynamic poster & rating artwork' },
   'lumiere-db': { role: 'Metadata', tone: 'metadata', summary: 'Local IMDb search index' },
   bttrsubs: { role: 'Media/Subtitles', tone: 'subtitles', summary: 'Retimed subtitles synced to your file' },
   cloudflared: { role: 'Tunnel/Proxy', tone: 'proxy', summary: 'Cloudflare edge tunnel' },
-  'jikan-api': { role: 'Metadata', tone: 'metadata', summary: 'Anime database API (MAL mirror)' },
+  'jikan-api': { role: 'Metadata', tone: 'metadata', summary: 'Yomi anime database API (Jikan-compatible MAL mirror)' },
   'shared-postgres': { role: 'Infra', tone: 'infra', summary: 'Stack database — health only, no UI' },
   'shared-redis': { role: 'Infra', tone: 'infra', summary: 'Shared Redis cache (volatile)' },
-  'jikan-mongo': { role: 'Infra', tone: 'infra', summary: 'Jikan document store — logs only' },
 };
 
 const restartingServices = new Set();
 const serviceCardSnapshots = new WeakMap();
 let lastCardResources = null;
 let lastCardCheckedAt = '';
+let lastZileanStats = null;
 let activeServiceFilter = 'all';
 
 function resolveServiceKey(service) {
@@ -6200,6 +6293,14 @@ function formatCardCheckedAt(iso) {
 function updateServiceCardResources(containers, checkedAt) {
   if (Array.isArray(containers)) lastCardResources = containers;
   if (checkedAt) lastCardCheckedAt = checkedAt;
+  document.querySelectorAll('[data-zilean-badge]').forEach((badge) => {
+    const z = lastZileanStats;
+    if (!z) return;
+    const bits = [`Zilean · ${z.status || (z.healthy ? 'online' : 'offline')}`];
+    if (z.latency_ms !== undefined && z.latency_ms !== null) bits.push(`${Math.round(Number(z.latency_ms) || 0)}ms`);
+    if (z.engine) bits.push(String(z.engine));
+    badge.textContent = bits.join(' · ');
+  });
   if (!Array.isArray(lastCardResources) || !lastCardResources.length) return;
   // Manager-compose containers are named <project>-<service>-<n> and
   // cloudflared ships as aio-tunnel, so match by service suffix.
@@ -6361,7 +6462,7 @@ async function updateZileanCacheStats(providedStats) {
       availEl.textContent = 'Unavailable';
       availEl.className = 'stat-val text-amber';
     }
-    if (countEl) countEl.textContent = 'Cached Hashes: --';
+    if (countEl) countEl.textContent = 'Zilean: unavailable';
     if (syncEl) syncEl.textContent = `Last Sync: ${err.message || 'Offline'}`;
   }
 }
@@ -6375,6 +6476,7 @@ function applyTelemetrySnapshot(data, { stream = false } = {}) {
   const bk = data.backup || {};
   const idx = data.indexer_health || {};
   const zil = data.zilean || {};
+  if (data.zilean) lastZileanStats = data.zilean;
 
   const countEl = document.getElementById('health-fleet-count');
   if (countEl && (!stream || res.container_count !== undefined)) {
@@ -6421,16 +6523,18 @@ function applyTelemetrySnapshot(data, { stream = false } = {}) {
 
   const wdEl = document.getElementById('health-watchdog-state');
   if (wdEl && (!stream || wd.total_services !== undefined)) {
-    const idxText = idx.total_indexers ? ` (${idx.healthy_indexers}/${idx.total_indexers} Indexers)` : '';
+    const degradedIdx = Array.isArray(idx.degraded_indexers) ? idx.degraded_indexers.filter(d => d && d.name) : [];
+    const idxText = idx.total_indexers ? ` (${idx.healthy_indexers}/${idx.total_indexers} Indexers${degradedIdx.length ? ` · degraded: ${degradedIdx.map(d => d.name).join(', ')}` : ''})` : '';
     const wdHealthy = (wd.overall || wd.overall_status) === 'healthy';
     wdEl.textContent = `${wd.healthy_count || 0} / ${wd.total_services || 0} Online${idxText}`;
     wdEl.className = wdHealthy ? 'stat-val text-green' : 'stat-val text-amber';
+    wdEl.title = degradedIdx.length ? degradedIdx.map(d => `${d.name} disabled until ${d.disabled_till || 'unknown'}`).join('\n') : '';
   }
 
   const bkEl = document.getElementById('health-backup-summary');
   if (bkEl && (!stream || bk.count !== undefined)) {
     const zilText = zil.healthy ? ' • Zilean DMM Active' : '';
-    bkEl.textContent = `${bk.count || 0} Backups (${bk.total_size_mb || 0} MB) • Retaining 5${zilText}`;
+    bkEl.textContent = `${bk.count || 0} Backups (${bk.total_size_mb || 0} MB) • Retaining 7${zilText}`;
   }
 
   updateHealthLastUpdated(data.timestamp, 'ok', stream ? 'Live' : 'Updated');
@@ -6830,7 +6934,7 @@ const BUNDLE_IMPORT_ALLOWED_KEYS = new Set([
   'AIO_PRECACHE_NEXT_EPISODE', 'AIO_PRECACHE_FAILOVER',
   'AIO_AUTO_REMOVE_DOWNLOADS', 'AIO_PRELOAD_STREAMS', 'AIO_AUTOPLAY_METHOD',
   'AIO_ARE_YOU_STILL_THERE', 'AIO_AYST_EPISODES', 'AIO_AYST_COOLDOWN_MINUTES',
-  'AIO_RESULT_LIMIT_GLOBAL', 'AIO_RESULT_LIMIT_RESOLUTION', 'AIO_PREFERRED_RESOLUTION',
+  'AIO_RESULT_LIMIT_GLOBAL', 'AIO_RESULT_LIMIT_RESOLUTION', 'AIO_PREFERRED_RESOLUTION', 'AIO_PROWLARR_FALLBACK_THRESHOLD',
   'AIO_LIVE_TV_ENABLED', 'AIO_LIVE_TV_M3U_URL', 'AIO_LIVE_TV_XMLTV_URL',
   'AIO_LIVE_TV_XTREAM_SERVER', 'AIO_LIVE_TV_XTREAM_USERNAME', 'AIO_LIVE_TV_XTREAM_PASSWORD',
   'DISCORD_WEBHOOK_URL',
@@ -6849,7 +6953,7 @@ const BUNDLE_IMPORT_ALLOWED_KEYS = new Set([
   'JIKAN_RATE_LIMIT_REQUESTS', 'JIKAN_RATE_LIMIT_DURATION', 'JIKAN_MICRO_CACHING_ENABLED', 'JIKAN_MICRO_CACHING_DURATION',
   'ZILEAN_MEM_LIMIT', 'FLARESOLVERR_MEM_LIMIT', 'AIOMETADATA_MEM_LIMIT',
   'AIOSTREAMS_MEM_LIMIT', 'POSTGRES_MEM_LIMIT', 'PICTORIUM_MEM_LIMIT',
-  'PROWLARR_MEM_LIMIT', 'BTTRSUBS_MEM_LIMIT', 'KITSU_MEM_LIMIT',
+  'PROWLARR_MEM_LIMIT', 'BTTRSUBS_MEM_LIMIT', 'JIKAN_API_MEM_LIMIT',
   'LUMIERE_MEM_LIMIT', 'REDIS_MEM_LIMIT',
   'USENET_ENABLED', 'USENET_HOST', 'USENET_PORT', 'USENET_USER', 'USENET_PASS',
   'USENET_CONNECTIONS', 'USENET_SSL', 'USENET_PRIORITY', 'USENET_PAR2_REBUILD',
@@ -7072,7 +7176,7 @@ function initEncryptedBundle() {
 }
 
 // Per-browser theme picker: preference lives in localStorage, resolved
-// onto <html data-theme>. The inline head script does the same thing
+// onto <html data-theme>. The head theme.js script does the same thing
 // before first paint; this wires the select and live system changes.
 function initThemePicker() {
   const valid = ['system', 'dark', 'light', 'ocean', 'ember'];
@@ -7424,7 +7528,7 @@ function initOpsStatusline() {
     const active = document.querySelector('.topbar-nav-link[aria-current="page"]');
     const label = active ? active.textContent.trim() : 'home';
     const activeIdx = shortNames.findIndex(([prefix]) => label.startsWith(prefix));
-    pageEl.textContent = shortNames.map(([, name], i) => `${i}:${name}${i === activeIdx ? '*' : ''}`).join('  ');
+    pageEl.textContent = shortNames.map(([, name], i) => `${i + 1}:${name}${i === activeIdx ? '*' : ''}`).join('  ');
   };
   const tick = () => {
     if (clockEl) clockEl.textContent = new Date().toISOString().slice(11, 19) + 'Z';

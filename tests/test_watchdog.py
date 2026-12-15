@@ -375,7 +375,7 @@ class ProbeStatusTests(unittest.TestCase):
         # lumiere-db is not host-exposed; anime-kitsu and jikan-api are
         # inactive on the core profile — none of them was probed.
         self.assertEqual(unknown["lumiere-db"], "unknown")
-        self.assertEqual(unknown["anime-kitsu"], "unknown")
+        self.assertEqual(unknown["anime-meta"], "unknown")
         self.assertEqual(unknown["jikan-api"], "unknown")
         self.assertNotIn("aiostreams", unknown)
         self.assertNotIn("zilean", unknown)
@@ -427,7 +427,7 @@ class ProbeStatusTests(unittest.TestCase):
         self.assertEqual(by_service["aiostreams"], "healthy")
         self.assertEqual(by_service["zilean"], "healthy")
         self.assertEqual(by_service["lumiere-db"], "unknown")
-        self.assertEqual(by_service["anime-kitsu"], "unknown")
+        self.assertEqual(by_service["anime-meta"], "unknown")
         self.assertEqual(telemetry["overall"], "healthy")
 
 

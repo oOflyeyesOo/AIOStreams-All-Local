@@ -79,9 +79,9 @@ check_prerequisites() {
         return 0
     fi
 
-    # Host-published ports: AIOStreams, BttrSubs, AIOMetadata, Anime Kitsu,
+    # Host-published ports: AIOStreams, BttrSubs, AIOMetadata, Yomi Anime Meta,
     # Jikan, Portal, Zilean, FlareSolverr/Byparr, Pictorium, Prowlarr
-    local ports=(3001 4005 7000 7005 8001 8088 8181 8191 8090 9696)
+    local ports=(3001 4005 7000 7006 8001 8088 8181 8191 8090 9696)
     local conflicts=0
 
     local ss_out
@@ -158,7 +158,7 @@ show_links() {
     echo -e "  • AIOStreams Web Player: http://localhost:3001/jellyfin/web/"
     echo -e "  • AIOMetadata:           http://localhost:4005"
     echo -e "  • BttrSubs Subtitles:     http://localhost:7000"
-    echo -e "  • Anime Kitsu:           http://localhost:7005"
+    echo -e "  • Yomi Anime Meta:       http://localhost:7006"
     echo -e "  • Prowlarr Indexers:     http://localhost:9696"
     echo -e "  • Zilean Hash Cache:     http://localhost:8181\n"
 

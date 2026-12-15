@@ -6,11 +6,13 @@ import re
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+# jikan-api is deliberately absent: the manager stack pulls the published
+# Yomi image (ghcr.io/ooflyeyesoo/yomi-api, carried through from the source
+# Compose image) instead of an aio-local retag, and the release bundle pins
+# it by digest like every other image.
 PACKAGED = {
     'portal': 'portal', 'controller': 'controller', 'aiostreams': 'aiostreams',
-    'anime-kitsu': 'kitsu',
     'stack-bootstrap': 'bootstrap', 'stack-check': 'bootstrap',
-    'jikan-api': 'jikan-api',
     'bttrsubs': 'bttrsubs',
 }
 
@@ -38,7 +40,13 @@ def generate(source):
                 target = original.rsplit(':', 1)[-1]
                 numbers = re.findall(r'(?:-?)([0-9]+)', original.rsplit(':', 1)[0])
                 default = numbers[-1]
-                variable = 'PORT_' + name.upper().replace('-', '_')
+                # A service may publish the same container port twice under
+                # different host variables (jikan-api: PORT_JIKAN_API and
+                # PORT_ANIME_META both target 8080). Preserve the variable
+                # named in the source port when there is one.
+                named = re.findall(r'\$\{(PORT_[A-Z0-9_]+):-([0-9]+)\}', original)
+                variable = next((var for var, num in named if num == default),
+                                'PORT_' + name.upper().replace('-', '_'))
                 binding = '' if name in ('aiostreams', 'portal') else '${INTERNAL_BIND_IP:-127.0.0.1}:'
                 ports.append(binding + '${' + variable + ':-' + default + '}:' + target)
             service['ports'] = ports
@@ -79,9 +87,14 @@ def generate(source):
     ]
     for name, service in source['services'].items():
         if service.get('ports') and name != 'portal':
-            variable = 'PORT_' + name.upper().replace('-', '_')
-            default = re.findall(r':-([0-9]+)', service['ports'][0])[-1]
-            extra_env.append(variable + '=${' + variable + ':-' + default + '}')
+            # One entry per distinct PORT_* variable (a service can publish
+            # two host ports, e.g. jikan-api on 8001 and 7006).
+            seen = set()
+            for port in service['ports']:
+                for variable, default in re.findall(r'\$\{(PORT_[A-Z0-9_]+):-([0-9]+)\}', port):
+                    if variable not in seen:
+                        seen.add(variable)
+                        extra_env.append(variable + '=${' + variable + ':-' + default + '}')
     for entry in extra_env:
         key = entry.split('=', 1)[0]
         if key not in existing_keys:

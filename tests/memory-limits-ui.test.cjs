@@ -149,7 +149,7 @@ test('index.html exposes Per-Service Memory Limits controls and preserves Home I
     'card-resource-use', 'mem-limits-section',
     'zilean-mem-limit', 'flaresolverr-mem-limit', 'aiometadata-mem-limit',
     'aiostreams-mem-limit', 'postgres-mem-limit', 'pictorium-mem-limit',
-    'prowlarr-mem-limit', 'bttrsubs-mem-limit', 'kitsu-mem-limit',
+    'prowlarr-mem-limit', 'bttrsubs-mem-limit', 'jikan-api-mem-limit',
     'lumiere-mem-limit', 'redis-mem-limit',
     'save-mem-limits', 'mem-limits-status',
     'startup-readiness', 'ready-actions', 'home-guide', 'quick-settings-group',
@@ -172,7 +172,7 @@ test('BUNDLE_IMPORT_ALLOWED_KEYS includes all 11 *_MEM_LIMIT keys', () => {
   for (const key of [
     'ZILEAN_MEM_LIMIT', 'FLARESOLVERR_MEM_LIMIT', 'AIOMETADATA_MEM_LIMIT',
     'AIOSTREAMS_MEM_LIMIT', 'POSTGRES_MEM_LIMIT', 'PICTORIUM_MEM_LIMIT',
-    'PROWLARR_MEM_LIMIT', 'BTTRSUBS_MEM_LIMIT', 'KITSU_MEM_LIMIT',
+    'PROWLARR_MEM_LIMIT', 'BTTRSUBS_MEM_LIMIT', 'JIKAN_API_MEM_LIMIT',
     'LUMIERE_MEM_LIMIT', 'REDIS_MEM_LIMIT',
   ]) {
     assert.ok(ctx.BUNDLE_IMPORT_ALLOWED_KEYS.has(key), `BUNDLE_IMPORT_ALLOWED_KEYS missing ${key}`);
@@ -215,7 +215,7 @@ test('loadSettings restores custom memory limits and saveMemLimits posts and han
     PICTORIUM_MEM_LIMIT: '768m',
     PROWLARR_MEM_LIMIT: '512m',
     BTTRSUBS_MEM_LIMIT: '384m',
-    KITSU_MEM_LIMIT: '384m',
+    JIKAN_API_MEM_LIMIT: '384m',
     LUMIERE_MEM_LIMIT: '768m',
     REDIS_MEM_LIMIT: '384m',
   });
@@ -239,7 +239,7 @@ test('loadSettings restores custom memory limits and saveMemLimits posts and han
     PICTORIUM_MEM_LIMIT: '768m',
     PROWLARR_MEM_LIMIT: '512m',
     BTTRSUBS_MEM_LIMIT: '384m',
-    KITSU_MEM_LIMIT: '384m',
+    JIKAN_API_MEM_LIMIT: '384m',
     LUMIERE_MEM_LIMIT: '768m',
     REDIS_MEM_LIMIT: '384m',
   });

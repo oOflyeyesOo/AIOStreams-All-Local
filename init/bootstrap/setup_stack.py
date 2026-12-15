@@ -449,6 +449,25 @@ def _follow_redirect(url, exc, method, data, headers, timeout, max_redirects, al
 
 
 def make_request(url, method="GET", data=None, headers=None, timeout=12, max_redirects=5, allow_fallback=True):
+    """make_request with bounded backoff on HTTP 429.
+
+    AIOStreams rate-limits bursts of /api/v1/user calls (observed
+    during password rotation: unlock + repair + fetch exceed the
+    burst budget), so a brief retry is the difference between a
+    clean rotation and a wedged profile.
+    """
+    response = None
+    for attempt in range(4):
+        response = _make_request_once(url, method=method, data=data, headers=headers,
+                                      timeout=timeout, max_redirects=max_redirects,
+                                      allow_fallback=allow_fallback)
+        if not (isinstance(response, dict) and response.get("error") == 429) or attempt == 3:
+            return response
+        time.sleep(2 * (2 ** attempt))
+    return response
+
+
+def _make_request_once(url, method="GET", data=None, headers=None, timeout=12, max_redirects=5, allow_fallback=True):
     default_headers = {
         "Content-Type": "application/json",
         "Accept": "application/json"
@@ -599,6 +618,23 @@ def setup_prowlarr_auth():
                 print("[Prowlarr Setup] ✓ Prowlarr authentication method is already external.", flush=True)
     except Exception as e:
         print(f"[Prowlarr Setup] Note on auth bypass check: {e}", flush=True)
+
+def _ensure_prowlarr_tag(label, headers):
+    """Return the Prowlarr tag id for label, creating it when missing.
+
+    Returns None when the tag list cannot be read or creation fails, so
+    callers can skip tag work without disturbing existing assignments.
+    """
+    tags = make_request(f"{PROWLARR_URL}/api/v1/tag", headers=headers)
+    if not isinstance(tags, list):
+        return None
+    tag = next((t for t in tags if isinstance(t, dict) and t.get('label') == label), None)
+    if tag is None:
+        tag = make_request(f"{PROWLARR_URL}/api/v1/tag", method='POST', data={'label': label}, headers=headers)
+    if not isinstance(tag, dict) or not isinstance(tag.get('id'), int) or tag['id'] <= 0:
+        return None
+    return tag['id']
+
 
 def setup_prowlarr_flaresolverr():
     """Reclassified FlareSolverr uses Prowlarr's FlareSolverr API and requires matching routing tags."""
@@ -839,11 +875,24 @@ def setup_prowlarr_indexers(proxy_tag=None):
 
 # ==============================================================================
 def tune_prowlarr_indexers():
-    """Tuning priorities for high-speed local and public indexers, auto-disabling broken trackers."""
+    """Tuning priorities for high-speed local and public indexers, auto-disabling broken trackers.
+
+    Also assigns the Roadie tier tags: enabled torrent indexers at
+    priority <= 15 carry aio-main, slower ones aio-fallback, so
+    AIOStreams can query the long tail only below a cached-result
+    threshold (see build_default_config groups). Existing tags
+    (aio-byparr, user tags) are always preserved.
+    """
     headers = {"X-Api-Key": PROWLARR_API_KEY}
     active_indexers = make_request(f"{PROWLARR_URL}/api/v1/indexer", headers=headers)
     if not isinstance(active_indexers, list):
         return
+    main_tag_id = _ensure_prowlarr_tag('aio-main', headers)
+    fallback_tag_id = _ensure_prowlarr_tag('aio-fallback', headers) if main_tag_id else None
+    # Gate on BOTH ids: with only one tier tag known, stripping it below
+    # would delete existing assignments we cannot re-add this run.
+    tier_tag_ids = {main_tag_id, fallback_tag_id} if (main_tag_id and fallback_tag_id) else set()
+    tags_changed = False
     disabled_names = ["acg.rip", "zilean"]
     priority_map = {
         "zilean": 1,
@@ -876,24 +925,42 @@ def tune_prowlarr_indexers():
         if not isinstance(idx, dict):
             continue
         name_lower = idx.get("name", "").lower()
+        # Some indexers display a spaced name ("Anime Tosho") while the
+        # priority map keys on the definition slug ("animetosho-xyz");
+        # match against both so nobody falls through to the default.
+        combined_lower = f"{name_lower} {idx.get('definitionName', '').lower()}"
         impl_lower = idx.get("implementation", "").lower()
         updated = False
         # Keep Prowlarr 100% dedicated to torrents: disable local scrapers and Newznab Usenet indexers
-        if any(d in name_lower for d in disabled_names) or impl_lower == "newznab" or "aio local usenet" in name_lower or "althub" in name_lower:
+        if any(d in combined_lower for d in disabled_names) or impl_lower == "newznab" or "aio local usenet" in combined_lower or "althub" in combined_lower:
             if idx.get("enable"):
                 idx["enable"] = False
                 updated = True
-        elif not idx.get("enable") and any(essential in name_lower for essential in ["limetorrents", "tokyo tosho", "nyaa", "1337x", "pirate bay", "yts", "eztv", "animetosho", "subsplease", "anibt", "mikan", "anirena", "bakabt"]):
+        elif not idx.get("enable") and any(essential in combined_lower for essential in ["limetorrents", "tokyo tosho", "nyaa", "1337x", "pirate bay", "yts", "eztv", "animetosho", "subsplease", "anibt", "mikan", "anirena", "bakabt"]):
             idx["enable"] = True
             updated = True
         new_pri = 25
         for k, p in priority_map.items():
-            if k in name_lower:
+            if k in combined_lower:
                 new_pri = p
                 break
         if idx.get("priority") != new_pri:
             idx["priority"] = new_pri
             updated = True
+        if tier_tag_ids:
+            preserved_tags = [t for t in (idx.get("tags") or []) if t not in tier_tag_ids]
+            is_active_torrent = bool(idx.get("enable")) and impl_lower != "newznab" \
+                and not any(d in combined_lower for d in disabled_names) \
+                and "aio local usenet" not in combined_lower and "althub" not in combined_lower
+            if is_active_torrent and main_tag_id and fallback_tag_id:
+                chosen_tag = main_tag_id if new_pri <= 15 else fallback_tag_id
+                new_tags = list(dict.fromkeys([*preserved_tags, chosen_tag]))
+            else:
+                new_tags = preserved_tags
+            if (idx.get("tags") or []) != new_tags:
+                idx["tags"] = new_tags
+                updated = True
+                tags_changed = True
         if updated and "id" in idx:
             try:
                 res = make_request(f"{PROWLARR_URL}/api/v1/indexer/{idx['id']}", method="PUT", data=idx, headers=headers, timeout=180)
@@ -901,6 +968,17 @@ def tune_prowlarr_indexers():
                     print(f"[Prowlarr Setup] WARNING: could not tune indexer '{idx.get('name')}' (id {idx['id']}): {res}", flush=True)
             except Exception as e:
                 print(f"[Prowlarr Setup] WARNING: could not tune indexer '{idx.get('name')}' (id {idx['id']}): {e}", flush=True)
+    if tags_changed:
+        # AIOStreams caches Prowlarr's indexer list (tags included) at
+        # startup; the controller watches this marker and restarts
+        # AIOStreams in the same apply when tier assignments moved.
+        assignments = sorted(
+            (str(idx.get("id")), [t if isinstance(t, int) else str(t) for t in (idx.get("tags") or [])])
+            for idx in active_indexers if isinstance(idx, dict) and "id" in idx
+        )
+        digest = hashlib.sha256(json.dumps(assignments).encode()).hexdigest()[:32]
+        update_env_file("PROWLARR_TIER_TAGS_STATE", digest)
+        print(f"[Prowlarr Setup] ✓ Indexer tier tags updated (aio-main/aio-fallback); AIOStreams will restart to pick them up.", flush=True)
 
 def _indexer_field(item, name):
     if not isinstance(item, dict):
@@ -1530,6 +1608,23 @@ def _name_indicates_anime(name):
     return "anime" in lowered and "without-anime" not in lowered
 
 
+def _prowlarr_fallback_threshold():
+    """Cached-result count below which the aio-fallback group runs.
+
+    AIO_PROWLARR_FALLBACK_THRESHOLD: positive int (default 5); 0/off/
+    false disables the Roadie split entirely (single untagged Prowlarr
+    preset, dynamicAddonFetching left as configured).
+    """
+    raw = (os.environ.get("AIO_PROWLARR_FALLBACK_THRESHOLD") or "").strip().lower()
+    if raw in ("0", "off", "false", "no", "none"):
+        return 0
+    try:
+        value = int(raw) if raw else 5
+    except ValueError:
+        return 5
+    return value if value >= 0 else 5
+
+
 def build_default_config(aiometadata_manifest=None, *, probe_services=True, base_config=None):
     """Builds our comprehensive Tamtaro All-Local Self-Hosted configuration dictionary."""
     reachable = is_url_reachable if probe_services else lambda *args, **kwargs: True
@@ -1755,15 +1850,15 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
         },
         {
             "type": "custom",
-            "instanceId": "anime-kitsu-local",
+            "instanceId": "anime-meta-local",
             "enabled": True,
             "options": {
-                "name": "Anime Kitsu (Local)",
-                "manifestUrl": "http://anime-kitsu:7000/manifest.json",
+                "name": "Yomi Anime Meta (Local)",
+                "manifestUrl": "http://anime-meta:8080/manifest.json",
                 "libraryAddon": False,
                 "resultPassthrough": False,
-                "forceToTop": False,
-                "timeout": 8000
+                "pinPosition": "top",
+                "timeout": 10000
             }
         },
     ])
@@ -1932,19 +2027,22 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
                 opts["timeout"] = int(opts.get("timeout") or 8000)
                 opts["resources"] = ["stream"]
 
-    # Ensure Anime Kitsu is present for local Kitsu ID mapping
-    if not any(p.get("instanceId") == "anime-kitsu-local" for p in presets):
+
+    # Ensure the internal Yomi anime-meta addon is present (catalog + rich
+    # MAL metadata for the web player; catalogs only surface when the
+    # service is reachable, which the validation loop below checks).
+    if not any(p.get("instanceId") == "anime-meta-local" for p in presets):
         presets.append({
             "type": "custom",
-            "instanceId": "anime-kitsu-local",
+            "instanceId": "anime-meta-local",
             "enabled": True,
             "options": {
-                "name": "Anime Kitsu (Local)",
-                "manifestUrl": "http://anime-kitsu:7000/manifest.json",
+                "name": "Yomi Anime Meta (Local)",
+                "manifestUrl": "http://anime-meta:8080/manifest.json",
                 "libraryAddon": False,
                 "resultPassthrough": False,
-                "forceToTop": False,
-                "timeout": 8000
+                "pinPosition": "top",
+                "timeout": 10000
             }
         })
 
@@ -2137,9 +2235,48 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
                     opts["prowlarrApiKey"] = PROWLARR_API_KEY
                 opts["sources"] = ["torrent"]
                 opts["timeout"] = int(opts.get("timeout") or SCRAPER_TIMEOUT_MS)
+                fallback_threshold = _prowlarr_fallback_threshold()
+                if pid == "prowlarr-fallback" and fallback_threshold == 0:
+                    removed_preset_ids.add(pid)
+                    continue
                 p["enabled"] = True
+                # Roadie split: the main preset only queries aio-main
+                # indexers; a sibling fallback preset (below) runs
+                # sequentially only when Group 1 returned too few
+                # cached streams. Tag-scoped presets must not carry an
+                # indexers list (it would bypass tag filtering).
+                if pid == "prowlarr-scraper" and fallback_threshold > 0:
+                    opts["name"] = "Prowlarr Main"
+                    opts["tags"] = "aio-main"
+                    opts.pop("indexers", None)
+                elif pid == "prowlarr-scraper":
+                    opts.pop("tags", None)
+                elif pid == "prowlarr-fallback" and fallback_threshold > 0:
+                    opts.setdefault("name", "Prowlarr Fallback")
+                    opts["tags"] = "aio-fallback"
+                    opts.pop("indexers", None)
                 print("[AIOStreams Setup] ✓ Prowlarr Torrents is active (dedicated to torrents).", flush=True)
                 validated_presets.append(p)
+                if pid == "prowlarr-scraper" and fallback_threshold > 0 \
+                        and not any(x.get("instanceId") == "prowlarr-fallback" for x in validated_presets) \
+                        and not any(isinstance(x, dict) and x.get("instanceId") == "prowlarr-fallback" for x in presets):
+                    validated_presets.append({
+                        "type": "prowlarr",
+                        "instanceId": "prowlarr-fallback",
+                        "enabled": True,
+                        "options": {
+                            "name": "Prowlarr Fallback",
+                            "url": opts.get("url") or PROWLARR_URL,
+                            "prowlarrUrl": opts.get("prowlarrUrl") or PROWLARR_URL,
+                            "prowlarrApiKey": opts.get("prowlarrApiKey") or PROWLARR_API_KEY,
+                            "sources": ["torrent"],
+                            "tags": "aio-fallback",
+                            "timeout": max(int(opts.get("timeout") or SCRAPER_TIMEOUT_MS), 6000),
+                            "resources": ["stream"],
+                            "mediaTypes": [],
+                        },
+                    })
+                    print("[AIOStreams Setup] ✓ Prowlarr Fallback is active (sequential, below cached threshold).", flush=True)
             elif "usenet" in sources:
                 is_u_enabled = os.environ.get("USENET_ENABLED", "false").lower() == "true" or bool(USENET_ENABLED)
                 has_direct_newznab = any(p2.get("type") == "newznab" and p2.get("enabled") for p2 in presets)
@@ -2349,14 +2486,18 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
                     if pid:
                         removed_preset_ids.add(pid)
             elif pid == "anime-kitsu-local":
+                # anime-kitsu service removed (replaced by anime-meta); strip saved copies.
+                removed_preset_ids.add(pid)
+                continue
+            elif pid == "anime-meta-local":
                 opts["resources"] = ["catalog", "meta"]
-                murl = opts.get("manifestUrl", "http://anime-kitsu:7000/manifest.json")
+                murl = opts.get("manifestUrl", "http://anime-meta:8080/manifest.json")
                 if reachable(murl, timeout=1.0):
                     p["enabled"] = True
-                    print(f"[AIOStreams Setup] ✓ Anime Kitsu (Local) is online and active.", flush=True)
+                    print(f"[AIOStreams Setup] ✓ Yomi Anime Meta (Local) is online and active.", flush=True)
                     validated_presets.append(p)
                 else:
-                    print(f"[AIOStreams Setup] ℹ️ Anime Kitsu not reachable; omitting from active presets.", flush=True)
+                    print(f"[AIOStreams Setup] ℹ️ Yomi Anime Meta not reachable; omitting from active presets.", flush=True)
             elif pid == "bento-anime" or "bento" in pid:
                 # Bento removed; template-carried and saved-config copies are stripped.
                 removed_preset_ids.add(pid)
@@ -2381,8 +2522,13 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
     validated_presets = [p for p in validated_presets if not is_deprecated_preset(p)]
     # Order Usenet presets first so NZB indexers are queried and resolved with priority
     usenet_presets = [p for p in validated_presets if p.get("type") == "newznab" or p.get("instanceId") == "prowlarr-usenet"]
-    other_presets = [p for p in validated_presets if p not in usenet_presets]
-    validated_presets = usenet_presets + other_presets
+    # Then the internal Yomi anime-meta addon: among matching-prefix meta
+    # candidates it must win for mal:/kitsu:/anilist: so the rich Yomi meta
+    # is used; AIOMetadata remains a fallback candidate. Catalog order
+    # follows addon order too.
+    meta_presets = [p for p in validated_presets if p.get("instanceId") == "anime-meta-local"]
+    other_presets = [p for p in validated_presets if p not in usenet_presets and p not in meta_presets]
+    validated_presets = usenet_presets + meta_presets + other_presets
     valid_preset_ids = {p.get("instanceId") for p in validated_presets if isinstance(p, dict) and p.get("instanceId")}
     valid_preset_types = {p.get("type") for p in validated_presets if isinstance(p, dict) and p.get("type")}
 
@@ -2434,7 +2580,11 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
     config["services"] = services
     config["presets"] = validated_presets
 
-    # Clean and sanitize groups in user configuration
+    # Clean and sanitize groups in user configuration. A template that
+    # carries real groupings is user intent: preserve it (sanitized)
+    # instead of overwriting with the Roadie sequential pair below.
+    had_custom_groups = isinstance(base_config.get("groups"), dict) \
+        and bool(base_config["groups"].get("groupings"))
     if "groups" in config and isinstance(config["groups"], dict):
         groupings = config["groups"].get("groupings")
         if isinstance(groupings, list):
@@ -2475,6 +2625,30 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
             config["groups"]["enabled"] = False
     elif "groups" in config and not isinstance(config["groups"], dict):
         config.pop("groups", None)
+
+    # Roadie sequential groups: prowlarr-fallback runs only when the
+    # first group produced fewer cached streams than the threshold.
+    # dynamicAddonFetching must be off or AIOStreams never reaches the
+    # groups branch (fetcher checks it first). Unassigned presets are
+    # folded into Group 1 by AIOStreams itself.
+    fallback_threshold = _prowlarr_fallback_threshold()
+    if (not had_custom_groups and fallback_threshold > 0
+            and "prowlarr-scraper" in valid_preset_ids
+            and "prowlarr-fallback" in valid_preset_ids):
+        config["groups"] = {
+            "enabled": True,
+            "behaviour": "sequential",
+            "onConditionFailure": "stop",
+            "groupings": [
+                {"addons": ["prowlarr-scraper"], "condition": "true"},
+                {"addons": ["prowlarr-fallback"],
+                 "condition": f"count(cached(totalStreams)) < {fallback_threshold}"},
+            ],
+        }
+        daf = dict(config.get("dynamicAddonFetching") or {})
+        daf["enabled"] = False
+        config["dynamicAddonFetching"] = daf
+        print(f"[AIOStreams Setup] ✓ Sequential Prowlarr groups active (fallback below {fallback_threshold} cached).", flush=True)
 
     # Sanitize formatter to ensure compliance with AIOStreams schema
     if "formatter" in config and isinstance(config["formatter"], dict):
@@ -2787,6 +2961,149 @@ def aiostreams_profile_headers(uuid, password):
     return {"Authorization": f"Basic {encoded}"}
 
 
+def _people_registry_path():
+    for candidate in ("/data/aiostreams/people_registry.json", "/data/people_registry.json",
+                      "data/aiostreams/people_registry.json", "data/people_registry.json"):
+        if os.path.exists(candidate):
+            return candidate
+    return None
+
+
+def _repair_people_after_rotation(previous_password):
+    """Rotate every registered person's child config after a stack password change.
+
+    Children are created with the stack password and embed it in
+    parentConfig, so a main-profile rotation orphans them twice over:
+    their own profile password and the parent password inside their
+    config. Best-effort per person; never raises into apply.
+    """
+    path = _people_registry_path()
+    if not path:
+        return
+    try:
+        with open(path, encoding="utf-8") as handle:
+            registry = json.load(handle)
+    except Exception as exc:
+        print(f"[AIOStreams Setup] WARNING: people registry unreadable ({exc}); skipping child password repair.", flush=True)
+        return
+    people = [e for e in registry.get("people", []) if isinstance(e, dict) and e.get("uuid")]
+    if not people:
+        return
+    # AIOStreams gates every config write on config.accessKey matching the
+    # server-side config access key, which migrates to the current
+    # ADDON_PASSWORD when the controller recreates aiostreams ahead of this
+    # bootstrap — before the main profile's stored config is rewritten
+    # (that happens later in setup_aiostreams_default_user). Child PUTs are
+    # also validated against the MERGED config, whose accessKey is inherited
+    # from the parent's stored config, so both gates fail until the main
+    # config carries the new accessKey. Re-PUT it here (best-effort: where
+    # aiostreams was not recreated the server key is still the previous
+    # password, this PUT is rejected, and the per-child previous-password
+    # attempts below still apply).
+    main_uuid = os.environ.get("DEFAULT_AIO_UUID")
+    if main_uuid:
+        try:
+            main_headers = aiostreams_profile_headers(main_uuid, ADDON_PASSWORD)
+            fetched_main = make_request(f"{AIOSTREAMS_URL}/api/v1/user?raw=true", headers=main_headers)
+            main_data = fetched_main.get("data") if isinstance(fetched_main, dict) else None
+            main_config = main_data.get("userData") if isinstance(main_data, dict) else None
+            if main_config is None and isinstance(fetched_main, dict):
+                main_config = fetched_main.get("userData")
+            if isinstance(main_config, dict):
+                main_config["accessKey"] = ADDON_PASSWORD
+                main_updated = make_request(f"{AIOSTREAMS_URL}/api/v1/user", method="PUT",
+                                            headers=main_headers, data={"config": main_config})
+                if not (isinstance(main_updated, dict) and main_updated.get("success")):
+                    print("[AIOStreams Setup] WARNING: could not refresh main profile accessKey for child password repair; continuing.", flush=True)
+            else:
+                print("[AIOStreams Setup] WARNING: could not load main profile for child password repair; continuing.", flush=True)
+        except Exception as exc:
+            print(f"[AIOStreams Setup] WARNING: main profile accessKey refresh failed: {exc}; continuing.", flush=True)
+    changed = False
+    for entry in people:
+        child_uuid = entry["uuid"]
+        try:
+            time.sleep(1.2)
+            prev_headers = aiostreams_profile_headers(child_uuid, previous_password)
+            fetched = make_request(f"{AIOSTREAMS_URL}/api/v1/user?raw=true", headers=prev_headers)
+            data = fetched.get("data") if isinstance(fetched, dict) else None
+            config = data.get("userData") if isinstance(data, dict) else None
+            if config is None and isinstance(fetched, dict):
+                config = fetched.get("userData")
+            if not isinstance(config, dict):
+                print(f"[AIOStreams Setup] WARNING: could not load person {entry.get('id')} for password repair; skipping.", flush=True)
+                continue
+            rotated = make_request(f"{AIOSTREAMS_URL}/api/v1/user/password", method="POST",
+                                   headers=prev_headers, data={"newPassword": ADDON_PASSWORD})
+            token = (rotated or {}).get("data", {}).get("encryptedPassword") if isinstance(rotated, dict) else None
+            if not isinstance(rotated, dict) or not rotated.get("success") or not token:
+                print(f"[AIOStreams Setup] WARNING: could not rotate person {entry.get('id')}; skipping.", flush=True)
+                continue
+            parent = config.get("parentConfig")
+            if isinstance(parent, dict):
+                parent["password"] = ADDON_PASSWORD
+            # config.accessKey must match AIOStreams' server-side config
+            # access key (refreshed onto the main profile above, since the
+            # merged-config validation inherits the parent's stored
+            # accessKey); the previous-password candidate covers runs where
+            # aiostreams was not recreated and the server key is still the
+            # previous password. Raw GETs omit accessKey, so set it
+            # explicitly.
+            new_headers = aiostreams_profile_headers(child_uuid, ADDON_PASSWORD)
+            updated = {}
+            for round_no in range(2):
+                for access_key in (previous_password, ADDON_PASSWORD):
+                    config["accessKey"] = access_key
+                    updated = make_request(f"{AIOSTREAMS_URL}/api/v1/user", method="PUT",
+                                           headers=new_headers, data={"config": config})
+                    if isinstance(updated, dict) and updated.get("success"):
+                        break
+                if isinstance(updated, dict) and updated.get("success"):
+                    break
+                if round_no == 0:
+                    # A full apply lands unlock + repair + section writes
+                    # together and exhausts AIOStreams' burst budget on
+                    # /api/v1/user; the identical PUT succeeds standalone
+                    # (proven live). Pause so the rate window can slide,
+                    # then retry both accessKey candidates once.
+                    time.sleep(30)
+            if not isinstance(updated, dict) or not updated.get("success"):
+                detail = ""
+                if isinstance(updated, dict):
+                    message = str(updated.get("message") or "")[:200]
+                    for secret in (previous_password, ADDON_PASSWORD):
+                        if secret:
+                            message = message.replace(secret, "***")
+                    detail = f" error={updated.get('error')} message={message}"
+                print(f"[AIOStreams Setup] WARNING: could not update person {entry.get('id')} parent password; skipping.{detail}", flush=True)
+                continue
+            entry["encryptedPassword"] = token
+            changed = True
+            aiometadata_uuid = entry.get("aiometadataProfileUuid")
+            if aiometadata_uuid:
+                make_request(f"{AIOMETADATA_URL}/api/admin/users/{aiometadata_uuid}/reset-password",
+                             method="POST", headers={"X-Admin-Key": SECRET_KEY},
+                             data={"newPassword": ADDON_PASSWORD})
+            print(f"[AIOStreams Setup] ✓ Repaired person {entry.get('id')} after password rotation.", flush=True)
+        except Exception as exc:
+            print(f"[AIOStreams Setup] WARNING: person {entry.get('id')} password repair failed: {exc}", flush=True)
+    if not changed:
+        return
+    try:
+        directory = os.path.dirname(path) or "."
+        fd, pending = tempfile.mkstemp(prefix=".people-registry-", dir=directory)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(registry, handle, indent=2, sort_keys=True)
+            handle.write("\n")
+        try:
+            os.chmod(pending, 0o600)
+        except OSError:
+            pass
+        os.replace(pending, path)
+    except Exception as exc:
+        print(f"[AIOStreams Setup] WARNING: could not persist repaired people registry: {exc}", flush=True)
+
+
 def unlock_aiostreams_profile(uuid, encrypted_password):
     endpoint = f"{AIOSTREAMS_URL}/api/v1/user"
     previous = os.environ.get("AIO_PASSWORD_PREVIOUS")
@@ -2798,14 +3115,23 @@ def unlock_aiostreams_profile(uuid, encrypted_password):
             continue
         if not previous:
             return password, encrypted_password
+        rotated_here = False
         if password != ADDON_PASSWORD:
             response = make_request(endpoint + "/password", method="POST", headers=headers,
                                     data={"newPassword": ADDON_PASSWORD})
             if not isinstance(response, dict) or not response.get("success"):
                 raise RuntimeError("AIOStreams could not change the saved profile password")
+            rotated_here = True
         token = (response.get("data") or {}).get("encryptedPassword")
         if not token:
             raise RuntimeError("AIOStreams did not return an updated profile link")
+        if rotated_here:
+            _repair_people_after_rotation(password)
+            # The AIOMetadata section already consumed the previous
+            # password earlier in this run; clear the stamp now so a
+            # later failure cannot leave it sticky for the next save.
+            if not update_env_file("AIO_PASSWORD_PREVIOUS", ""):
+                print("[Setup] WARNING: could not clear AIO_PASSWORD_PREVIOUS after password rotation.", flush=True)
         return ADDON_PASSWORD, token
     raise RuntimeError("AIOStreams could not unlock the saved profile")
 

@@ -436,7 +436,7 @@ test('newly exposed consumer-backed service tuning options are present in index.
   for (const id of [
     'zilean-cpu-limit', 'zilean-cpu-shares', 'zilean-use-lucene',
     'lumiere-suggest-timeout-ms', 'watchdog-interval', 'backup-keep-last',
-    'prowlarr-mem-limit', 'bttrsubs-mem-limit', 'kitsu-mem-limit',
+    'prowlarr-mem-limit', 'bttrsubs-mem-limit', 'jikan-api-mem-limit',
     'lumiere-mem-limit', 'redis-mem-limit',
   ]) {
     assert.ok(html.includes(`id="${id}"`), `index.html missing #${id}`);
@@ -2610,7 +2610,7 @@ test('readExtraUsenetSources preserves saved API key when promoted extra NZB ind
 
 test('Service options, expanded restart select, and BUNDLE_IMPORT_ALLOWED_KEYS parity', async () => {
   const html = fs.readFileSync('index.html', 'utf8');
-  for (const svc of ['flaresolverr', 'pictorium', 'lumiere-db', 'anime-kitsu', 'jikan-api', 'jikan-mongo', 'jikan-typesense']) {
+  for (const svc of ['flaresolverr', 'pictorium', 'lumiere-db', 'jikan-api', 'anime-meta']) {
     assert.ok(html.includes(`<option value="${svc}">${svc}</option>`), `Missing ${svc} in #restart-service-select`);
   }
   for (const id of [

@@ -1,4 +1,5 @@
 import contextlib
+import base64
 import io
 import os
 import json
@@ -15,6 +16,13 @@ spec = importlib.util.spec_from_file_location(
     "bootstrap", Path(__file__).resolve().parents[1] / "init/bootstrap/setup_stack.py")
 bootstrap = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bootstrap)
+
+
+def _basic_auth_uuid(headers):
+    auth = (headers or {}).get("Authorization", "")
+    if auth.startswith("Basic "):
+        return base64.b64decode(auth[6:]).decode("utf-8", "replace").split(":", 1)[0]
+    return ""
 
 
 class BootstrapTests(unittest.TestCase):
@@ -47,6 +55,7 @@ class BootstrapTests(unittest.TestCase):
         self.addCleanup(probe.stop)
         requests = patch.object(bootstrap, "make_request", return_value={})
         requests.start()
+        self._make_request_patch = requests
         self.addCleanup(requests.stop)
 
     def test_core_startup_failure_does_not_modify_profiles_or_indexers(self):
@@ -416,11 +425,351 @@ class BootstrapTests(unittest.TestCase):
                    {"success": True, "data": {"encryptedPassword": "new-link-token"}}]
         with patch.dict(bootstrap.os.environ, {"AIO_PASSWORD_PREVIOUS": "before-password"}), \
              patch.object(bootstrap, "ADDON_PASSWORD", "after-password"), \
+             patch.object(bootstrap, "update_env_file") as clear_env, \
+             patch.object(bootstrap, "_people_registry_path", return_value="/nonexistent/people_registry.json"), \
              patch.object(bootstrap, "make_request", side_effect=replies) as request:
             self.assertEqual(bootstrap.unlock_aiostreams_profile("saved-profile", "old-link-token"),
                              ("after-password", "new-link-token"))
+        clear_env.assert_called_once_with("AIO_PASSWORD_PREVIOUS", "")
         self.assertTrue(request.call_args.args[0].endswith("/user/password"))
         self.assertEqual(request.call_args.kwargs["data"], {"newPassword": "after-password"})
+
+    def test_password_rotation_repairs_registered_people(self):
+        registry = {"people": [{"id": "alex", "uuid": "child-1", "encryptedPassword": "old-enc",
+                                "aiometadataProfileUuid": "aiom-1"}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "people_registry.json"
+            path.write_text(json.dumps(registry))
+            child_config = {"parentConfig": {"uuid": "main", "password": "before-password"},
+                            "presets": []}
+            calls = []
+
+            def fake_request(url, **kwargs):
+                calls.append((url, kwargs))
+                if url.endswith("/api/v1/user?raw=true"):
+                    if _basic_auth_uuid(kwargs.get("headers")) == "main-1":
+                        return {"success": True, "data": {"userData": {"presets": []}}}
+                    return {"success": True, "data": {"userData": dict(child_config)}}
+                if url.endswith("/api/v1/user/password"):
+                    return {"success": True, "data": {"encryptedPassword": "new-enc"}}
+                if "reset-password" in url:
+                    return {"success": True}
+                if url.endswith("/api/v1/user"):
+                    return {"success": True}
+                return {"error": 404}
+
+            with patch.object(bootstrap, "_people_registry_path", return_value=str(path)), \
+                 patch.object(bootstrap, "ADDON_PASSWORD", "after-password"), \
+                 patch.dict(bootstrap.os.environ, {"DEFAULT_AIO_UUID": "main-1"}), \
+                 patch.object(bootstrap, "make_request", side_effect=fake_request), \
+                 patch.object(bootstrap.time, "sleep", lambda *_: None):
+                bootstrap._repair_people_after_rotation("before-password")
+
+            saved = json.loads(path.read_text())
+            self.assertEqual(saved["people"][0]["encryptedPassword"], "new-enc")
+            puts = [c for c in calls if c[0].endswith("/api/v1/user") and c[1].get("method") == "PUT"]
+            # The main profile is re-PUT with the new accessKey first (the
+            # merged child validation inherits the parent's stored
+            # accessKey); the child PUT follows.
+            self.assertEqual(len(puts), 2)
+            self.assertEqual(_basic_auth_uuid(puts[0][1].get("headers")), "main-1")
+            self.assertEqual(puts[0][1]["data"]["config"]["accessKey"], "after-password")
+            self.assertEqual(_basic_auth_uuid(puts[1][1].get("headers")), "child-1")
+            self.assertEqual(puts[1][1]["data"]["config"]["parentConfig"]["password"],
+                             "after-password")
+            self.assertEqual(puts[1][1]["data"]["config"]["accessKey"], "before-password")
+            self.assertNotIn("password", puts[1][1]["data"])
+            resets = [c for c in calls if "reset-password" in c[0]]
+            self.assertEqual(len(resets), 1)
+            self.assertEqual(resets[0][1]["data"], {"newPassword": "after-password"})
+
+    def test_password_rotation_repair_put_falls_back_to_new_accesskey(self):
+        # Where the server-side config access key is still the previous
+        # password (aiostreams not recreated), the main-profile refresh
+        # PUT is rejected and the child's previous-password accessKey is
+        # what lands; where it already migrated, the child falls back to
+        # the new password. Either way the first rejected candidate must
+        # not end the repair.
+        registry = {"people": [{"id": "alex", "uuid": "child-1", "encryptedPassword": "old-enc",
+                                "aiometadataProfileUuid": "aiom-1"}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "people_registry.json"
+            path.write_text(json.dumps(registry))
+            child_config = {"parentConfig": {"uuid": "main", "password": "before-password"},
+                            "presets": []}
+            calls = []
+            put_attempts = []
+            main_puts = []
+
+            def fake_request(url, **kwargs):
+                calls.append((url, kwargs))
+                uuid = _basic_auth_uuid(kwargs.get("headers"))
+                if url.endswith("/api/v1/user?raw=true"):
+                    if uuid == "main-1":
+                        return {"success": True, "data": {"userData": {"presets": []}}}
+                    return {"success": True, "data": {"userData": dict(child_config)}}
+                if url.endswith("/api/v1/user/password"):
+                    return {"success": True, "data": {"encryptedPassword": "new-enc"}}
+                if "reset-password" in url:
+                    return {"success": True}
+                if url.endswith("/api/v1/user"):
+                    if uuid == "main-1":
+                        main_puts.append(kwargs["data"]["config"]["accessKey"])
+                        return {"success": True}
+                    put_attempts.append(kwargs["data"]["config"]["accessKey"])
+                    return {"success": len(put_attempts) > 1}
+                return {"error": 404}
+
+            with patch.object(bootstrap, "_people_registry_path", return_value=str(path)), \
+                 patch.object(bootstrap, "ADDON_PASSWORD", "after-password"), \
+                 patch.dict(bootstrap.os.environ, {"DEFAULT_AIO_UUID": "main-1"}), \
+                 patch.object(bootstrap, "make_request", side_effect=fake_request), \
+                 patch.object(bootstrap.time, "sleep", lambda *_: None):
+                bootstrap._repair_people_after_rotation("before-password")
+
+            self.assertEqual(main_puts, ["after-password"])
+            self.assertEqual(put_attempts, ["before-password", "after-password"])
+            saved = json.loads(path.read_text())
+            self.assertEqual(saved["people"][0]["encryptedPassword"], "new-enc")
+
+    def test_password_rotation_repair_put_retries_after_rate_window(self):
+        # A full apply exhausts AIOStreams' burst budget on /api/v1/user,
+        # so both immediate accessKey attempts can fail transiently; the
+        # repair pauses and retries both candidates once.
+        registry = {"people": [{"id": "alex", "uuid": "child-1", "encryptedPassword": "old-enc",
+                                "aiometadataProfileUuid": "aiom-1"}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "people_registry.json"
+            path.write_text(json.dumps(registry))
+            child_config = {"parentConfig": {"uuid": "main", "password": "before-password"},
+                            "presets": []}
+            put_attempts = []
+            sleeps = []
+
+            def fake_request(url, **kwargs):
+                uuid = _basic_auth_uuid(kwargs.get("headers"))
+                if url.endswith("/api/v1/user?raw=true"):
+                    if uuid == "main-1":
+                        return {"success": True, "data": {"userData": {"presets": []}}}
+                    return {"success": True, "data": {"userData": dict(child_config)}}
+                if url.endswith("/api/v1/user/password"):
+                    return {"success": True, "data": {"encryptedPassword": "new-enc"}}
+                if "reset-password" in url:
+                    return {"success": True}
+                if url.endswith("/api/v1/user"):
+                    if uuid == "main-1":
+                        return {"success": True}
+                    put_attempts.append(kwargs["data"]["config"]["accessKey"])
+                    return {"success": len(put_attempts) > 3, "error": 429 if len(put_attempts) <= 3 else None}
+                return {"error": 404}
+
+            with patch.object(bootstrap, "_people_registry_path", return_value=str(path)), \
+                 patch.object(bootstrap, "ADDON_PASSWORD", "after-password"), \
+                 patch.dict(bootstrap.os.environ, {"DEFAULT_AIO_UUID": "main-1"}), \
+                 patch.object(bootstrap, "make_request", side_effect=fake_request), \
+                 patch.object(bootstrap.time, "sleep", sleeps.append):
+                bootstrap._repair_people_after_rotation("before-password")
+
+            self.assertEqual(put_attempts, ["before-password", "after-password",
+                                            "before-password", "after-password"])
+            self.assertIn(30, sleeps)
+            saved = json.loads(path.read_text())
+            self.assertEqual(saved["people"][0]["encryptedPassword"], "new-enc")
+
+    def test_make_request_retries_429_with_backoff(self):
+        # setUp stubs make_request module-wide; restore the real
+        # wrapper for this test (cleanup order re-applies then stops
+        # the stub, leaving the suite state unchanged).
+        self._make_request_patch.stop()
+        self.addCleanup(self._make_request_patch.start)
+        sleeps = []
+        with patch.object(bootstrap, "_make_request_once",
+                          side_effect=[{"error": 429}, {"error": 429}, {"success": True}]) as once, \
+             patch.object(bootstrap.time, "sleep", sleeps.append):
+            self.assertEqual(bootstrap.make_request("http://service/api/v1/user"), {"success": True})
+        self.assertEqual(once.call_count, 3)
+        self.assertEqual(sleeps, [2, 4])
+
+        sleeps.clear()
+        with patch.object(bootstrap, "_make_request_once",
+                          side_effect=[{"error": 429}] * 4) as once, \
+             patch.object(bootstrap.time, "sleep", sleeps.append):
+            self.assertEqual(bootstrap.make_request("http://service/api/v1/user"), {"error": 429})
+        self.assertEqual(once.call_count, 4)
+        self.assertEqual(sleeps, [2, 4, 8])
+
+    def _tune_indexers_fixture(self):
+        return [
+            {"id": 1, "name": "YTS", "implementation": "Cardigann", "enable": True, "priority": 25, "tags": [2]},
+            {"id": 2, "name": "Anime Tosho", "definitionName": "animetosho-xyz", "implementation": "Cardigann", "enable": True, "priority": 25, "tags": [2]},
+            {"id": 3, "name": "LimeTorrents", "implementation": "Cardigann", "enable": True, "priority": 25, "tags": [2]},
+            {"id": 4, "name": "BitSearch", "implementation": "Cardigann", "enable": True, "priority": 25, "tags": [2]},
+            {"id": 5, "name": "Zilean DMM (Local)", "implementation": "Torznab", "enable": False, "priority": 1, "tags": []},
+            {"id": 6, "name": "AIO Local Usenet", "implementation": "Newznab", "enable": True, "priority": 25, "tags": []},
+        ]
+
+    def _tune_dispatch(self, indexers, tag_list, puts, posts):
+        import copy as _copy
+
+        def fake(url, **kwargs):
+            if url.endswith("/api/v1/indexer"):
+                return _copy.deepcopy(indexers)
+            if url.endswith("/api/v1/tag") and kwargs.get("method") == "POST":
+                posts.append(kwargs.get("data"))
+                label = kwargs["data"]["label"]
+                return {"id": 3 if label == "aio-main" else 4, "label": label}
+            if url.endswith("/api/v1/tag"):
+                return _copy.deepcopy(tag_list)
+            if "/api/v1/indexer/" in url:
+                puts[int(url.rsplit("/", 1)[1])] = _copy.deepcopy(kwargs.get("data"))
+                return {"success": True}
+            return {"error": 404}
+        return fake
+
+    def test_tune_prowlarr_indexers_splits_tier_tags_by_priority(self):
+        indexers = self._tune_indexers_fixture()
+        puts, posts = {}, []
+        with patch.object(bootstrap, "make_request",
+                          side_effect=self._tune_dispatch(indexers, [{"id": 2, "label": "aio-byparr"}], puts, posts)), \
+             patch.object(bootstrap, "update_env_file", return_value=True) as env_file:
+            bootstrap.tune_prowlarr_indexers()
+        self.assertEqual(posts, [{"label": "aio-main"}, {"label": "aio-fallback"}])
+        self.assertEqual(puts[1]["tags"], [2, 3])   # YTS pri 10 -> aio-main, byparr kept
+        self.assertEqual(puts[1]["priority"], 10)
+        self.assertEqual(puts[2]["tags"], [2, 3])   # Anime Tosho via definitionName -> pri 5 -> main
+        self.assertEqual(puts[2]["priority"], 5)
+        self.assertEqual(puts[3]["tags"], [2, 4])   # LimeTorrents pri 20 -> fallback
+        self.assertEqual(puts[4]["tags"], [2, 4])   # BitSearch pri 25 -> fallback
+        self.assertNotIn(5, puts)  # Zilean DMM (Local): disabled-name, unchanged, no PUT
+        self.assertFalse(puts[6]["enable"])  # AIO Local Usenet disabled by tuning
+        self.assertEqual(puts[6]["tags"], [])  # ...and carries neither tier tag
+        env_file.assert_called_once()
+        self.assertEqual(env_file.call_args[0][0], "PROWLARR_TIER_TAGS_STATE")
+        self.assertEqual(len(env_file.call_args[0][1]), 32)
+
+    def test_tune_prowlarr_indexers_idempotent_and_swaps_stale_tier(self):
+        tags = [{"id": 2, "label": "aio-byparr"}, {"id": 3, "label": "aio-main"},
+                {"id": 4, "label": "aio-fallback"}]
+        converged = [
+            {"id": 1, "name": "YTS", "implementation": "Cardigann", "enable": True, "priority": 10, "tags": [2, 3]},
+            {"id": 4, "name": "BitSearch", "implementation": "Cardigann", "enable": True, "priority": 25, "tags": [2, 4]},
+        ]
+        puts, posts = {}, []
+        with patch.object(bootstrap, "make_request",
+                          side_effect=self._tune_dispatch(converged, tags, puts, posts)), \
+             patch.object(bootstrap, "update_env_file", return_value=True) as env_file:
+            bootstrap.tune_prowlarr_indexers()
+        self.assertEqual(posts, [])
+        self.assertEqual(puts, {})
+        env_file.assert_not_called()
+
+        stale = [{"id": 1, "name": "YTS", "implementation": "Cardigann", "enable": True,
+                  "priority": 10, "tags": [2, 4]}]
+        puts, posts = {}, []
+        with patch.object(bootstrap, "make_request",
+                          side_effect=self._tune_dispatch(stale, tags, puts, posts)), \
+             patch.object(bootstrap, "update_env_file", return_value=True) as env_file:
+            bootstrap.tune_prowlarr_indexers()
+        self.assertEqual(puts[1]["tags"], [2, 3])
+        env_file.assert_called_once()
+
+    def test_tune_prowlarr_indexers_tag_api_failure_keeps_priorities(self):
+        indexers = [{"id": 1, "name": "YTS", "implementation": "Cardigann", "enable": True, "priority": 25, "tags": [2]}]
+        puts = {}
+
+        def fake(url, **kwargs):
+            if url.endswith("/api/v1/tag"):
+                return {"error": 503}
+            if "/api/v1/indexer/" in url:
+                puts[int(url.rsplit("/", 1)[1])] = kwargs.get("data")
+                return {"success": True}
+            return indexers
+
+        with patch.object(bootstrap, "make_request", side_effect=fake), \
+             patch.object(bootstrap, "update_env_file", return_value=True) as env_file:
+            bootstrap.tune_prowlarr_indexers()
+        self.assertEqual(puts[1]["priority"], 10)
+        self.assertEqual(puts[1]["tags"], [2])
+        env_file.assert_not_called()
+
+    def test_tune_prowlarr_indexers_partial_tag_creation_keeps_existing_tags(self):
+        # aio-main exists (id 3) but creating aio-fallback fails: existing
+        # tier assignments must survive untouched, priorities still apply.
+        indexers = [{"id": 1, "name": "YTS", "implementation": "Cardigann", "enable": True, "priority": 25, "tags": [2, 3]}]
+        puts = {}
+
+        def fake(url, **kwargs):
+            if url.endswith("/api/v1/tag") and kwargs.get("method") == "POST":
+                return {"error": 503}
+            if url.endswith("/api/v1/tag"):
+                return [{"id": 2, "label": "aio-byparr"}, {"id": 3, "label": "aio-main"}]
+            if "/api/v1/indexer/" in url:
+                puts[int(url.rsplit("/", 1)[1])] = kwargs.get("data")
+                return {"success": True}
+            return indexers
+
+        with patch.object(bootstrap, "make_request", side_effect=fake), \
+             patch.object(bootstrap, "update_env_file", return_value=True) as env_file:
+            bootstrap.tune_prowlarr_indexers()
+        self.assertEqual(puts[1]["priority"], 10)
+        self.assertEqual(puts[1]["tags"], [2, 3])
+        env_file.assert_not_called()
+
+    def test_build_default_config_emits_roadie_sequential_groups(self):
+        with patch.object(bootstrap, "PREMIUMIZE_API_KEY", "fixture-key"), \
+             patch.dict(bootstrap.os.environ, {"AIO_PROWLARR_FALLBACK_THRESHOLD": "5"}):
+            config = bootstrap.build_default_config(probe_services=False)
+        presets = {p["instanceId"]: p for p in config["presets"]}
+        self.assertEqual(presets["prowlarr-scraper"]["options"]["tags"], "aio-main")
+        self.assertNotIn("indexers", presets["prowlarr-scraper"]["options"])
+        self.assertEqual(presets["prowlarr-fallback"]["options"]["tags"], "aio-fallback")
+        self.assertNotIn("indexers", presets["prowlarr-fallback"]["options"])
+        self.assertTrue(presets["prowlarr-fallback"]["enabled"])
+        self.assertEqual(config["groups"], {
+            "enabled": True,
+            "behaviour": "sequential",
+            "onConditionFailure": "stop",
+            "groupings": [
+                {"addons": ["prowlarr-scraper"], "condition": "true"},
+                {"addons": ["prowlarr-fallback"], "condition": "count(cached(totalStreams)) < 5"},
+            ],
+        })
+        self.assertIn("dynamicAddonFetching", config)
+        self.assertFalse(config["dynamicAddonFetching"]["enabled"])
+
+    def test_build_default_config_threshold_override_opt_out_and_custom_groups(self):
+        with patch.object(bootstrap, "PREMIUMIZE_API_KEY", "fixture-key"), \
+             patch.dict(bootstrap.os.environ, {"AIO_PROWLARR_FALLBACK_THRESHOLD": "8"}):
+            config = bootstrap.build_default_config(probe_services=False)
+        self.assertEqual(config["groups"]["groupings"][1]["condition"],
+                         "count(cached(totalStreams)) < 8")
+
+        with patch.object(bootstrap, "PREMIUMIZE_API_KEY", "fixture-key"), \
+             patch.dict(bootstrap.os.environ, {"AIO_PROWLARR_FALLBACK_THRESHOLD": "0"}):
+            config = bootstrap.build_default_config(probe_services=False)
+        preset_ids = {p["instanceId"] for p in config["presets"]}
+        self.assertNotIn("prowlarr-fallback", preset_ids)
+        scraper = next(p for p in config["presets"] if p["instanceId"] == "prowlarr-scraper")
+        self.assertNotIn("tags", scraper["options"])
+        groupings = (config.get("groups") or {}).get("groupings") or []
+        self.assertFalse(any("prowlarr-fallback" in (g.get("addons") or []) for g in groupings))
+        self.assertFalse(any("cached(totalStreams)" in str(g.get("condition")) for g in groupings))
+
+        with patch.object(bootstrap, "PREMIUMIZE_API_KEY", "fixture-key"), \
+             patch.dict(bootstrap.os.environ, {"AIO_PROWLARR_FALLBACK_THRESHOLD": "-1"}):
+            config = bootstrap.build_default_config(probe_services=False)
+        preset_ids = {p["instanceId"] for p in config["presets"]}
+        self.assertIn("prowlarr-fallback", preset_ids)  # negative is invalid -> default 5, split stays on
+        self.assertEqual(config["groups"]["groupings"][1]["condition"],
+                         "count(cached(totalStreams)) < 5")
+
+        custom_groups = {"enabled": True, "behaviour": "sequential",
+                         "groupings": [{"addons": ["prowlarr-scraper"], "condition": "true"}]}
+        with patch.object(bootstrap, "PREMIUMIZE_API_KEY", "fixture-key"), \
+             patch.dict(bootstrap.os.environ, {"AIO_PROWLARR_FALLBACK_THRESHOLD": "5"}):
+            config = bootstrap.build_default_config(
+                probe_services=False, base_config={"groups": dict(custom_groups)})
+        self.assertEqual(config["groups"]["groupings"], custom_groups["groupings"])
 
     def test_metadata_rejection_is_not_reported_as_saved(self):
         with patch.object(bootstrap, "make_request", return_value={"error": 401}):

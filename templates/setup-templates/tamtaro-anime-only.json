@@ -1,7 +1,7 @@
 {
   "metadata": {
     "name": "Tamtaro Anime Only (SeaDex & Pure Anime Scrapers)",
-    "description": "Stripped-down, ultra-fast anime pipeline routing through Anime Kitsu, TsukiHime, AnimeTosho, nekoBT, and SeaDex.",
+    "description": "Stripped-down, ultra-fast anime pipeline routing through Yomi Anime Meta, TsukiHime, AnimeTosho, nekoBT, and SeaDex.",
     "version": "2.0.0",
     "author": "Tamtaro & AIO Local Team"
   },
@@ -115,19 +115,6 @@
           "resultPassthrough": false,
           "forceToTop": false,
           "timeout": 11000
-        }
-      },
-      {
-        "type": "custom",
-        "instanceId": "anime-kitsu-local",
-        "enabled": true,
-        "options": {
-          "name": "Anime Kitsu (Local)",
-          "manifestUrl": "http://anime-kitsu:7000/manifest.json",
-          "libraryAddon": false,
-          "resultPassthrough": false,
-          "forceToTop": false,
-          "timeout": 12000
         }
       }
     ],

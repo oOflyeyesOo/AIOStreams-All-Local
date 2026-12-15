@@ -1997,6 +1997,19 @@ input[data-saved="true"]::placeholder {
   display: none;
 }
 
+.service-jikan-widget {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 10px;
+}
+
+.service-jikan-input {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
 .service-card-res-row {
   display: grid;
   grid-template-columns: 64px 1fr;

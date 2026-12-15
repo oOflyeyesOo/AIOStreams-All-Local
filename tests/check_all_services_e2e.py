@@ -179,13 +179,13 @@ def test_aiostreams_native_usenet():
         record("13. Native AIOStreams Usenet Engine", False, str(e))
 
 
-def test_anime_kitsu():
+def test_anime_meta():
     try:
-        with urllib.request.urlopen("http://anime-kitsu:7000/manifest.json", timeout=5) as resp:
+        with urllib.request.urlopen("http://anime-meta:8080/manifest.json", timeout=5) as resp:
             m = json.load(resp)
-            record("14. Anime Kitsu Catalog", True, f"Manifest OK: '{m.get('name')}'")
+            record("14. Yomi Anime Meta Catalog", True, f"Manifest OK: '{m.get('name')}'")
     except Exception as e:
-        record("14. Anime Kitsu Catalog", False, str(e))
+        record("14. Yomi Anime Meta Catalog", False, str(e))
 
 
 
@@ -296,7 +296,7 @@ def main():
     test_pictorium()
     test_bttrsubs()
     test_aiostreams_native_usenet()
-    test_anime_kitsu()
+    test_anime_meta()
     test_lumiere_db()
     test_aiostreams_and_playback()
     test_portal()

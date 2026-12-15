@@ -186,10 +186,12 @@ class PortalTests(unittest.TestCase):
 
     def test_integration_probes_use_container_ports(self):
         # Nine integrations: StremThru was replaced by AIOStreams' native
-        # library preset, and SubSense swapped for BttrSubs.
+        # library preset, SubSense swapped for BttrSubs, the internal
+        # Yomi anime-meta addon added for rich MAL catalogs/metadata, and
+        # the standalone Anime Kitsu service removed.
         self.assertEqual(len(portal.INTEGRATIONS), 9)
         expected = {
-            "anime-kitsu": 7000,
+            "anime-meta": 8080,
             "pictorium": 8080,
         }
         actual = {host: port for _, host, port, _ in portal.INTEGRATIONS}
@@ -200,7 +202,7 @@ class PortalTests(unittest.TestCase):
         # Mockup-9 infrastructure cards: separate card-only inventory,
         # deliberately outside INTEGRATIONS/HEALTH_PROBES.
         infra_hosts = {host for _, host, _, _ in portal.INFRA_SERVICES}
-        self.assertEqual(infra_hosts, {"jikan-api", "shared-postgres", "shared-redis", "jikan-mongo", "cloudflared"})
+        self.assertEqual(infra_hosts, {"jikan-api", "shared-postgres", "shared-redis", "cloudflared"})
         self.assertTrue(infra_hosts.isdisjoint(actual))
         from init.service_inventory import HEALTH_PROBES, MANAGED_SERVICES
         # BttrSubs / redirects 302 -> /configure; probes must hit the raw-200 path.
@@ -797,7 +799,11 @@ class PortalTests(unittest.TestCase):
         self.assertNotIn("jellyfinPassword", data)
         self.assertEqual(data["jellyfinServer"], "https://aio.example.com/jellyfin/test-user-uuid/enc-pass-123")
         self.assertEqual(data["jellyfinWebPlayer"], "https://aio.example.com/jellyfin/test-user-uuid/enc-pass-123/web/")
-        self.assertIn("frame-src 'self' http: https: data: blob:;", headers.get("Content-Security-Policy", ""))
+        csp = headers.get("Content-Security-Policy", "")
+        self.assertIn("script-src 'self';", csp)
+        self.assertIn("frame-src 'self' http: https: about:;", csp)
+        self.assertNotIn("'unsafe-eval'", csp)
+        self.assertNotIn("default-src 'self' 'unsafe-inline'", csp)
 
     def test_admin_password_saved_as_write_only_setting(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -814,6 +820,18 @@ class PortalTests(unittest.TestCase):
                 self.assertEqual(status, 200)
                 self.assertNotIn(b"fixture-new-password", body)
                 self.assertNotIn(b"test-password", body)
+
+    def test_rotation_back_restamps_true_previous_password(self):
+        # Rotate-back: the sticky stamp from the forward rotation equals
+        # the password now being saved. The stamp must become the
+        # password being replaced, not the stale stamp itself.
+        with tempfile.TemporaryDirectory() as directory:
+            env_path = Path(directory) / ".env"
+            env_path.write_text("ADDON_PASSWORD=test-password\nAIO_PASSWORD_PREVIOUS=fixture-new-password\n", encoding="utf-8")
+            with patch.object(portal, "ENV_PATH", str(env_path)), patch.dict(os.environ, {}):
+                status, _, _ = self.request("/api/save-env", "POST", {"ADDON_PASSWORD": "fixture-new-password"}, auth=True)
+                self.assertEqual(status, 200)
+                self.assertEqual(portal.read_saved_env()["AIO_PASSWORD_PREVIOUS"], "test-password")
 
     def test_dashboard_links_on_fresh_lan_install(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -1431,7 +1449,7 @@ class PortalTests(unittest.TestCase):
     def test_core_services_always_on_and_anime_gated_by_replicas(self):
         with patch.object(portal, "read_saved_env", return_value={"AIO_ANIME_REPLICAS": "0"}), patch("socket.create_connection") as connect:
             for service, port, group in [
-                ("anime-kitsu", 7000, "Metadata"),
+                ("anime-meta", 8080, "Metadata"),
                 ("jikan-api", 8080, "Metadata"),
             ]:
                 result = portal.probe_integration((service.title(), service, port, group))
@@ -1439,7 +1457,7 @@ class PortalTests(unittest.TestCase):
             connect.assert_not_called()
 
         with patch.object(portal, "read_saved_env", return_value={"AIO_ANIME_REPLICAS": "1"}), patch("socket.create_connection"):
-            result = portal.probe_integration(("Anime Kitsu", "anime-kitsu", 7000, "Metadata"))
+            result = portal.probe_integration(("Yomi Anime Meta", "anime-meta", 8080, "Metadata"))
             self.assertTrue(result["enabled"])
             result = portal.probe_integration(("Jikan API", "jikan-api", 8080, "Metadata"))
             self.assertTrue(result["enabled"])
@@ -1447,18 +1465,18 @@ class PortalTests(unittest.TestCase):
             self.assertTrue(result["enabled"])
 
     def test_legacy_profiles_probe_and_migration(self):
-        # 1. Legacy 'scrapers' enables core; anime-kitsu & jikan-api stay off unless anime is enabled
+        # 1. Legacy 'scrapers' enables core; anime-meta & jikan-api stay off unless anime is enabled
         with patch.object(portal, "read_saved_env", return_value={"COMPOSE_PROFILES": "scrapers"}), patch("socket.create_connection"):
             res_prowlarr = portal.probe_integration(("Prowlarr", "prowlarr", 9696, "Indexers"))
             self.assertTrue(res_prowlarr["enabled"])
-            res_kitsu = portal.probe_integration(("Anime Kitsu", "anime-kitsu", 7000, "Metadata"))
+            res_kitsu = portal.probe_integration(("Yomi Anime Meta", "anime-meta", 8080, "Metadata"))
             self.assertFalse(res_kitsu["enabled"])
             res_jikan = portal.probe_integration(("Jikan API", "jikan-api", 8080, "Metadata"))
             self.assertFalse(res_jikan["enabled"])
 
-        # 2. Legacy 'anime-db' enables anime-kitsu and jikan-api while keeping core services on
+        # 2. Legacy 'anime-db' enables anime-meta and jikan-api while keeping core services on
         with patch.object(portal, "read_saved_env", return_value={"COMPOSE_PROFILES": "anime-db"}), patch("socket.create_connection"):
-            res_kitsu = portal.probe_integration(("Anime Kitsu", "anime-kitsu", 7000, "Metadata"))
+            res_kitsu = portal.probe_integration(("Yomi Anime Meta", "anime-meta", 8080, "Metadata"))
             self.assertTrue(res_kitsu["enabled"])
             res_jikan = portal.probe_integration(("Jikan API", "jikan-api", 8080, "Metadata"))
             self.assertTrue(res_jikan["enabled"])
@@ -1469,7 +1487,7 @@ class PortalTests(unittest.TestCase):
         with patch.object(portal, "read_saved_env", return_value={}), patch("socket.create_connection"):
             res_prowlarr = portal.probe_integration(("Prowlarr", "prowlarr", 9696, "Indexers"))
             self.assertTrue(res_prowlarr["enabled"])
-            res_kitsu = portal.probe_integration(("Anime Kitsu", "anime-kitsu", 7000, "Metadata"))
+            res_kitsu = portal.probe_integration(("Yomi Anime Meta", "anime-meta", 8080, "Metadata"))
             self.assertFalse(res_kitsu["enabled"])
 
         # 4. /api/save-env migrates legacy COMPOSE_PROFILES into replica flags and removes COMPOSE_PROFILES
@@ -2362,6 +2380,15 @@ class PortalTests(unittest.TestCase):
         updated = json.loads(body.decode("utf-8"))
         self.assertEqual(updated.get("audioLanguage"), "jpn")
         self.assertEqual(updated.get("fontScale"), 120)
+
+    def test_cookie_secure_only_over_https(self):
+        # Plain loopback http: no Secure (browsers would drop the cookie).
+        _, _, headers = self.request("/", auth=True)
+        self.assertNotIn("Secure", headers.get("Set-Cookie", ""))
+        # Trusted (loopback) proxy asserting https: Secure on the clearing cookie.
+        _, _, headers = self.request(
+            "/", auth=True, headers={"X-Forwarded-Proto": "https"})
+        self.assertIn("Secure", headers.get("Set-Cookie", ""))
 
     def test_static_asset_cookie_isolation(self):
         # 1. Root page and dashboard clear the active_service_proxy cookie
@@ -4433,7 +4460,7 @@ class PortalTests(unittest.TestCase):
         valid = {
             "PROWLARR_MEM_LIMIT": "384m",
             "BTTRSUBS_MEM_LIMIT": "256m",
-            "KITSU_MEM_LIMIT": "256m",
+            "JIKAN_API_MEM_LIMIT": "256m",
             "LUMIERE_MEM_LIMIT": "512m",
             "REDIS_MEM_LIMIT": "256m",
             "ZILEAN_CPU_LIMIT": "1.5",

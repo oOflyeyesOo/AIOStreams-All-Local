@@ -71,19 +71,6 @@
         }
       },
       {
-        "type": "custom",
-        "instanceId": "anime-kitsu-local",
-        "enabled": true,
-        "options": {
-          "name": "Anime Kitsu (Local)",
-          "manifestUrl": "http://anime-kitsu:7000/manifest.json",
-          "libraryAddon": false,
-          "resultPassthrough": false,
-          "forceToTop": false,
-          "timeout": 8000
-        }
-      },
-      {
         "type": "tsukihime",
         "instanceId": "tsukihime-scraper",
         "enabled": false,

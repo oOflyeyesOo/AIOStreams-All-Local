@@ -39,7 +39,7 @@ EXPECTED_PORTAL_URLS = [
     ("AIOStreams Web Player", "http://localhost:3001/jellyfin/web/"),
     ("AIOMetadata", "http://localhost:4005"),
     ("BttrSubs Subtitles", "http://localhost:7000"),
-    ("Anime Kitsu", "http://localhost:7005"),
+    ("Yomi Anime Meta", "http://localhost:7006"),
     ("Prowlarr Indexers", "http://localhost:9696"),
     ("Zilean Hash Cache", "http://localhost:8181"),
 ]

@@ -277,7 +277,7 @@ if [ "$daemon_ready" = "true" ]; then
     echo " • AIOMetadata:           http://localhost:4005"
     echo " • Posters+:              http://localhost:9039"
     echo " • BttrSubs Subtitles:    http://localhost:7000"
-    echo " • Anime Kitsu:           http://localhost:7005"
+    echo " • Yomi Anime Meta:       http://localhost:7006"
     echo " • Prowlarr Indexers:     http://localhost:9696"
     echo " • Zilean Hash Cache:     http://localhost:8181"
     echo "=================================================================="

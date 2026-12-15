@@ -91,6 +91,7 @@ ALLOWED_SAVE_ENV_KEYS = {
     "AIO_AUTO_REMOVE_DOWNLOADS", "AIO_PRELOAD_STREAMS", "AIO_AUTOPLAY_METHOD",
     "AIO_ARE_YOU_STILL_THERE", "AIO_AYST_EPISODES", "AIO_AYST_COOLDOWN_MINUTES",
     "AIO_RESULT_LIMIT_GLOBAL", "AIO_RESULT_LIMIT_RESOLUTION", "AIO_PREFERRED_RESOLUTION",
+    "AIO_PROWLARR_FALLBACK_THRESHOLD",
     "AIO_LIVE_TV_ENABLED", "AIO_LIVE_TV_M3U_URL", "AIO_LIVE_TV_XMLTV_URL",
     "AIO_LIVE_TV_XTREAM_SERVER", "AIO_LIVE_TV_XTREAM_USERNAME", "AIO_LIVE_TV_XTREAM_PASSWORD",
     "DISCORD_WEBHOOK_URL",
@@ -113,7 +114,7 @@ ALLOWED_SAVE_ENV_KEYS = {
     "PROWLARR_EXTRA_INDEXERS", "FLARESOLVERR_LOG_LEVEL", "JIKAN_API_BASE",
     "ZILEAN_MEM_LIMIT", "FLARESOLVERR_MEM_LIMIT", "AIOMETADATA_MEM_LIMIT",
     "AIOSTREAMS_MEM_LIMIT", "POSTGRES_MEM_LIMIT", "PICTORIUM_MEM_LIMIT",
-    "PROWLARR_MEM_LIMIT", "BTTRSUBS_MEM_LIMIT", "KITSU_MEM_LIMIT",
+    "PROWLARR_MEM_LIMIT", "BTTRSUBS_MEM_LIMIT", "JIKAN_API_MEM_LIMIT",
     "LUMIERE_MEM_LIMIT", "REDIS_MEM_LIMIT",
     "USENET_ENABLED", "USENET_HOST", "USENET_PORT", "USENET_USER", "USENET_PASS",
     "USENET_CONNECTIONS", "USENET_SSL", "USENET_PRIORITY", "USENET_PAR2_REBUILD",
@@ -299,7 +300,7 @@ _PORT_ENV_KEYS = ("PORT_PORTAL", "PORT_AIOSTREAMS", "PORT_AIOMETADATA", "PORT_BT
 _MEM_LIMIT_ENV_KEYS = (
     "ZILEAN_MEM_LIMIT", "FLARESOLVERR_MEM_LIMIT", "AIOMETADATA_MEM_LIMIT",
     "AIOSTREAMS_MEM_LIMIT", "POSTGRES_MEM_LIMIT", "PICTORIUM_MEM_LIMIT",
-    "PROWLARR_MEM_LIMIT", "BTTRSUBS_MEM_LIMIT", "KITSU_MEM_LIMIT",
+    "PROWLARR_MEM_LIMIT", "BTTRSUBS_MEM_LIMIT", "JIKAN_API_MEM_LIMIT",
     "LUMIERE_MEM_LIMIT", "REDIS_MEM_LIMIT",
 )
 
@@ -524,15 +525,15 @@ def launch_setup():
 
 HOST_PORT_MAP = {
     "aiostreams": 3001, "aiometadata": 4005, "zilean": 8181,
-    "prowlarr": 9696, "flaresolverr": 8191, "anime-kitsu": 7005, "pictorium": 8090,
-    "bttrsubs": 7000, "lumiere-db": 8000,
+    "prowlarr": 9696, "flaresolverr": 8191, "pictorium": 8090,
+    "bttrsubs": 7000, "lumiere-db": 8000, "anime-meta": 7006,
     "jikan-api": 8001
 }
 SERVICE_UI_PATHS = {
     "aiostreams": "/configure", "aiometadata": "/configure",
     "prowlarr": "/",
     "bttrsubs": "/configure", "pictorium": "/",
-    "anime-kitsu": "/", "lumiere-db": "/stats",
+    "lumiere-db": "/stats",
     "jikan-api": "/v4",
 }
 
@@ -544,9 +545,9 @@ INTERNAL_SERVICE_TARGETS = {
     "flaresolverr": ("flaresolverr", 8191, 8191),
     "pictorium": ("pictorium", 8080, 8090),
     "bttrsubs": ("bttrsubs", 7000, 7000),
-    "anime-kitsu": ("anime-kitsu", 7000, 7005),
     "lumiere-db": ("lumiere-db", 8000, 8000),
     "jikan-api": ("jikan-api", 8080, 8001),
+    "anime-meta": ("jikan-api", 8080, 7006),  # alias of the Yomi process; host port 7006
 }
 
 def get_service_fallback_url(url):
@@ -1638,9 +1639,12 @@ def save_env_updates(updates):
             if prior != updates["ADDON_PASSWORD"] or saved.get("AIO_PORTAL_MANAGED_PASSWORD") != "true":
                 if saved.get("AIO_PASSWORD_PREVIOUS") and prior != updates["ADDON_PASSWORD"] and SETUP_JOB.get("status") == "running":
                     raise ValueError("Finish applying the previous password change before entering another password")
+                saved_previous = saved.get("AIO_PASSWORD_PREVIOUS") or ""
                 updates = {**updates,
                            "AIO_PORTAL_MANAGED_PASSWORD": "true",
-                           "AIO_PASSWORD_PREVIOUS": saved.get("AIO_PASSWORD_PREVIOUS") or prior}
+                           "AIO_PASSWORD_PREVIOUS": prior if (not saved_previous
+                                                              or saved_previous == updates["ADDON_PASSWORD"])
+                           else saved_previous}
         target = ENV_PATH if os.path.isfile(ENV_PATH) else ENV_EXAMPLE_PATH
         lines = []
         if os.path.isfile(target):
@@ -2637,7 +2641,7 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
         raw_path = urllib.parse.urlsplit(self.path).path if hasattr(self, "path") else ""
         norm_path = _normalize_request_path(raw_path) if raw_path else ""
         if norm_path in ("/", "/index.html", "/dashboard", "/admin", "/dashboard.html"):
-            self.send_header("Set-Cookie", "active_service_proxy=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; HttpOnly; SameSite=Lax")
+            self.send_header("Set-Cookie", f"active_service_proxy=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; HttpOnly; SameSite=Lax{self._cookie_secure_suffix()}")
         if norm_path.startswith("/assets/") or "/assets/" in norm_path:
             self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
         else:
@@ -2645,7 +2649,7 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "same-origin")
-        self.send_header("Content-Security-Policy", "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: http: https:; frame-src 'self' http: https: data: blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'self';")
+        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: http: https:; connect-src 'self'; frame-src 'self' http: https: about:; worker-src 'none'; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'")
         super().end_headers()
 
     def read_json_body(self, max_size=65536):
@@ -2686,6 +2690,29 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
 
     def _is_trusted_proxy(self):
         return _is_trusted_proxy_ip(self.client_address[0])
+
+    def _cookie_secure_suffix(self):
+        """'; Secure' when this portal is reached over HTTPS, else ''.
+
+        Fires when a trusted proxy asserts X-Forwarded-Proto: https, or
+        when the saved BASE_URL is https and names this very host — the
+        host match keeps a public https BASE_URL from forcing Secure
+        onto a loopback http request, whose cookie browsers would then
+        refuse to send back over plain http.
+        """
+        if self._is_trusted_proxy():
+            proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+            if proto == "https":
+                return "; Secure"
+        base_url = (os.environ.get("BASE_URL") or read_saved_env().get("BASE_URL", "") or "").strip()
+        if base_url.lower().startswith("https://"):
+            try:
+                base_host = urllib.parse.urlsplit(base_url).hostname
+            except ValueError:
+                base_host = None
+            if base_host and base_host.lower() == self._safe_request_host().strip("[]").lower():
+                return "; Secure"
+        return ""
 
     def _auth_client_key(self):
         peer = self.client_address[0]
@@ -3109,21 +3136,26 @@ button:hover {{ background: #0369a1; }}
                     if parts:
                         kept = [parts[0]]
                         has_samesite = False
+                        has_secure = False
                         for attr in parts[1:]:
                             attr_l = attr.lower()
                             if attr_l.startswith("path=") or attr_l.startswith("domain="):
                                 continue
                             if attr_l.startswith("samesite="):
                                 has_samesite = True
+                            if attr_l == "secure":
+                                has_secure = True
                             kept.append(attr)
                         kept.append(f"Path={scope_path}")
                         if not has_samesite:
                             kept.append("SameSite=Lax")
+                        if not has_secure and self._cookie_secure_suffix():
+                            kept.append("Secure")
                         self.send_header("Set-Cookie", "; ".join(kept))
                     continue
                 self.send_header(k, v)
 
-            self.send_header("Set-Cookie", f"active_service_proxy={service}; Path=/service-proxy/; HttpOnly; SameSite=Lax")
+            self.send_header("Set-Cookie", f"active_service_proxy={service}; Path=/service-proxy/; HttpOnly; SameSite=Lax{self._cookie_secure_suffix()}")
 
             if "x-frame-options" not in [k.lower() for k in resp_headers.keys()]:
                 self.send_header("X-Frame-Options", "SAMEORIGIN")
@@ -3509,6 +3541,9 @@ button:hover {{ background: #0369a1; }}
                     item["proxyUrl"] = f"/service-proxy/{service}{proxy_path}"
             for item in infra:
                 item["infra"] = True
+            for item in integrations:
+                if item.get("host") == "bttrsubs":
+                    item["configured"] = bool(env.get("BTTRSUBS_MANIFEST_URL"))
             self.json_response({"integrations": integrations + infra})
         except Exception:
             self.json_response({"error": "Internal server error occurred while checking integrations."}, 500)
@@ -3930,6 +3965,7 @@ button:hover {{ background: #0369a1; }}
             "AIO_AUTO_REMOVE_DOWNLOADS", "AIO_PRELOAD_STREAMS", "AIO_AUTOPLAY_METHOD",
             "AIO_ARE_YOU_STILL_THERE", "AIO_AYST_EPISODES", "AIO_AYST_COOLDOWN_MINUTES",
             "AIO_RESULT_LIMIT_GLOBAL", "AIO_RESULT_LIMIT_RESOLUTION", "AIO_PREFERRED_RESOLUTION",
+            "AIO_PROWLARR_FALLBACK_THRESHOLD",
             "AIO_PRECACHE_FAILOVER",
             "AIO_LIVE_TV_ENABLED", "AIO_LIVE_TV_M3U_URL", "AIO_LIVE_TV_XMLTV_URL",
             "AIO_LIVE_TV_XTREAM_SERVER", "AIO_LIVE_TV_XTREAM_USERNAME", "AIO_LIVE_TV_XTREAM_PASSWORD",
@@ -3952,7 +3988,7 @@ button:hover {{ background: #0369a1; }}
             "PROWLARR_EXTRA_INDEXERS", "FLARESOLVERR_LOG_LEVEL", "JIKAN_API_BASE",
             "ZILEAN_MEM_LIMIT", "FLARESOLVERR_MEM_LIMIT", "AIOMETADATA_MEM_LIMIT",
             "AIOSTREAMS_MEM_LIMIT", "POSTGRES_MEM_LIMIT", "PICTORIUM_MEM_LIMIT",
-            "PROWLARR_MEM_LIMIT", "BTTRSUBS_MEM_LIMIT", "KITSU_MEM_LIMIT",
+            "PROWLARR_MEM_LIMIT", "BTTRSUBS_MEM_LIMIT", "JIKAN_API_MEM_LIMIT",
             "LUMIERE_MEM_LIMIT", "REDIS_MEM_LIMIT",
             "USENET_ENABLED", "USENET_HOST", "USENET_PORT", "USENET_USER",
             "USENET_CONNECTIONS", "USENET_SSL", "USENET_PRIORITY", "NZB_INDEXER_URL", "NZB_INDEXER_API_KEY",
@@ -4277,6 +4313,7 @@ button:hover {{ background: #0369a1; }}
                 "AIO_AYST_COOLDOWN_MINUTES": env_vars.get("AIO_AYST_COOLDOWN_MINUTES") or os.environ.get("AIO_AYST_COOLDOWN_MINUTES") or "60",
                 "AIO_RESULT_LIMIT_GLOBAL": env_vars.get("AIO_RESULT_LIMIT_GLOBAL") or os.environ.get("AIO_RESULT_LIMIT_GLOBAL") or "",
                 "AIO_RESULT_LIMIT_RESOLUTION": env_vars.get("AIO_RESULT_LIMIT_RESOLUTION") or os.environ.get("AIO_RESULT_LIMIT_RESOLUTION") or "",
+                "AIO_PROWLARR_FALLBACK_THRESHOLD": env_vars.get("AIO_PROWLARR_FALLBACK_THRESHOLD") or os.environ.get("AIO_PROWLARR_FALLBACK_THRESHOLD") or "5",
                 "AIO_PREFERRED_RESOLUTION": env_vars.get("AIO_PREFERRED_RESOLUTION") or os.environ.get("AIO_PREFERRED_RESOLUTION") or "2160p",
                 "AIO_PRECACHE_FAILOVER": env_vars.get("AIO_PRECACHE_FAILOVER") or os.environ.get("AIO_PRECACHE_FAILOVER") or "false",
                 "AIO_LIVE_TV_ENABLED": env_vars.get("AIO_LIVE_TV_ENABLED") or os.environ.get("AIO_LIVE_TV_ENABLED") or "false",
@@ -4346,7 +4383,7 @@ button:hover {{ background: #0369a1; }}
                 "PICTORIUM_MEM_LIMIT": env_vars.get("PICTORIUM_MEM_LIMIT") or os.environ.get("PICTORIUM_MEM_LIMIT") or "",
                 "PROWLARR_MEM_LIMIT": env_vars.get("PROWLARR_MEM_LIMIT") or os.environ.get("PROWLARR_MEM_LIMIT") or "",
                 "BTTRSUBS_MEM_LIMIT": env_vars.get("BTTRSUBS_MEM_LIMIT") or os.environ.get("BTTRSUBS_MEM_LIMIT") or "",
-                "KITSU_MEM_LIMIT": env_vars.get("KITSU_MEM_LIMIT") or os.environ.get("KITSU_MEM_LIMIT") or "",
+                "JIKAN_API_MEM_LIMIT": env_vars.get("JIKAN_API_MEM_LIMIT") or os.environ.get("JIKAN_API_MEM_LIMIT") or "",
                 "LUMIERE_MEM_LIMIT": env_vars.get("LUMIERE_MEM_LIMIT") or os.environ.get("LUMIERE_MEM_LIMIT") or "",
                 "REDIS_MEM_LIMIT": env_vars.get("REDIS_MEM_LIMIT") or os.environ.get("REDIS_MEM_LIMIT") or "",
                 "TRAKT_CLIENT_ID_SAVED": bool(env_vars.get("TRAKT_CLIENT_ID")),
@@ -4518,7 +4555,8 @@ button:hover {{ background: #0369a1; }}
                 action = payload.get('action')
                 if action == 'create':
                     result = create_person(uuid, password, base, payload.get('name'),
-                                           payload.get('tier') or 'locked', payload.get('fields'))
+                                           payload.get('tier') or 'locked', payload.get('fields'),
+                                           aiometadata_profile_uuid=env.get('AIOMETADATA_PROFILE_UUID'))
                 elif action == 'delete':
                     result = delete_person(uuid, password, base, payload.get('id'))
                 else:
@@ -4646,9 +4684,9 @@ button:hover {{ background: #0369a1; }}
         safe_containers = {
             "aiostreams", "portal", "controller", "flaresolverr",
             "prowlarr", "zilean", "shared-postgres", "shared-redis",
-            "pictorium", "anime-kitsu", "bttrsubs",
+            "pictorium", "anime-meta", "bttrsubs",
             "aiometadata", "lumiere-db", "setup",
-            "jikan-api", "jikan-mongo", "jikan-typesense", "cloudflared"
+            "jikan-api", "cloudflared"
         }
 
         if container:
@@ -4901,8 +4939,8 @@ button:hover {{ background: #0369a1; }}
                     allowed_services = {
                         "aiostreams", "zilean", "prowlarr", "aiometadata",
                         "bttrsubs", "cloudflared", "shared-postgres", "shared-redis",
-                        "anime-kitsu", "lumiere-db",
-                        "pictorium", "flaresolverr", "jikan-api",
+                        "lumiere-db",
+                        "pictorium", "flaresolverr", "jikan-api", "anime-meta",
                     }
                     if candidate not in allowed_services:
                         self.json_response({"success": False, "error": f"Unknown or unsupported service: {candidate}"}, 400)
@@ -5079,7 +5117,6 @@ button:hover {{ background: #0369a1; }}
         bundle_exclude = {
             "SECRET_KEY", "POSTGRES_PASSWORD", "PROWLARR_API_KEY",
             "PICTORIUM_ADMIN_TOKEN", "BTTRSUBS_CONFIG_SECRET",
-            "JIKAN_TYPESENSE_API_KEY",
         }
         env_vars = {k: v for k, v in read_saved_env().items() if k not in bundle_exclude}
         prefs = get_player_preferences()

@@ -68,8 +68,6 @@ jobs:
           - {name: controller, target: controller, file: docker/packaged/Dockerfile}
           - {name: aiostreams, target: aiostreams, file: docker/packaged/Dockerfile}
           - {name: bootstrap, target: bootstrap, file: docker/packaged/Dockerfile}
-          - {name: kitsu, target: '', file: docker/anime-kitsu/Dockerfile}
-          - {name: jikan-api, target: jikan-api, file: docker/packaged/Dockerfile}
           - {name: bttrsubs, target: bttrsubs, file: docker/packaged/Dockerfile}
     steps:
       - uses: actions/checkout@v7
@@ -127,7 +125,7 @@ jobs:
           set -eo pipefail
           trap 'code=$?; echo "::error title=Failed Command::$BASH_COMMAND (exit code $code)"' ERR
           cp .env.example fixture.env
-          printf '\nADDON_PASSWORD=package-test-only-password\nPORTAL_AUTH_REQUIRED=true\nBASE_URL=http://127.0.0.1:3001\nAIOMETADATA_HOST=http://127.0.0.1:4005\nSECRET_KEY=ci-fixture-secret-key-0123456789abcdef0123456789abcdef0123456789abcdef\nPOSTGRES_PASSWORD=ci-fixture-postgres-password\nPROWLARR_API_KEY=ci-fixture-prowlarr-key\n' >> fixture.env
+          printf '\nADDON_PASSWORD=package-test-only-password\nPORTAL_AUTH_REQUIRED=true\nBASE_URL=http://127.0.0.1:3001\nAIOMETADATA_HOST=http://127.0.0.1:4005\nSECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\nPOSTGRES_PASSWORD=ci-fixture-postgres-password\nPROWLARR_API_KEY=ci-fixture-prowlarr-key\n' >> fixture.env
           echo "Pre-fetching images for release stack..."
           for i in 1 2 3; do
             docker compose -p aio-release --env-file fixture.env -f release-bundle/compose.release.yml pull && break || sleep 5
@@ -214,7 +212,9 @@ jobs:
             echo 'No release stack was created; cleanup is not needed.'
           fi
 
-  # Publish a human version tag for the seven packaged images when a
+  # Publish a human version tag for the five packaged images when a
+  # (Yomi is pulled directly from ghcr.io/ooflyeyesoo/yomi-api and is not
+  #  retagged here; release bundles pin it by digest instead.)
   # proxmox-lxc-v* release is published. The images for the release commit
   # were already published as :<sha> by the publish job on the main push, so
   # this only retags them (no rebuild). Users select the release with
@@ -234,8 +234,6 @@ jobs:
           - {name: controller}
           - {name: aiostreams}
           - {name: bootstrap}
-          - {name: kitsu}
-          - {name: jikan-api}
           - {name: bttrsubs}
     steps:
       - uses: docker/setup-buildx-action@v4

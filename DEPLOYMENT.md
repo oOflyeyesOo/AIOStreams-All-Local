@@ -105,7 +105,7 @@ environment settings, or use a private `--env-file`.
 
 | Variable | Requirement |
 | --- | --- |
-| `AIO_ANIME_REPLICAS` | Optional: `0` by default; `1` enables local Anime Kitsu & Jikan containers |
+| `AIO_ANIME_REPLICAS` | Optional: `0` by default; `1` enables local Yomi Anime Meta & Jikan containers |
 | `AIO_TUNNEL_REPLICAS` | Optional: automatically `1` when `CLOUDFLARE_TUNNEL_TOKEN` is set, else `0` |
 | `ADDON_PASSWORD` | Unique, strong password; do not use the default `admin` |
 | `BASE_URL` | Public AIOStreams URL; use `http://localhost:3001` for local-only access |

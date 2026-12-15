@@ -53,7 +53,7 @@ jobs:
         run: |
           docker compose -p aio-fresh-install -f compose.acceptance.yml --profile browser build --pull
           docker compose -p aio-fresh-install -f compose.acceptance.yml up -d --no-build --wait --wait-timeout 180
-          docker compose -p aio-fresh-install -f compose.acceptance.yml exec -T portal python3 /tests/seed_install_fixture.py
+          docker compose -p aio-fresh-install -f compose.acceptance.yml exec -u root -T portal python3 /tests/seed_install_fixture.py
           docker compose -p aio-fresh-install -f compose.acceptance.yml restart aiostreams
           docker compose -p aio-fresh-install -f compose.acceptance.yml up -d --wait --wait-timeout 120
           docker compose -p aio-fresh-install -f compose.acceptance.yml exec -T portal python3 /tests/check_fresh_install_live.py --phase prepare
@@ -81,7 +81,7 @@ jobs:
         run: |
           docker build -f docker/packaged/Dockerfile --target portal -t aio-feature-tools .
           docker compose -p aio-feature-tests -f compose.test.yml up -d --wait shared-postgres
-          docker run --rm -e AIO_PROJECT_NAME=aio-feature-tests -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/src:ro" --entrypoint python3 aio-feature-tools /src/tests/check_backup_restore_live.py
+          docker run --rm --user root -e AIO_PROJECT_NAME=aio-feature-tests -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/src:ro" --entrypoint python3 aio-feature-tools /src/tests/check_backup_restore_live.py
       - name: Clean up test project
         if: always()
         run: |

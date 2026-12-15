@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#1e293b">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<script>(function(){try{var t=localStorage.getItem('aio-theme')||'system';var r=t==='system'?(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'):t;document.documentElement.dataset.theme=r;document.documentElement.dataset.themePref=t;}catch(e){}})();</script><link rel="stylesheet" href="/assets/app.css?v=1.6.9"><link rel="stylesheet" href="/assets/accounts.css?v=1.6.9"><script src="/assets/portal-navigation.js?v=1.6.9" defer></script><script src="/assets/app.js?v=1.6.9" defer></script><script src="/assets/address-setup.js?v=1.6.9" defer></script><script src="/assets/player-users.js?v=1.6.9" defer></script>
+<script src="/assets/theme.js?v=1.6.9"></script><link rel="stylesheet" href="/assets/app.css?v=1.6.9"><link rel="stylesheet" href="/assets/accounts.css?v=1.6.9"><script src="/assets/portal-navigation.js?v=1.6.9" defer></script><script src="/assets/app.js?v=1.6.9" defer></script><script src="/assets/address-setup.js?v=1.6.9" defer></script><script src="/assets/player-users.js?v=1.6.9" defer></script>
 </head>
 <body>
 <main>
@@ -322,7 +322,7 @@
   <div class="step-settings-grid">
     <div class="optional-setup stack-password-setting">
       <label class="field-label" for="stack-admin-password">Stack admin password</label>
-      <input id="stack-admin-password" type="password" autocomplete="new-password" minlength="8" maxlength="64" aria-describedby="stack-admin-password-help">
+      <input id="stack-admin-password" type="password" autocomplete="new-password" minlength="12" maxlength="64" aria-describedby="stack-admin-password-help">
       <p class="field-help" id="stack-admin-password-help">Use this password for AIOStreams, its player, and AIOMetadata. Enter a new password and select <strong>Connect my stack</strong> to apply it. Leave the field blank to keep your current password.</p>
     </div>
 
@@ -696,18 +696,18 @@
       </div>
       <span id="anime-status-pill" class="quick-status-pill" data-state="off">Off · Saves ~800 MiB RAM</span>
     </div>
-    <p class="anime-section-desc">Enable or disable the full self-hosted anime pipeline with one switch — managing the local Kitsu/Jikan Docker containers, AIOMetadata anime catalogs, and native anime torrent sources together.</p>
+    <p class="anime-section-desc">Enable or disable the full self-hosted anime pipeline with one switch — managing the local Yomi anime Docker containers, AIOMetadata anime catalogs, and native anime torrent sources together.</p>
     <div class="anime-master-bar">
       <label class="optional-service anime-master-toggle" for="enable-anime-support">
         <input id="enable-anime-support" type="checkbox">
-        <span>Enable Anime Support (Catalogs, Native Sources &amp; Local Kitsu/Jikan)</span>
+        <span>Enable Anime Support (Catalogs, Native Sources &amp; Local Yomi)</span>
       </label>
       <p id="anime-profile-sync-note" class="field-help anime-sync-note" hidden>Anime container toggle changed — click <strong>Connect my stack</strong> to save and apply the change.</p>
     </div>
     <div class="anime-feature-grid">
       <div class="anime-feature-tile">
         <div class="anime-tile-head"><strong>Local Containers</strong><span id="anime-profile-badge" class="anime-mini-badge" data-state="off">Core only</span></div>
-        <p>Controls <code>anime-kitsu</code>, <code>jikan-api</code>, and <code>jikan-mongo</code> via <code>AIO_ANIME_REPLICAS</code> (~800 MiB RAM when active).</p>
+        <p>Controls <code>jikan-api</code> (Yomi, incl. the anime-meta addon alias) via <code>AIO_ANIME_REPLICAS</code> (~256 MiB RAM cap for Yomi when active).</p>
       </div>
       <div class="anime-feature-tile">
         <div class="anime-tile-head"><strong>Anime Catalogs</strong><span id="anime-catalog-badge" class="anime-mini-badge" data-state="off">Standard</span></div>
@@ -1145,8 +1145,8 @@
           </select>
         </div>
         <div class="op-input-group">
-          <label class="field-label" for="kitsu-mem-limit">Anime Kitsu</label>
-          <select id="kitsu-mem-limit" aria-label="Anime Kitsu memory limit">
+          <label class="field-label" for="jikan-api-mem-limit">Yomi (Anime Meta + API)</label>
+          <select id="jikan-api-mem-limit" aria-label="Yomi memory limit">
             <option value="128m">128m</option>
             <option value="256m" selected>256m (Default)</option>
             <option value="384m">384m</option>
@@ -1595,10 +1595,8 @@
         <option value="pictorium">pictorium</option>
         <option value="bttrsubs">bttrsubs</option>
         <option value="lumiere-db">lumiere-db</option>
-        <option value="anime-kitsu">anime-kitsu</option>
         <option value="jikan-api">jikan-api</option>
-        <option value="jikan-mongo">jikan-mongo</option>
-        <option value="jikan-typesense">jikan-typesense</option>
+        <option value="anime-meta">anime-meta</option>
         <option value="cloudflared">cloudflared</option>
         <option value="shared-postgres">shared-postgres</option>
         <option value="shared-redis">shared-redis</option>
@@ -1673,10 +1671,10 @@
     <div class="player-pairing-grid">
       <div class="player-pairing-card">
         <div class="player-pairing-card-head">
-          <strong>Invited Users</strong>
+          <strong>Invited people</strong>
           <span class="player-user-badge player-user-badge--type" data-kind="isolated">Web &amp; Jellyfin Apps</span>
         </div>
-        <p class="field-help">Share the user's <strong>Invite link</strong> (<code>/jellyfin/p/…/web/</code>) + <strong>8-digit PIN</strong> for browser playback, or their <strong>Server URL</strong> + <strong>PIN</strong> in Infuse, Swiftfin, Findroid, Kodi, or the AIOStreams app.</p>
+        <p class="field-help">Share the user's <strong>Invite link</strong> (<code>/jellyfin/p/…/web/</code>) + <strong>PIN</strong> for browser playback, or their <strong>Server URL</strong> + <strong>PIN</strong> in Infuse, Swiftfin, Findroid, Kodi, or the AIOStreams app.</p>
       </div>
       <div class="player-pairing-card">
         <div class="player-pairing-card-head">
@@ -1711,7 +1709,7 @@
   </div>
   <div class="log-dialog-toolbar">
     <label for="logs-container-select">Service</label>
-    <select id="logs-container-select" aria-label="Select container service to inspect"><option value="aiostreams" selected>AIOStreams (Aggregator)</option><option value="prowlarr">Prowlarr (Indexers)</option><option value="flaresolverr">Reclassified (FlareSolverr)</option><option value="zilean">Zilean (DMM Indexer)</option><option value="aiometadata">AIOMetadata (Metadata)</option><option value="anime-kitsu">Anime Kitsu (Metadata)</option><option value="jikan-api">Jikan API (MAL Metadata)</option><option value="jikan-typesense">Jikan Typesense (Search)</option><option value="pictorium">Pictorium (Metadata)</option><option value="bttrsubs">BttrSubs (Subtitles)</option><option value="lumiere-db">LumiereDB (IMDb Search)</option><option value="shared-postgres">Shared PostgreSQL (Database)</option><option value="shared-redis">Shared Redis (Cache)</option><option value="portal">Portal Server</option><option value="controller">Controller &amp; Watchdog</option><option value="setup">Stack Setup (Provisioner)</option></select>
+    <select id="logs-container-select" aria-label="Select container service to inspect"><option value="aiostreams" selected>AIOStreams (Aggregator)</option><option value="prowlarr">Prowlarr (Indexers)</option><option value="flaresolverr">Reclassified (FlareSolverr)</option><option value="zilean">Zilean (DMM Indexer)</option><option value="aiometadata">AIOMetadata (Metadata)</option><option value="anime-meta">Yomi Anime Meta (Metadata)</option><option value="jikan-api">Yomi API (Jikan-compatible MAL Metadata)</option><option value="pictorium">Pictorium (Metadata)</option><option value="bttrsubs">BttrSubs (Subtitles)</option><option value="lumiere-db">LumiereDB (IMDb Search)</option><option value="shared-postgres">Shared PostgreSQL (Database)</option><option value="shared-redis">Shared Redis (Cache)</option><option value="portal">Portal Server</option><option value="controller">Controller &amp; Watchdog</option><option value="setup">Stack Setup (Provisioner)</option></select>
     <button type="button" id="btn-fetch-logs" class="text-button">Refresh</button>
     <button type="button" id="copy-service-logs" class="text-button" disabled>Copy logs</button>
   </div>
@@ -1797,6 +1795,9 @@
     <div><kbd>6</kbd></div><div>Jump to Services &amp; Health (#integrations)</div>
     <div><kbd>7</kbd></div><div>Jump to People (#player-users)</div>
     <div><kbd>8</kbd></div><div>Jump to Tools (#maintenance)</div>
+    <div><kbd>P</kbd></div><div>Test playback (or open the Web Player)</div>
+    <div><kbd>E</kbd></div><div>Encrypted bundle export</div>
+    <div><kbd>Ctrl+S</kbd></div><div>Connect my stack (save &amp; apply)</div>
   </div>
 </dialog>
 </main>

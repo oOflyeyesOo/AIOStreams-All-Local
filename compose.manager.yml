@@ -92,6 +92,9 @@ services:
     - ALL
     security_opt:
     - no-new-privileges:true
+    read_only: true
+    tmpfs:
+    - /tmp
     ports:
     - ${PORTAL_BIND_IP:-127.0.0.1}:${PORT_PORTAL:-8088}:8088
     volumes:
@@ -103,8 +106,7 @@ services:
     - pictorium-data:/app/data/pictorium
     - lumiere-db-data:/app/data/lumiere-db
     - bttrsubs-data:/app/data/bttrsubs
-    - jikan-mongo-data:/app/data/jikan-mongo
-    - jikan-typesense-data:/app/data/jikan-typesense
+    - yomi-data:/app/data/yomi
     - redis-data:/app/data/redis
     - postgres-data:/app/data/postgres
     working_dir: /app
@@ -149,9 +151,9 @@ services:
     - PORT_ZILEAN=${PORT_ZILEAN:-8181}
     - PORT_PROWLARR=${PORT_PROWLARR:-9696}
     - PORT_FLARESOLVERR=${PORT_FLARESOLVERR:-8191}
-    - PORT_ANIME_KITSU=${PORT_ANIME_KITSU:-7005}
     - PORT_AIOMETADATA=${PORT_AIOMETADATA:-4005}
     - PORT_JIKAN_API=${PORT_JIKAN_API:-8001}
+    - PORT_ANIME_META=${PORT_ANIME_META:-7006}
     - PORT_PICTORIUM=${PORT_PICTORIUM:-8090}
     - PORT_BTTRSUBS=${PORT_BTTRSUBS:-7000}
     healthcheck:
@@ -556,45 +558,6 @@ services:
         - cloudflared
         - aio-tunnel
     volumes: []
-  anime-kitsu:
-    deploy:
-      replicas: ${AIO_ANIME_REPLICAS:-0}
-    restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: 10m
-        max-file: '3'
-        compress: 'true'
-    mem_limit: ${KITSU_MEM_LIMIT:-256m}
-    pids_limit: 128
-    cap_drop:
-    - ALL
-    security_opt:
-    - no-new-privileges:true
-    ports:
-    - ${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_ANIME_KITSU:-7005}:7000
-    healthcheck:
-      test:
-      - CMD-SHELL
-      - node -e "http=require('http');http.get('http://localhost:7000/manifest.json',r=>{process.exit(r.statusCode===200?0:1)})"
-        || exit 1
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
-    environment:
-    - PORT=7000
-    - NODE_OPTIONS=--max-old-space-size=128
-    - FANART_APIKEY=${FANART_API_KEY:-}
-    - ANILIST_TOKEN=${ANILIST_TOKEN:-}
-    - ANILIST_CLIENT_SECRET=${ANILIST_CLIENT_SECRET:-}
-    networks:
-      stremio-net:
-        aliases:
-        - anime-kitsu
-    image: ${AIO_IMAGE_PREFIX:-ghcr.io/ooflyeyesoo/aio-local}-kitsu:${AIO_IMAGE_TAG:-latest}
-    volumes: []
   aiometadata:
     image: ghcr.io/jigsawfr/aiometadata-docker:4.3.1
     restart: unless-stopped
@@ -705,40 +668,8 @@ services:
     depends_on:
       init-configs:
         condition: service_completed_successfully
-  jikan-mongo:
-    image: mongo:7-jammy
-    deploy:
-      replicas: ${AIO_ANIME_REPLICAS:-0}
-    restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: 10m
-        max-file: '3'
-        compress: 'true'
-    mem_limit: ${JIKAN_MONGO_MEM_LIMIT:-512m}
-    pids_limit: 256
-    security_opt:
-    - no-new-privileges:true
-    command: mongod --wiredTigerCacheSizeGB 0.25
-    healthcheck:
-      test:
-      - CMD
-      - mongosh
-      - --eval
-      - db.adminCommand('ping')
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
-    volumes:
-    - jikan-mongo-data:/data/db
-    networks:
-      stremio-net:
-        aliases:
-        - jikan-mongo
   jikan-api:
-    image: ${AIO_IMAGE_PREFIX:-ghcr.io/ooflyeyesoo/aio-local}-jikan-api:${AIO_IMAGE_TAG:-latest}
+    image: ghcr.io/ooflyeyesoo/yomi-api:latest
     deploy:
       replicas: ${AIO_ANIME_REPLICAS:-0}
     restart: unless-stopped
@@ -748,91 +679,38 @@ services:
         max-size: 10m
         max-file: '3'
         compress: 'true'
-    mem_limit: ${JIKAN_API_MEM_LIMIT:-384m}
+    mem_limit: ${JIKAN_API_MEM_LIMIT:-256m}
     pids_limit: 200
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
     ports:
     - ${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_JIKAN_API:-8001}:8080
+    - ${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_ANIME_META:-7006}:8080
     healthcheck:
       test:
-      - CMD-SHELL
-      - curl --fail http://localhost:2114/health?plugin=http > /dev/null 2>&1 || curl -fsSL http://localhost:8080/v4 > /dev/null
-        2>&1 || exit 1
+      - CMD
+      - node
+      - -e
+      - fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))
       interval: 15s
       timeout: 5s
       retries: 3
       start_period: 15s
     environment:
-    - DB_CONNECTION=mongodb
-    - DB_HOST=jikan-mongo
-    - DB_PORT=27017
-    - DB_DATABASE=jikan
-    - APP_ENV=production
-    - APP_URL=http://127.0.0.1:8080
-    - CACHE_DRIVER=redis
-    - REDIS_HOST=shared-redis
-    - REDIS_PORT=6379
-    - SCOUT_DRIVER=typesense
-    - SCOUT_QUEUE=false
-    - TYPESENSE_HOST=jikan-typesense
-    - TYPESENSE_PORT=8108
-    - TYPESENSE_API_KEY=${JIKAN_TYPESENSE_API_KEY:-}
-    - JIKAN_RATE_LIMIT_DURATION=${JIKAN_RATE_LIMIT_DURATION:-1}
-    - JIKAN_RATE_LIMIT_REQUESTS=${JIKAN_RATE_LIMIT_REQUESTS:-60}
-    - JIKAN_MICRO_CACHING_ENABLED=${JIKAN_MICRO_CACHING_ENABLED:-true}
-    - JIKAN_MICRO_CACHING_DURATION=${JIKAN_MICRO_CACHING_DURATION:-10}
+    - PORT=8080
+    - DB_PATH=/app/data/cache.db
+    - INDEXER_ENABLED=${YOMI_INDEXER_ENABLED:-false}
+    - LUMIERE_API_BASE=${LUMIERE_API_BASE:-http://lumiere-db:8000}
+    - FANART_APIKEY=${FANART_API_KEY:-}
+    volumes:
+    - yomi-data:/app/data
     networks:
       stremio-net:
         aliases:
         - jikan-api
-    depends_on:
-      jikan-mongo:
-        condition: service_healthy
-      shared-redis:
-        condition: service_healthy
-      jikan-typesense:
-        condition: service_healthy
-    volumes: []
-  jikan-typesense:
-    image: typesense/typesense:0.24.1
-    deploy:
-      replicas: ${AIO_ANIME_REPLICAS:-0}
-    restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: 10m
-        max-file: '3'
-        compress: 'true'
-    mem_limit: ${JIKAN_TYPESENSE_MEM_LIMIT:-1024m}
-    cap_drop:
-    - ALL
-    security_opt:
-    - no-new-privileges:true
-    entrypoint:
-    - /bin/sh
-    - -c
-    - set -- --data-dir=/data; if [ -n "$$JIKAN_TYPESENSE_API_KEY" ]; then set -- "$@" "--api-key=$$JIKAN_TYPESENSE_API_KEY";
-      fi; exec /opt/typesense-server "$@"
-    environment:
-    - JIKAN_TYPESENSE_API_KEY=${JIKAN_TYPESENSE_API_KEY:-}
-    healthcheck:
-      test:
-      - CMD
-      - bash
-      - -c
-      - exec 3<>/dev/tcp/127.0.0.1/8108 && printf 'GET /health HTTP/1.0\r\n\r\n' >&3 && grep -q '"ok":true' <&3
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
-    volumes:
-    - jikan-typesense-data:/data
-    networks:
-      stremio-net:
-        aliases:
-        - jikan-typesense
+        - anime-meta
   pictorium:
     image: ghcr.io/eful97/pictorium@sha256:423177a227a5081f990cc090cff37cefae7aa93bec15eb45d0b382a6435b2584
     restart: unless-stopped
@@ -1003,7 +881,6 @@ volumes:
   pictorium-data: {}
   lumiere-db-data: {}
   bttrsubs-data: {}
-  jikan-mongo-data: {}
-  jikan-typesense-data: {}
+  yomi-data: {}
   redis-data: {}
   postgres-data: {}

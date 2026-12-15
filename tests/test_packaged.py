@@ -45,8 +45,11 @@ class PackagedPortalTests(unittest.TestCase):
                     self.assertEqual(service.get('profiles'), ['test'], label)
                 else:
                     self.assertNotIn('profiles', service, f'{label}:{name} should not define profiles')
-            for gated_anime in ('anime-kitsu', 'jikan-api', 'jikan-mongo', 'jikan-typesense'):
+            for gated_anime in ('jikan-api',):
                 self.assertEqual(config['services'][gated_anime]['deploy']['replicas'], '${AIO_ANIME_REPLICAS:-0}')
+            # The standalone anime-meta service is gone: its routes are
+            # served by the Yomi process via the anime-meta network alias.
+            self.assertNotIn('anime-meta', config['services'], label)
             self.assertEqual(config['services']['cloudflared']['deploy']['replicas'], '${AIO_TUNNEL_REPLICAS:-0}')
         self.assertIn('AIO_ANIME_REPLICAS=${AIO_ANIME_REPLICAS:-0}', manager['services']['portal']['environment'])
         self.assertIn('AIO_TUNNEL_REPLICAS=${AIO_TUNNEL_REPLICAS:-0}', manager['services']['portal']['environment'])
@@ -54,9 +57,8 @@ class PackagedPortalTests(unittest.TestCase):
         if shutil.which('docker'):
             avail = subprocess.run(['docker', 'compose', 'version'], capture_output=True)
             if avail.returncode == 0:
-                gated = {'anime-kitsu': 'AIO_ANIME_REPLICAS', 'jikan-api': 'AIO_ANIME_REPLICAS',
-                         'jikan-mongo': 'AIO_ANIME_REPLICAS',
-                         'jikan-typesense': 'AIO_ANIME_REPLICAS', 'cloudflared': 'AIO_TUNNEL_REPLICAS'}
+                gated = {'jikan-api': 'AIO_ANIME_REPLICAS',
+                         'cloudflared': 'AIO_TUNNEL_REPLICAS'}
                 for flags, expected_replicas in (
                     ({'AIO_ANIME_REPLICAS': '0', 'AIO_TUNNEL_REPLICAS': '0'}, 0),
                     ({'AIO_ANIME_REPLICAS': '1', 'AIO_TUNNEL_REPLICAS': '1'}, 1),
@@ -198,9 +200,9 @@ class PackagedPortalTests(unittest.TestCase):
 
     def test_stack_check_respects_optional_anime_replicas(self):
         from tests import check_stack
-        self.assertNotIn('anime-kitsu', check_stack.active_checks({'AIO_ANIME_REPLICAS': '0'}))
-        self.assertIn('anime-kitsu', check_stack.active_checks({'AIO_ANIME_REPLICAS': '1'}))
-        self.assertIn('anime-kitsu', check_stack.active_checks({'COMPOSE_PROFILES': 'all'}))
+        self.assertNotIn('anime-meta', check_stack.active_checks({'AIO_ANIME_REPLICAS': '0'}))
+        self.assertIn('anime-meta', check_stack.active_checks({'AIO_ANIME_REPLICAS': '1'}))
+        self.assertIn('anime-meta', check_stack.active_checks({'COMPOSE_PROFILES': 'all'}))
 
     def test_check_optional_live_matches_direct_newznab_routes(self):
         presets = [
@@ -270,7 +272,25 @@ class PackagedPortalTests(unittest.TestCase):
             self.assertIn('AIO_ANIME_REPLICAS=1\n', updated)
             self.assertIn('SECRET_KEY=custom-existing-secret\n', updated)
 
-    def test_anime_kitsu_dockerfile_runs_as_non_root_node_user(self):
-        dockerfile = (ROOT / 'docker/anime-kitsu/Dockerfile').read_text(encoding='utf-8')
-        self.assertRegex(dockerfile, r'(?m)^USER\s+node\s*$')
-        self.assertIn('--chown=node:node', dockerfile)
+    def test_yomi_is_pulled_not_built(self):
+        # The merged Yomi process (Jikan API + anime-meta addon routes) is
+        # pulled from the yomi-api repo image; neither Compose file builds
+        # it, the packaged Dockerfile has no Yomi stages, and the old
+        # in-repo build trees are gone.
+        for filename in ('docker-compose.yml', 'compose.manager.yml'):
+            config = yaml.safe_load((ROOT / filename).read_text(encoding='utf-8'))
+            jikan = config['services']['jikan-api']
+            self.assertEqual(jikan['image'], 'ghcr.io/ooflyeyesoo/yomi-api:latest', filename)
+            self.assertNotIn('build', jikan, filename)
+            self.assertIn('anime-meta', jikan['networks']['stremio-net']['aliases'], filename)
+            self.assertNotIn('anime-meta', config['services'], filename)
+        packaged = (ROOT / 'docker/packaged/Dockerfile').read_text(encoding='utf-8')
+        self.assertNotIn('yomi-build', packaged)
+        self.assertNotIn('anime-meta-build', packaged)
+        self.assertFalse((ROOT / 'docker/yomi').exists())
+        self.assertFalse((ROOT / 'docker/anime-meta').exists())
+
+    def test_packaged_portal_runs_as_uid_1000(self):
+        dockerfile = (ROOT / 'docker/packaged/Dockerfile').read_text(encoding='utf-8')
+        self.assertRegex(dockerfile, r'(?m)^USER aioportal:aioportal\s*$')
+        self.assertIn('adduser -S -u 1000 -G aioportal aioportal', dockerfile)

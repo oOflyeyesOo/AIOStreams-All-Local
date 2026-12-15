@@ -201,7 +201,7 @@ function Test-SystemPrerequisites {
         @{ Port = 3001; Service = "AIOStreams" }
         @{ Port = 7000; Service = "BttrSubs Subtitles" }
         @{ Port = 4005; Service = "AIOMetadata" }
-        @{ Port = 7005; Service = "Anime Kitsu" }
+        @{ Port = 7006; Service = "Yomi Anime Meta" }
         @{ Port = 8001; Service = "Jikan API" }
         @{ Port = 8088; Service = "Setup Portal" }
         @{ Port = 8181; Service = "Zilean (DMM Cache)" }
@@ -396,7 +396,7 @@ function Show-StremioLinks {
     Write-Host "  • AIOStreams Web Player: http://localhost:3001/jellyfin/web/"
     Write-Host "  • AIOMetadata:           http://localhost:4005"
     Write-Host "  • BttrSubs Subtitles:     http://localhost:7000"
-    Write-Host "  • Anime Kitsu:           http://localhost:7005"
+    Write-Host "  • Yomi Anime Meta:       http://localhost:7006"
     Write-Host "  • Prowlarr Indexers:     http://localhost:9696"
     Write-Host "  • Zilean Hash Cache:     http://localhost:8181"
 

@@ -77,7 +77,7 @@ for query in ('Dune Part Two','Game of Thrones S02E02'):
  report['measurements'].append(measure('Zilean hash lookup','http://zilean:8181/dmm/filtered?'+urllib.parse.urlencode({'query':query})))
 if 'subsense-local' in custom:
  report['measurements'].append(measure('SubSense subtitles',custom['subsense-local']+'/subtitles/movie/tt1375666.json'))
-report['measurements'].append(measure('Kitsu anime metadata','http://anime-kitsu:7000/meta/anime/kitsu:1.json'))
+report['measurements'].append(measure('Kitsu anime metadata','http://anime-meta:8080/meta/series/kitsu:1.json'))
 subtitle_config=urllib.parse.quote(json.dumps({'languages':['eng']},separators=(',',':')),safe='')
 report['measurements'].append(measure('SubSense corrected configured route','http://subsense:3100/'+subtitle_config+'/subtitles/movie/tt1375666.json'))
 saved={}
