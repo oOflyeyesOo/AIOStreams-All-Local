@@ -41,5 +41,5 @@ settings are configured directly in AIOStreams.
   it does not guarantee compliance with provider policies.
 - Keep the setup portal private even when AIOStreams is available remotely.
 
-For remote routing, see [Remote access](CLOUDFLARE-AND-WEB-PLAYER.md). For
+For remote routing, see [Access & Network](CLOUDFLARE-AND-WEB-PLAYER.md). For
 installation and port details, see [Compose services and optional replicas](../COMPOSE.md).

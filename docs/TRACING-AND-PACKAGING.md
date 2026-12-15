@@ -10,7 +10,7 @@ Regression suite: **77 passed**. Tests cover trace redaction/response forwarding
 
 The instrument is an opt-in internal HTTP proxy. It never records request URLs, query strings, headers or response bodies. It covers only configured HTTP edges; it does not count encrypted external provider requests. Trace cases wait for unfinished requests to drain before resetting counters.
 
-The streamlined stack excludes slow external crawlers, relying on direct Prowlarr indexers, Byparr, and Zilean DMM caching. Native scraping bounds request concurrency and eliminates redundant hops to guarantee fast response times.
+The streamlined stack excludes slow external crawlers, relying on direct Prowlarr indexers, FlareSolverr, and Zilean DMM caching. Native scraping bounds request concurrency and eliminates redundant hops to guarantee fast response times.
 
 ### Warm requests after the change
 

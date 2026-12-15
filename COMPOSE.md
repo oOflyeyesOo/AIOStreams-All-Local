@@ -38,7 +38,7 @@ the stack editor.
 | Zilean | Local DMM hash cache |
 | LumiereDB | Local title-search index used by AIOMetadata |
 | Pictorium | Dynamic poster generator (AIOMetadata poster provider) |
-| BttrSubs | Optional synced subtitle addon |
+| BttrSubs | Subtitle addon (auto-configured on stack apply when `BTTRSUBS_MANIFEST_URL` is unset) |
 | PostgreSQL and Redis | Shared internal data and cache services |
 
 Most service-to-service traffic uses the private `stremio-net` Docker network.
@@ -52,7 +52,7 @@ flags:
 
 | Variable | Services | Behavior |
 | --- | --- | --- |
-| `AIO_ANIME_REPLICAS` | `anime-kitsu`, `jikan-api`, `jikan-mongo` | `0` by default (off); `1` starts the local anime stack. Turning anime on in the portal sets `AIO_ANIME_REPLICAS=1` and `ENABLE_ANIME_SOURCES=true`. |
+| `AIO_ANIME_REPLICAS` | `anime-kitsu`, `jikan-api`, `jikan-mongo`, `jikan-typesense` | `0` by default (off); `1` starts the local anime stack. Turning anime on in the portal's **Extras** page sets `AIO_ANIME_REPLICAS=1` and `ENABLE_ANIME_SOURCES=true`. |
 | `AIO_TUNNEL_REPLICAS` | `cloudflared` | Derived automatically: `1` when `CLOUDFLARE_TUNNEL_TOKEN` is non-empty, otherwise `0`. |
 
 One internal exception remains: `stack-check` keeps `profiles: ["test"]` so
@@ -84,6 +84,24 @@ The main published ports are:
 Other published service ports bind to `INTERNAL_BIND_IP`, which defaults to
 loopback. Changing it to `0.0.0.0` exposes those dashboards on every host
 interface; do this only on a trusted network with suitable firewall rules.
+
+## Resource limits and tuning
+
+Per-service memory limits are configured via `*_MEM_LIMIT` environment variables
+(for example `AIOSTREAMS_MEM_LIMIT`, `ZILEAN_MEM_LIMIT`, `FLARESOLVERR_MEM_LIMIT`,
+`AIOMETADATA_MEM_LIMIT`, `POSTGRES_MEM_LIMIT`, `PICTORIUM_MEM_LIMIT`,
+`PROWLARR_MEM_LIMIT`, `BTTRSUBS_MEM_LIMIT`, `KITSU_MEM_LIMIT`,
+`LUMIERE_MEM_LIMIT`, and `REDIS_MEM_LIMIT`). You can apply **Auto**, **4GB**,
+**8GB**, or **16GB+** host RAM presets or adjust individual limits in the
+portal's **Tools → Stack tuning** section.
+
+Additional tuning variables in `.env.example` include:
+
+- `AIO_ROOT_REDIRECT_TO_PLAYER` (`true` by default) — redirects AIOStreams `/` to `/jellyfin/web/`.
+- `BACKUP_KEEP_LAST` (`7` by default, `1`–`100`) and `WATCHDOG_INTERVAL` (`60`s by default, `10`–`3600`).
+- `ZILEAN_CPU_LIMIT`, `ZILEAN_CPU_SHARES`, and `ZILEAN_MEM_LIMIT` — see [Zilean tuning](docs/ZILEAN-TUNING.md).
+- `LUMIERE_SEARCH_TIMEOUT_MS`, `LUMIERE_SEARCH_TTL_SECONDS`, and `LUMIERE_SEARCH_RESULT_LIMIT`.
+- `JIKAN_API_BASE`, `JIKAN_RATE_LIMIT_*`, and `JIKAN_MICRO_CACHING_*` — see [Anime options](docs/ANIME-AND-PROFILES.md).
 
 ## Configuration and checks
 
