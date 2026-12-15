@@ -769,6 +769,12 @@ const STACK_TUNING_FIELD_DEFS = [
   { id: 'lumiere-search-ttl-seconds', key: 'LUMIERE_SEARCH_TTL_SECONDS', default: '86400' },
   { id: 'etl-poll-interval', key: 'ETL_POLL_INTERVAL', default: '12h' },
   { id: 'etl-rebuild-window', key: 'ETL_REBUILD_WINDOW', default: '03:00-05:00' },
+  { id: 'zilean-cpu-limit', key: 'ZILEAN_CPU_LIMIT', default: '1.0' },
+  { id: 'zilean-cpu-shares', key: 'ZILEAN_CPU_SHARES', default: '256' },
+  { id: 'zilean-use-lucene', key: 'ZILEAN_USE_LUCENE', type: 'select', default: 'false', readEnv: env => (env.ZILEAN_USE_LUCENE === 'true' ? 'true' : 'false') },
+  { id: 'lumiere-suggest-timeout-ms', key: 'LUMIERE_SUGGEST_TIMEOUT_MS', default: '1500' },
+  { id: 'watchdog-interval', key: 'WATCHDOG_INTERVAL', default: '60' },
+  { id: 'backup-keep-last', key: 'BACKUP_KEEP_LAST', type: 'select', default: '7' },
 ];
 
 const MEM_LIMIT_FIELD_DEFS = [
@@ -778,6 +784,11 @@ const MEM_LIMIT_FIELD_DEFS = [
   { id: 'aiostreams-mem-limit', key: 'AIOSTREAMS_MEM_LIMIT', type: 'select', default: '1024m' },
   { id: 'postgres-mem-limit', key: 'POSTGRES_MEM_LIMIT', type: 'select', default: '1024m' },
   { id: 'pictorium-mem-limit', key: 'PICTORIUM_MEM_LIMIT', type: 'select', default: '512m' },
+  { id: 'prowlarr-mem-limit', key: 'PROWLARR_MEM_LIMIT', type: 'select', default: '384m' },
+  { id: 'bttrsubs-mem-limit', key: 'BTTRSUBS_MEM_LIMIT', type: 'select', default: '256m' },
+  { id: 'kitsu-mem-limit', key: 'KITSU_MEM_LIMIT', type: 'select', default: '256m' },
+  { id: 'lumiere-mem-limit', key: 'LUMIERE_MEM_LIMIT', type: 'select', default: '512m' },
+  { id: 'redis-mem-limit', key: 'REDIS_MEM_LIMIT', type: 'select', default: '256m' },
 ];
 
 const MEM_LIMIT_PRESETS = {
@@ -788,6 +799,11 @@ const MEM_LIMIT_PRESETS = {
     AIOSTREAMS_MEM_LIMIT: '1024m',
     POSTGRES_MEM_LIMIT: '1024m',
     PICTORIUM_MEM_LIMIT: '512m',
+    PROWLARR_MEM_LIMIT: '384m',
+    BTTRSUBS_MEM_LIMIT: '256m',
+    KITSU_MEM_LIMIT: '256m',
+    LUMIERE_MEM_LIMIT: '512m',
+    REDIS_MEM_LIMIT: '256m',
   },
   '4gb': {
     ZILEAN_MEM_LIMIT: '1024m',
@@ -796,6 +812,11 @@ const MEM_LIMIT_PRESETS = {
     AIOSTREAMS_MEM_LIMIT: '512m',
     POSTGRES_MEM_LIMIT: '512m',
     PICTORIUM_MEM_LIMIT: '256m',
+    PROWLARR_MEM_LIMIT: '256m',
+    BTTRSUBS_MEM_LIMIT: '128m',
+    KITSU_MEM_LIMIT: '128m',
+    LUMIERE_MEM_LIMIT: '256m',
+    REDIS_MEM_LIMIT: '128m',
   },
   '8gb': {
     ZILEAN_MEM_LIMIT: '2048m',
@@ -804,6 +825,11 @@ const MEM_LIMIT_PRESETS = {
     AIOSTREAMS_MEM_LIMIT: '1024m',
     POSTGRES_MEM_LIMIT: '768m',
     PICTORIUM_MEM_LIMIT: '384m',
+    PROWLARR_MEM_LIMIT: '384m',
+    BTTRSUBS_MEM_LIMIT: '256m',
+    KITSU_MEM_LIMIT: '256m',
+    LUMIERE_MEM_LIMIT: '512m',
+    REDIS_MEM_LIMIT: '256m',
   },
   '16gb': {
     ZILEAN_MEM_LIMIT: '4096m',
@@ -812,6 +838,11 @@ const MEM_LIMIT_PRESETS = {
     AIOSTREAMS_MEM_LIMIT: '1536m',
     POSTGRES_MEM_LIMIT: '1536m',
     PICTORIUM_MEM_LIMIT: '768m',
+    PROWLARR_MEM_LIMIT: '512m',
+    BTTRSUBS_MEM_LIMIT: '384m',
+    KITSU_MEM_LIMIT: '384m',
+    LUMIERE_MEM_LIMIT: '768m',
+    REDIS_MEM_LIMIT: '384m',
   },
 };
 
@@ -4704,8 +4735,47 @@ function renderPlaybackReadiness() {
       : ready ? 'Connected. One last check, then put your link in your player.'
       : needsSetup ? 'Start at step 1, then follow the rail.'
       : 'Four short steps, in order. Home always shows which step you are on.');
+    const allDone = !!(hasKeys && applied && currentManifest && testPassed);
+    const prevAllDone = guide.dataset?.allDone === 'true';
+    if (guide.dataset) guide.dataset.allDone = allDone ? 'true' : 'false';
+    if (allDone && !prevAllDone) {
+      if (guide.dataset) delete guide.dataset.userToggled;
+      setHomeGuideCollapsed(true);
+    } else if (!allDone && prevAllDone) {
+      if (guide.dataset) delete guide.dataset.userToggled;
+      setHomeGuideCollapsed(false);
+    } else if (guide.dataset?.userToggled === 'expanded') {
+      setHomeGuideCollapsed(false);
+    } else if (guide.dataset?.userToggled === 'collapsed') {
+      setHomeGuideCollapsed(true);
+    } else {
+      setHomeGuideCollapsed(allDone);
+    }
   }
 }
+
+function setHomeGuideCollapsed(collapsed) {
+  const guide = document.getElementById('home-guide');
+  if (!guide) return;
+  if (guide.dataset) guide.dataset.collapsed = collapsed ? 'true' : 'false';
+  const stepsEl = document.getElementById('home-guide-steps');
+  if (stepsEl) stepsEl.hidden = !!collapsed;
+  const toggleBtn = document.getElementById('home-guide-toggle');
+  if (toggleBtn) {
+    if (typeof toggleBtn.setAttribute === 'function') {
+      toggleBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    }
+    toggleBtn.textContent = collapsed ? 'Show steps' : 'Hide steps';
+  }
+}
+
+document.getElementById('home-guide-toggle')?.addEventListener('click', () => {
+  const guide = document.getElementById('home-guide');
+  if (!guide) return;
+  const nextCollapsed = guide.dataset?.collapsed !== 'true';
+  if (guide.dataset) guide.dataset.userToggled = nextCollapsed ? 'collapsed' : 'expanded';
+  setHomeGuideCollapsed(nextCollapsed);
+});
 
 document.getElementById('open-stack-password')?.addEventListener('click', event => {
   const settings = document.getElementById('setup');
@@ -6749,11 +6819,12 @@ async function deriveAesGcmKey(passphrase, saltBytes, iterations = 600000) {
 const BUNDLE_IMPORT_ALLOWED_KEYS = new Set([
   'BASE_URL', 'AIOMETADATA_HOST', 'AIOMETADATA_TEMPLATE', 'AIO_ANIME_REPLICAS', 'AIO_TUNNEL_REPLICAS',
   'PORT_PORTAL', 'PORT_AIOSTREAMS', 'PORT_AIOMETADATA', 'PORT_BTTRSUBS', 'PORT_PICTORIUM',
-  'STREAMING_MODE', 'BACKUP_SCHEDULE', 'ADDON_PASSWORD', 'TZ',
+  'STREAMING_MODE', 'BACKUP_SCHEDULE', 'BACKUP_KEEP_LAST', 'WATCHDOG_INTERVAL', 'ADDON_PASSWORD', 'TZ',
   'ENABLE_ANIME_SOURCES', 'ENABLE_TORRENTIO', 'TORRENTIO_URL', 'ENABLE_DMM',
   'ZILEAN_ENABLE_SCRAPING', 'ZILEAN_SCRAPE_SCHEDULE', 'ZILEAN_BATCH_SIZE', 'ZILEAN_THREADS', 'ZILEAN_GC_SERVER',
+  'ZILEAN_CPU_LIMIT', 'ZILEAN_CPU_SHARES', 'ZILEAN_USE_LUCENE',
   'SCRAPER_TIMEOUT_MS', 'BUILTIN_DEFAULT_ZILEAN_TIMEOUT',
-  'LUMIERE_SEARCH_RESULT_LIMIT', 'LUMIERE_SEARCH_TIMEOUT_MS', 'LUMIERE_SEARCH_TTL_SECONDS',
+  'LUMIERE_SEARCH_RESULT_LIMIT', 'LUMIERE_SEARCH_TIMEOUT_MS', 'LUMIERE_SEARCH_TTL_SECONDS', 'LUMIERE_SUGGEST_TIMEOUT_MS',
   'ETL_POLL_INTERVAL', 'ETL_REBUILD_WINDOW',
   'ENABLE_REMUXDB', 'JELLYFIN_ENABLED', 'JELLYFIN_PIN_SIGN_IN', 'AIO_ROOT_REDIRECT_TO_PLAYER',
   'AIO_PRECACHE_NEXT_EPISODE', 'AIO_PRECACHE_FAILOVER',
@@ -6778,6 +6849,8 @@ const BUNDLE_IMPORT_ALLOWED_KEYS = new Set([
   'JIKAN_RATE_LIMIT_REQUESTS', 'JIKAN_RATE_LIMIT_DURATION', 'JIKAN_MICRO_CACHING_ENABLED', 'JIKAN_MICRO_CACHING_DURATION',
   'ZILEAN_MEM_LIMIT', 'FLARESOLVERR_MEM_LIMIT', 'AIOMETADATA_MEM_LIMIT',
   'AIOSTREAMS_MEM_LIMIT', 'POSTGRES_MEM_LIMIT', 'PICTORIUM_MEM_LIMIT',
+  'PROWLARR_MEM_LIMIT', 'BTTRSUBS_MEM_LIMIT', 'KITSU_MEM_LIMIT',
+  'LUMIERE_MEM_LIMIT', 'REDIS_MEM_LIMIT',
   'USENET_ENABLED', 'USENET_HOST', 'USENET_PORT', 'USENET_USER', 'USENET_PASS',
   'USENET_CONNECTIONS', 'USENET_SSL', 'USENET_PRIORITY', 'USENET_PAR2_REBUILD',
   'USENET_EXTRA_SERVERS', 'USENET_EXTRA_INDEXERS',

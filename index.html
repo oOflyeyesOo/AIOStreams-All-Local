@@ -66,12 +66,15 @@
   </div>
 </section>
 
-<section id="home-guide" class="home-guide" aria-labelledby="home-guide-title">
+<section id="home-guide" class="home-guide" aria-labelledby="home-guide-title" data-collapsed="false">
     <div class="home-guide-head">
-      <h2 id="home-guide-title">Your path to playing</h2>
-      <p id="home-guide-summary">Four short steps, in order. Home always shows which step you are on.</p>
+      <div class="home-guide-head-text">
+        <h2 id="home-guide-title">Your path to playing</h2>
+        <p id="home-guide-summary" aria-live="polite">Four short steps, in order. Home always shows which step you are on.</p>
+      </div>
+      <button type="button" id="home-guide-toggle" class="text-button home-guide-toggle" aria-controls="home-guide-steps" aria-expanded="true">Hide steps</button>
     </div>
-    <ol class="home-guide-steps">
+    <ol id="home-guide-steps" class="home-guide-steps">
       <li class="home-guide-step" id="home-guide-step-keys" data-state="current" data-guide-index="1">
         <span class="home-guide-node" aria-hidden="true">1</span>
         <div class="home-guide-body">
@@ -258,14 +261,14 @@
       <button type="button" id="quick-settings-apply" class="primary-button">Connect my stack <span>↗</span></button>
     </footer>
   </section>
-<section class="progress-panel panel" id="progress-panel" hidden><div><h3 id="progress-title">Setup progress</h3><p id="progress-description">Setup output will appear here when you connect your stack.</p><div class="progress-actions u-progress-actions" id="progress-actions"><button type="button" id="btn-toggle-setup-logs" class="mini-action-btn" hidden>View setup output ▾</button><button type="button" id="btn-inspect-container-logs" class="mini-action-btn">Inspect container logs ↓</button></div></div><details id="setup-details" class="setup-details-accordion" hidden><summary>Setup details</summary><pre id="setup-logs"></pre></details></section>
+<section class="progress-panel panel" id="progress-panel" hidden><div><h3 id="progress-title">Setup progress</h3><p id="progress-description" role="status" aria-live="polite">Setup output will appear here when you connect your stack.</p><div class="progress-actions u-progress-actions" id="progress-actions"><button type="button" id="btn-toggle-setup-logs" class="mini-action-btn" hidden>View setup output ▾</button><button type="button" id="btn-inspect-container-logs" class="mini-action-btn">Inspect container logs ↓</button></div></div><details id="setup-details" class="setup-details-accordion" hidden><summary>Setup details</summary><pre id="setup-logs"></pre></details></section>
 <div id="playback-test-card" class="playback-test-card u-hidden">
   <div class="op-card-header playback-test-header">
     <div>
       <h4>Live Playback Verification</h4>
       <p class="playback-test-subtitle">End-to-end credential, stream resolution, media read, and player preview check.</p>
     </div>
-    <span id="playback-test-status" class="playback-status-pill" data-state="running">Testing…</span>
+    <span id="playback-test-status" class="playback-status-pill" data-state="running" role="status" aria-live="polite">Testing…</span>
   </div>
   <div id="playback-test-steps">
     <div class="test-step" id="step-auth" data-step-state="pending">
@@ -1120,6 +1123,57 @@
             <option value="2048m">2048m</option>
           </select>
         </div>
+        <div class="op-input-group">
+          <label class="field-label" for="prowlarr-mem-limit">Prowlarr</label>
+          <select id="prowlarr-mem-limit" aria-label="Prowlarr memory limit">
+            <option value="128m">128m</option>
+            <option value="256m">256m</option>
+            <option value="384m" selected>384m (Default)</option>
+            <option value="512m">512m</option>
+            <option value="768m">768m</option>
+            <option value="1024m">1024m</option>
+          </select>
+        </div>
+        <div class="op-input-group">
+          <label class="field-label" for="bttrsubs-mem-limit">BttrSubs</label>
+          <select id="bttrsubs-mem-limit" aria-label="BttrSubs memory limit">
+            <option value="128m">128m</option>
+            <option value="256m" selected>256m (Default)</option>
+            <option value="384m">384m</option>
+            <option value="512m">512m</option>
+            <option value="768m">768m</option>
+          </select>
+        </div>
+        <div class="op-input-group">
+          <label class="field-label" for="kitsu-mem-limit">Anime Kitsu</label>
+          <select id="kitsu-mem-limit" aria-label="Anime Kitsu memory limit">
+            <option value="128m">128m</option>
+            <option value="256m" selected>256m (Default)</option>
+            <option value="384m">384m</option>
+            <option value="512m">512m</option>
+            <option value="768m">768m</option>
+          </select>
+        </div>
+        <div class="op-input-group">
+          <label class="field-label" for="lumiere-mem-limit">LumiereDB</label>
+          <select id="lumiere-mem-limit" aria-label="LumiereDB memory limit">
+            <option value="256m">256m</option>
+            <option value="384m">384m</option>
+            <option value="512m" selected>512m (Default)</option>
+            <option value="768m">768m</option>
+            <option value="1024m">1024m</option>
+          </select>
+        </div>
+        <div class="op-input-group">
+          <label class="field-label" for="redis-mem-limit">Redis</label>
+          <select id="redis-mem-limit" aria-label="Redis memory limit">
+            <option value="128m">128m</option>
+            <option value="256m" selected>256m (Default)</option>
+            <option value="384m">384m</option>
+            <option value="512m">512m</option>
+            <option value="768m">768m</option>
+          </select>
+        </div>
       </div>
       <div class="mem-limits-actions">
         <button type="button" id="save-mem-limits" class="light-button">Save memory limits</button>
@@ -1512,6 +1566,16 @@
     <label for="lumiere-search-ttl-seconds"><span class="field-label">Lumiere search TTL (s) <span>LUMIERE_SEARCH_TTL_SECONDS</span></span><input id="lumiere-search-ttl-seconds" type="number" min="60" max="604800" step="60" value="86400"><span class="field-help-inline">Cache duration for LumiereDB search results in seconds (default <code>86400</code>).</span></label>
     <label for="etl-poll-interval"><span class="field-label">Lumiere ETL poll interval <span>ETL_POLL_INTERVAL</span></span><input id="etl-poll-interval" type="text" placeholder="12h" value="12h" autocomplete="off"><span class="field-help-inline">How often LumiereDB polls for dataset updates (default <code>12h</code>).</span></label>
     <label for="etl-rebuild-window"><span class="field-label">Lumiere ETL rebuild window <span>ETL_REBUILD_WINDOW</span></span><input id="etl-rebuild-window" type="text" placeholder="03:00-05:00" value="03:00-05:00" autocomplete="off"><span class="field-help-inline">Daily UTC window for index rebuilds (default <code>03:00-05:00</code>).</span></label>
+    <label for="zilean-cpu-limit"><span class="field-label">Zilean CPU limit <span>ZILEAN_CPU_LIMIT</span></span><input id="zilean-cpu-limit" type="number" min="0.25" max="16" step="0.25" value="1.0"><span class="field-help-inline">Total CPU cap for Zilean container (default <code>1.0</code>).</span></label>
+    <label for="zilean-cpu-shares"><span class="field-label">Zilean CPU shares <span>ZILEAN_CPU_SHARES</span></span><input id="zilean-cpu-shares" type="number" min="64" max="2048" step="64" value="256"><span class="field-help-inline">Relative CPU scheduling weight (default <code>256</code>).</span></label>
+    <label for="zilean-use-lucene"><span class="field-label">Zilean Lucene index <span>ZILEAN_USE_LUCENE</span></span>
+      <select id="zilean-use-lucene">
+        <option value="false" selected>false — Disabled (faster batch rebuilds)</option>
+        <option value="true">true — Enabled</option>
+      </select>
+    </label>
+    <label for="lumiere-suggest-timeout-ms"><span class="field-label">Lumiere suggest timeout (ms) <span>LUMIERE_SUGGEST_TIMEOUT_MS</span></span><input id="lumiere-suggest-timeout-ms" type="number" min="200" max="10000" step="100" value="1500"><span class="field-help-inline">Timeout for LumiereDB search suggestions in ms (default <code>1500</code>).</span></label>
+    <label for="watchdog-interval"><span class="field-label">Watchdog interval (s) <span>WATCHDOG_INTERVAL</span></span><input id="watchdog-interval" type="number" min="15" max="3600" step="5" value="60"><span class="field-help-inline">Seconds between health watchdog checks (default <code>60</code>).</span></label>
   </div>
   <div class="tuning-zilean-check-bar">
     <button type="button" id="btn-test-zilean-search" class="mini-action-btn">Test Zilean Search ⚡</button>
@@ -1736,7 +1800,7 @@
   </div>
 </dialog>
 </main>
-<div id="sticky-save-bar" class="sticky-save-bar" hidden>
+<div id="sticky-save-bar" class="sticky-save-bar" role="status" aria-live="polite" hidden>
   <div class="sticky-save-content">
     <div class="sticky-save-text">
       <span class="save-status-dot"></span>
@@ -1758,7 +1822,7 @@
   <a href="#player-users" class="mobile-nav-link">People</a>
   <a href="#maintenance" class="mobile-nav-link">Tools</a>
 </nav>
-<div id="toast-container" class="toast-container" aria-live="polite"></div>
+<div id="toast-container" class="toast-container" role="status" aria-live="polite"></div>
 <div id="ops-statusline" class="ops-statusline">
   <span class="ops-statusline-brand">[aio]</span>
   <span id="ops-statusline-page">home*</span>

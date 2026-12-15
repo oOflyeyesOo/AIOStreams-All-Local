@@ -5939,6 +5939,30 @@ summary:focus-visible,
   border-bottom: 1px solid var(--line);
 }
 
+.home-guide-head-text {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.home-guide-toggle {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.home-guide[data-collapsed="true"] {
+  padding: 12px 20px;
+}
+
+.home-guide[data-collapsed="true"] .home-guide-head {
+  padding-bottom: 0;
+  border-bottom: none;
+  align-items: center;
+}
+
+.home-guide[data-collapsed="true"] .home-guide-steps {
+  display: none;
+}
+
 .home-guide-steps {
   margin: 14px 0 0;
 }
