@@ -4429,6 +4429,67 @@ class PortalTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         portal.validate_env_field_updates({key: bad_val})
 
+    def test_service_tuning_options_validation_and_env_exposure(self):
+        valid = {
+            "PROWLARR_MEM_LIMIT": "384m",
+            "BTTRSUBS_MEM_LIMIT": "256m",
+            "KITSU_MEM_LIMIT": "256m",
+            "LUMIERE_MEM_LIMIT": "512m",
+            "REDIS_MEM_LIMIT": "256m",
+            "ZILEAN_CPU_LIMIT": "1.5",
+            "ZILEAN_CPU_SHARES": "512",
+            "ZILEAN_USE_LUCENE": "true",
+            "BUILTIN_DEFAULT_ZILEAN_TIMEOUT": "6000",
+            "LUMIERE_SUGGEST_TIMEOUT_MS": "2000",
+            "BACKUP_KEEP_LAST": "14",
+            "WATCHDOG_INTERVAL": "90",
+        }
+        status, _, _ = self.request("/api/save-env", "POST", valid, auth=True)
+        self.assertEqual(status, 200)
+        status, body, _ = self.request("/api/env", "GET", auth=True)
+        self.assertEqual(status, 200)
+        env_data = json.loads(body)
+        for k, v in valid.items():
+            self.assertEqual(env_data.get(k), v)
+
+        bad_cases = (
+            {"ZILEAN_CPU_LIMIT": "0.1"},
+            {"ZILEAN_CPU_LIMIT": "32"},
+            {"ZILEAN_CPU_LIMIT": "nan"},
+            {"ZILEAN_CPU_SHARES": "8"},
+            {"ZILEAN_CPU_SHARES": "20000"},
+            {"ZILEAN_USE_LUCENE": "maybe"},
+            {"BUILTIN_DEFAULT_ZILEAN_TIMEOUT": "100"},
+            {"LUMIERE_SUGGEST_TIMEOUT_MS": "50"},
+            {"BACKUP_KEEP_LAST": "0"},
+            {"BACKUP_KEEP_LAST": "101"},
+            {"WATCHDOG_INTERVAL": "5"},
+            {"WATCHDOG_INTERVAL": "3601"},
+            {"PROWLARR_MEM_LIMIT": "384mb"},
+        )
+        for bad in bad_cases:
+            with self.subTest(bad=bad):
+                status, _, _ = self.request("/api/save-env", "POST", bad, auth=True)
+                self.assertEqual(status, 400)
+
+    def test_error_responses_redact_secrets_and_hide_raw_watchdog_exceptions(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            env_file = Path(tmpdir) / ".env"
+            env_file.write_text("ADDON_PASSWORD=test-password\nDISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/1/super-secret\n", encoding="utf-8")
+            with patch.object(portal, "ENV_PATH", str(env_file)), \
+                 patch.dict(os.environ, {"ADDON_PASSWORD": "test-password", "PORTAL_AUTH_REQUIRED": "true"}):
+                redacted = portal.redact_log_text("bad value https://discord.com/api/webhooks/1/super-secret")
+                self.assertNotIn("super-secret", redacted)
+                self.assertIn("[REDACTED]", redacted)
+
+        import tools.watchdog as stack_watchdog
+        with patch.object(stack_watchdog, "probe_all_services", side_effect=RuntimeError("raw-secret-path /var/private")):
+            portal._TELEMETRY_CACHE["data"] = None
+            portal._TELEMETRY_CACHE["timestamp"] = 0
+            telem = portal.get_cached_watchdog_telemetry(max_age=0)
+            self.assertEqual(telem["watchdog"]["error"], "Watchdog telemetry unavailable")
+            self.assertNotIn("raw-secret-path", telem["watchdog"]["error"])
+
 
 if __name__ == "__main__":
     unittest.main()

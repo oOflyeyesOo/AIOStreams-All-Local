@@ -227,7 +227,39 @@ def restore_postgres(dump_file: Path) -> bool:
         return False
 
 
-def create_backup(output_dir: Path = None, root: Path = None, include_cache: bool = False, keep_last: int = 7, label: str = None) -> Path:
+def default_keep_last(root: Path = None) -> int:
+    """Resolve the default backup retention count from BACKUP_KEEP_LAST (1-100, default 7)."""
+    raw = os.environ.get("BACKUP_KEEP_LAST", "").strip()
+    if not raw:
+        env_path = (Path(root) if root is not None else get_project_root()) / ".env"
+        if env_path.is_file():
+            try:
+                try:
+                    from tools.env_secrets import parse_env_line
+                except ImportError:
+                    parse_env_line = None
+                for line in env_path.read_text(encoding="utf-8", errors="replace").splitlines():
+                    if parse_env_line is not None:
+                        parsed = parse_env_line(line)
+                        if parsed is not None and parsed[0] == "BACKUP_KEEP_LAST":
+                            raw = parsed[1].strip()
+                            break
+                    elif line.strip().startswith("BACKUP_KEEP_LAST="):
+                        raw = line.split("=", 1)[1].strip().strip('"').strip("'")
+                        break
+            except Exception:
+                raw = ""
+    if raw:
+        try:
+            val = int(raw)
+            if 1 <= val <= 100:
+                return val
+        except (TypeError, ValueError):
+            pass
+    return 7
+
+
+def create_backup(output_dir: Path = None, root: Path = None, include_cache: bool = False, keep_last: int = None, label: str = None) -> Path:
     """Create a compressed .tar.gz backup archive.
 
     `label` (e.g. "manual", "pre-update") is sanitized and embedded in
@@ -236,6 +268,8 @@ def create_backup(output_dir: Path = None, root: Path = None, include_cache: boo
     """
     if root is None:
         root = get_project_root()
+    if keep_last is None:
+        keep_last = default_keep_last(root)
     if keep_last < 0:
         raise ValueError("keep_last must be non-negative")
     if output_dir is None:
@@ -356,7 +390,7 @@ def _is_labeled_backup(name):
     return "-manual-" in name or "-pre-update-" in name
 
 
-def prune_backups(output_dir: Path = None, keep_last: int = 7, root: Path = None) -> dict:
+def prune_backups(output_dir: Path = None, keep_last: int = None, root: Path = None) -> dict:
     """Prune older backups beyond keep_last, removing both the .tar.gz and .json metadata sidecars.
 
     The newest *complete* backup is always retained, even when newer partial
@@ -364,6 +398,8 @@ def prune_backups(output_dir: Path = None, keep_last: int = 7, root: Path = None
     keep_last. Otherwise a run of partial backups could delete the last good one.
     Labeled archives (manual / pre-update) are always retained.
     """
+    if keep_last is None:
+        keep_last = default_keep_last(root)
     if keep_last < 0:
         raise ValueError("keep_last must be non-negative")
     if output_dir is None:
@@ -639,9 +675,9 @@ def main():
     group.add_argument("--dump-postgres", nargs="?", const="", metavar="SQL_FILE", help="Dump PostgreSQL databases cleanly to a standalone SQL file")
     group.add_argument("--restore-postgres", type=str, metavar="SQL_FILE", help="Restore a PostgreSQL SQL dump directly into running shared-postgres")
     group.add_argument("--list", action="store_true", help="List existing backups in backups/ folder")
-    group.add_argument("--prune", type=int, nargs="?", const=7, metavar="KEEP_N", help="Prune older backups keeping last N (default: 7)")
+    group.add_argument("--prune", type=int, nargs="?", const=-1, metavar="KEEP_N", help="Prune older backups keeping last N (default: BACKUP_KEEP_LAST or 7)")
     group.add_argument("--status", action="store_true", help="Show backup telemetry and retention status")
-    parser.add_argument("--keep-last", type=int, default=7, help="Number of backups to keep during auto-prune (default: 7, 0 to disable)")
+    parser.add_argument("--keep-last", type=int, default=None, help="Number of backups to keep during auto-prune (default: BACKUP_KEEP_LAST or 7, 0 to disable)")
     parser.add_argument("--include-cache", action="store_true", help="Include heavy proxy scrape caches (e.g. stremthru.db)")
     parser.add_argument("--output-dir", type=str, default=None, help="Directory to save the backup")
 
@@ -686,7 +722,7 @@ def main():
         list_backups(root)
 
     elif args.prune is not None:
-        keep = int(args.prune)
+        keep = default_keep_last(root) if args.prune == -1 else int(args.prune)
         print(f"[i] Pruning backups in {out_dir} (retaining last {keep})...", flush=True)
         result = prune_backups(out_dir, keep_last=keep, root=root)
         print(f"[✓] Prune completed. {len(result['retained'])} retained, {len(result['pruned'])} deleted.", flush=True)
