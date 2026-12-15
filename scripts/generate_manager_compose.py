@@ -84,6 +84,7 @@ def generate(source):
         'PORTAL_BIND_IP=${PORTAL_BIND_IP:-127.0.0.1}',
         'INTERNAL_BIND_IP=${INTERNAL_BIND_IP:-127.0.0.1}',
         'DOCKER_SOCKET=${DOCKER_SOCKET:-/var/run/docker.sock}',
+        'PROWLARR_API_KEY=${PROWLARR_API_KEY:-}',
     ]
     for name, service in source['services'].items():
         if service.get('ports') and name != 'portal':
