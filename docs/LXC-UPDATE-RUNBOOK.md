@@ -131,7 +131,7 @@ and both cannot bind it; leave DockTun on 8081 in that case.
 ```sh
 git checkout docs/portal-redesign   # previous branch
 docker compose up -d --build
-docker compose stop jikan-redis jikan-typesense bttrsubs pictorium   # optional
+docker compose stop jikan-typesense bttrsubs pictorium   # optional
 ```
 
 Then re-apply in the portal. Note that applying under the old code
