@@ -368,6 +368,92 @@ test('home guide rail follows keys, apply, manifest, and test state', async () =
   assert.match(env.nodes.get('home-guide-summary').textContent, /All set/);
 });
 
+test('home guide auto-collapses when all 4 steps are done and supports re-opening via toggle', async () => {
+  const env = readinessUI();
+  const guide = env.document.getElementById('home-guide');
+  const stepsEl = env.document.getElementById('home-guide-steps');
+  const toggleBtn = env.document.getElementById('home-guide-toggle');
+  const attrs = new Map();
+  toggleBtn.setAttribute = (k, v) => attrs.set(k, String(v));
+
+  vm.runInContext('renderPlaybackReadiness()', env.context);
+  assert.equal(guide.dataset.collapsed, 'false');
+  assert.equal(stepsEl.hidden, false);
+  assert.equal(attrs.get('aria-expanded'), 'true');
+  assert.equal(toggleBtn.textContent, 'Hide steps');
+
+  // Complete all 4 steps
+  vm.runInContext('savedKeys.add("PREMIUMIZE_API_KEY"); currentManifest = "https://test.invalid/manifest.json"', env.context);
+  env.context.api = async () => ({ready:true, message:'Ready to test', checks:[]});
+  await vm.runInContext('refreshPlaybackReadiness()', env.context);
+  vm.runInContext('document.getElementById("step-playback").dataset.stepState = "pass"; renderPlaybackReadiness()', env.context);
+
+  assert.equal(guide.dataset.collapsed, 'true');
+  assert.equal(stepsEl.hidden, true);
+  assert.equal(attrs.get('aria-expanded'), 'false');
+  assert.equal(toggleBtn.textContent, 'Show steps');
+
+  // User clicks toggle to re-open and subsequent renderPlaybackReadiness() preserves it
+  toggleBtn.handlers.click();
+  assert.equal(guide.dataset.collapsed, 'false');
+  assert.equal(stepsEl.hidden, false);
+  assert.equal(attrs.get('aria-expanded'), 'true');
+  assert.equal(toggleBtn.textContent, 'Hide steps');
+  vm.runInContext('renderPlaybackReadiness()', env.context);
+  assert.equal(guide.dataset.collapsed, 'false');
+  assert.equal(stepsEl.hidden, false);
+
+  // User collapses again, then if a step becomes incomplete, guide auto-expands
+  toggleBtn.handlers.click();
+  assert.equal(guide.dataset.collapsed, 'true');
+  vm.runInContext('document.getElementById("step-playback").dataset.stepState = "pending"; renderPlaybackReadiness()', env.context);
+  assert.equal(guide.dataset.collapsed, 'false');
+  assert.equal(stepsEl.hidden, false);
+});
+
+test('dynamic status and toast regions expose aria-live="polite" and role="status"', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  for (const [id, tag] of [
+    ['toast-container', 'div'],
+    ['progress-description', 'p'],
+    ['quick-settings-state', 'span'],
+    ['sticky-save-bar', 'div'],
+    ['playback-test-status', 'span'],
+  ]) {
+    const match = html.match(new RegExp(`<${tag}[^>]*id="${id}"[^>]*>`));
+    assert.ok(match, `Expected <${tag} id="${id}"> in index.html`);
+    assert.match(match[0], /aria-live="polite"/, `#${id} should have aria-live="polite"`);
+    assert.match(match[0], /role="status"/, `#${id} should have role="status"`);
+  }
+  const summaryMatch = html.match(/<p[^>]*id="home-guide-summary"[^>]*>/);
+  assert.ok(summaryMatch && /aria-live="polite"/.test(summaryMatch[0]), '#home-guide-summary should have aria-live="polite"');
+  const toggleMatch = html.match(/<button[^>]*id="home-guide-toggle"[^>]*>/);
+  assert.ok(toggleMatch && /aria-controls="home-guide-steps"/.test(toggleMatch[0]), '#home-guide-toggle should control #home-guide-steps');
+});
+
+test('newly exposed consumer-backed service tuning options are present in index.html and BUNDLE_IMPORT_ALLOWED_KEYS', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  for (const id of [
+    'zilean-cpu-limit', 'zilean-cpu-shares', 'zilean-use-lucene',
+    'lumiere-suggest-timeout-ms', 'watchdog-interval', 'backup-keep-last',
+    'prowlarr-mem-limit', 'bttrsubs-mem-limit', 'kitsu-mem-limit',
+    'lumiere-mem-limit', 'redis-mem-limit',
+  ]) {
+    assert.ok(html.includes(`id="${id}"`), `index.html missing #${id}`);
+  }
+  const bundleStart = source.indexOf('const BUNDLE_IMPORT_ALLOWED_KEYS = new Set([');
+  const bundleEnd = source.indexOf(']);', bundleStart) + 3;
+  const ctx = vm.createContext({ Set });
+  vm.runInContext(source.slice(bundleStart, bundleEnd).replace('const BUNDLE_IMPORT_ALLOWED_KEYS', 'globalThis.BUNDLE_IMPORT_ALLOWED_KEYS'), ctx);
+  for (const key of [
+    'ZILEAN_CPU_LIMIT', 'ZILEAN_CPU_SHARES', 'ZILEAN_USE_LUCENE',
+    'BUILTIN_DEFAULT_ZILEAN_TIMEOUT', 'LUMIERE_SUGGEST_TIMEOUT_MS',
+    'BACKUP_KEEP_LAST', 'WATCHDOG_INTERVAL',
+  ]) {
+    assert.ok(ctx.BUNDLE_IMPORT_ALLOWED_KEYS.has(key), `BUNDLE_IMPORT_ALLOWED_KEYS missing ${key}`);
+  }
+});
+
 test('early playback invocation cannot make a playback request', async () => {
   const env = readinessUI();
   const calls = [];
@@ -2184,6 +2270,12 @@ test('Stack tuning Save & Restart, Restart hint, Zilean search test, and Zilean 
     LUMIERE_SEARCH_TTL_SECONDS: '86400',
     ETL_POLL_INTERVAL: '12h',
     ETL_REBUILD_WINDOW: '03:00-05:00',
+    ZILEAN_CPU_LIMIT: '1.0',
+    ZILEAN_CPU_SHARES: '256',
+    ZILEAN_USE_LUCENE: 'false',
+    LUMIERE_SUGGEST_TIMEOUT_MS: '1500',
+    WATCHDOG_INTERVAL: '60',
+    BACKUP_KEEP_LAST: '7',
   });
   assert.deepEqual(restartCall.payload, { service: 'zilean', apply: true });
   assert.equal(notices.at(-1).isError, false);
