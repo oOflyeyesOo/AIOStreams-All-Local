@@ -394,6 +394,24 @@ TARGET_INDEXERS = [
     "tokyotosho"
 ]
 
+# Bootstrap runs against a hard acceptance deadline (600s in the release
+# bundle workflow). Prowlarr provisioning used a 180s per-call timeout for
+# up to ~20 sequential indexers, so two slow public trackers could burn the
+# entire budget and fail an otherwise healthy first boot. Bound the section
+# instead: short per-call timeouts plus an overall budget after which the
+# remaining optional indexers are skipped (fail-soft) and bootstrap moves on.
+PROWLARR_INDEXER_TIMEOUT_SECONDS = 30
+PROWLARR_PROVISION_BUDGET_SECONDS = 240
+PROWLARR_TUNE_BUDGET_SECONDS = 120
+
+
+def _bounded_timeout(deadline, cap):
+    """Seconds left until ``deadline`` clamped to ``cap`` (0 when exhausted)."""
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        return 0.0
+    return max(1.0, min(float(cap), remaining))
+
 SCRAPER_TIMEOUT_MS = int(os.environ.get("SCRAPER_TIMEOUT_MS", "3000"))
 
 _CROSS_ORIGIN_SENSITIVE_HEADERS = frozenset({"authorization", "x-api-key", "x-admin-key", "cookie"})
@@ -770,7 +788,7 @@ def _build_target_indexer_list():
     return target_list
 
 
-def _tag_existing_prowlarr_indexer(existing_indexers, target_lower, target_lookup, proxy_tag, headers):
+def _tag_existing_prowlarr_indexer(existing_indexers, target_lower, target_lookup, proxy_tag, headers, deadline=None):
     if not proxy_tag or not isinstance(existing_indexers, list):
         return
     for existing in existing_indexers:
@@ -781,7 +799,12 @@ def _tag_existing_prowlarr_indexer(existing_indexers, target_lower, target_looku
             continue
         # Keep disabled indexers disabled and preserve custom settings.
         updated = dict(existing, tags=[*(existing.get("tags") or []), proxy_tag])
-        put_res = make_request(f"{PROWLARR_URL}/api/v1/indexer/{existing['id']}", method="PUT", data=updated, headers=headers, timeout=180)
+        call_timeout = (_bounded_timeout(deadline, PROWLARR_INDEXER_TIMEOUT_SECONDS) if deadline is not None
+                        else PROWLARR_INDEXER_TIMEOUT_SECONDS)
+        if call_timeout <= 0:
+            print("[Prowlarr Setup] WARNING: indexer provisioning budget exhausted; skipping remaining indexer tags.", flush=True)
+            return
+        put_res = make_request(f"{PROWLARR_URL}/api/v1/indexer/{existing['id']}", method="PUT", data=updated, headers=headers, timeout=call_timeout)
         if not isinstance(put_res, dict) or put_res.get("error") or "id" not in put_res:
             label = existing.get("name") or existing.get("definitionName")
             print(f"[Prowlarr Setup] WARNING: could not tag indexer '{label}' (id {existing['id']}) for Reclassified routing: {put_res}", flush=True)
@@ -799,7 +822,7 @@ def _find_matching_indexer_schema(schemas, target_lower, target_lookup):
     return None
 
 
-def _provision_public_indexer(matched_schema, target, proxy_tag, headers):
+def _provision_public_indexer(matched_schema, target, proxy_tag, headers, timeout=PROWLARR_INDEXER_TIMEOUT_SECONDS):
     missing_credentials = [
         str(field.get("name") or "").lower()
         for field in matched_schema.get("fields", [])
@@ -821,7 +844,7 @@ def _provision_public_indexer(matched_schema, target, proxy_tag, headers):
     if proxy_tag:
         indexer_payload["tags"] = list(dict.fromkeys([*(indexer_payload.get("tags") or []), proxy_tag]))
 
-    res = make_request(f"{PROWLARR_URL}/api/v1/indexer", method="POST", data=indexer_payload, headers=headers, timeout=180)
+    res = make_request(f"{PROWLARR_URL}/api/v1/indexer", method="POST", data=indexer_payload, headers=headers, timeout=timeout)
     if isinstance(res, dict) and "id" in res:
         print(f"[Prowlarr Setup] ✓ Successfully provisioned public indexer: {matched_schema.get('name')}", flush=True)
         return True
@@ -829,7 +852,7 @@ def _provision_public_indexer(matched_schema, target, proxy_tag, headers):
     return False
 
 
-def _provision_zilean_torznab(schemas, headers):
+def _provision_zilean_torznab(schemas, headers, timeout=12):
     torznab_schema = next((s for s in schemas if isinstance(s, dict) and s.get("implementation") == "Torznab"), None)
     if not torznab_schema:
         return False
@@ -847,7 +870,7 @@ def _provision_zilean_torznab(schemas, headers):
     for f in z_payload.get("fields", []):
         if isinstance(f, dict) and f.get("name") in field_values:
             f["value"] = field_values[f["name"]]
-    res = make_request(f"{PROWLARR_URL}/api/v1/indexer", method="POST", data=z_payload, headers=headers)
+    res = make_request(f"{PROWLARR_URL}/api/v1/indexer", method="POST", data=z_payload, headers=headers, timeout=timeout)
     if isinstance(res, dict) and "id" in res:
         print("[Prowlarr Setup] ✓ Successfully provisioned Zilean DMM local Torznab indexer.", flush=True)
         return True
@@ -857,29 +880,41 @@ def _provision_zilean_torznab(schemas, headers):
 
 def setup_prowlarr_indexers(proxy_tag=None):
     headers = {"X-Api-Key": PROWLARR_API_KEY}
-    existing_indexers = make_request(f"{PROWLARR_URL}/api/v1/indexer", headers=headers)
+    deadline = time.monotonic() + PROWLARR_PROVISION_BUDGET_SECONDS
+    existing_indexers = make_request(f"{PROWLARR_URL}/api/v1/indexer", headers=headers, timeout=_bounded_timeout(deadline, 12) or 1)
     existing_definitions = _collect_existing_indexer_definitions(existing_indexers)
 
     print(f"[Prowlarr Setup] Currently active indexers in Prowlarr: {len(existing_indexers) if isinstance(existing_indexers, list) else 0}", flush=True)
-    schemas = make_request(f"{PROWLARR_URL}/api/v1/indexer/schema", headers=headers, timeout=60)
+    schema_timeout = _bounded_timeout(deadline, 30)
+    if schema_timeout <= 0:
+        print("[Prowlarr Setup] WARNING: indexer provisioning budget exhausted before schema fetch; skipping indexing provisioning.", flush=True)
+        return
+    schemas = make_request(f"{PROWLARR_URL}/api/v1/indexer/schema", headers=headers, timeout=schema_timeout)
     if not isinstance(schemas, list):
         print(f"[Prowlarr Setup] Could not retrieve indexer schemas: {schemas}", flush=True)
         return
 
     added_count = 0
     for target in _build_target_indexer_list():
+        call_timeout = _bounded_timeout(deadline, PROWLARR_INDEXER_TIMEOUT_SECONDS)
+        if call_timeout <= 0:
+            print("[Prowlarr Setup] WARNING: indexer provisioning budget exhausted; skipping remaining optional indexers.", flush=True)
+            break
         target_lower = target.lower().strip()
         target_lookup = _INDEXER_ALIASES.get(target_lower, target_lower)
         if any(target_lower in d or target_lookup in d for d in existing_definitions):
-            _tag_existing_prowlarr_indexer(existing_indexers, target_lower, target_lookup, proxy_tag, headers)
+            _tag_existing_prowlarr_indexer(existing_indexers, target_lower, target_lookup, proxy_tag, headers, deadline=deadline)
             continue
         matched_schema = _find_matching_indexer_schema(schemas, target_lower, target_lookup)
-        if matched_schema and _provision_public_indexer(matched_schema, target, proxy_tag, headers):
+        if matched_schema and _provision_public_indexer(matched_schema, target, proxy_tag, headers, timeout=call_timeout):
             added_count += 1
 
     # Ensure Zilean local DMM Torznab indexer is provisioned for instant debrid cache hits
     if not any("zilean" in d for d in existing_definitions):
-        if _provision_zilean_torznab(schemas, headers):
+        zilean_timeout = _bounded_timeout(deadline, 12)
+        if zilean_timeout <= 0:
+            print("[Prowlarr Setup] WARNING: indexer provisioning budget exhausted; skipping Zilean Torznab provisioning.", flush=True)
+        elif _provision_zilean_torznab(schemas, headers, timeout=zilean_timeout):
             added_count += 1
 
     print(f"[Prowlarr Setup] Prowlarr indexer provisioning complete. Added {added_count} new indexers.", flush=True)
@@ -895,7 +930,8 @@ def tune_prowlarr_indexers():
     (aio-byparr, user tags) are always preserved.
     """
     headers = {"X-Api-Key": PROWLARR_API_KEY}
-    active_indexers = make_request(f"{PROWLARR_URL}/api/v1/indexer", headers=headers)
+    deadline = time.monotonic() + PROWLARR_TUNE_BUDGET_SECONDS
+    active_indexers = make_request(f"{PROWLARR_URL}/api/v1/indexer", headers=headers, timeout=_bounded_timeout(deadline, 12) or 1)
     if not isinstance(active_indexers, list):
         return
     main_tag_id = _ensure_prowlarr_tag('aio-main', headers)
@@ -933,6 +969,10 @@ def tune_prowlarr_indexers():
         "torrentdownload": 30,
     }
     for idx in active_indexers:
+        call_timeout = _bounded_timeout(deadline, PROWLARR_INDEXER_TIMEOUT_SECONDS)
+        if call_timeout <= 0:
+            print("[Prowlarr Setup] WARNING: indexer tuning budget exhausted; skipping remaining indexer tuning.", flush=True)
+            break
         if not isinstance(idx, dict):
             continue
         name_lower = idx.get("name", "").lower()
@@ -974,7 +1014,7 @@ def tune_prowlarr_indexers():
                 tags_changed = True
         if updated and "id" in idx:
             try:
-                res = make_request(f"{PROWLARR_URL}/api/v1/indexer/{idx['id']}", method="PUT", data=idx, headers=headers, timeout=180)
+                res = make_request(f"{PROWLARR_URL}/api/v1/indexer/{idx['id']}", method="PUT", data=idx, headers=headers, timeout=call_timeout)
                 if isinstance(res, dict) and res.get("error"):
                     print(f"[Prowlarr Setup] WARNING: could not tune indexer '{idx.get('name')}' (id {idx['id']}): {res}", flush=True)
             except Exception as e:
