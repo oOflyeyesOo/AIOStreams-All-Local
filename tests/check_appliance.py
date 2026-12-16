@@ -61,6 +61,7 @@ with urllib.request.urlopen(url, timeout=10) as response:
 print('PASS: AIOMetadata profile save and manifest without Fanart')
 '''
         deadline = time.monotonic() + 1800
+        attempts = 0
         result = None
         while time.monotonic() < deadline:
             failure = run(['docker', 'exec', name, 'cat', '/runtime/appliance-startup-failed'])
@@ -91,6 +92,10 @@ print('PASS: AIOMetadata profile save and manifest without Fanart')
             state = run(['docker', 'inspect', '--format', '{{.State.Running}}', name])
             if state.stdout.strip() != 'true':
                 break
+            attempts += 1
+            if attempts % 6 == 0:
+                print(f'waiting for appliance services (attempt {attempts}, '
+                      f'elapsed {int(time.monotonic() - (deadline - 1800))}s)', flush=True)
             time.sleep(10)
         # This is a disposable fixture, never an installation with user credentials.
         print_diag('appliance container logs', run(['docker', 'logs', '--tail', '120', name]))

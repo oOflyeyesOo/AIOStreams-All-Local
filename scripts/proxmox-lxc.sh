@@ -31,7 +31,7 @@ CHOWN_MEDIA_DIR="${CHOWN_MEDIA_DIR:-0}"
 
 # Script release version (see --version; releases are cut as tags
 # proxmox-lxc-vX.Y.Z with a published proxmox-lxc.sh.sha256 checksum).
-SCRIPT_VERSION="1.4.2"
+SCRIPT_VERSION="1.5.0"
 # Optional config file (--config); CLI flags always override it.
 CONFIG_FILE=""
 # Optional Docker data-root relocation (--docker-data-dir); empty = Docker default.
@@ -437,13 +437,13 @@ after provisioning, so one command leaves a working stack):
   GPU, bridge, network, domain, repo, backups, keys file and indexers file,
   with defaults pre-filled; it can build the indexers file entry by
   entry or open the keys/indexers files in your editor mid-install):
-  curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.2/scripts/install-proxmox-lxc.sh | bash -s --
+  curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.5.0/scripts/install-proxmox-lxc.sh | bash -s --
   Fully automatic (no prompts; the same choices as flags):
-  curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.2/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive [--gpu nvidia|intel|amd] [--aio-env-file keys.env] [--aio-indexers-file indexers.json]
+  curl -fsSL https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.5.0/scripts/install-proxmox-lxc.sh | bash -s -- --non-interactive [--gpu nvidia|intel|amd] [--aio-env-file keys.env] [--aio-indexers-file indexers.json]
   (add --dry-run to preview without changing anything)
 Manual install (inspect the script before running it):
-  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.2/scripts/proxmox-lxc.sh
-  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.4.2/scripts/proxmox-lxc.sh.sha256
+  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.5.0/scripts/proxmox-lxc.sh
+  curl -fsSLO https://raw.githubusercontent.com/oOflyeyesOo/AIOStreams-All-Local/proxmox-lxc-v1.5.0/scripts/proxmox-lxc.sh.sha256
   bash proxmox-lxc.sh --verify-checksum proxmox-lxc.sh proxmox-lxc.sh.sha256
   bash proxmox-lxc.sh
   (or bash proxmox-lxc.sh --non-interactive [--gpu nvidia|intel|amd] [--aio-env-file keys.env] [--aio-indexers-file indexers.json])
@@ -661,7 +661,7 @@ Releases (how a version is cut and verified):
   3. Publish the release asset: sha256sum scripts/proxmox-lxc.sh >
      proxmox-lxc.sh.sha256 and attach both files to the GitHub Release.
   4. Verify before running: --verify-checksum <script> <sha256-file>.
-  NOTE: the pinned URLs above point at the proxmox-lxc-v1.4.2 release.
+  NOTE: the pinned URLs above point at the proxmox-lxc-v1.5.0 release.
   When bumping SCRIPT_VERSION, update these URLs in the same commit;
   a regression test pins them to SCRIPT_VERSION.
   -h, --help                      Show this help message and exit

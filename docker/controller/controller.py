@@ -730,6 +730,14 @@ def apply():
             JOB['logs'].append(message)
             JOB.update(status='failed', step='Setup needs attention', exit_code=1)
             tail = list(JOB['logs'])[-20:]
+        # Fast-fail signal for the all-in-one appliance: the entrypoint only
+        # writes this marker for its own failures, so without it a controller
+        # setup failure leaves the appliance probe looping until deadline.
+        try:
+            Path('/runtime/appliance-startup-failed').write_text(
+                f'Controller setup failed: {type(error).__name__}: {message}\n')
+        except OSError:
+            pass  # manager mode: no shared runtime dir, nothing to signal
         print(f"setup failed: {type(error).__name__}: {message}", flush=True)
         for line in tail:
             print(f"setup log: {line}", flush=True)
