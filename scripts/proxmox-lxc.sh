@@ -1427,6 +1427,7 @@ print_summary_banner() {
     wolf_desc="on (uinput/uhid)"
   fi
 
+  printf '%s=== proxmox-lxc.sh v%s ===%s\n' "${_CLR_BOLD}${_CLR_CYAN}" "${SCRIPT_VERSION}" "${_CLR_RESET}"
   printf '\n%s=== Auto-Detected Configuration Summary ===%s\n' "${_CLR_BOLD}${_CLR_CYAN}" "${_CLR_RESET}"
   printf '  Host          : PVE %s (%s %s), Host Prep: %s\n' \
     "$pve_str" "${OS_ID:-unknown}" "${OS_CODENAME:-unknown}" "$host_prep_str"
