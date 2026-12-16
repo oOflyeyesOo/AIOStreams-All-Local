@@ -572,13 +572,33 @@ def apply():
         compose = ['docker', 'compose', '-p', project, '--project-directory', str(ROOT), '-f', str(ROOT / COMPOSE_FILE)]
         env_values = read_env_values()
         replica_flags = derive_replica_flags(env_values) if derive_replica_flags is not None else {}
-        previous_flags = {k: os.environ.get(k) for k in replica_flags}
+        # Runtime-saved values in the shared env file (written via the portal
+        # save-env endpoint) must win over this container's deployment env:
+        # empty auto-collected values here would otherwise shadow them (e.g.
+        # NZB_INDEXER_URL saved just before apply). Deployment secrets stay
+        # pinned from the deployment env so the render matches stack-up.
+        protected = {'SECRET_KEY', 'POSTGRES_PASSWORD', 'PROWLARR_API_KEY',
+                     'PICTORIUM_ADMIN_TOKEN', 'BTTRSUBS_CONFIG_SECRET',
+                     'ADDON_PASSWORD', 'AIO_RELEASE_LOCK_B64', 'AIO_IMAGE_TAG'}
+        previous_env = {}
+        for key, value in env_values.items():
+            if value and key not in protected:
+                if key not in previous_env:
+                    previous_env[key] = os.environ.get(key)
+                os.environ[key] = value
+        for key in protected:
+            if not os.environ.get(key) and env_values.get(key):
+                if key not in previous_env:
+                    previous_env[key] = os.environ.get(key)
+                os.environ[key] = env_values[key]
         for key, value in replica_flags.items():
+            if key not in previous_env:
+                previous_env[key] = os.environ.get(key)
             os.environ[key] = value
         try:
             rendered = rewrite_mount_paths(command_json(compose + ['--profile', '*', 'config', '--format', 'json']), host_root)
         finally:
-            for key, old in previous_flags.items():
+            for key, old in previous_env.items():
                 if old is None:
                     os.environ.pop(key, None)
                 else:
