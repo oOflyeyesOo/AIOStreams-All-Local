@@ -62,6 +62,8 @@ services:
     - AIO_COMPOSE_FILE=compose.manager.yml
     cap_drop:
     - ALL
+    cap_add:
+    - DAC_READ_SEARCH
     security_opt:
     - no-new-privileges:true
     volumes:
