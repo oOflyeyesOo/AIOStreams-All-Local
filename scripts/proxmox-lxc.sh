@@ -9267,49 +9267,71 @@ update_lxc_notes() {
   local notes=""
   if (( TEMPLATE_HYGIENE )); then
     notes="$(cat <<EOF
-## DockTun + AIOStreams Media LXC (Template)
+DockTun + AIOStreams Media LXC (Template)
+=========================================
 
-- **Template Mode**: Stripped for cloning (SSH host keys & \`.env.generated\` regenerate on first boot via \`regenerate-ssh-host-keys.service\` & \`docktun-firstboot.service\`)
-- **DockTun Dashboard**: http://<clone-ip>:${docktun_port}
-- **Setup Portal**: http://<clone-ip>:8088 (setup, health, logs, backups, restarts)
-- **AIOStreams**: http://<clone-ip>:3001 | **AIOMetadata**: http://<clone-ip>:4005
-- **Anime (when enabled)**: Yomi API http://<clone-ip>:8001 | Anime Meta http://<clone-ip>:7006
-- **mDNS URL**: ${mdns_line}
-- **Admin User**: \`${ADMIN_USER}\`
-- **GPU Mode**: \`${gpu_summary}\`
-- **AIOStreams Dir**: \`${aio_dir}\`
+Template - stripped for cloning; SSH host keys and
+.env.generated regenerate on first boot.
 
-### Useful Commands (on booted clone)
-- Readiness check: \`${aio_dir}/check-readiness.sh\`
-- Portal health: \`curl -fsS http://127.0.0.1:8088/\`
-- Service status: \`docker ps\` (logs, backups, restarts via the Setup Portal)
-- First-run setup token: \`docker exec docktun cat /app/data/setup.token\`
+ACCESS
+  DockTun dashboard : http://<clone-ip>:${docktun_port}
+  mDNS              : ${mdns_line}
+  Setup Portal      : http://<clone-ip>:8088
+                      setup, health, logs, backups, restarts
+  SSH               : ssh ${ADMIN_USER}@<clone-ip>
+
+SERVICES
+  AIOStreams        : http://<clone-ip>:3001
+  AIOMetadata       : http://<clone-ip>:4005
+  Yomi API          : http://<clone-ip>:8001 (when enabled)
+  Anime Meta        : http://<clone-ip>:7006 (when enabled)
+
+CONFIG
+  Admin user        : ${ADMIN_USER}
+  GPU mode          : ${gpu_summary}
+  AIOStreams dir    : ${aio_dir}
+
+COMMANDS - run inside the booted clone
+  ${aio_dir}/check-readiness.sh
+  curl -fsS http://127.0.0.1:8088/
+  docker ps
+  docker exec docktun cat /app/data/setup.token
 EOF
 )"
   else
     lxc_ip="$(resolve_ct_display_ip "$CTID")"
     local auth_line=""
     if [[ -z "$DOCKTUN_ADMIN_PASSWORD" ]]; then
-      auth_line="- First-run setup token: \`pct exec ${CTID} -- docker exec docktun cat /app/data/setup.token\`"
+      auth_line="  pct exec ${CTID} -- docker exec docktun cat /app/data/setup.token"
     else
-      auth_line="- Pre-seeded DockTun admin user: \`${DOCKTUN_ADMIN_USER:-admin}\`"
+      auth_line="  # DockTun admin user pre-seeded: ${DOCKTUN_ADMIN_USER:-admin}"
     fi
     notes="$(cat <<EOF
-## DockTun + AIOStreams Media LXC (CT ${CTID})
+DockTun + AIOStreams Media LXC (CT ${CTID})
+=========================================
 
-- **DockTun Dashboard**: http://${lxc_ip}:${docktun_port}
-- **Setup Portal**: http://${lxc_ip}:8088 (setup, health, logs, backups, restarts)
-- **AIOStreams**: http://${lxc_ip}:3001 | **AIOMetadata**: http://${lxc_ip}:4005
-- **Anime (when enabled)**: Yomi API http://${lxc_ip}:8001 | Anime Meta http://${lxc_ip}:7006
-- **mDNS URL**: ${mdns_line}
-- **Admin User**: \`${ADMIN_USER}\`
-- **GPU Mode**: \`${gpu_summary}\`
-- **AIOStreams Dir**: \`${aio_dir}\`
+ACCESS
+  DockTun dashboard : http://${lxc_ip}:${docktun_port}
+  mDNS              : ${mdns_line}
+  Setup Portal      : http://${lxc_ip}:8088
+                      setup, health, logs, backups, restarts
+  SSH               : ssh ${ADMIN_USER}@${lxc_ip}
 
-### Useful Commands
-- Readiness check: \`pct exec ${CTID} -- ${aio_dir}/check-readiness.sh\`
-- Portal health: \`pct exec ${CTID} -- curl -fsS http://127.0.0.1:8088/\`
-- Service status: \`pct exec ${CTID} -- docker ps\` (logs, backups, restarts via the Setup Portal)
+SERVICES
+  AIOStreams        : http://${lxc_ip}:3001
+  AIOMetadata       : http://${lxc_ip}:4005
+  Yomi API          : http://${lxc_ip}:8001 (when enabled)
+  Anime Meta        : http://${lxc_ip}:7006 (when enabled)
+
+CONFIG
+  Admin user        : ${ADMIN_USER}
+  GPU mode          : ${gpu_summary}
+  AIOStreams dir    : ${aio_dir}
+
+COMMANDS - run on the Proxmox host
+  pct exec ${CTID} -- ${aio_dir}/check-readiness.sh
+  pct exec ${CTID} -- curl -fsS http://127.0.0.1:8088/
+  pct exec ${CTID} -- docker ps
 ${auth_line}
 EOF
 )"
