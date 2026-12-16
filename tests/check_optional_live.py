@@ -50,7 +50,15 @@ def apply():
 def installed_profile():
     install=json.loads(Path('/app/data/aiostreams/aiostreams_install.json').read_text())
     user_auth=base64.b64encode((install['uuid']+':'+os.environ['ADDON_PASSWORD']).encode()).decode()
-    return request('http://aiostreams:3000/api/v1/user',headers={'Authorization':'Basic '+user_auth})['data']['userData']
+    deadline=time.monotonic()+180
+    while True:
+        try:
+            return request('http://aiostreams:3000/api/v1/user',headers={'Authorization':'Basic '+user_auth})['data']['userData']
+        except urllib.error.HTTPError:
+            raise
+        except (urllib.error.URLError,OSError):
+            if time.monotonic()>=deadline:raise
+            time.sleep(2)
 
 class Nntp(socketserver.StreamRequestHandler):
     def handle(self):
@@ -117,9 +125,18 @@ try:
 
     def aiostreams_dashboard_headers():
         login_data=json.dumps({'username':'admin','password':os.environ.get('ADDON_PASSWORD','package-test-only-password')}).encode()
-        req=urllib.request.Request('http://aiostreams:3000/api/v1/auth/login',data=login_data,headers={'Content-Type':'application/json'})
-        with urllib.request.urlopen(req,timeout=10) as resp:
-            cookie=resp.headers.get('Set-Cookie').split(';')[0]
+        deadline=time.monotonic()+180
+        while True:
+            req=urllib.request.Request('http://aiostreams:3000/api/v1/auth/login',data=login_data,headers={'Content-Type':'application/json'})
+            try:
+                with urllib.request.urlopen(req,timeout=10) as resp:
+                    cookie=resp.headers.get('Set-Cookie').split(';')[0]
+                break
+            except urllib.error.HTTPError:
+                raise
+            except (urllib.error.URLError,OSError):
+                if time.monotonic()>=deadline:raise
+                time.sleep(2)
         return {'Cookie':cookie,'Content-Type':'application/json','Accept':'application/json'}
 
     dash_headers=aiostreams_dashboard_headers()
