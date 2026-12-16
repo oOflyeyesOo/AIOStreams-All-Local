@@ -581,16 +581,21 @@ def apply():
                      'PICTORIUM_ADMIN_TOKEN', 'BTTRSUBS_CONFIG_SECRET',
                      'ADDON_PASSWORD', 'AIO_RELEASE_LOCK_B64', 'AIO_IMAGE_TAG'}
         previous_env = {}
+        # The shared env file's parser deliberately keeps inline comments in
+        # values (e.g. PORT_PICTORIUM=8090 # host port). Process env takes
+        # precedence over compose's own dotenv parsing at render, which strips
+        # them — so strip here too, or the raw comment breaks the render
+        # (invalid hostPort). Same splitter as tools/env_secrets.py.
         for key, value in env_values.items():
             if value and key not in protected:
                 if key not in previous_env:
                     previous_env[key] = os.environ.get(key)
-                os.environ[key] = value
+                os.environ[key] = re.split(r'\s+#', value, maxsplit=1)[0].rstrip()
         for key in protected:
             if not os.environ.get(key) and env_values.get(key):
                 if key not in previous_env:
                     previous_env[key] = os.environ.get(key)
-                os.environ[key] = env_values[key]
+                os.environ[key] = re.split(r'\s+#', env_values[key], maxsplit=1)[0].rstrip()
         for key, value in replica_flags.items():
             if key not in previous_env:
                 previous_env[key] = os.environ.get(key)
