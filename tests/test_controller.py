@@ -9,10 +9,23 @@ spec = importlib.util.spec_from_file_location('controller', Path(__file__).resol
 controller = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(controller)
 
+CONTROL_TOKEN = 'ci-test-control-token'
+
+
+def mock_handler(path):
+    handler = Mock(path=path)
+    handler.headers = {'X-AIO-Control-Token': CONTROL_TOKEN}
+    return handler
+
 
 class ControllerTests(unittest.TestCase):
+    def setUp(self):
+        env_patch = patch.dict(controller.os.environ, {'AIO_CONTROL_TOKEN': CONTROL_TOKEN})
+        env_patch.start()
+        self.addCleanup(env_patch.stop)
+
     def test_restart_endpoint_queues_only_allowed_target_and_rejects_busy_job(self):
-        handler = Mock(path='/restart/zilean')
+        handler = mock_handler('/restart/zilean')
         with patch.dict(controller.JOB, {'status': 'idle'}), patch.object(controller.threading, 'Thread') as thread:
             controller.Handler.do_POST(handler)
             thread.assert_called_once_with(target=controller.restart_service, args=('zilean',), daemon=True)
@@ -26,7 +39,7 @@ class ControllerTests(unittest.TestCase):
     def test_restart_endpoint_rejects_non_allowlisted_paths(self):
         with patch.object(controller.threading, 'Thread') as thread:
             for path in ('/restart/controller', '/restart/../../portal', '/restart/--all'):
-                handler = Mock(path=path)
+                handler = mock_handler(path)
                 controller.Handler.do_POST(handler)
                 self.assertEqual(handler.respond.call_args.args[0], 404)
             thread.assert_not_called()
@@ -647,27 +660,41 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(controller.JOB['status'], 'complete')
 
     def test_handler_routes_logs_and_docker_ready(self):
-        handler = Mock(path='/logs?container=zilean&tail=30')
+        handler = mock_handler('/logs?container=zilean&tail=30')
         with patch.object(controller, 'service_logs', return_value=(200, {'container': 'zilean', 'logs': 'x'})) as logs:
             controller.Handler.do_GET(handler)
         logs.assert_called_once_with('zilean', 30)
         handler.respond.assert_called_once_with(200, {'container': 'zilean', 'logs': 'x'})
 
-        handler = Mock(path='/docker-ready')
+        handler = mock_handler('/docker-ready')
         with patch.object(controller, 'docker_ready', return_value=True):
             controller.Handler.do_GET(handler)
         handler.respond.assert_called_once_with(200, {'ready': True})
 
-        handler = Mock(path='/nope')
+        handler = mock_handler('/nope')
         controller.Handler.do_GET(handler)
         handler.respond.assert_called_once_with(404, {'error': 'Unknown action'})
 
     def test_handler_runs_rebuild_lumiere_synchronously(self):
-        handler = Mock(path='/rebuild-lumiere')
+        handler = mock_handler('/rebuild-lumiere')
         with patch.object(controller, 'rebuild_lumiere', return_value=(200, {'success': True})) as rebuild:
             controller.Handler.do_POST(handler)
         rebuild.assert_called_once_with()
         handler.respond.assert_called_once_with(200, {'success': True})
+
+    def test_control_socket_rejects_wrong_token(self):
+        handler = mock_handler('/status')
+        handler.headers = {'X-AIO-Control-Token': 'wrong-token'}
+        controller.Handler.do_GET(handler)
+        handler.respond.assert_called_once_with(401, {'error': 'unauthorized'})
+
+    def test_control_socket_fails_closed_without_token(self):
+        handler = Mock(path='/status')
+        handler.headers = {'X-AIO-Control-Token': CONTROL_TOKEN}
+        env = {k: v for k, v in controller.os.environ.items() if k != 'AIO_CONTROL_TOKEN'}
+        with patch.dict(controller.os.environ, env, clear=True):
+            controller.Handler.do_GET(handler)
+        handler.respond.assert_called_once_with(401, {'error': 'unauthorized'})
 
     def test_docker_run_allowlist_rejects_unknown_shapes(self):
         for args in (
@@ -905,7 +932,7 @@ class ControllerTests(unittest.TestCase):
         import io
         handler = controller.Handler.__new__(controller.Handler)
         handler.path = '/tunnel'
-        handler.headers = {'Content-Length': '8193'}
+        handler.headers = {'Content-Length': '8193', 'X-AIO-Control-Token': CONTROL_TOKEN}
         handler.rfile = io.BytesIO(b'{}')
         responses = []
         handler.respond = lambda status, payload: responses.append((status, payload))

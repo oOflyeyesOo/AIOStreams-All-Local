@@ -1,4 +1,5 @@
 """Authorized Compose controller. Only apply/status are exposed, over a Unix socket."""
+import hmac
 import http.server
 import json
 import os
@@ -746,6 +747,11 @@ def apply():
             Path(temporary).unlink(missing_ok=True)
 
 
+def control_authorized(provided):
+    expected = os.environ.get('AIO_CONTROL_TOKEN', '')
+    return bool(expected) and hmac.compare_digest(str(provided or ''), expected)
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *_args):
         pass
@@ -757,6 +763,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(value).encode())
 
     def do_GET(self):
+        if not control_authorized(self.headers.get('X-AIO-Control-Token')):
+            self.respond(401, {'error': 'unauthorized'})
+            return
         url = urllib.parse.urlsplit(self.path)
         if url.path == '/status':
             with LOCK:
@@ -779,6 +788,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.respond(404, {'error': 'Unknown action'})
 
     def do_POST(self):
+        if not control_authorized(self.headers.get('X-AIO-Control-Token')):
+            self.respond(401, {'error': 'unauthorized'})
+            return
         if self.path == '/rebuild-lumiere':
             # Synchronous one-shot: there is no job state to queue behind.
             status, payload = rebuild_lumiere()

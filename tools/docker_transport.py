@@ -39,7 +39,8 @@ def _request(payload, timeout=30):
         connection.request(
             "POST", "/docker-run", body,
             {"Content-Type": "application/json",
-             "Content-Length": str(len(body))},
+             "Content-Length": str(len(body)),
+             "X-AIO-Control-Token": os.environ.get("AIO_CONTROL_TOKEN", "")},
         )
         response = connection.getresponse()
         data = json.loads(response.read())
