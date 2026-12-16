@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 FROM docker:29-cli AS docker-cli
 FROM python:3.15-alpine
 ENV PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1

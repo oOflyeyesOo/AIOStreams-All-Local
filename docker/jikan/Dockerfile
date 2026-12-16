@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # Slim Jikan REST API (v4.2.4) with the upstream worker-leak patch baked in:
 # RepositoryQuery::filter()/search() must build a fresh query per request
 # (queryable(true)) instead of reusing the RoadRunner worker's builder.
@@ -28,6 +29,7 @@ RUN composer install --no-dev --no-cache --no-autoloader --no-scripts --prefer-d
     && composer dump-autoload --optimize --no-dev --no-ansi
 
 FROM php:8.1-alpine AS runtime
+WORKDIR /app
 COPY --from=php-ext-installer /usr/bin/install-php-extensions /usr/local/bin/
 ARG TARGETARCH
 RUN install-php-extensions intl mbstring mongodb-1.17.1 redis opcache sockets pcntl \
@@ -58,7 +60,6 @@ COPY --chown=jikanapi:jikanapi RepositoryQuery.php /app/app/Support/RepositoryQu
 RUN chmod +x /app/docker-entrypoint.php /app/docker-entrypoint.sh
 
 USER jikanapi:jikanapi
-WORKDIR /app
 
 EXPOSE 8080
 EXPOSE 2114

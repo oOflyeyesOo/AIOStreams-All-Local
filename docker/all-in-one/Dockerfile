@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 FROM docker:29-dind
 
 LABEL maintainer="oOflyeyesOo"
@@ -41,6 +42,6 @@ RUN chmod +x /usr/local/bin/entrypoint.sh /app/setup.sh /app/docker/all-in-one/p
 # 7000: BttrSubs Subtitles
 # 8181: Zilean
 # 9696: Prowlarr
-EXPOSE 8088 3001 8086 4005 7000 8000 8181 9696
+EXPOSE 8088 3001 4005 7000 8000 8181 9696 8191 8090 8001 7006
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
