@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # Images used by compose.manager.yml. No checkout or host-side build is needed.
 # docker-cli is defined first so both portal and controller can COPY --from it.
 FROM docker:29-cli AS docker-cli
@@ -26,6 +27,7 @@ ENTRYPOINT ["python3", "-u", "/usr/local/lib/aio/entrypoint.py"]
 
 FROM python:3.15-alpine AS controller
 ENV PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1
+WORKDIR /
 RUN apk add --no-cache ca-certificates
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins/docker-compose /usr/local/libexec/docker/cli-plugins/docker-compose
@@ -40,12 +42,14 @@ COPY init/service_inventory.py /init/service_inventory.py
 ENTRYPOINT ["python3", "-u", "/controller.py"]
 
 FROM ghcr.io/viren070/aiostreams:v2.39.1 AS aiostreams
+WORKDIR /
 COPY docker/aiostreams/entrypoint.sh /entrypoint.sh
 COPY docker/aiostreams/wait-for-prowlarr.js /wait-for-prowlarr.js
 COPY templates/builtin /app/resources/templates
 
 FROM python:3.15-alpine AS bootstrap
 ENV PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1 WEB_ROOT=/app
+WORKDIR /
 COPY init/bootstrap /init
 COPY tools/usenet_config.py /init/tools/usenet_config.py
 COPY tools/usenet_backbones.py /init/tools/usenet_backbones.py
@@ -65,6 +69,7 @@ COPY tests/check_stack.py tests/check_streams.py tests/check_playback.py /
 # docker/bttrsubs/Dockerfile, which builds the same image for the
 # source stack.
 FROM debian:trixie-slim AS bttr-ffbuild
+WORKDIR /
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential nasm libssl-dev zlib1g-dev libzstd-dev curl xz-utils pkg-config \
     && rm -rf /var/lib/apt/lists/*
@@ -98,11 +103,11 @@ ENV NODE_ENV=production \
     MALLOC_ARENA_MAX=2 \
     ORT_DISABLE_TELEMETRY=1
 WORKDIR /app
-COPY --from=bttr-ffbuild /slim/bin/ffmpeg /slim/bin/ffprobe /usr/local/bin/
-COPY --from=bttr-upstream /app /app
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /app/cache && chown node:node /app/cache
+COPY --from=bttr-ffbuild /slim/bin/ffmpeg /slim/bin/ffprobe /usr/local/bin/
+COPY --from=bttr-upstream /app /app
 VOLUME ["/app/cache"]
 USER node
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

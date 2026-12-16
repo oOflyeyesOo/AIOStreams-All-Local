@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # BttrSubs subtitle addon, rebased with a slim ffmpeg/ffprobe pair.
 #
 # Upstream (ghcr.io/jager-gg/bttrsubs:1) ships mwader static ffmpeg 8.1.2:
@@ -49,11 +50,11 @@ ENV NODE_ENV=production \
     MALLOC_ARENA_MAX=2 \
     ORT_DISABLE_TELEMETRY=1
 WORKDIR /app
-COPY --from=ffbuild /slim/bin/ffmpeg /slim/bin/ffprobe /usr/local/bin/
-COPY --from=upstream /app /app
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /app/cache && chown node:node /app/cache
+COPY --from=ffbuild /slim/bin/ffmpeg /slim/bin/ffprobe /usr/local/bin/
+COPY --from=upstream /app /app
 VOLUME ["/app/cache"]
 USER node
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
