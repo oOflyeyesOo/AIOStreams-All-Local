@@ -106,6 +106,12 @@ def generate(source):
             existing_keys.add(key)
     controller = source['services']['controller']
     controller['environment'].append('AIO_COMPOSE_FILE=compose.manager.yml')
+    source_text = (ROOT / 'docker-compose.yml').read_text(encoding='utf-8')
+    existing = {entry.split('=', 1)[0] for entry in controller['environment']}
+    for variable in sorted(set(re.findall(r'\$\{([A-Za-z_][A-Za-z0-9_]*)', source_text))):
+        if variable not in existing:
+            controller['environment'].append(variable + '=${' + variable + ':-}')
+            existing.add(variable)
     controller['depends_on'] = {'portal': {'condition': 'service_healthy'}}
     init_sql_text = (ROOT / 'init/postgres/01-init-dbs.sql').read_text(encoding='utf-8')
     b64_sql = base64.b64encode(init_sql_text.encode('utf-8')).decode('ascii')
