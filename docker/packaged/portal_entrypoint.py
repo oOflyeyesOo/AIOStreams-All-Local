@@ -39,7 +39,7 @@ def seed(source, destination, environment):
     destination.mkdir(parents=True, exist_ok=True)
     for item in source.rglob('*'):
         if item.is_file():
-            atomic_write(destination / item.relative_to(source), item.read_bytes())
+            atomic_write(destination / item.relative_to(source), item.read_bytes(), mode=0o644)
     env_path = destination / '.env'
     example_path = destination / '.env.example'
     if env_path.exists():

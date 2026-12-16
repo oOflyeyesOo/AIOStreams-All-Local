@@ -423,7 +423,11 @@ def rewrite_mount_paths(config, host_root):
 
 
 def command_json(arguments):
-    result = subprocess.run(arguments, check=True, capture_output=True, text=True, timeout=30)
+    try:
+        result = subprocess.run(arguments, check=True, capture_output=True, text=True, timeout=30)
+    except subprocess.CalledProcessError as error:
+        detail = (error.stderr or error.stdout or '').strip()
+        raise RuntimeError(f"{' '.join(arguments)} failed (exit {error.returncode})" + (f": {detail[-2000:]}" if detail else '')) from error
     return json.loads(result.stdout)
 
 
