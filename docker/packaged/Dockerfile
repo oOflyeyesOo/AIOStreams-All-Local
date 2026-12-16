@@ -59,7 +59,7 @@ COPY tests/check_stack.py tests/check_streams.py tests/check_playback.py /
 # published yomi-api image, which is the single source of truth.
 
 # BttrSubs with slim ffmpeg/ffprobe (~10MB each vs upstream's ~140MB
-# mwader statics), rebased onto node:22.24.0-bookworm-slim so the large
+# mwader statics), rebased onto node:26.15.0-bookworm-slim so the large
 # upstream ffmpeg layer is dropped, not shadowed. Keep in sync with
 # docker/bttrsubs/Dockerfile, which builds the same image for the
 # source stack.
