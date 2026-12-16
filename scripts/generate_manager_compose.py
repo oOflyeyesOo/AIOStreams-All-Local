@@ -31,6 +31,11 @@ def generate(source):
     for name, service in source['services'].items():
         service.pop('container_name', None)
         service.pop('build', None)
+        if name in ('portal', 'stack-bootstrap'):
+            # Packaged images align the shared env-file owner with the
+            # service user, so the source stack's DAC_OVERRIDE grant
+            # (needed for root-owned services there) is not carried over.
+            service.pop('cap_add', None)
         if name in PACKAGED:
             service['image'] = '${AIO_IMAGE_PREFIX:-ghcr.io/ooflyeyesoo/aio-local}-' + PACKAGED[name] + ':${AIO_IMAGE_TAG:-latest}'
         # Every host port is configurable in a management app's environment editor.

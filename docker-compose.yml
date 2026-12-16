@@ -87,6 +87,8 @@ services:
     mem_limit: ${PORTAL_MEM_LIMIT:-256m}
     pids_limit: 128
     cap_drop: [ALL]
+    cap_add:
+      - DAC_OVERRIDE
     security_opt:
       - no-new-privileges:true
     read_only: true
@@ -467,6 +469,8 @@ services:
     mem_limit: ${BOOTSTRAP_MEM_LIMIT:-256m}
     pids_limit: 100
     cap_drop: [ALL]
+    cap_add:
+      - DAC_OVERRIDE
     security_opt:
       - no-new-privileges:true
     depends_on:

@@ -673,8 +673,11 @@ def read_saved_env():
     with ENV_LOCK:
         if _ENV_CACHE["source"] == source and _ENV_CACHE["mtime"] == mtime and _ENV_CACHE["data"]:
             return dict(_ENV_CACHE["data"])
-        with open(source, "r", encoding="utf-8", errors="ignore") as handle:
-            values = parse_env_text(handle)
+        try:
+            with open(source, "r", encoding="utf-8", errors="ignore") as handle:
+                values = parse_env_text(handle)
+        except OSError:
+            return {}
         _ENV_CACHE.update(data=dict(values), mtime=mtime, source=source)
         return dict(values)
 
