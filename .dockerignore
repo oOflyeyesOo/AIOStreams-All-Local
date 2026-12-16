@@ -6,9 +6,12 @@
 .pytest_cache/
 .env
 .env.*
+**/.env
+**/.env.*
 !.env.example
 docs/
 *.md
+**/*.md
 round14_benchmark.md
 data/
 work/
