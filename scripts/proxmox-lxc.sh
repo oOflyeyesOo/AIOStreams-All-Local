@@ -6199,6 +6199,8 @@ EOF
         fi
         lxc_ufw_exec_safe allow from "$subnet" to any port "$DOCKTUN_PORT" proto tcp comment "DockTun LAN" || \
           lxc_log_warn "Failed adding UFW rule for ${subnet}; continuing."
+        lxc_ufw_exec_safe allow from "$subnet" to any port "${PORT_PORTAL:-8088}" proto tcp comment "AIOStreams Setup Portal LAN" || \
+          lxc_log_warn "Failed adding UFW portal rule for ${subnet}; continuing."
         if [[ "$WITH_ZEROCONF" == "1" ]]; then
           lxc_ufw_exec_safe allow from "$subnet" to any port 80 proto tcp comment "DockTun ZeroConf HTTP" || true
           lxc_ufw_exec_safe allow from "$subnet" to any port 5353 proto udp comment "DockTun ZeroConf mDNS" || true
@@ -7419,6 +7421,11 @@ AIOMETADATA_HOST=${aiometa_host}
 
 # Keep internal companion services bound to 127.0.0.1
 INTERNAL_BIND_IP=127.0.0.1
+# The Setup Portal is the LAN-facing entry point installed alongside
+# DockTun (same payload), so it binds all interfaces; UFW restricts
+# 8088 to LAN_SUBNETS and portal auth is required. Internal services
+# above stay loopback-only.
+PORTAL_BIND_IP=0.0.0.0
 NODE_OPTIONS=--dns-result-order=ipv4first
 
 # Published ports are fixed in the source docker-compose.yml except
@@ -7426,7 +7433,8 @@ NODE_OPTIONS=--dns-result-order=ipv4first
 # compose / all-in-one image and by the portal itself.
 PORT_AIOSTREAMS=3001
 PORT_AIOMETADATA=4005
-# WARNING: portal (8088) mounts docker.sock; keep on trusted LAN/VPN only.
+# Portal (8088) is the setup hub: keep it on the trusted LAN/VPN only
+# (UFW allows LAN_SUBNETS; portal auth is required by default).
 PORT_PORTAL=8088
 EOF
 }
