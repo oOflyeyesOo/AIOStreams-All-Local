@@ -20,7 +20,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential nasm libssl-dev zlib1g-dev libzstd-dev curl xz-utils pkg-config \
     && rm -rf /var/lib/apt/lists/*
 ADD https://ffmpeg.org/releases/ffmpeg-8.1.2.tar.xz /tmp/ff.tar.xz
-RUN tar -xJf /tmp/ff.tar.xz -C /tmp && cd /tmp/ffmpeg-8.1.2 && \
+RUN echo "464beb5e7bf0c311e68b45ae2f04e9cc2af88851abb4082231742a74d97b524c  /tmp/ff.tar.xz" | sha256sum -c - \
+    && tar -xJf /tmp/ff.tar.xz -C /tmp && cd /tmp/ffmpeg-8.1.2 && \
     ./configure --prefix=/slim \
       --disable-everything --enable-small --disable-doc --disable-ffplay --disable-debug \
       --enable-network --enable-openssl --disable-autodetect \
