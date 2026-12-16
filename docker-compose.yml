@@ -59,6 +59,7 @@ services:
       - SECRET_KEY=${SECRET_KEY:-}
       - ADDON_PASSWORD=${ADDON_PASSWORD:-}
     cap_drop: [ALL]
+    cap_add: [DAC_READ_SEARCH]
     security_opt:
       - no-new-privileges:true
     volumes:
