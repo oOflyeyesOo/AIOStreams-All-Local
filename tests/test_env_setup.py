@@ -109,6 +109,7 @@ class EnvironmentSetupTests(unittest.TestCase):
             root = Path(directory)
             (root / '.env.example').write_text('AIO_ANIME_REPLICAS=0\nAIO_TUNNEL_REPLICAS=0\n')
             (root / '.env').write_text(
+                'AIO_CONTROL_TOKEN=fixture-control-token\n'
                 'ADDON_PASSWORD=fixture-addon-password\n'
                 'SECRET_KEY=fixture-existing-secret\n'
                 'POSTGRES_PASSWORD=fixture-existing-db-password\n'

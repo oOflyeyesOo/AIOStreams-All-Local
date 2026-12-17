@@ -36,6 +36,13 @@ fi
 # the status portal or starting services.
 python3 /app/docker/all-in-one/prepare_env.py
 
+# Internal portal/controller processes inherit this shell's environment;
+# share the control token prepare_env generated into the env file.
+if [ -z "${AIO_CONTROL_TOKEN:-}" ] && [ -f /app/.env ]; then
+    AIO_CONTROL_TOKEN="$(sed -n 's/^AIO_CONTROL_TOKEN=//p' /app/.env | head -n 1 | tr -d "\"'")"
+    export AIO_CONTROL_TOKEN
+fi
+
 # 2. Prevent containerd 10-second hang on ZFS in Proxmox LXC containers
 # In LXC on ZFS, containerd attempts to query /dev/zfs which hangs for 10s,
 # causing dockerd's internal healthcheck to timeout ("timeout waiting for containerd").

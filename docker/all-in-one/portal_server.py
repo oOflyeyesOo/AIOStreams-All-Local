@@ -466,7 +466,8 @@ def control_request(method, path):
             self.sock.connect(os.environ["COMPOSE_CONTROL_SOCKET"])
     connection = Connection("controller", timeout=5)
     try:
-        connection.request(method, path)
+        connection.request(method, path, headers={
+            'X-AIO-Control-Token': os.environ.get('AIO_CONTROL_TOKEN', '')})
         response = connection.getresponse()
         return response.status, json.loads(response.read())
     finally:
