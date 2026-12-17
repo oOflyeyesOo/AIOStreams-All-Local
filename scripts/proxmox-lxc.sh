@@ -7214,7 +7214,7 @@ lxc_resolve_aio_urls() {
 
 lxc_render_aio_env() {
   local mode_or_val="$1"
-  local addon_pw="" secret_key="" pg_pw="" prowl_key="" pictorium_token="" bttrsubs_secret=""
+  local addon_pw="" secret_key="" pg_pw="" prowl_key="" pictorium_token="" bttrsubs_secret="" control_token=""
   if [[ "$mode_or_val" == "generate" ]]; then
     addon_pw="$(lxc_generate_hex_secret)"
     secret_key="$(lxc_generate_hex_secret)"
@@ -7222,6 +7222,7 @@ lxc_render_aio_env() {
     prowl_key="$(lxc_generate_hex_secret)"
     pictorium_token="$(lxc_generate_hex_secret)"
     bttrsubs_secret="$(lxc_generate_hex_secret)"
+    control_token="$(lxc_generate_hex_secret)"
   else
     addon_pw="$mode_or_val"
     secret_key="$mode_or_val"
@@ -7229,6 +7230,7 @@ lxc_render_aio_env() {
     prowl_key="$mode_or_val"
     pictorium_token="$mode_or_val"
     bttrsubs_secret="$mode_or_val"
+    control_token="$mode_or_val"
   fi
   local anime_replicas="0" enable_anime="false" tunnel_replicas="0"
   case "${AIO_ANIME,,}" in
@@ -7266,6 +7268,7 @@ POSTGRES_PASSWORD=${pg_pw}
 PROWLARR_API_KEY=${prowl_key}
 PICTORIUM_ADMIN_TOKEN=${pictorium_token}
 BTTRSUBS_CONFIG_SECRET=${bttrsubs_secret}
+AIO_CONTROL_TOKEN=${control_token}
 
 # Public & Internal Endpoints
 BASE_URL=${base_url}
