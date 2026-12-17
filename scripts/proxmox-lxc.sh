@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Single-file Proxmox VE 8/9 host prep & hardened unprivileged LXC provisioner
 # with shared GPU passthrough (NVIDIA/Intel/AMD), Docker CE + ZFS guard,
-# pre-installed DockTun, and AIOStreams readiness.
 set -euo pipefail
 
 # Hosts often claim a locale (LANG=en_US.UTF-8) that was never generated;
@@ -95,14 +94,6 @@ SSH_PUBKEY=""
 ADMIN_USER="mediaadmin"
 GPU_MODE="auto"
 PCI_SLOT=""
-# Default 8080 (DockTun's own default). NOTE: Wolf Den also defaults
-# to 8080, and Docker treats 0.0.0.0:8080 as overlapping — if you run
-# Wolf Den inside this LXC, pass --docktun-port 8081 instead.
-DOCKTUN_PORT="8080"
-DOCKTUN_DIR="/opt/docktun"
-DOCKTUN_IMAGE="${DOCKTUN_IMAGE:-ghcr.io/ooflyeyesoo/docktun:latest}"
-DOCKTUN_ADMIN_USER=""
-DOCKTUN_ADMIN_PASSWORD=""
 CT_CONSOLE_PASSWORD=""
 CONSOLE_PASSWORD_SET=0
 LAN_SUBNETS="10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
@@ -156,7 +147,6 @@ AIO_REPO_BRANCH=""
 AIO_DOMAIN="aio.example.com"
 AIO_TIMEZONE="${AIO_TIMEZONE:-}"
 NVIDIA_SMOKE_IMAGE="${NVIDIA_SMOKE_IMAGE:-nvidia/cuda:12.6.0-base-ubuntu24.04}"
-DOCKTUN_HEALTH_TIMEOUT="${DOCKTUN_HEALTH_TIMEOUT:-60}"
 HOST_NVIDIA_VERSION="${HOST_NVIDIA_VERSION:-}"
 HOST_NVIDIA_PROC_VERSION_FILE="${HOST_NVIDIA_PROC_VERSION_FILE:-/proc/driver/nvidia/version}"
 HOST_APT_DIR="${HOST_APT_DIR:-/etc/apt}"
@@ -428,7 +418,6 @@ Usage: proxmox-lxc.sh [OPTIONS]
 
 Single-file Proxmox VE 8/9 host preparer and unprivileged LXC provisioner with
 shared GPU passthrough (NVIDIA/Intel/AMD), security hardening, Docker CE + ZFS
-guard, pre-installed DockTun, and AIOStreams readiness.
 
 Quickstart (one-liner — downloads the pinned release and verifies its
 published checksum before running anything; the stack starts automatically
@@ -501,15 +490,10 @@ Options:
                                   userspace warns loudly and continues
                                   CPU-only unless --strict is passed)
       --pci-slot <slot>           Target GPU PCI slot on multi-GPU hosts (e.g. 0000:01:00.0)
-      --docktun-port <port>       DockTun dashboard port (default: 8080; collides
                                   with Wolf Den if you run it — use 8081 then)
-      --docktun-dir <dir>         DockTun directory inside LXC (default: /opt/docktun)
       --docker-data-dir <dir>     Relocate Docker's data root inside the LXC
                                   (daemon.json data-root; default: Docker default
                                   /var/lib/docker)
-      --docktun-admin-user <user> Optional pre-seeded DockTun admin username
-      --docktun-admin-password <pw>
-                                  Optional pre-seeded DockTun admin password (12-72 bytes)
       --lan-subnets <cidrs>       Comma-separated trusted LAN CIDRs (IPv4/IPv6) for UFW/DOCKER-USER
                                   (default: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16)
       --media-dir <host_path>     Optional host media path mounted at /mnt/media
@@ -592,14 +576,10 @@ Options:
                                   available (interactive runs still ask)
       --with-fuse                 Enable fuse=1 feature on the LXC
       --with-wolf-input           Configure uinput/uhid & input passthrough for Wolf/Purah
-      --with-zeroconf             Enable docktun-zeroconf mDNS (*.local, port 80; default: on)
-      --no-zeroconf, --without-zeroconf  Disable docktun-zeroconf mDNS (leave host port 80 free)
       --allow-unconfined-apparmor Opt-in escape hatch to set lxc.apparmor.profile: unconfined
       --template-hygiene          Install SSH host-key first-boot regen, strip live state & machine-id
       --cleanup-on-failure        Destroy newly created CTID if provisioning fails mid-run
       --provision-only <ctid>     Run/re-run inner LXC provisioning on an existing unprivileged CTID
-      --doctor <ctid>             Inspect an existing LXC config, GPU/TUN/UFW/DOCKER-USER, and DockTun health
-      --list                      List docktun-tagged Proxmox LXCs with status and IP
       --destroy <ctid>            Stop, unlock, and purge an existing LXC (plus per-CTID prestart hook)
       --domain <hostname>         Domain placeholder for AIOStreams BASE_URL/Nginx
                                   (default: aio.example.com)
@@ -642,7 +622,6 @@ Config file (--config <file>):
   override the file; unknown keys only warn. Supported keys include the
   long-option names without '--' (ctid, hostname, os, storage, cores,
   memory, swap, disk, bridge, vlan, mtu, ip, gw, dns, timezone,
-  ssh-pubkey-file, admin-user, gpu, docktun-port, docker-data-dir,
   media-dir, domain, aio-compose, aio-repo, aio-branch, aio-anime, aio-profiles,
   aio-env-file, aio-indexers-file)
   and booleans (non-interactive, dry-run, skip-host-prep, cleanup-on-failure,
@@ -653,7 +632,6 @@ Config file (--config <file>):
   --doctor, --list, --resize-disk, --verify-checksum, --host-prep-only,
   --provision-only, --check-update, --self-update) are NOT read from the
   file; pass them on the CLI.
-  The file may hold secrets (docktun-admin-password) — keep it mode 0600.
 
 Releases (how a version is cut and verified):
   1. Bump SCRIPT_VERSION near the top of the script.
@@ -686,11 +664,9 @@ parse_args() {
       --host-prep-only) (( has_eq )) && die "${opt} does not accept a value"; HOST_PREP_ONLY=1; shift ;;
       --cleanup-on-failure) (( has_eq )) && die "${opt} does not accept a value"; CLEANUP_ON_FAILURE=1; shift ;;
       --chown-media-dir) (( has_eq )) && die "${opt} does not accept a value"; CHOWN_MEDIA_DIR=1; CREATION_FLAGS_USED+=("--chown-media-dir"); shift ;;
-      --list) (( has_eq )) && die "${opt} does not accept a value"; LIST_MODE=1; shift ;;
       --with-fuse) (( has_eq )) && die "${opt} does not accept a value"; WITH_FUSE=1; CREATION_FLAGS_USED+=("--with-fuse"); shift ;;
       --with-wolf-input) (( has_eq )) && die "${opt} does not accept a value"; WITH_WOLF_INPUT=1; CREATION_FLAGS_USED+=("--with-wolf-input"); shift ;;
-      --with-zeroconf) (( has_eq )) && die "${opt} does not accept a value"; WITH_ZEROCONF=1; shift ;;
-      --no-zeroconf|--without-zeroconf) (( has_eq )) && die "${opt} does not accept a value"; WITH_ZEROCONF=0; shift ;;
+
       --allow-unconfined-apparmor) (( has_eq )) && die "${opt} does not accept a value"; ALLOW_UNCONFINED_APPARMOR=1; CREATION_FLAGS_USED+=("--allow-unconfined-apparmor"); shift ;;
       --template-hygiene) (( has_eq )) && die "${opt} does not accept a value"; TEMPLATE_HYGIENE=1; shift ;;
       -h|--help) (( has_eq )) && die "${opt} does not accept a value"; usage; exit 0 ;;
@@ -734,10 +710,8 @@ parse_args() {
       --admin-user) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--admin-user requires a value"; val="$2"; shift; }; ADMIN_USER="$val"; wizard_mark_given admin-user; shift ;;
       --gpu) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--gpu requires a value"; val="$2"; shift; }; GPU_MODE="${val,,}"; wizard_mark_given gpu; shift ;;
       --pci-slot) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--pci-slot requires a value"; val="$2"; shift; }; PCI_SLOT="$val"; shift ;;
-      --docktun-port) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--docktun-port requires a value"; val="$2"; shift; }; DOCKTUN_PORT="$val"; wizard_mark_given docktun-port; shift ;;
-      --docktun-dir) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--docktun-dir requires a value"; val="$2"; shift; }; DOCKTUN_DIR="$val"; wizard_mark_given docktun-dir; shift ;;
-      --docktun-admin-user) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--docktun-admin-user requires a value"; val="$2"; shift; }; DOCKTUN_ADMIN_USER="$val"; shift ;;
-      --docktun-admin-password) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--docktun-admin-password requires a value"; val="$2"; shift; }; DOCKTUN_ADMIN_PASSWORD="$val"; shift ;;
+
+
       --lan-subnets) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--lan-subnets requires a value"; val="$2"; shift; }; LAN_SUBNETS="$val"; shift ;;
       --media-dir) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--media-dir requires a value"; val="$2"; shift; }; MEDIA_DIR="$val"; CREATION_FLAGS_USED+=("--media-dir"); shift ;;
       --mount) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--mount requires <host_path>:<ct_path>"; val="$2"; shift; }; EXTRA_MOUNTS+=("$val"); CREATION_FLAGS_USED+=("--mount"); shift ;;
@@ -802,10 +776,7 @@ load_config_file() {
       admin-user) ADMIN_USER="$val"; wizard_mark_given admin-user ;;
       gpu) GPU_MODE="${val,,}"; wizard_mark_given gpu ;;
       pci-slot) PCI_SLOT="$val" ;;
-      docktun-port) DOCKTUN_PORT="$val"; wizard_mark_given docktun-port ;;
-      docktun-dir) DOCKTUN_DIR="$val"; wizard_mark_given docktun-dir ;;
-      docktun-admin-user) DOCKTUN_ADMIN_USER="$val" ;;
-      docktun-admin-password) DOCKTUN_ADMIN_PASSWORD="$val" ;;
+
       lan-subnets) LAN_SUBNETS="$val" ;;
       media-dir) MEDIA_DIR="$val"; CREATION_FLAGS_USED+=("--media-dir") ;;
       docker-data-dir) DOCKER_DATA_DIR="$val" ;;
@@ -1189,15 +1160,11 @@ check_zeroconf_collision() {
   local existing_ip=""
   if command -v avahi-resolve >/dev/null 2>&1; then
     if command -v timeout >/dev/null 2>&1; then
-      existing_ip="$(timeout 2 avahi-resolve -n -4 docktun.local 2>/dev/null | awk '{print $2; exit}' || true)"
     else
-      existing_ip="$(avahi-resolve -n -4 docktun.local 2>/dev/null | awk '{print $2; exit}' || true)"
     fi
   elif command -v getent >/dev/null 2>&1; then
-    existing_ip="$(getent hosts docktun.local 2>/dev/null | awk '{print $1; exit}' || true)"
   fi
   if [[ -n "$existing_ip" ]]; then
-    log_warn "docktun.local already responds on this LAN (${existing_ip}). For a secondary LXC, pass --no-zeroconf to avoid mDNS collisions."
   fi
   return 0
 }
@@ -1420,7 +1387,6 @@ print_summary_banner() {
 
   local mdns_desc="disabled (port 80 free)"
   if (( WITH_ZEROCONF )); then
-    mdns_desc="enabled (http://docktun.local)"
   fi
   local wolf_desc="off"
   if (( WITH_WOLF_INPUT )); then
@@ -1457,8 +1423,6 @@ print_summary_banner() {
     case "${AIO_ANIME,,}" in
       1|yes|true|on) anime_desc="on" ;;
     esac
-    printf '  DockTun / AIO : port=%s, mDNS=%s, dir=%s, domain=%s%s%s anime=%s\n' \
-      "$DOCKTUN_PORT" "$mdns_desc" "$DOCKTUN_DIR" "$AIO_DOMAIN" "${AIO_COMPOSE_FILE:+ compose=${AIO_COMPOSE_FILE}}" "${AIO_REPO_URL:+ repo=${AIO_REPO_URL}${AIO_REPO_BRANCH:+ (${AIO_REPO_BRANCH})}}" "$anime_desc"
     local aio_opts=""
     [[ -n "$DOCKER_DATA_DIR" ]] && aio_opts+="docker-data-dir=${DOCKER_DATA_DIR} "
     (( AIO_BACKUP )) && aio_opts+="backup=daily "
@@ -2418,14 +2382,10 @@ load_existing_ct_reprovision_defaults() {
     SWAP="$cfg_swap"
   fi
   [[ "$status_out" == *"running"* ]] || return 0
-  if ! wizard_was_given docktun-port; then
     local detected_port=""
-    detected_port="$(detect_ct_docktun_port "$ctid")"
-    [[ -n "$detected_port" ]] && DOCKTUN_PORT="$detected_port"
   fi
   local ct_meta=""
   ct_meta="$(pct exec "$ctid" -- bash -c '
-    dt_dir="${1:-/opt/docktun}"
     envf="${dt_dir}/projects/aiostreams/.env"
     [[ -f "$envf" ]] || envf="${dt_dir}/projects/aiostreams/.env.generated"
     if [[ -r "$envf" ]]; then
@@ -2434,7 +2394,6 @@ load_existing_ct_reprovision_defaults() {
     if command -v systemctl >/dev/null 2>&1 && systemctl is-enabled aio-backup.timer >/dev/null 2>&1; then
       echo "AIO_BACKUP_ENABLED=1"
     fi
-  ' _ "$DOCKTUN_DIR" 2>/dev/null || true)"
   local line="" val="" saw_anime_replicas=0
   while IFS= read -r line; do
     line="${line%$'\r'}"
@@ -2503,9 +2462,6 @@ wizard_offer_existing_ct_update() {
   (( ! PROVISION_ONLY )) || return 0
   ! wizard_was_given ctid || return 0
   (( ${#CREATION_FLAGS_USED[@]} == 0 )) || return 0
-  local found=""
-  found="$(find_docktun_lxcs)"
-  [[ -n "$found" ]] || return 0
 
   local -a ctids=() labels=()
   local vmid="" st="" name="" tags="" cfg_ip=""
@@ -2516,7 +2472,6 @@ wizard_offer_existing_ct_update() {
   done <<< "$found"
   (( ${#ctids[@]} > 0 )) || return 0
 
-  log_info "Detected existing AIOStreams/DockTun LXC container(s) on this Proxmox host."
   local new_idx=$(( ${#ctids[@]} + 1 ))
   local abort_idx=$(( ${#ctids[@]} + 2 ))
   local choice=""
@@ -2908,26 +2863,6 @@ is_protected_system_path() {
       ;;
   esac
   return 1
-}
-
-validate_docktun_dir() {
-  [[ -n "$DOCKTUN_DIR" && "$DOCKTUN_DIR" == /* ]] || \
-    die "Invalid --docktun-dir '${DOCKTUN_DIR}' (must be an absolute path)"
-  if [[ "$DOCKTUN_DIR" =~ [[:space:][:cntrl:]:,%] || "$DOCKTUN_DIR" == *'$'* ]]; then
-    die "Invalid --docktun-dir '${DOCKTUN_DIR}' (whitespace, control chars, ':', ',', '\$', and '%' are not allowed)"
-  fi
-  # The path is embedded in generated shell scripts (via %q), systemd
-  # units, and compose YAML: quotes, backticks, '#', and backslashes
-  # could break out of those contexts even after %q, so reject them
-  # outright (a case pattern, not a regex class — the escaping is exact).
-  case "$DOCKTUN_DIR" in
-    *\"*|*\`*|*\'*|*#*|*\\*)
-      die "Invalid --docktun-dir '${DOCKTUN_DIR}' (quotes, backticks, '#', and backslashes are not allowed)"
-      ;;
-  esac
-  if [[ "$DOCKTUN_DIR" =~ (^|/)\.\.?(/|$) ]]; then
-    die "Invalid --docktun-dir '${DOCKTUN_DIR}' (path traversal '.' or '..' segments are not allowed)"
-  fi
 }
 
 validate_mode_flags() {
@@ -3470,35 +3405,12 @@ validate_timezone_value() {
   fi
 }
 
-validate_docktun_admin_password() {
-  if [[ -n "$DOCKTUN_ADMIN_USER" ]]; then
-    if [[ "$DOCKTUN_ADMIN_USER" == *$'\n'* || "$DOCKTUN_ADMIN_USER" == *$'\r'* || "$DOCKTUN_ADMIN_USER" =~ [[:cntrl:]] ]]; then
-      die "--docktun-admin-user cannot contain newlines or control characters."
-    fi
-  fi
-  if [[ -n "$DOCKTUN_ADMIN_PASSWORD" ]]; then
-    if [[ "$DOCKTUN_ADMIN_PASSWORD" == *$'\n'* || "$DOCKTUN_ADMIN_PASSWORD" == *$'\r'* ]]; then
-      die "--docktun-admin-password cannot contain newline characters."
-    fi
-    local pw_bytes=0
-    pw_bytes="$(LC_ALL=C printf '%s' "$DOCKTUN_ADMIN_PASSWORD" | wc -c | tr -d '[:space:]')"
-    if (( pw_bytes < 12 || pw_bytes > 72 )); then
-      die "--docktun-admin-password must be 12-72 bytes (got ${pw_bytes} bytes; DockTun rejects out-of-range bootstrap passwords)."
-    fi
-  fi
-  if (( TEMPLATE_HYGIENE )) && [[ -n "$DOCKTUN_ADMIN_PASSWORD" ]]; then
-    die "--template-hygiene cannot be combined with --docktun-admin-password (avoids baking plaintext passwords into template compose.yml)."
-  fi
-}
-
 validate_extra_mounts() {
   if (( ${#EXTRA_MOUNTS[@]} == 0 )); then
     return 0
   fi
-  local mnt="" host_p="" ct_p="" norm_ct="" docktun_norm=""
   local -A seen_ct_paths=()
   [[ -n "$MEDIA_DIR" ]] && seen_ct_paths["/mnt/media"]=1
-  docktun_norm="$(normalize_mount_target "$DOCKTUN_DIR")"
   for mnt in "${EXTRA_MOUNTS[@]}"; do
     [[ "$mnt" == *:* ]] || \
       die "Invalid --mount '${mnt}' (expected <host_path>:<ct_path>)"
@@ -3516,8 +3428,6 @@ validate_extra_mounts() {
     if is_protected_system_path "$norm_ct" 0; then
       die "Invalid --mount '${mnt}': refusing protected container target '${norm_ct}'"
     fi
-    if [[ "$norm_ct" == "$docktun_norm" || "$norm_ct" == "${docktun_norm}/"* || "$docktun_norm" == "${norm_ct}/"* ]]; then
-      die "Invalid --mount '${mnt}': container target collides with --docktun-dir (${docktun_norm})"
     fi
     if [[ -n "${seen_ct_paths[$norm_ct]+x}" ]]; then
       die "Duplicate container mount target '${norm_ct}' in --mount / --media-dir"
@@ -3540,12 +3450,10 @@ validate_early_cli_inputs() {
   if (( HOST_PREP_ONLY || DESTROY_MODE )); then
     return 0
   fi
-  validate_docktun_dir
   if (( DOCTOR_MODE )); then
     return 0
   fi
   validate_timezone_value
-  validate_docktun_admin_password
   validate_startup_spec "$STARTUP_SPEC"
   validate_aio_compose_file
   validate_aio_repo_opts
@@ -3944,7 +3852,6 @@ preflight_creation_network() {
       fi
     fi
   fi
-  # --- Port 80 free when zeroconf is on (docktun-zeroconf binds :80) ---
   if (( WITH_ZEROCONF )); then
     local port80_listener=""
     if command -v ss >/dev/null 2>&1; then
@@ -3956,7 +3863,6 @@ preflight_creation_network() {
       port80_listener="$(awk '$2 ~ /:0050$/ && $4 == "0A" {print $2; exit}' /proc/net/tcp /proc/net/tcp6 2>/dev/null || true)"
     fi
     if [[ -n "$port80_listener" ]]; then
-      local msg="something is already listening on host :80 (${port80_listener}); docktun-zeroconf binds :80."
       if [[ "${DRY_RUN}" == "1" ]]; then
         log_warn "[DRY-RUN] Host preflight: ${msg} A live run would fail here."
       else
@@ -4036,11 +3942,7 @@ validate_inputs() {
     return 0
   fi
 
-  [[ "$DOCKTUN_PORT" =~ ^[1-9][0-9]*$ ]] && (( 10#$DOCKTUN_PORT >= 1 && 10#$DOCKTUN_PORT <= 65535 )) || die "Invalid --docktun-port '${DOCKTUN_PORT}'"
-  if [[ "$DOCKTUN_PORT" == "8080" ]]; then
-    log_warn "--docktun-port 8080 collides with Wolf Den if you run it in this LXC (it defaults to 8080); Docker treats 0.0.0.0:8080 as overlapping, so Wolf Den would fail to start. Pass --docktun-port 8081 if you run Wolf Den here."
   fi
-  validate_docktun_dir
   [[ "$ADMIN_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "Invalid --admin-user '${ADMIN_USER}' (must be a valid Linux username)"
   case "$ADMIN_USER" in
     root|daemon|bin|sys|sync|games|man|lp|mail|news|uucp|proxy|www-data|backup|list|irc|_apt|nobody|systemd-network|systemd-resolve|messagebus|sshd|docker|ubuntu|debian)
@@ -4058,10 +3960,7 @@ validate_inputs() {
   fi
 
   validate_timezone_value
-  if (( 10#$DOCKTUN_PORT == 80 && WITH_ZEROCONF == 1 )); then
-    die "--docktun-port 80 conflicts with docktun-zeroconf (port 80). Use a different --docktun-port or pass --no-zeroconf."
   fi
-  validate_docktun_admin_password
   validate_aio_compose_file
   validate_aio_env_file
   validate_aio_indexers_file
@@ -4434,7 +4333,6 @@ configure_host_network_modules() {
     xt_MASQUERADE
     nf_nat
   )
-  local content="# Managed by proxmox-lxc.sh for LXC Docker / DockTun / WireGuard networking"$'\n'
   local m=""
   for m in "${mods[@]}"; do
     content+="${m}"$'\n'
@@ -5545,12 +5443,7 @@ set -euo pipefail
 DRY_RUN="${DRY_RUN:-0}"
 ADMIN_USER="${ADMIN_USER:-mediaadmin}"
 SSH_PUBKEY="${SSH_PUBKEY:-}"
-# 8080 default: see host-side DOCKTUN_PORT (Wolf Den collision note).
-DOCKTUN_PORT="${DOCKTUN_PORT:-8080}"
-DOCKTUN_DIR="${DOCKTUN_DIR:-/opt/docktun}"
-DOCKTUN_IMAGE="${DOCKTUN_IMAGE:-ghcr.io/ooflyeyesoo/docktun:latest}"
-DOCKTUN_ADMIN_USER="${DOCKTUN_ADMIN_USER:-}"
-DOCKTUN_ADMIN_PASSWORD="${DOCKTUN_ADMIN_PASSWORD:-}"
+# 8080 default: see host-side note (collides with Wolf Den if running).
 LAN_SUBNETS="${LAN_SUBNETS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}"
 ENABLE_UFW="${ENABLE_UFW:-1}"
 ENABLE_WIREGUARD_PORT="${ENABLE_WIREGUARD_PORT:-1}"
@@ -5559,7 +5452,7 @@ WITH_WOLF_INPUT="${WITH_WOLF_INPUT:-0}"
 GPU_MODE="${GPU_MODE:-auto}"
 AIO_DOMAIN="${AIO_DOMAIN:-aio.example.com}"
 AIO_TIMEZONE="${AIO_TIMEZONE:-}"
-AIO_DIR="${AIO_DIR:-${DOCKTUN_DIR}/projects/aiostreams}"
+AIO_DIR="${AIO_DIR:-${HOME}/projects/aiostreams}"
 AIO_COMPOSE_B64="${AIO_COMPOSE_B64:-}"
 AIO_REPO_URL="${AIO_REPO_URL:-}"
 AIO_REPO_BRANCH="${AIO_REPO_BRANCH:-}"
@@ -5584,11 +5477,10 @@ NVIDIA_PROC_VERSION_FILE="${NVIDIA_PROC_VERSION_FILE:-/proc/driver/nvidia/versio
 HOST_NVIDIA_VERSION="${HOST_NVIDIA_VERSION:-}"
 NVIDIA_CDI_OUTPUT="${NVIDIA_CDI_OUTPUT:-/etc/cdi/nvidia.yaml}"
 NVIDIA_SMOKE_IMAGE="${NVIDIA_SMOKE_IMAGE:-nvidia/cuda:12.6.0-base-ubuntu24.04}"
-DOCKTUN_HEALTH_TIMEOUT="${DOCKTUN_HEALTH_TIMEOUT:-60}"
 LXC_APT_BACKUP_DIR="${LXC_APT_BACKUP_DIR:-/var/backups/proxmox-lxc-apt}"
 APT_BACKUP_DIR="${LXC_APT_BACKUP_DIR}"
 SYS_CLASS_DRM="${SYS_CLASS_DRM:-/sys/class/drm}"
-DOCKTUN_FIRSTBOOT_SCRIPT="${DOCKTUN_FIRSTBOOT_SCRIPT:-/usr/local/libexec/docktun-firstboot.sh}"
+
 
 declare -a TMP_LXC_FILES=()
 
@@ -5773,11 +5665,9 @@ lxc_strip_docker_user_block() {
   fi
   awk '
     BEGIN { in_blk=0; buf="" }
-    /^# BEGIN DOCKTUN DOCKER-USER$/ {
       if (in_blk) { printf "%s", buf; buf="" }
       in_blk=1; buf=$0 "\n"; next
     }
-    in_blk && /^# END DOCKTUN DOCKER-USER$/ {
       in_blk=0; buf=""; next
     }
     in_blk { buf = buf $0 "\n"; next }
@@ -5802,8 +5692,6 @@ lxc_inject_docker_user_block() {
   fi
   [[ -f "$rules_file" ]] || return 0
 
-  if [[ ! -f "${rules_file}.bak.pre-docktun" ]]; then
-    cp -a "$rules_file" "${rules_file}.bak.pre-docktun"
   fi
   local tmp_rules="" tmp_out=""
   lxc_mktemp tmp_rules
@@ -5819,7 +5707,6 @@ lxc_inject_docker_user_block() {
   fi
 
   local block="" subnet=""
-  block+="# BEGIN DOCKTUN DOCKER-USER"$'\n'
   block+="*filter"$'\n'
   block+=":DOCKER-USER - [0:0]"$'\n'
   # ufw-init's ufw_start restores after.rules BEFORE creating the
@@ -5847,7 +5734,6 @@ lxc_inject_docker_user_block() {
   fi
   block+="-A DOCKER-USER -j RETURN"$'\n'
   block+="COMMIT"$'\n'
-  block+="# END DOCKTUN DOCKER-USER"$'\n'
 
   lxc_mktemp tmp_out "${rules_file}.XXXXXX"
   {
@@ -6197,31 +6083,23 @@ EOF
           lxc_log_warn "Skipping invalid UFW LAN subnet '${subnet}'."
           continue
         fi
-        lxc_ufw_exec_safe allow from "$subnet" to any port "$DOCKTUN_PORT" proto tcp comment "DockTun LAN" || \
           lxc_log_warn "Failed adding UFW rule for ${subnet}; continuing."
         lxc_ufw_exec_safe allow from "$subnet" to any port "${PORT_PORTAL:-8088}" proto tcp comment "AIOStreams Setup Portal LAN" || \
           lxc_log_warn "Failed adding UFW portal rule for ${subnet}; continuing."
         if [[ "$WITH_ZEROCONF" == "1" ]]; then
-          lxc_ufw_exec_safe allow from "$subnet" to any port 80 proto tcp comment "DockTun ZeroConf HTTP" || true
-          lxc_ufw_exec_safe allow from "$subnet" to any port 5353 proto udp comment "DockTun ZeroConf mDNS" || true
         fi
       done
       if [[ "$ENABLE_WIREGUARD_PORT" == "1" ]]; then
-        lxc_ufw_exec_safe allow 51820/udp comment "DockTun WireGuard" || true
       fi
       lxc_configure_ufw_docker_user
       if ! lxc_ufw_exec_safe --force enable; then
-        if [[ -f /etc/ufw/after6.rules.bak.pre-docktun ]]; then
-          mv -f /etc/ufw/after6.rules.bak.pre-docktun /etc/ufw/after6.rules
           if lxc_ufw_exec_safe --force enable; then
             lxc_log_warn "IPv6 DOCKER-USER rules were rejected by ip6tables/ufw; reverted after6.rules and kept IPv4 DOCKER-USER protection."
           else
-            [[ -f /etc/ufw/after.rules.bak.pre-docktun ]] && mv -f /etc/ufw/after.rules.bak.pre-docktun /etc/ufw/after.rules
             lxc_ufw_exec_safe --force enable || true
             lxc_die "UFW failed to enable with DOCKER-USER rules; firewall protection could not be verified."
           fi
         else
-          [[ -f /etc/ufw/after.rules.bak.pre-docktun ]] && mv -f /etc/ufw/after.rules.bak.pre-docktun /etc/ufw/after.rules
           lxc_ufw_exec_safe --force enable || true
           lxc_die "UFW failed to enable with DOCKER-USER rules; firewall protection could not be verified."
         fi
@@ -6394,8 +6272,6 @@ lxc_apply_containerd_zfs_guard() {
     return 0
   fi
 
-  if [[ ! -f "${CONTAINERD_CONFIG}.bak.pre-docktun" ]]; then
-    cp -a "$CONTAINERD_CONFIG" "${CONTAINERD_CONFIG}.bak.pre-docktun"
   fi
   local tmp_cfg=""
   lxc_mktemp tmp_cfg "${CONTAINERD_CONFIG}.XXXXXX"
@@ -6498,7 +6374,6 @@ lxc_apply_containerd_zfs_guard() {
 
   if command -v containerd >/dev/null 2>&1; then
     if ! containerd --config "$CONTAINERD_CONFIG" config dump >/dev/null 2>&1; then
-      cp -a "${CONTAINERD_CONFIG}.bak.pre-docktun" "$CONTAINERD_CONFIG"
       lxc_die "Generated containerd config failed 'containerd --config ${CONTAINERD_CONFIG} config dump'; restored backup."
     fi
   fi
@@ -6562,7 +6437,6 @@ lxc_enable_fuse_overlayfs_fallback() {
 
 lxc_install_docker_prune_timer() {
   lxc_log_info "Installing weekly Docker image/build-cache prune timer (never prunes volumes)..."
-  lxc_write_file "/etc/systemd/system/docktun-docker-prune.service" 0644 <<'EOF'
 [Unit]
 Description=Prune unused Docker images and build cache older than 7 days (never volumes)
 After=docker.service
@@ -6574,7 +6448,6 @@ ExecStart=/usr/bin/docker image prune -af --filter "until=168h"
 ExecStart=/usr/bin/docker builder prune -af --filter "until=168h"
 EOF
 
-  lxc_write_file "/etc/systemd/system/docktun-docker-prune.timer" 0644 <<'EOF'
 [Unit]
 Description=Weekly Docker image and build-cache prune
 
@@ -6588,10 +6461,8 @@ WantedBy=timers.target
 EOF
 
   if [[ "${DRY_RUN}" == "1" ]]; then
-    lxc_run_cmd systemctl enable docktun-docker-prune.timer
   elif command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload || true
-    systemctl enable --now docktun-docker-prune.timer || systemctl enable docktun-docker-prune.timer || true
   fi
 }
 
@@ -7037,7 +6908,6 @@ lxc_setup_gpu() {
   return 0
 }
 
-# --- Stage 4: Pre-installed DockTun -----------------------------------------
 
 lxc_yaml_compose_scalar() {
   local val="$1"
@@ -7066,7 +6936,6 @@ lxc_find_existing_compose() {
   return 1
 }
 
-lxc_render_docktun_compose() {
   cat <<EOF
 name: docktun
 services:
@@ -7078,15 +6947,9 @@ services:
       - "${DOCKTUN_PORT}:3001"
     environment:
       PORT: ${DOCKTUN_PORT}
-      DOCKER_NETWORK: docktun
-      TAILSCALE_STATE_VOLUME: docktun-tailscale-state
-      TAILSCALE_NETWORK: docktun
       WIREGUARD_PORT: 51820
       DB_PATH: /app/data/app.db
       CLOUDFLARED_CONFIG_PATH: /etc/cloudflared/config.yml
-      CLOUDFLARED_CONTAINER: docktun-cloudflared
-      CLOUDFLARED_METRICS: http://docktun-cloudflared:2000/metrics
-      SELF_PATH: /opt/projects/docktun
 EOF
   if [[ -n "$DOCKTUN_ADMIN_USER" ]]; then
     printf '      ADMIN_USERNAME: %s\n' "$(lxc_yaml_compose_scalar "$DOCKTUN_ADMIN_USER")"
@@ -7097,9 +6960,6 @@ EOF
   cat <<EOF
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - docktun-data:/app/data
-      - docktun-cloudflared:/etc/cloudflared
-      - docktun-wireguard:/app/data/wireguard
       - $(lxc_yaml_compose_scalar "${DOCKTUN_DIR}/projects:/opt/projects")
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3001/healthz"]
@@ -7111,8 +6971,6 @@ EOF
       docktun:
         aliases:
           - docktun
-          - docktun-backend
-          - docktun-frontend
 EOF
   if [[ "$WITH_ZEROCONF" == "1" ]]; then
     cat <<EOF
@@ -7181,7 +7039,6 @@ lxc_is_existing_zeroconf_running() {
   [[ "$running" == "true" ]]
 }
 
-lxc_install_docktun() {
   local projects_dir="${DOCKTUN_DIR}/projects"
   lxc_run_cmd install -d -m 0755 "$DOCKTUN_DIR" "$projects_dir"
   lxc_run_cmd chmod 0775 "$projects_dir"
@@ -7193,15 +7050,12 @@ lxc_install_docktun() {
     chmod 2775 "$projects_dir"
   fi
 
-  if [[ "$DOCKTUN_PORT" == "8080" ]]; then
-    lxc_log_warn "DockTun is on port 8080, which collides with Wolf Den (defaults to 8080); Docker treats 0.0.0.0:8080 as overlapping, so Wolf Den will fail to start if you run it in this LXC. Keeping INTERNAL_BIND_IP=127.0.0.1 does NOT prevent this - only moving DockTun's port does. Re-run with --docktun-port 8081."
   fi
 
   if [[ "${DRY_RUN}" != "1" ]] && lxc_port_in_use "$DOCKTUN_PORT"; then
     if lxc_is_existing_docktun_on_port "$DOCKTUN_PORT"; then
       lxc_log_info "Port ${DOCKTUN_PORT} is already held by running 'docktun' container (idempotent update)."
     else
-      lxc_die "Port ${DOCKTUN_PORT} is already bound by another service inside the LXC. Re-run with --docktun-port 8081."
     fi
   fi
 
@@ -7295,7 +7149,6 @@ lxc_install_docktun() {
   WITH_ZEROCONF="$zc_active"
   if ! lxc_wait_for "$DOCKTUN_HEALTH_TIMEOUT" "DockTun /healthz" lxc_docktun_health_probe; then
     docker logs --tail 50 docktun >&2 || true
-    lxc_die "DockTun healthcheck failed."
   fi
 
   local host_ip=""
@@ -7305,7 +7158,6 @@ lxc_install_docktun() {
     printf '[LXC STATE] DOCKTUN_ZEROCONF_FALLBACK=port80\n'
   fi
   if [[ "$zc_active" == "1" ]]; then
-    lxc_log_success "DockTun is healthy and reachable at http://${host_ip}:${DOCKTUN_PORT} (or http://docktun.local via mDNS)"
   else
     lxc_log_success "DockTun is healthy and reachable at http://${host_ip}:${DOCKTUN_PORT}"
   fi
@@ -7973,7 +7825,6 @@ if [[ "\${EUID:-\$(id -u)}" -eq 0 ]]; then
   else
     warn "DOCKER-USER ingress restriction missing or inactive"
   fi
-  if [[ -f /etc/ufw/after6.rules ]] && grep -q '^# BEGIN DOCKTUN DOCKER-USER$' /etc/ufw/after6.rules 2>/dev/null \
      && ! grep -qE '^[[:space:]]*IPV6[[:space:]]*=[[:space:]]*["'\'']?[Nn][Oo]["'\'']?' /etc/default/ufw 2>/dev/null \
      && command -v ip6tables >/dev/null 2>&1 && ip6tables -L -n >/dev/null 2>&1; then
     if ip6tables -S DOCKER-USER 2>/dev/null | grep -q -- "-j DROP"; then
@@ -8008,7 +7859,6 @@ else
 fi
 
 check_ports=(3001 4005 8088 51820 "\${DOCKTUN_PORT}")
-if [[ "\${DOCKTUN_PORT}" != "8080" ]]; then
   check_ports=(8080 "\${check_ports[@]}")
 fi
 if [[ "\${WITH_ZEROCONF}" == "1" ]]; then
@@ -8090,7 +7940,6 @@ This directory is mounted inside the DockTun container as \`/opt/projects/aiostr
     docktun:
       external: true
   \`\`\`
-- **Port \`8080\` & \`80\` Collisions**: DockTun runs on host port \`${DOCKTUN_PORT}\` (and ZeroConf \`http://docktun.local\` binds \`:80\` + \`5353/udp\` when enabled). Wolf Den also defaults to \`8080\`, which Docker treats as overlapping with DockTun's port — if DockTun is on \`8080\`, Wolf Den will fail to start. Keeping \`INTERNAL_BIND_IP=127.0.0.1\` does NOT prevent this; only moving DockTun's port does (the script defaults to \`8080\`; if you run Wolf Den in this LXC, override with \`--docktun-port 8081\`).
 
 ## Shared GPU Compose Snippets (Host-Driven, Current LXC Mode: \`${GPU_MODE}\`)
 
@@ -8182,7 +8031,6 @@ lxc_apply_template_hygiene() {
   if [[ "$TEMPLATE_HYGIENE" != "1" ]]; then
     return 0
   fi
-  lxc_log_info "Applying template hygiene (first-boot SSH host key regen, docktun-firstboot.sh/.service, stripping live DockTun volumes/.env.generated/random-seed, machine-id)..."
 
   lxc_write_file "/etc/systemd/system/regenerate-ssh-host-keys.service" 0644 <<'EOF'
 [Unit]
@@ -8212,9 +8060,6 @@ EOF
     fi
     compose_file="${DOCKTUN_DIR}/compose.yml"
   fi
-  local sentinel_file="${DOCKTUN_DIR}/.firstboot-pending"
-  local firstboot_script="${DOCKTUN_FIRSTBOOT_SCRIPT:-/usr/local/libexec/docktun-firstboot.sh}"
-  local unit_exec_start="${firstboot_script}" unit_exec_post="/bin/rm -f ${sentinel_file}"
   if [[ "$firstboot_script" =~ [[:space:]\"\\] ]]; then
     local esc_fb="${firstboot_script//\\/\\\\}"
     esc_fb="${esc_fb//\"/\\\"}"
@@ -8280,7 +8125,6 @@ if [[ -f "\${AIO_DIR}/.env.template" && ! -f "\${AIO_DIR}/.env.generated" && ! -
 fi
 EOF
 
-  lxc_write_file "/etc/systemd/system/docktun-firstboot.service" 0644 <<EOF
 [Unit]
 Description=Start DockTun stack and regenerate clone secrets on first boot
 After=docker.service network-online.target
@@ -8299,7 +8143,6 @@ EOF
 
   if [[ "${DRY_RUN}" == "1" ]]; then
     lxc_run_cmd systemctl enable regenerate-ssh-host-keys.service
-    lxc_run_cmd systemctl enable docktun-firstboot.service
     lxc_run_cmd touch "$sentinel_file"
     lxc_run_cmd docker compose -f "$compose_file" down -v
     lxc_run_cmd apt-get clean
@@ -8312,7 +8155,6 @@ EOF
   if command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload || true
     systemctl enable regenerate-ssh-host-keys.service || true
-    systemctl enable docktun-firstboot.service || true
   fi
 
   if [[ -f "$compose_file" ]] && command -v docker >/dev/null 2>&1; then
@@ -8966,7 +8808,6 @@ lxc_payload_main() {
   lxc_harden
   lxc_install_docker
   lxc_setup_gpu
-  lxc_install_docktun
   lxc_prepare_aiostreams
   lxc_install_aio_watchdog_unit
   lxc_install_aio_backup
@@ -9163,7 +9004,6 @@ detect_ct_docktun_port() {
   fi
   local port=""
   port="$(pct exec "$ctid" -- bash -c '
-    dt_dir="${1:-/opt/docktun}"
     if command -v docker >/dev/null 2>&1; then
       p="$(docker port docktun 3001/tcp 2>/dev/null | head -n1 | awk -F: "{print \$NF}" | tr -d "[:space:]")"
       if [[ "$p" =~ ^[0-9]+$ ]]; then
@@ -9185,7 +9025,6 @@ detect_ct_docktun_port() {
         fi
       fi
     done
-  ' _ "$DOCKTUN_DIR" 2>/dev/null || true)"
   port="${port//[^0-9]/}"
   if [[ "$port" =~ ^[1-9][0-9]*$ ]] && (( 10#$port >= 1 && 10#$port <= 65535 )); then
     printf '%s\n' "$port"
@@ -9222,7 +9061,6 @@ detect_ct_zeroconf_active() {
   fi
   local zc_state=""
   zc_state="$(pct exec "$ctid" -- bash -c '
-    dt_dir="${1:-/opt/docktun}"
     if command -v docker >/dev/null 2>&1; then
       z_run="$(docker inspect -f "{{.State.Running}}" docktun-zeroconf 2>/dev/null || true)"
       if [[ "$z_run" == "true" ]]; then
@@ -9245,7 +9083,6 @@ detect_ct_zeroconf_active() {
         exit 0
       fi
     done
-  ' _ "$DOCKTUN_DIR" 2>/dev/null || true)"
   zc_state="${zc_state//[^01]/}"
   if [[ "$zc_state" == "0" || "$zc_state" == "1" ]]; then
     printf '%s\n' "$zc_state"
@@ -9265,7 +9102,6 @@ update_lxc_notes() {
 
   local mdns_line="Disabled (--no-zeroconf)"
   if [[ "$zc_active" == "1" ]]; then
-    mdns_line="http://docktun.local"
   elif [[ "${EFFECTIVE_ZEROCONF_FALLBACK:-}" == "port80" ]]; then
     mdns_line="Disabled (port 80 conflict fallback)"
   elif (( WITH_ZEROCONF )); then
@@ -9487,7 +9323,6 @@ print_post_install_cheat_sheet() {
 
   local mdns_suffix=""
   if [[ "$zc_active" == "1" ]]; then
-    mdns_suffix="  (mDNS: http://docktun.local)"
   elif [[ "${EFFECTIVE_ZEROCONF_FALLBACK:-}" == "port80" ]]; then
     mdns_suffix="  (mDNS skipped: port 80 in use)"
   elif (( WITH_ZEROCONF )); then
@@ -9525,7 +9360,6 @@ print_post_install_cheat_sheet() {
     printf '  Console Auth      : password set for '\''root'\'' and '\''%s'\''\n' "$ADMIN_USER"
   fi
   if (( TEMPLATE_HYGIENE )); then
-    printf '  DockTun (Template): Stopped & stripped for cloning (auto-starts on clone first boot via docktun-firstboot.service)\n'
     printf '  Clone Dashboard   : http://<clone-ip>:%s%s\n' "$docktun_port" "$mdns_suffix"
     printf '  Clone Setup Token : Run on booted clone: docker exec docktun cat /app/data/setup.token\n'
     printf '  Security Note     : "%s" is in the docker group (root-equivalent on this LXC).\n' "$ADMIN_USER"
@@ -9888,7 +9722,6 @@ run_doctor_mode() {
       doc_fail=1
     fi
     pct exec "$CTID" -- iptables -S DOCKER-USER || doc_fail=1
-    if pct exec "$CTID" -- grep -q '^# BEGIN DOCKTUN DOCKER-USER$' /etc/ufw/after6.rules 2>/dev/null && \
        pct exec "$CTID" -- ip6tables -L -n >/dev/null 2>&1; then
       pct exec "$CTID" -- ip6tables -S DOCKER-USER || doc_fail=1
     fi
@@ -9915,32 +9748,11 @@ run_doctor_mode() {
     log_info "Reachable DockTun URL: http://${lxc_ip}:${actual_port}"
   fi
   if [[ "$zc_active" == "1" ]]; then
-    log_info "DockTun ZeroConf mDNS: active (http://docktun.local)"
   else
     log_info "DockTun ZeroConf mDNS: inactive"
   fi
   (( doc_fail == 0 )) || exit 1
   log_success "Doctor check completed cleanly for CT ${CTID}."
-}
-
-# Print 'ctid|status|name|tags|cfg_ip' lines for all docktun-tagged Proxmox LXCs.
-find_docktun_lxcs() {
-  command -v pct >/dev/null 2>&1 || return 0
-  local list_out=""
-  list_out="$(pct list 2>/dev/null || true)"
-  [[ -n "$list_out" ]] || return 0
-  local vmid="" status="" name="" cfg="" tags="" cfg_ip=""
-  while read -r vmid status _; do
-    [[ "$vmid" =~ ^[0-9]+$ ]] || continue
-    cfg="$(strip_pct_snapshots "$(pct config "$vmid" 2>/dev/null || true)")"
-    tags="$(awk -F': ' '/^tags:/ {print $2; exit}' <<< "$cfg" || true)"
-    if ! grep -qE '(^|[;,[:space:]])docktun([;,[:space:]]|$)' <<< "$tags"; then
-      continue
-    fi
-    name="$(awk -F': ' '/^hostname:/ {print $2; exit}' <<< "$cfg" || true)"
-    cfg_ip="$(sed -nE 's/^net0:.*ip=([^,]+).*/\1/p' <<< "$cfg" | head -n1 || true)"
-    printf '%s|%s|%s|%s|%s\n' "$vmid" "$status" "${name:-unknown}" "$tags" "${cfg_ip:-dhcp}"
-  done < <(awk 'NR>1 {print $1, $2}' <<< "$list_out")
 }
 
 run_list_mode() {
