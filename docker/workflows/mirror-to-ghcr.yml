@@ -21,7 +21,7 @@ jobs:
             target: "zilean:latest"
           - source: "lscr.io/linuxserver/prowlarr:latest"
             target: "prowlarr:latest"
-          - source: "ghcr.io/reclassified/flaresolverr:latest"
+          - source: "ghcr.io/ooflyeyesoo/bypassarr:latest"
             target: "flaresolverr:latest"
           - source: "ghcr.io/jigsawfr/aiometadata-docker:latest"
             target: "aiometadata:latest"

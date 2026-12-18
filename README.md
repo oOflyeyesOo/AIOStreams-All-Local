@@ -57,7 +57,7 @@ depends on the title, the configured provider, and the service returning it.
 
 - **AIOStreams** is the stream resolver and player/addon entry point. It combines
   enabled sources and applies your AIOStreams profile's filtering and ranking.
-- **Prowlarr** manages torrent indexers; **Reclassified (FlareSolverr)** helps
+- **Prowlarr** manages torrent indexers; **Bypassarr (FlareSolverr API)** helps
   connect to indexers that use browser checks. **Zilean** provides local Debrid
   hash lookups, and **LumiereDB** supports local title search.
 - **AIOMetadata** serves catalogs and metadata. **Pictorium** supplies poster
@@ -162,7 +162,7 @@ health into one interface:
 | AIOMetadata | `4005` | Catalogs, posters, ratings, and title pages for Stremio/Nuvio | Always |
 | Pictorium | `8090` | Poster artwork and metadata enrichment for catalogs | Always |
 | Prowlarr | `9696` | Torrent indexer manager feeding stream search | Always |
-| Reclassified (FlareSolverr) | `8191` | Cloudflare bypass so protected indexers stay reachable | Always |
+| Bypassarr (FlareSolverr API) | `8191` | Cloudflare bypass so protected indexers stay reachable | Always |
 | Zilean | `8181` | Local Debrid Media Manager cache for hash lookups | Always |
 | BttrSubs | `7000` | Local subtitles from OpenSubtitles, SubDL, SubSource, and YIFY | Always |
 | LumiereDB | `8000` | Fast local metadata search powering catalogs | Always |

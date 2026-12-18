@@ -65,6 +65,7 @@ services:
     - AIOMETADATA_MEM_LIMIT=${AIOMETADATA_MEM_LIMIT:-}
     - AIOMETADATA_TEMPLATE=${AIOMETADATA_TEMPLATE:-}
     - AIOMETADATA_URL=${AIOMETADATA_URL:-}
+    - AIOSTREAMS_BIND_IP=${AIOSTREAMS_BIND_IP:-}
     - AIOSTREAMS_MEM_LIMIT=${AIOSTREAMS_MEM_LIMIT:-}
     - AIOSTREAMS_PROWLARR_WAIT=${AIOSTREAMS_PROWLARR_WAIT:-}
     - AIOSTREAMS_URL=${AIOSTREAMS_URL:-}
@@ -656,7 +657,7 @@ services:
         - bootstrap
     user: 1000:1000
   flaresolverr:
-    image: ghcr.io/reclassified/flaresolverr@sha256:f9cc17f834440e1ae9bbb35fc1e513f6f3086f5ee5fc3e4c2661196d2ca54bca
+    image: ghcr.io/ooflyeyesoo/bypassarr@sha256:59c5a9d8dcaf4e5b3c3ba628f08090a1342b06a0b925e1917559364b4bbcea92
     shm_size: 512mb
     pids_limit: 1024
     restart: unless-stopped

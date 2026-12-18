@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Single-file Proxmox VE 8/9 host prep & hardened unprivileged LXC provisioner
 # with shared GPU passthrough (NVIDIA/Intel/AMD), Docker CE + ZFS guard,
+# and AIOStreams readiness.
 set -euo pipefail
 
 # Hosts often claim a locale (LANG=en_US.UTF-8) that was never generated;
@@ -97,11 +98,11 @@ PCI_SLOT=""
 CT_CONSOLE_PASSWORD=""
 CONSOLE_PASSWORD_SET=0
 LAN_SUBNETS="10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+AIO_DIR="/opt/aiostreams"
 MEDIA_DIR=""
 declare -a EXTRA_MOUNTS=()
 WITH_FUSE=0
 WITH_WOLF_INPUT=0
-WITH_ZEROCONF=1
 ALLOW_UNCONFINED_APPARMOR=0
 TEMPLATE_HYGIENE=0
 STARTUP_SPEC=""
@@ -142,6 +143,7 @@ WIZARD_RAN=0
 # 1 servers: api.nzbgeek.info, www.drunkenslug.com, news.eweka.nl").
 WIZARD_INDEXERS_SUMMARY=""
 declare -A WIZARD_GIVEN=()
+DEFAULT_AIO_REPO="https://github.com/oOflyeyesOo/AIOStreams-All-Local"
 AIO_REPO_URL=""
 AIO_REPO_BRANCH=""
 AIO_DOMAIN="aio.example.com"
@@ -163,8 +165,6 @@ GPUS_RESOLVED=0
 PREFLIGHT_DONE=0
 CLI_CTID=""
 MODE_CTID=""
-EFFECTIVE_ZEROCONF=""
-EFFECTIVE_ZEROCONF_FALLBACK=""
 declare -a CREATION_FLAGS_USED=()
 LXC_OSTYPE="debian"
 TPL_PATTERN="debian-12-standard_"
@@ -418,6 +418,7 @@ Usage: proxmox-lxc.sh [OPTIONS]
 
 Single-file Proxmox VE 8/9 host preparer and unprivileged LXC provisioner with
 shared GPU passthrough (NVIDIA/Intel/AMD), security hardening, Docker CE + ZFS
+guard, and AIOStreams readiness.
 
 Quickstart (one-liner — downloads the pinned release and verifies its
 published checksum before running anything; the stack starts automatically
@@ -490,7 +491,6 @@ Options:
                                   userspace warns loudly and continues
                                   CPU-only unless --strict is passed)
       --pci-slot <slot>           Target GPU PCI slot on multi-GPU hosts (e.g. 0000:01:00.0)
-                                  with Wolf Den if you run it — use 8081 then)
       --docker-data-dir <dir>     Relocate Docker's data root inside the LXC
                                   (daemon.json data-root; default: Docker default
                                   /var/lib/docker)
@@ -503,6 +503,8 @@ Options:
       --startup <spec>            Optional Proxmox startup order (e.g. order=2,up=30,down=60)
       --aio-compose <host_file>   Optional host compose YAML pre-staged into AIOStreams dir if absent
       --aio-repo <git_url>        Optional HTTPS/SSH Git URL cloned into AIOStreams dir if absent
+                                  Fresh unattended auto-start defaults to the official
+                                  repository unless --aio-compose is supplied.
       --aio-branch <ref>          Optional Git branch or tag for --aio-repo
       --aio-anime <yes|no>        Enable or disable local Yomi Anime Meta & Jikan containers
                                   and native anime sources (default: no; stages
@@ -580,6 +582,8 @@ Options:
       --template-hygiene          Install SSH host-key first-boot regen, strip live state & machine-id
       --cleanup-on-failure        Destroy newly created CTID if provisioning fails mid-run
       --provision-only <ctid>     Run/re-run inner LXC provisioning on an existing unprivileged CTID
+      --doctor <ctid>             Inspect an existing LXC config, GPU/TUN/UFW/DOCKER-USER, and stack health
+      --list                      List AIOStreams Proxmox LXCs with status and IP
       --destroy <ctid>            Stop, unlock, and purge an existing LXC (plus per-CTID prestart hook)
       --domain <hostname>         Domain placeholder for AIOStreams BASE_URL/Nginx
                                   (default: aio.example.com)
@@ -622,16 +626,18 @@ Config file (--config <file>):
   override the file; unknown keys only warn. Supported keys include the
   long-option names without '--' (ctid, hostname, os, storage, cores,
   memory, swap, disk, bridge, vlan, mtu, ip, gw, dns, timezone,
+  ssh-pubkey-file, admin-user, gpu, docker-data-dir,
   media-dir, domain, aio-compose, aio-repo, aio-branch, aio-anime, aio-profiles,
   aio-env-file, aio-indexers-file)
   and booleans (non-interactive, dry-run, skip-host-prep, cleanup-on-failure,
-  chown-media-dir, with-fuse, with-wolf-input, with-zeroconf, no-zeroconf,
+  chown-media-dir, with-fuse, with-wolf-input,
   allow-unconfined-apparmor, template-hygiene, aio-backup, aio-up,
   no-aio-up, strict).
   Booleans accept true/false, 1/0, yes/no, on/off. Mode flags (--destroy,
   --doctor, --list, --resize-disk, --verify-checksum, --host-prep-only,
   --provision-only, --check-update, --self-update) are NOT read from the
   file; pass them on the CLI.
+  The file may hold secrets - keep it mode 0600.
 
 Releases (how a version is cut and verified):
   1. Bump SCRIPT_VERSION near the top of the script.
@@ -664,10 +670,9 @@ parse_args() {
       --host-prep-only) (( has_eq )) && die "${opt} does not accept a value"; HOST_PREP_ONLY=1; shift ;;
       --cleanup-on-failure) (( has_eq )) && die "${opt} does not accept a value"; CLEANUP_ON_FAILURE=1; shift ;;
       --chown-media-dir) (( has_eq )) && die "${opt} does not accept a value"; CHOWN_MEDIA_DIR=1; CREATION_FLAGS_USED+=("--chown-media-dir"); shift ;;
+      --list) (( has_eq )) && die "${opt} does not accept a value"; LIST_MODE=1; shift ;;
       --with-fuse) (( has_eq )) && die "${opt} does not accept a value"; WITH_FUSE=1; CREATION_FLAGS_USED+=("--with-fuse"); shift ;;
       --with-wolf-input) (( has_eq )) && die "${opt} does not accept a value"; WITH_WOLF_INPUT=1; CREATION_FLAGS_USED+=("--with-wolf-input"); shift ;;
-
-      --allow-unconfined-apparmor) (( has_eq )) && die "${opt} does not accept a value"; ALLOW_UNCONFINED_APPARMOR=1; CREATION_FLAGS_USED+=("--allow-unconfined-apparmor"); shift ;;
       --template-hygiene) (( has_eq )) && die "${opt} does not accept a value"; TEMPLATE_HYGIENE=1; shift ;;
       -h|--help) (( has_eq )) && die "${opt} does not accept a value"; usage; exit 0 ;;
       --version) (( has_eq )) && die "${opt} does not accept a value"; printf 'proxmox-lxc.sh %s\n' "$SCRIPT_VERSION"; exit 0 ;;
@@ -710,8 +715,6 @@ parse_args() {
       --admin-user) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--admin-user requires a value"; val="$2"; shift; }; ADMIN_USER="$val"; wizard_mark_given admin-user; shift ;;
       --gpu) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--gpu requires a value"; val="$2"; shift; }; GPU_MODE="${val,,}"; wizard_mark_given gpu; shift ;;
       --pci-slot) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--pci-slot requires a value"; val="$2"; shift; }; PCI_SLOT="$val"; shift ;;
-
-
       --lan-subnets) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--lan-subnets requires a value"; val="$2"; shift; }; LAN_SUBNETS="$val"; shift ;;
       --media-dir) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--media-dir requires a value"; val="$2"; shift; }; MEDIA_DIR="$val"; CREATION_FLAGS_USED+=("--media-dir"); shift ;;
       --mount) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--mount requires <host_path>:<ct_path>"; val="$2"; shift; }; EXTRA_MOUNTS+=("$val"); CREATION_FLAGS_USED+=("--mount"); shift ;;
@@ -776,7 +779,6 @@ load_config_file() {
       admin-user) ADMIN_USER="$val"; wizard_mark_given admin-user ;;
       gpu) GPU_MODE="${val,,}"; wizard_mark_given gpu ;;
       pci-slot) PCI_SLOT="$val" ;;
-
       lan-subnets) LAN_SUBNETS="$val" ;;
       media-dir) MEDIA_DIR="$val"; CREATION_FLAGS_USED+=("--media-dir") ;;
       docker-data-dir) DOCKER_DATA_DIR="$val" ;;
@@ -790,7 +792,7 @@ load_config_file() {
       aio-env-file) AIO_ENV_FILE="$val"; wizard_mark_given aio-env-file ;;
       aio-indexers-file) AIO_INDEXERS_FILE="$val"; wizard_mark_given aio-indexers-file ;;
       domain) AIO_DOMAIN="$val"; wizard_mark_given domain ;;
-      non-interactive|dry-run|skip-host-prep|cleanup-on-failure|chown-media-dir|with-fuse|with-wolf-input|with-zeroconf|allow-unconfined-apparmor|template-hygiene|aio-backup|aio-up|no-aio-up|strict)
+      non-interactive|dry-run|skip-host-prep|cleanup-on-failure|chown-media-dir|with-fuse|with-wolf-input|allow-unconfined-apparmor|template-hygiene|aio-backup|aio-up|no-aio-up|strict)
         case "${val,,}" in
           1|true|yes|on)
             case "$key" in
@@ -801,7 +803,6 @@ load_config_file() {
               chown-media-dir) CHOWN_MEDIA_DIR=1; CREATION_FLAGS_USED+=("--chown-media-dir") ;;
               with-fuse) WITH_FUSE=1; CREATION_FLAGS_USED+=("--with-fuse") ;;
               with-wolf-input) WITH_WOLF_INPUT=1; CREATION_FLAGS_USED+=("--with-wolf-input") ;;
-              with-zeroconf) WITH_ZEROCONF=1 ;;
               allow-unconfined-apparmor) ALLOW_UNCONFINED_APPARMOR=1; CREATION_FLAGS_USED+=("--allow-unconfined-apparmor") ;;
               template-hygiene) TEMPLATE_HYGIENE=1 ;;
               aio-backup) AIO_BACKUP=1; wizard_mark_given aio-backup ;;
@@ -812,7 +813,6 @@ load_config_file() {
             ;;
           0|false|no|off)
             case "$key" in
-              with-zeroconf) WITH_ZEROCONF=0 ;;
               aio-up) AIO_UP=0 ;;
               no-aio-up) AIO_UP=1 ;;
               strict) STRICT=0 ;;
@@ -822,15 +822,6 @@ load_config_file() {
           *) log_warn "Ignoring invalid boolean value for '${key}' in config file ${file}: ${val}" ;;
         esac
         ;;
-      no-zeroconf)
-        case "${val,,}" in
-          1|true|yes|on) WITH_ZEROCONF=0 ;;
-          0|false|no|off) WITH_ZEROCONF=1 ;;
-          *) log_warn "Ignoring invalid boolean value for '${key}' in config file ${file}: ${val}" ;;
-        esac
-        ;;
-      host-prep-only|provision-only|doctor|list|destroy|resize-disk|verify-checksum|check-update|self-update|config|help|version)
-        log_warn "Ignoring '${key}' in config file ${file}: mode flags are not read from the file; pass them on the command line." ;;
       *) log_warn "Unknown key '${key}' in config file ${file}; ignoring." ;;
     esac
   done < "$file"
@@ -1153,26 +1144,6 @@ detect_host_prep_status() {
   return 0
 }
 
-check_zeroconf_collision() {
-  if (( ! WITH_ZEROCONF || HOST_PREP_ONLY || DOCTOR_MODE || PROVISION_ONLY || LIST_MODE || DESTROY_MODE )); then
-    return 0
-  fi
-  local existing_ip=""
-  if command -v avahi-resolve >/dev/null 2>&1; then
-    if command -v timeout >/dev/null 2>&1; then
-      existing_ip="$(timeout 2 avahi-resolve -n -4 docktun.local 2>/dev/null | awk '{print $2; exit}' || true)"
-    else
-      existing_ip="$(avahi-resolve -n -4 docktun.local 2>/dev/null | awk '{print $2; exit}' || true)"
-    fi
-  elif command -v getent >/dev/null 2>&1; then
-    existing_ip="$(getent hosts docktun.local 2>/dev/null | awk '{print $1; exit}' || true)"
-  fi
-  if [[ -n "$existing_ip" ]]; then
-    log_warn "docktun.local already responds on this LAN (${existing_ip}). For a secondary LXC, pass --no-zeroconf to avoid mDNS collisions."
-  fi
-  return 0
-}
-
 resolve_run_host_prep() {
   if [[ "$SKIP_HOST_PREP" == "1" || "$PROVISION_ONLY" == "1" || "$DOCTOR_MODE" == "1" || "$LIST_MODE" == "1" || "$DESTROY_MODE" == "1" ]]; then
     RUN_HOST_PREP=0
@@ -1207,7 +1178,6 @@ auto_detect_defaults() {
   if [[ -z "$SSH_PUBKEY_FILE" && -z "$SSH_PUBKEY" ]]; then
     SSH_PUBKEY_FILE="$(detect_default_ssh_pubkey_file)"
   fi
-  check_zeroconf_collision
   detect_host_prep_status
   resolve_run_host_prep
 }
@@ -1389,10 +1359,6 @@ print_summary_banner() {
     ssh_desc="${SSH_PUBKEY_FILE}"
   fi
 
-  local mdns_desc="disabled (port 80 free)"
-  if (( WITH_ZEROCONF )); then
-    mdns_desc="enabled (http://docktun.local)"
-  fi
   local wolf_desc="off"
   if (( WITH_WOLF_INPUT )); then
     wolf_desc="on (uinput/uhid)"
@@ -1428,6 +1394,8 @@ print_summary_banner() {
     case "${AIO_ANIME,,}" in
       1|yes|true|on) anime_desc="on" ;;
     esac
+    printf '  AIO           : dir=%s, domain=%s%s%s anime=%s\n' \
+      "$AIO_DIR" "$AIO_DOMAIN" "${AIO_COMPOSE_FILE:+ compose=${AIO_COMPOSE_FILE}}" "${AIO_REPO_URL:+ repo=${AIO_REPO_URL}${AIO_REPO_BRANCH:+ (${AIO_REPO_BRANCH})}}" "$anime_desc"
     local aio_opts=""
     [[ -n "$DOCKER_DATA_DIR" ]] && aio_opts+="docker-data-dir=${DOCKER_DATA_DIR} "
     (( AIO_BACKUP )) && aio_opts+="backup=daily "
@@ -1763,7 +1731,7 @@ wizard_prompt_domain() {
 # URL re-prompts instead of dying (validate_aio_repo_opts still dies on
 # a bad --aio-repo flag, with the same rules).
 wizard_prompt_repo() {
-  local input="" default_repo="https://github.com/oOflyeyesOo/AIOStreams-All-Local"
+  local input="" default_repo="$DEFAULT_AIO_REPO"
   while true; do
     read -r -p "AIOStreams repo URL (Enter = default, 'none' = skip) [${default_repo}]: " input </dev/tty || die "Input aborted (EOF)."
     input="${input#"${input%%[![:space:]]*}"}"
@@ -2387,22 +2355,18 @@ load_existing_ct_reprovision_defaults() {
     SWAP="$cfg_swap"
   fi
   [[ "$status_out" == *"running"* ]] || return 0
-  if ! wizard_was_given docktun-port; then
-    local detected_port=""
-    detected_port="$(detect_ct_docktun_port "$ctid")"
-    [[ -n "$detected_port" ]] && DOCKTUN_PORT="$detected_port"
-  fi
   local ct_meta=""
   ct_meta="$(pct exec "$ctid" -- bash -c '
-    envf="${dt_dir}/projects/aiostreams/.env"
-    [[ -f "$envf" ]] || envf="${dt_dir}/projects/aiostreams/.env.generated"
+    aio_dir="${1:-/opt/aiostreams}"
+    envf="${aio_dir}/.env"
+    [[ -f "$envf" ]] || envf="${aio_dir}/.env.generated"
     if [[ -r "$envf" ]]; then
       grep -E "^[[:space:]]*(export[[:space:]]+)?(BASE_URL|AIO_ANIME_REPLICAS|COMPOSE_PROFILES)=" "$envf" 2>/dev/null || true
     fi
     if command -v systemctl >/dev/null 2>&1 && systemctl is-enabled aio-backup.timer >/dev/null 2>&1; then
       echo "AIO_BACKUP_ENABLED=1"
     fi
-  ' _ "$DOCKTUN_DIR" 2>/dev/null || true)"
+  ' _ "$AIO_DIR" 2>/dev/null || true)"
   local line="" val="" saw_anime_replicas=0
   while IFS= read -r line; do
     line="${line%$'\r'}"
@@ -2471,6 +2435,9 @@ wizard_offer_existing_ct_update() {
   (( ! PROVISION_ONLY )) || return 0
   ! wizard_was_given ctid || return 0
   (( ${#CREATION_FLAGS_USED[@]} == 0 )) || return 0
+  local found=""
+  found="$(find_aiostreams_lxcs)"
+  [[ -n "$found" ]] || return 0
 
   local -a ctids=() labels=()
   local vmid="" st="" name="" tags="" cfg_ip=""
@@ -2481,6 +2448,7 @@ wizard_offer_existing_ct_update() {
   done <<< "$found"
   (( ${#ctids[@]} > 0 )) || return 0
 
+  log_info "Detected existing AIOStreams LXC container(s) on this Proxmox host."
   local new_idx=$(( ${#ctids[@]} + 1 ))
   local abort_idx=$(( ${#ctids[@]} + 2 ))
   local choice=""
@@ -3418,9 +3386,10 @@ validate_extra_mounts() {
   if (( ${#EXTRA_MOUNTS[@]} == 0 )); then
     return 0
   fi
+  local mnt="" host_p="" ct_p="" norm_ct="" aio_dir_norm=""
   local -A seen_ct_paths=()
   [[ -n "$MEDIA_DIR" ]] && seen_ct_paths["/mnt/media"]=1
-  docktun_norm="$(normalize_mount_target "$DOCKTUN_DIR")"
+  aio_dir_norm="$(normalize_mount_target "$AIO_DIR")"
   for mnt in "${EXTRA_MOUNTS[@]}"; do
     [[ "$mnt" == *:* ]] || \
       die "Invalid --mount '${mnt}' (expected <host_path>:<ct_path>)"
@@ -3438,8 +3407,8 @@ validate_extra_mounts() {
     if is_protected_system_path "$norm_ct" 0; then
       die "Invalid --mount '${mnt}': refusing protected container target '${norm_ct}'"
     fi
-    if [[ "$norm_ct" == "$docktun_norm" || "$norm_ct" == "${docktun_norm}/"* || "$docktun_norm" == "${norm_ct}/"* ]]; then
-      die "Invalid --mount '${mnt}': container target collides with --docktun-dir (${docktun_norm})"
+    if [[ "$norm_ct" == "$aio_dir_norm" || "$norm_ct" == "${aio_dir_norm}/"* || "$aio_dir_norm" == "${norm_ct}/"* ]]; then
+      die "Invalid --mount '${mnt}': container target collides with the AIO project directory (${aio_dir_norm})"
     fi
     if [[ -n "${seen_ct_paths[$norm_ct]+x}" ]]; then
       die "Duplicate container mount target '${norm_ct}' in --mount / --media-dir"
@@ -3811,7 +3780,7 @@ validate_nvidia_driver_match() {
 # More fail-fast preflight (same creation-modes-only, same real-mode-die /
 # dry-run-warn split as preflight_creation_resources; called beside it at
 # the end of validate_inputs): the bridge must exist, a static IP must be
-# free on the LAN, :80 must be free when zeroconf is on, the host should
+# free on the LAN, the host should
 # have at least as many CPU cores as requested (warn-only — Proxmox allows
 # overcommit), and the endpoints the run needs must be reachable.
 preflight_creation_network() {
@@ -3862,26 +3831,6 @@ preflight_creation_network() {
       else
         die "Host preflight: ${msg} Pick a free IP with --ip."
       fi
-    fi
-  fi
-  if (( WITH_ZEROCONF )); then
-    local port80_listener=""
-    if command -v ss >/dev/null 2>&1; then
-      port80_listener="$(ss -tln 2>/dev/null | awk '$1 == "LISTEN" && $4 ~ /:80$/ {print $4; exit}' || true)"
-    fi
-    if [[ -z "$port80_listener" ]]; then
-      # Fallback (no ss): /proc/net/tcp{,6} LISTEN sockets (state 0A)
-      # whose local port is 0050.
-      port80_listener="$(awk '$2 ~ /:0050$/ && $4 == "0A" {print $2; exit}' /proc/net/tcp /proc/net/tcp6 2>/dev/null || true)"
-    fi
-    if [[ -n "$port80_listener" ]]; then
-      if [[ "${DRY_RUN}" == "1" ]]; then
-        log_warn "[DRY-RUN] Host preflight: ${msg} A live run would fail here."
-      else
-        die "Host preflight: ${msg} Stop it, or pass --no-zeroconf."
-      fi
-    else
-      log_info "Host preflight: host :80 is free (zeroconf can bind it)."
     fi
   fi
   # --- CPU cores (warn-only: Proxmox allows overcommit) ---
@@ -3954,10 +3903,6 @@ validate_inputs() {
     return 0
   fi
 
-  [[ "$DOCKTUN_PORT" =~ ^[1-9][0-9]*$ ]] && (( 10#$DOCKTUN_PORT >= 1 && 10#$DOCKTUN_PORT <= 65535 )) || die "Invalid --docktun-port '${DOCKTUN_PORT}'"
-  if [[ "$DOCKTUN_PORT" == "8080" ]]; then
-    log_warn "--docktun-port 8080 collides with Wolf Den if you run it in this LXC (it defaults to 8080); Docker treats 0.0.0.0:8080 as overlapping, so Wolf Den would fail to start. Pass --docktun-port 8081 if you run Wolf Den here."
-  fi
   [[ "$ADMIN_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "Invalid --admin-user '${ADMIN_USER}' (must be a valid Linux username)"
   case "$ADMIN_USER" in
     root|daemon|bin|sys|sync|games|man|lp|mail|news|uucp|proxy|www-data|backup|list|irc|_apt|nobody|systemd-network|systemd-resolve|messagebus|sshd|docker|ubuntu|debian)
@@ -3975,10 +3920,10 @@ validate_inputs() {
   fi
 
   validate_timezone_value
-  if (( 10#$DOCKTUN_PORT == 80 && WITH_ZEROCONF == 1 )); then
-    die "--docktun-port 80 conflicts with docktun-zeroconf (port 80). Use a different --docktun-port or pass --no-zeroconf."
-  fi
   validate_aio_compose_file
+  if (( TEMPLATE_HYGIENE )) && [[ -n "$AIO_ENV_FILE" || -n "$AIO_INDEXERS_FILE" ]]; then
+    die "--template-hygiene discards generated settings; configure each clone with --aio-env-file or --aio-indexers-file after first boot."
+  fi
   validate_aio_env_file
   validate_aio_indexers_file
   validate_aio_repo_opts
@@ -4350,6 +4295,7 @@ configure_host_network_modules() {
     xt_MASQUERADE
     nf_nat
   )
+  local content="# Managed by proxmox-lxc.sh for LXC Docker / WireGuard networking"$'\n'
   local m=""
   for m in "${mods[@]}"; do
     content+="${m}"$'\n'
@@ -5251,11 +5197,11 @@ wait_lxc_systemd_ready() {
 check_lxc_net_ready() {
   pct exec "$CTID" -- bash -c '
     if command -v ip >/dev/null 2>&1; then
-      ip -4 -o addr show scope global 2>/dev/null | grep -q "inet "
+      ip -4 -o addr show dev eth0 scope global 2>/dev/null | grep -q "inet "
     elif command -v hostname >/dev/null 2>&1; then
-      hostname -I 2>/dev/null | grep -qE "[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+"
+      hostname -I 2>/dev/null | tr " " "\n" | grep -Ev "^(127|169\.254)\." | grep -qE "^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$"
     else
-      exit 0
+      exit 1
     fi
   ' >/dev/null 2>&1
 }
@@ -5265,8 +5211,9 @@ wait_lxc_net_ready() {
     log_info "[DRY-RUN] Would wait for LXC ${CTID} non-loopback IPv4 readiness"
     return 0
   fi
-  if ! wait_for 30 "LXC ${CTID} IPv4 network readiness" check_lxc_net_ready; then
-    log_warn "Timed out waiting for non-loopback IPv4 address inside LXC ${CTID}; continuing."
+  if ! wait_for 120 "LXC ${CTID} IPv4 network readiness" check_lxc_net_ready; then
+    log_error "No usable IPv4 address in CT ${CTID}. Check bridge, VLAN, DHCP or static IP and Proxmox firewall before provisioning."
+    return 1
   fi
 }
 
@@ -5460,16 +5407,14 @@ set -euo pipefail
 DRY_RUN="${DRY_RUN:-0}"
 ADMIN_USER="${ADMIN_USER:-mediaadmin}"
 SSH_PUBKEY="${SSH_PUBKEY:-}"
-# 8080 default: see host-side note (collides with Wolf Den if running).
 LAN_SUBNETS="${LAN_SUBNETS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}"
 ENABLE_UFW="${ENABLE_UFW:-1}"
 ENABLE_WIREGUARD_PORT="${ENABLE_WIREGUARD_PORT:-1}"
-WITH_ZEROCONF="${WITH_ZEROCONF:-1}"
 WITH_WOLF_INPUT="${WITH_WOLF_INPUT:-0}"
 GPU_MODE="${GPU_MODE:-auto}"
 AIO_DOMAIN="${AIO_DOMAIN:-aio.example.com}"
 AIO_TIMEZONE="${AIO_TIMEZONE:-}"
-AIO_DIR="${AIO_DIR:-${HOME}/projects/aiostreams}"
+AIO_DIR="${AIO_DIR:-/opt/aiostreams}"
 AIO_COMPOSE_B64="${AIO_COMPOSE_B64:-}"
 AIO_REPO_URL="${AIO_REPO_URL:-}"
 AIO_REPO_BRANCH="${AIO_REPO_BRANCH:-}"
@@ -5497,7 +5442,6 @@ NVIDIA_SMOKE_IMAGE="${NVIDIA_SMOKE_IMAGE:-nvidia/cuda:12.6.0-base-ubuntu24.04}"
 LXC_APT_BACKUP_DIR="${LXC_APT_BACKUP_DIR:-/var/backups/proxmox-lxc-apt}"
 APT_BACKUP_DIR="${LXC_APT_BACKUP_DIR}"
 SYS_CLASS_DRM="${SYS_CLASS_DRM:-/sys/class/drm}"
-
 
 declare -a TMP_LXC_FILES=()
 
@@ -5682,9 +5626,11 @@ lxc_strip_docker_user_block() {
   fi
   awk '
     BEGIN { in_blk=0; buf="" }
+    /^# BEGIN (DOCKTUN|AIO) DOCKER-USER$/ {
       if (in_blk) { printf "%s", buf; buf="" }
       in_blk=1; buf=$0 "\n"; next
     }
+    in_blk && /^# END (DOCKTUN|AIO) DOCKER-USER$/ {
       in_blk=0; buf=""; next
     }
     in_blk { buf = buf $0 "\n"; next }
@@ -5709,6 +5655,8 @@ lxc_inject_docker_user_block() {
   fi
   [[ -f "$rules_file" ]] || return 0
 
+  if [[ ! -f "${rules_file}.bak.pre-aio" ]]; then
+    cp -a "$rules_file" "${rules_file}.bak.pre-aio"
   fi
   local tmp_rules="" tmp_out=""
   lxc_mktemp tmp_rules
@@ -5724,6 +5672,7 @@ lxc_inject_docker_user_block() {
   fi
 
   local block="" subnet=""
+  block+="# BEGIN AIO DOCKER-USER"$'\n'
   block+="*filter"$'\n'
   block+=":DOCKER-USER - [0:0]"$'\n'
   # ufw-init's ufw_start restores after.rules BEFORE creating the
@@ -5751,6 +5700,7 @@ lxc_inject_docker_user_block() {
   fi
   block+="-A DOCKER-USER -j RETURN"$'\n'
   block+="COMMIT"$'\n'
+  block+="# END AIO DOCKER-USER"$'\n'
 
   lxc_mktemp tmp_out "${rules_file}.XXXXXX"
   {
@@ -6100,23 +6050,27 @@ EOF
           lxc_log_warn "Skipping invalid UFW LAN subnet '${subnet}'."
           continue
         fi
-          lxc_log_warn "Failed adding UFW rule for ${subnet}; continuing."
+        lxc_ufw_exec_safe allow from "$subnet" to any port "${PORT_AIOSTREAMS:-3001}" proto tcp comment "AIOStreams LAN" || \
+          lxc_log_warn "Failed adding UFW AIOStreams rule for ${subnet}; continuing."
         lxc_ufw_exec_safe allow from "$subnet" to any port "${PORT_PORTAL:-8088}" proto tcp comment "AIOStreams Setup Portal LAN" || \
           lxc_log_warn "Failed adding UFW portal rule for ${subnet}; continuing."
-        if [[ "$WITH_ZEROCONF" == "1" ]]; then
-        fi
       done
       if [[ "$ENABLE_WIREGUARD_PORT" == "1" ]]; then
+        lxc_ufw_exec_safe allow 51820/udp comment "WireGuard" || true
       fi
       lxc_configure_ufw_docker_user
       if ! lxc_ufw_exec_safe --force enable; then
+        if [[ -f /etc/ufw/after6.rules.bak.pre-aio ]]; then
+          mv -f /etc/ufw/after6.rules.bak.pre-aio /etc/ufw/after6.rules
           if lxc_ufw_exec_safe --force enable; then
             lxc_log_warn "IPv6 DOCKER-USER rules were rejected by ip6tables/ufw; reverted after6.rules and kept IPv4 DOCKER-USER protection."
           else
+            [[ -f /etc/ufw/after.rules.bak.pre-aio ]] && mv -f /etc/ufw/after.rules.bak.pre-aio /etc/ufw/after.rules
             lxc_ufw_exec_safe --force enable || true
             lxc_die "UFW failed to enable with DOCKER-USER rules; firewall protection could not be verified."
           fi
         else
+          [[ -f /etc/ufw/after.rules.bak.pre-aio ]] && mv -f /etc/ufw/after.rules.bak.pre-aio /etc/ufw/after.rules
           lxc_ufw_exec_safe --force enable || true
           lxc_die "UFW failed to enable with DOCKER-USER rules; firewall protection could not be verified."
         fi
@@ -6289,6 +6243,8 @@ lxc_apply_containerd_zfs_guard() {
     return 0
   fi
 
+  if [[ ! -f "${CONTAINERD_CONFIG}.bak.pre-aio" ]]; then
+    cp -a "$CONTAINERD_CONFIG" "${CONTAINERD_CONFIG}.bak.pre-aio"
   fi
   local tmp_cfg=""
   lxc_mktemp tmp_cfg "${CONTAINERD_CONFIG}.XXXXXX"
@@ -6391,6 +6347,7 @@ lxc_apply_containerd_zfs_guard() {
 
   if command -v containerd >/dev/null 2>&1; then
     if ! containerd --config "$CONTAINERD_CONFIG" config dump >/dev/null 2>&1; then
+      cp -a "${CONTAINERD_CONFIG}.bak.pre-aio" "$CONTAINERD_CONFIG"
       lxc_die "Generated containerd config failed 'containerd --config ${CONTAINERD_CONFIG} config dump'; restored backup."
     fi
   fi
@@ -6449,11 +6406,12 @@ lxc_enable_fuse_overlayfs_fallback() {
   lxc_apt_install --no-install-recommends fuse-overlayfs || return 1
   lxc_merge_daemon_json '.["storage-driver"] = "fuse-overlayfs"' || return 1
   systemctl restart docker || return 1
-  lxc_wait_for 30 "Docker daemon readiness" lxc_docker_ready || return 1
+  lxc_wait_for 90 "Docker daemon readiness" lxc_docker_ready || return 1
 }
 
 lxc_install_docker_prune_timer() {
   lxc_log_info "Installing weekly Docker image/build-cache prune timer (never prunes volumes)..."
+  lxc_write_file "/etc/systemd/system/aio-docker-prune.service" 0644 <<'EOF'
 [Unit]
 Description=Prune unused Docker images and build cache older than 7 days (never volumes)
 After=docker.service
@@ -6465,6 +6423,7 @@ ExecStart=/usr/bin/docker image prune -af --filter "until=168h"
 ExecStart=/usr/bin/docker builder prune -af --filter "until=168h"
 EOF
 
+  lxc_write_file "/etc/systemd/system/aio-docker-prune.timer" 0644 <<'EOF'
 [Unit]
 Description=Weekly Docker image and build-cache prune
 
@@ -6478,8 +6437,10 @@ WantedBy=timers.target
 EOF
 
   if [[ "${DRY_RUN}" == "1" ]]; then
+    lxc_run_cmd systemctl enable aio-docker-prune.timer
   elif command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload || true
+    systemctl enable --now aio-docker-prune.timer || systemctl enable aio-docker-prune.timer || true
   fi
 }
 
@@ -6568,7 +6529,7 @@ lxc_install_docker() {
   if ! systemctl start docker; then
     lxc_enable_fuse_overlayfs_fallback || lxc_die "Docker failed to start with both overlay2 and fuse-overlayfs."
   fi
-  lxc_wait_for 30 "Docker daemon readiness" lxc_docker_ready || lxc_die "Docker daemon did not become ready."
+  lxc_wait_for 90 "Docker daemon readiness" lxc_docker_ready || lxc_die "Docker daemon did not become ready."
 
   local driver=""
   driver="$(docker info --format '{{.Driver}}' 2>/dev/null || true)"
@@ -6953,77 +6914,6 @@ lxc_find_existing_compose() {
   return 1
 }
 
-  cat <<EOF
-name: docktun
-services:
-  docktun:
-    image: ${DOCKTUN_IMAGE}
-    container_name: docktun
-    restart: unless-stopped
-    ports:
-      - "${DOCKTUN_PORT}:3001"
-    environment:
-      PORT: ${DOCKTUN_PORT}
-      WIREGUARD_PORT: 51820
-      DB_PATH: /app/data/app.db
-      CLOUDFLARED_CONFIG_PATH: /etc/cloudflared/config.yml
-EOF
-  if [[ -n "$DOCKTUN_ADMIN_USER" ]]; then
-    printf '      ADMIN_USERNAME: %s\n' "$(lxc_yaml_compose_scalar "$DOCKTUN_ADMIN_USER")"
-  fi
-  if [[ -n "$DOCKTUN_ADMIN_PASSWORD" && "${TEMPLATE_HYGIENE:-0}" != "1" ]]; then
-    printf '      ADMIN_PASSWORD: %s\n' "$(lxc_yaml_compose_scalar "$DOCKTUN_ADMIN_PASSWORD")"
-  fi
-  cat <<EOF
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - $(lxc_yaml_compose_scalar "${DOCKTUN_DIR}/projects:/opt/projects")
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3001/healthz"]
-      interval: 30s
-      timeout: 5s
-      start_period: 30s
-      retries: 3
-    networks:
-      docktun:
-        aliases:
-          - docktun
-EOF
-  if [[ "$WITH_ZEROCONF" == "1" ]]; then
-    cat <<EOF
-
-  zeroconf:
-    image: ${DOCKTUN_IMAGE}
-    container_name: docktun-zeroconf
-    restart: unless-stopped
-    network_mode: host
-    entrypoint: ["/app/zeroconf"]
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-    environment:
-      DOMAIN: local
-      HTTP_PORT: 80
-      DOCKTUN_PORT: ${DOCKTUN_PORT}
-EOF
-  fi
-  cat <<'EOF'
-
-volumes:
-  docktun-data:
-  docktun-cloudflared:
-  docktun-wireguard:
-
-networks:
-  docktun:
-    name: docktun
-    driver: bridge
-EOF
-}
-
-lxc_docktun_health_probe() {
-  docker exec docktun curl -fsS http://127.0.0.1:3001/healthz >/dev/null 2>&1
-}
-
 lxc_detect_primary_ip() {
   local ip=""
   if command -v ip >/dev/null 2>&1; then
@@ -7033,165 +6923,9 @@ lxc_detect_primary_ip() {
     fi
   fi
   if [[ -z "$ip" ]] && command -v hostname >/dev/null 2>&1; then
-    ip="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
+    ip="$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -Ev '^(127|169\.254)\.' | grep -m1 -E '^[0-9]+(\.[0-9]+){3}$' || true)"
   fi
   printf '%s' "${ip:-127.0.0.1}"
-}
-
-lxc_is_existing_docktun_on_port() {
-  local port="$1"
-  command -v docker >/dev/null 2>&1 || return 1
-  local running=""
-  running="$(docker inspect -f '{{.State.Running}}' docktun 2>/dev/null || true)"
-  [[ "$running" == "true" ]] || return 1
-  local mapped=""
-  mapped="$(docker port docktun 3001/tcp 2>/dev/null || true)"
-  grep -qE ":${port}([[:space:]]|$)" <<< "$mapped"
-}
-
-lxc_is_existing_zeroconf_running() {
-  command -v docker >/dev/null 2>&1 || return 1
-  local running=""
-  running="$(docker inspect -f '{{.State.Running}}' docktun-zeroconf 2>/dev/null || true)"
-  [[ "$running" == "true" ]]
-}
-
-lxc_install_docktun() {
-  local projects_dir="${DOCKTUN_DIR}/projects"
-  lxc_run_cmd install -d -m 0755 "$DOCKTUN_DIR" "$projects_dir"
-  lxc_run_cmd chmod 0775 "$projects_dir"
-
-  if [[ "${DRY_RUN}" != "1" ]] && id "$ADMIN_USER" >/dev/null 2>&1; then
-    local target_group="$ADMIN_USER"
-    getent group docker >/dev/null 2>&1 && target_group="docker"
-    chown "${ADMIN_USER}:${target_group}" "$projects_dir"
-    chmod 2775 "$projects_dir"
-  fi
-
-  if [[ "$DOCKTUN_PORT" == "8080" ]]; then
-    lxc_log_warn "DockTun is on port 8080, which collides with Wolf Den (defaults to 8080); Docker treats 0.0.0.0:8080 as overlapping, so Wolf Den will fail to start if you run it in this LXC. Keeping INTERNAL_BIND_IP=127.0.0.1 does NOT prevent this - only moving DockTun's port does. Re-run with --docktun-port 8081."
-  fi
-
-  if [[ "${DRY_RUN}" != "1" ]] && lxc_port_in_use "$DOCKTUN_PORT"; then
-    if lxc_is_existing_docktun_on_port "$DOCKTUN_PORT"; then
-      lxc_log_info "Port ${DOCKTUN_PORT} is already held by running 'docktun' container (idempotent update)."
-    else
-      lxc_die "Port ${DOCKTUN_PORT} is already bound by another service inside the LXC. Re-run with --docktun-port 8081."
-    fi
-  fi
-
-  local zeroconf_fallback=0
-  if [[ "${DRY_RUN}" != "1" && "$WITH_ZEROCONF" == "1" ]] && lxc_port_in_use 80; then
-    if lxc_is_existing_zeroconf_running; then
-      lxc_log_info "Port 80 is already held by running 'docktun-zeroconf' container (idempotent update)."
-    else
-      lxc_log_warn "Port 80 is already bound inside the LXC by another non-docktun-zeroconf service; disabling ZeroConf mDNS and falling back to core DockTun only."
-      WITH_ZEROCONF=0
-      zeroconf_fallback=1
-    fi
-  fi
-
-  local compose_file="" rc=0 preserved_compose=0
-  if compose_file="$(lxc_find_existing_compose "$DOCKTUN_DIR")"; then
-    preserved_compose=1
-    lxc_log_info "Preserving existing compose file: ${compose_file}"
-  else
-    rc=$?
-    if (( rc == 2 )); then
-      lxc_die "Multiple compose files found in ${DOCKTUN_DIR}; keep only one."
-    fi
-    compose_file="${DOCKTUN_DIR}/compose.yml"
-    if [[ "${DRY_RUN}" == "1" ]]; then
-      lxc_log_info "[DRY-RUN] Would write ${compose_file} (port=${DOCKTUN_PORT}, zeroconf=${WITH_ZEROCONF}, SELF_PATH=/opt/projects/docktun, TAILSCALE_NETWORK=docktun)"
-    else
-      local tmp_file=""
-      lxc_mktemp tmp_file "${DOCKTUN_DIR}/.compose.yml.XXXXXX"
-      lxc_render_docktun_compose > "$tmp_file"
-      if [[ -n "$DOCKTUN_ADMIN_PASSWORD" ]]; then
-        chmod 0600 "$tmp_file"
-      else
-        chmod 0644 "$tmp_file"
-      fi
-      mv -f "$tmp_file" "$compose_file"
-      lxc_log_success "Wrote ${compose_file}"
-    fi
-  fi
-
-  local has_zeroconf_svc="$WITH_ZEROCONF"
-  if [[ "${DRY_RUN}" != "1" ]]; then
-    docker compose -f "$compose_file" config --quiet
-    local services_out=""
-    services_out="$(docker compose -f "$compose_file" config --services 2>/dev/null || true)"
-    if [[ -n "$services_out" ]]; then
-      if (( preserved_compose )) && ! grep -qx 'docktun' <<< "$services_out"; then
-        lxc_die "Existing compose file ${compose_file} does not define a 'docktun' service."
-      fi
-      if grep -qx 'zeroconf' <<< "$services_out"; then
-        has_zeroconf_svc=1
-      else
-        has_zeroconf_svc=0
-      fi
-    elif (( preserved_compose )); then
-      if ! grep -qE '^[[:space:]]*docktun:' "$compose_file"; then
-        lxc_die "Existing compose file ${compose_file} does not define a 'docktun' service."
-      fi
-      if grep -qE '^[[:space:]]*(zeroconf:|container_name:[[:space:]]*docktun-zeroconf)' "$compose_file"; then
-        has_zeroconf_svc=1
-      else
-        has_zeroconf_svc=0
-      fi
-    fi
-  fi
-
-  local zc_active=0
-  if [[ "$WITH_ZEROCONF" == "1" && "$has_zeroconf_svc" == "1" ]]; then
-    zc_active=1
-    lxc_run_cmd docker compose -f "$compose_file" pull
-    lxc_run_cmd docker compose -f "$compose_file" up -d
-  else
-    if [[ "$WITH_ZEROCONF" == "1" && "$has_zeroconf_svc" == "0" && "$preserved_compose" == "1" ]]; then
-      lxc_log_info "Preserved compose file ${compose_file} does not include 'zeroconf'; ZeroConf mDNS will remain inactive."
-    fi
-    if [[ "$WITH_ZEROCONF" == "0" && "${DRY_RUN}" != "1" ]] && lxc_is_existing_zeroconf_running; then
-      lxc_log_info "Stopping running 'docktun-zeroconf' container (--no-zeroconf)..."
-      docker stop docktun-zeroconf >/dev/null 2>&1 || true
-      docker rm -f docktun-zeroconf >/dev/null 2>&1 || true
-    fi
-    lxc_run_cmd docker compose -f "$compose_file" pull docktun
-    lxc_run_cmd docker compose -f "$compose_file" up -d --no-deps docktun
-    zc_active=0
-  fi
-
-  if [[ "${DRY_RUN}" == "1" ]]; then
-    lxc_log_info "[DRY-RUN] Would poll DockTun /healthz and display setup.token"
-    return 0
-  fi
-
-  WITH_ZEROCONF="$zc_active"
-  if ! lxc_wait_for "$DOCKTUN_HEALTH_TIMEOUT" "DockTun /healthz" lxc_docktun_health_probe; then
-    docker logs --tail 50 docktun >&2 || true
-    lxc_die "DockTun healthcheck failed."
-  fi
-
-  local host_ip=""
-  host_ip="$(lxc_detect_primary_ip)"
-  printf '[LXC STATE] DOCKTUN_ZEROCONF_ACTIVE=%s\n' "$zc_active"
-  if (( zeroconf_fallback )); then
-    printf '[LXC STATE] DOCKTUN_ZEROCONF_FALLBACK=port80\n'
-  fi
-  if [[ "$zc_active" == "1" ]]; then
-    lxc_log_success "DockTun is healthy and reachable at http://${host_ip}:${DOCKTUN_PORT} (or http://docktun.local via mDNS)"
-  else
-    lxc_log_success "DockTun is healthy and reachable at http://${host_ip}:${DOCKTUN_PORT}"
-  fi
-  if [[ -z "$DOCKTUN_ADMIN_PASSWORD" ]]; then
-    local setup_token=""
-    setup_token="$(docker exec docktun sh -c 'if [ -f /app/data/setup.token ]; then cat /app/data/setup.token; fi' 2>/dev/null || true)"
-    if [[ -n "$setup_token" ]]; then
-      lxc_log_info "DockTun first-run setup token (/app/data/setup.token): ${setup_token}"
-    fi
-  fi
-  return 0
 }
 
 # --- Stage 5: AIOStreams Readiness ------------------------------------------
@@ -7214,13 +6948,15 @@ lxc_resolve_aio_urls() {
   local _lru_meta="" _lru_base=""
   if [[ "$AIO_DOMAIN" == "aio.example.com" ]]; then
     # No real domain given: use the LXC's detected IP so the first-boot URLs
-    # actually work instead of pointing at the placeholder domain. Falls back
-    # to the placeholder when the IP cannot be detected (or is loopback).
+    # actually work instead of pointing at the placeholder domain.
     local _lru_ip=""
     _lru_ip="$(lxc_detect_primary_ip)"
     if [[ -n "$_lru_ip" && "$_lru_ip" != "127.0.0.1" ]]; then
       _lru_base="http://${_lru_ip}:3001"
       _lru_meta="http://${_lru_ip}:4005"
+    else
+      echo "No usable IPv4 address for AIOStreams URLs. Check eth0 or supply --domain." >&2
+      return 1
     fi
   fi
   if [[ -z "$_lru_base" ]]; then
@@ -7277,7 +7013,7 @@ lxc_render_aio_env() {
 # AIOStreams / AIOStreams-All-Local Environment Template
 # For source / docker-compose.aio.yml checkouts with compose.setup.yml:
 #   SETUP_UID="\$(id -u)" SETUP_GID="\$(id -g)" docker compose -f compose.setup.yml --profile setup run --rm env-init
-# Or for standalone/DockTun stacks: cp -n .env.generated .env && chmod 0600 .env
+# Or for standalone stacks: cp -n .env.generated .env && chmod 0600 .env
 # Note: Never rotate SECRET_KEY or POSTGRES_PASSWORD after data/ has been initialized.
 
 AIO_ANIME_REPLICAS=${anime_replicas}
@@ -7299,10 +7035,8 @@ AIOMETADATA_HOST=${aiometa_host}
 
 # Keep internal companion services bound to 127.0.0.1
 INTERNAL_BIND_IP=127.0.0.1
-# The Setup Portal is the LAN-facing entry point installed alongside
-# DockTun (same payload), so it binds all interfaces; UFW restricts
-# 8088 to LAN_SUBNETS and portal auth is required. Internal services
-# above stay loopback-only.
+# Only the portal and AIOStreams face the LAN, restricted by UFW and DOCKER-USER.
+AIOSTREAMS_BIND_IP=0.0.0.0
 PORTAL_BIND_IP=0.0.0.0
 NODE_OPTIONS=--dns-result-order=ipv4first
 
@@ -7672,7 +7406,7 @@ server {
     location / {
         # Use http://127.0.0.1:3001 (never 'localhost', which can resolve to ::1 and fail
         # under Docker userland-proxy: false) when Nginx runs on the LXC host, or
-        # http://aiostreams:3001 when Nginx runs inside Docker on the 'docktun' network.
+        # http://aiostreams:3000 when Nginx runs inside Docker.
         proxy_pass http://127.0.0.1:3001;
         proxy_http_version 1.1;
 
@@ -7705,8 +7439,6 @@ EOF
 #!/usr/bin/env bash
 set -euo pipefail
 
-DOCKTUN_PORT="\${DOCKTUN_PORT:-${DOCKTUN_PORT}}"
-WITH_ZEROCONF="\${WITH_ZEROCONF:-${WITH_ZEROCONF}}"
 ADMIN_USER="\${ADMIN_USER:-${ADMIN_USER}}"
 SYS_CLASS_DRM="\${SYS_CLASS_DRM:-${SYS_CLASS_DRM}}"
 STRICT="\${STRICT:-0}"
@@ -7851,6 +7583,7 @@ if [[ "\${EUID:-\$(id -u)}" -eq 0 ]]; then
   else
     warn "DOCKER-USER ingress restriction missing or inactive"
   fi
+  if [[ -f /etc/ufw/after6.rules ]] && grep -q '^# BEGIN AIO DOCKER-USER$' /etc/ufw/after6.rules 2>/dev/null \
      && ! grep -qE '^[[:space:]]*IPV6[[:space:]]*=[[:space:]]*["'\'']?[Nn][Oo]["'\'']?' /etc/default/ufw 2>/dev/null \
      && command -v ip6tables >/dev/null 2>&1 && ip6tables -L -n >/dev/null 2>&1; then
     if ip6tables -S DOCKER-USER 2>/dev/null | grep -q -- "-j DROP"; then
@@ -7861,12 +7594,6 @@ if [[ "\${EUID:-\$(id -u)}" -eq 0 ]]; then
   fi
 else
   printf '[SKIP] UFW / DOCKER-USER check requires root\n'
-fi
-
-if command -v docker >/dev/null 2>&1 && docker exec docktun curl -fsS http://127.0.0.1:3001/healthz >/dev/null 2>&1; then
-  ok "DockTun container /healthz passing"
-else
-  warn "DockTun /healthz did not respond"
 fi
 
 # Stack HTTP endpoints: the services, not just the host. These WARN (never
@@ -7880,32 +7607,35 @@ if command -v curl >/dev/null 2>&1; then
   if [[ "\$meta_code" == "200" ]]; then ok "AIOMetadata :4005 /health/live responded HTTP 200"; else warn "AIOMetadata :4005 /health/live did not respond (HTTP \$meta_code)"; fi
   portal_code="\$(http_status http://127.0.0.1:8088/)"
   if [[ "\$portal_code" == "200" ]]; then ok "Setup Portal :8088 / responded HTTP 200"; else warn "Setup Portal :8088 / did not respond (HTTP \$portal_code)"; fi
+  $(declare -f lxc_detect_primary_ip)
+  lan_ip="\$(lxc_detect_primary_ip)"
+  if [[ "\$lan_ip" == 127.* || -z "\$lan_ip" ]]; then
+    warn "No guest IPv4 address for LAN bind checks"
+  else
+    for endpoint in 3001/api/v1/status 8088/; do
+      code="\$(http_status "http://\${lan_ip}:\${endpoint}")"
+      case "\${endpoint}:\${code}" in
+        3001/*:200|3001/*:401|8088/:200) ok "Guest address \${lan_ip}:\${endpoint} responded HTTP \$code" ;;
+        *) warn "Check service startup and LAN bind on \${lan_ip}:\${endpoint} (HTTP \${code:-000})" ;;
+      esac
+    done
+  fi
 else
   warn "curl not installed; skipping stack HTTP endpoint checks"
 fi
 
-check_ports=(3001 4005 8088 51820 "\${DOCKTUN_PORT}")
-  check_ports=(8080 "\${check_ports[@]}")
-fi
-if [[ "\${WITH_ZEROCONF}" == "1" ]]; then
-  check_ports+=(80 5353)
-fi
+check_ports=(3001 4005 8088)
 
 for check_port in "\${check_ports[@]}"; do
+  case "\$check_port" in
+    3001) [[ "\${aio_code:-}" == 200 || "\${aio_code:-}" == 401 ]] && continue ;;
+    4005) [[ "\${meta_code:-}" == 200 ]] && continue ;;
+    8088) [[ "\${portal_code:-}" == 200 ]] && continue ;;
+  esac
   if port_in_use "\$check_port"; then
-    if [[ "\$check_port" == "\$DOCKTUN_PORT" ]]; then
-      ok "Port \${check_port} bound (DockTun)"
-    elif [[ "\$WITH_ZEROCONF" == "1" && ( "\$check_port" == "80" || "\$check_port" == "5353" ) ]]; then
-      ok "Port \${check_port} bound (DockTun ZeroConf)"
-    else
-      warn "Port \${check_port} is already bound"
-    fi
+    warn "Port \${check_port} is already bound"
   else
-    if [[ "\${WITH_ZEROCONF}" == "1" && "\$check_port" == "80" ]]; then
-      warn "Port 80 is free (WITH_ZEROCONF=1 expects docktun-zeroconf on :80)"
-    else
-      ok "Port \${check_port} is free"
-    fi
+    ok "Port \${check_port} is free"
   fi
 done
 
@@ -7926,7 +7656,7 @@ EOF
     lxc_write_file "$aio_readme" 0644 <<EOF
 # AIOStreams & Media Stack Directory (${AIO_DIR})
 
-This directory is mounted inside the DockTun container as \`/opt/projects/aiostreams\`.
+Run Docker Compose directly from this directory inside the LXC.
 
 ## What You Need to Place in This Directory
 
@@ -7944,28 +7674,22 @@ This directory is mounted inside the DockTun container as \`/opt/projects/aiostr
 | \`.env.generated\` | Pre-generated \`0600\` env starter containing unique 64-char hex values for \`ADDON_PASSWORD\`, \`SECRET_KEY\`, \`POSTGRES_PASSWORD\`, \`PROWLARR_API_KEY\`, \`PICTORIUM_ADMIN_TOKEN\`, \`BTTRSUBS_CONFIG_SECRET\`, \`AIO_ANIME_REPLICAS=0|1\`, \`AIO_TUNNEL_REPLICAS=0\`, \`INTERNAL_BIND_IP=127.0.0.1\`, \`BASE_URL=https://${AIO_DOMAIN}\`, \`AIOMETADATA_HOST\`, and \`NODE_OPTIONS=--dns-result-order=ipv4first\`. *(Under \`--template-hygiene\`, regenerated cleanly per key on clone first boot.)* |
 | \`.env.template\` | Non-secret reference template (\`REPLACE_WITH_64_HEX_CHARS\` for all 6 secret keys). Safe to keep in Git. |
 | \`nginx-proxy-streaming.conf.example\` | TLS reverse proxy config with \`proxy_buffering off\`, HTTP \`206\` byte-range headers, and WebSocket upgrades (includes Debian 12 Nginx 1.22 \`http2\` note). |
-| \`check-readiness.sh\` | Diagnostic check for \`/dev/net/tun\`, Docker, \`/dev/shm\`, root-disk free space, \`nofile=65536\`, DNS, GPU (\`nvidia-smi\`/\`vainfo\`), UFW + \`DOCKER-USER\`, DockTun \`/healthz\`, stack HTTP endpoints (AIOStreams \`:3001\`, AIOMetadata \`:4005\`, portal \`:8088\` — warn only, the stack may not be deployed yet), and port conflicts. |
+| \`check-readiness.sh\` | Diagnostic check for \`/dev/net/tun\`, Docker, \`/dev/shm\`, root-disk free space, \`nofile=65536\`, DNS, GPU (\`nvidia-smi\`/\`vainfo\`), UFW + \`DOCKER-USER\`, stack HTTP endpoints (AIOStreams \`:3001\`, AIOMetadata \`:4005\`, portal \`:8088\` — warn only, the stack may not be deployed yet), and port conflicts. |
 | \`README.md\` | This directory guide (preserved on re-runs or \`--aio-repo\` clones). |
 
-## How \`.env\` & Secrets Work (Docker Compose vs. DockTun vs. Docker Run)
+## How \`.env\` & Secrets Work (Docker Compose vs. Docker Run)
 
 - **Source / AIO Compose with \`compose.setup.yml\` (\`AIOStreams-All-Local\`)**: If your checkout includes \`compose.setup.yml\`, generate/complete \`.env\` (\`0600\`) from \`.env.example\` **before** starting Compose so all 6 secrets are created safely (and never rotated once \`data/\` contains saved files):
   \`\`\`bash
   SETUP_UID="\$(id -u)" SETUP_GID="\$(id -g)" docker compose -f compose.setup.yml --profile setup run --rm env-init
   docker compose up -d --build
   \`\`\`
-- **Management-App / DockTun Stack (\`compose.manager.yml\` or DockTun UI)**: DockTun UI deploys Compose stacks without running \`compose.setup.yml\`'s \`env-init\` container. Run \`cp -n .env.generated .env && chmod 0600 .env\` (or run \`env-init\` first), verify \`ADDON_PASSWORD\`, \`SECRET_KEY\`, \`POSTGRES_PASSWORD\`, \`BASE_URL\`, and \`AIOMETADATA_HOST\`, then deploy via DockTun UI (\`/opt/projects/aiostreams\`).
+- **Management app**: For \`compose.manager.yml\`, create the private configuration before starting Compose.
 - **Prebuilt All-in-One \`docker run\` (\`ghcr.io/ooflyeyesoo/aiostreams-aio:latest\`)**: Does **not** create or read a host \`.env\` file—pass a unique \`-e ADDON_PASSWORD=...\` (via private \`--env-file\`), \`-e BASE_URL=...\`, and \`-e AIOMETADATA_HOST=...\`, mount \`-v aio-data:/data\` (internal \`prepare_env.py\` persists the remaining 5 secrets in \`/data/.env\` and sets \`INTERNAL_BIND_IP=0.0.0.0\` inside DinD). *Note: standalone \`docker run\` requires \`--privileged\` DinD, so inside this unprivileged Proxmox LXC use standard Docker Compose (\`docker-compose.yml\` / \`compose.manager.yml\`) instead.*
 
 ## Important LXC Networking & Port Notes
 
-- **\`userland-proxy: false\` & Loopback**: Host-LXC reverse proxies (Nginx/Caddy) must target \`http://127.0.0.1:3001\` — **never \`localhost\`**, which can resolve to IPv6 \`::1\` and fail with \`Connection refused\`. If your reverse proxy runs in Docker on the \`docktun\` network, target \`http://aiostreams:3001\`.
-- **DockTun External Network**: Join containers to DockTun's bridge network when proxying internally:
-  \`\`\`yaml
-  networks:
-    docktun:
-      external: true
-  \`\`\`
+- **Reverse proxy**: Use \`http://127.0.0.1:3001\` from the LXC or \`http://aiostreams:3000\` on the shared Compose network.
 
 ## Shared GPU Compose Snippets (Host-Driven, Current LXC Mode: \`${GPU_MODE}\`)
 
@@ -8006,9 +7730,8 @@ This directory is mounted inside the DockTun container as \`/opt/projects/aiostr
 
 ## Security Notes
 
-- **DockTun admin is docker.sock root-equivalent**: anyone who can reach the DockTun dashboard (port \`${DOCKTUN_PORT}\`) can run arbitrary containers as root on this LXC. Keep it on a trusted LAN / behind a VPN; do not expose it to the internet.
-- **fail2ban covers sshd only**: the host fail2ban jail is \`99-sshd.local\`; it does not rate-limit DockTun, the AIOStreams portal, or any other web dashboard. Do not rely on it to protect web UIs.
-- **WAN exposure**: AIOStreams \`:3001\`, AIOMetadata \`:4005\` and the portal \`:8088\` publish on 0.0.0.0 by default; UFW + DOCKER-USER are the only network controls in front of them. Put them behind a reverse proxy / VPN if the host is reachable from the internet.
+- **fail2ban covers sshd only**: the host fail2ban jail is \`99-sshd.local\`; it does not rate-limit the AIOStreams portal or any other web dashboard. Do not rely on it to protect web UIs.
+- **LAN access**: The installer publishes AIOStreams \`:3001\` and the portal \`:8088\` on all IPv4 interfaces. Verify UFW and DOCKER-USER before connecting to an untrusted network. AIOMetadata \`:4005\` stays on loopback.
 
 ## Releases & Verified Install
 
@@ -8022,8 +7745,11 @@ cd "${AIO_DIR}"
 # Source checkout (has compose.setup.yml): generate/complete .env first;
 # env-init also runs the saved-stack-data safety check:
 if [ -f compose.setup.yml ]; then SETUP_UID="\$(id -u)" SETUP_GID="\$(id -g)" docker compose -f compose.setup.yml --profile setup run --rm env-init; else cp -n .env.generated .env && chmod 0600 .env; fi
+# Before starting, review .env. For trusted LAN access behind the LXC firewall,
+# set PORTAL_BIND_IP=0.0.0.0 and AIOSTREAMS_BIND_IP=0.0.0.0.
+# Keep INTERNAL_BIND_IP=127.0.0.1. Use the BASE_URL from .env.generated.
+docker compose up -d
 sudo ./check-readiness.sh
-docker compose up -d   # or deploy directly in the DockTun Web UI -> Projects
 \`\`\`
 EOF
   fi
@@ -8050,13 +7776,13 @@ EOF
     chmod 0755 "${AIO_DIR}/check-readiness.sh"
   fi
 
-  DOCKTUN_PORT="$DOCKTUN_PORT" WITH_ZEROCONF="$WITH_ZEROCONF" "${AIO_DIR}/check-readiness.sh"
 }
 
 lxc_apply_template_hygiene() {
   if [[ "$TEMPLATE_HYGIENE" != "1" ]]; then
     return 0
   fi
+  lxc_log_info "Preparing clone-specific SSH keys, AIOStreams secrets, random seed and machine ID..."
 
   lxc_write_file "/etc/systemd/system/regenerate-ssh-host-keys.service" 0644 <<'EOF'
 [Unit]
@@ -8077,15 +7803,18 @@ WantedBy=multi-user.target
 EOF
 
   local compose_file="" rc=0
-  if compose_file="$(lxc_find_existing_compose "$DOCKTUN_DIR")"; then
+  if compose_file="$(lxc_find_existing_compose "$AIO_DIR")"; then
     :
   else
     rc=$?
     if (( rc == 2 )); then
-      lxc_die "Multiple compose files found in ${DOCKTUN_DIR}; keep only one."
+      lxc_die "Multiple compose files found in ${AIO_DIR}; keep only one."
     fi
-    compose_file="${DOCKTUN_DIR}/compose.yml"
+    compose_file="${AIO_DIR}/compose.yml"
   fi
+  local sentinel_file="${AIO_DIR}/.firstboot-pending"
+  local firstboot_script="${AIO_FIRSTBOOT_SCRIPT:-/usr/local/libexec/aio-firstboot.sh}"
+  local unit_exec_start="${firstboot_script}" unit_exec_post="/bin/rm -f ${sentinel_file}"
   if [[ "$firstboot_script" =~ [[:space:]\"\\] ]]; then
     local esc_fb="${firstboot_script//\\/\\\\}"
     esc_fb="${esc_fb//\"/\\\"}"
@@ -8108,13 +7837,11 @@ set -euo pipefail
 COMPOSE_FILE=${q_compose}
 AIO_DIR=${q_aio_dir}
 ADMIN_USER=${q_admin_user}
+AIO_DOMAIN=${AIO_DOMAIN}
+$(declare -f lxc_detect_primary_ip lxc_resolve_aio_urls)
 
 tmp_env=""
 trap '[[ -n "\${tmp_env:-}" ]] && rm -f "\$tmp_env"' EXIT
-
-if [[ -f "\$COMPOSE_FILE" ]]; then
-  /usr/bin/docker compose -f "\$COMPOSE_FILE" up -d
-fi
 
 if [[ -f "\${AIO_DIR}/.env.template" && ! -f "\${AIO_DIR}/.env.generated" && ! -f "\${AIO_DIR}/.env" ]]; then
   gen_hex32() {
@@ -8126,11 +7853,22 @@ if [[ -f "\${AIO_DIR}/.env.template" && ! -f "\${AIO_DIR}/.env.generated" && ! -
     fi
   }
   tmp_env="\$(mktemp "\${AIO_DIR}/.env.generated.XXXXXX")"
+  if [[ "\$AIO_DOMAIN" == aio.example.com ]]; then
+    for ((i=0; i<60; i++)); do
+      [[ "\$(lxc_detect_primary_ip)" != 127.* ]] && break
+      sleep 1
+    done
+  fi
+  lxc_resolve_aio_urls base_url aiometa_host
   gen_failed=0
   while IFS= read -r line || [[ -n "\$line" ]]; do
+    case "\$line" in
+      BASE_URL=*) line="BASE_URL=\$base_url" ;;
+      AIOMETADATA_HOST=*) line="AIOMETADATA_HOST=\$aiometa_host" ;;
+    esac
     while [[ "\$line" == *"REPLACE_WITH_64_HEX_CHARS"* ]]; do
       rand_hex="\$(gen_hex32)"
-      if [[ -z "\$rand_hex" ]]; then
+      if [[ ! "\$rand_hex" =~ ^[0-9a-f]{64}$ ]]; then
         gen_failed=1
         break 2
       fi
@@ -8149,10 +7887,23 @@ if [[ -f "\${AIO_DIR}/.env.template" && ! -f "\${AIO_DIR}/.env.generated" && ! -
     tmp_env=""
   fi
 fi
+cd "\$AIO_DIR"
+if [[ ! -e .env ]]; then
+  [[ -s .env.generated ]] || exit 1
+  tmp_env="\$(mktemp .env.firstboot.XXXXXX)"
+  cp -p .env.generated "\$tmp_env"
+  mv -T "\$tmp_env" .env
+  tmp_env=""
+fi
+[[ -s .env ]] || exit 1
+if [[ "${AIO_UP}" == 1 && -f "\$COMPOSE_FILE" ]]; then
+  /usr/bin/docker compose -f "\$COMPOSE_FILE" up -d
+fi
 EOF
 
+  lxc_write_file "/etc/systemd/system/aio-firstboot.service" 0644 <<EOF
 [Unit]
-Description=Start DockTun stack and regenerate clone secrets on first boot
+Description=Start the AIOStreams stack and regenerate clone secrets on first boot
 After=docker.service network-online.target
 Wants=docker.service network-online.target
 ConditionPathExists=${sentinel_file}
@@ -8169,8 +7920,8 @@ EOF
 
   if [[ "${DRY_RUN}" == "1" ]]; then
     lxc_run_cmd systemctl enable regenerate-ssh-host-keys.service
+    lxc_run_cmd systemctl enable aio-firstboot.service
     lxc_run_cmd touch "$sentinel_file"
-    lxc_run_cmd docker compose -f "$compose_file" down -v
     lxc_run_cmd apt-get clean
     lxc_run_cmd rm -rf /var/lib/apt/lists/* /var/lib/docker/engine-id
     lxc_run_cmd rm -f "${AIO_DIR}/.env.generated" /var/lib/systemd/random-seed /etc/ssh/ssh_host_*
@@ -8181,12 +7932,10 @@ EOF
   if command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload || true
     systemctl enable regenerate-ssh-host-keys.service || true
+    systemctl enable aio-firstboot.service
   fi
 
-  if [[ -f "$compose_file" ]] && command -v docker >/dev/null 2>&1; then
-    docker compose -f "$compose_file" down -v >/dev/null 2>&1 || true
-  fi
-  install -d -m 0755 "$DOCKTUN_DIR"
+  install -d -m 0755 "$AIO_DIR"
   : > "$sentinel_file"
   chmod 0644 "$sentinel_file"
 
@@ -8706,6 +8455,7 @@ lxc_aio_up() {
         chmod 0600 "$defaults_file"
         {
           printf 'AIO_ANIME_REPLICAS=%s\n' "$anime_replicas"
+          printf '%s\n' 'INTERNAL_BIND_IP=127.0.0.1' 'AIOSTREAMS_BIND_IP=0.0.0.0' 'PORTAL_BIND_IP=0.0.0.0'
           printf 'ENABLE_ANIME_SOURCES=%s\n' "$enable_anime"
           if [[ "$tunnel_replicas" == "1" ]]; then
             printf 'AIO_TUNNEL_REPLICAS=1\n'
@@ -8834,12 +8584,19 @@ lxc_payload_main() {
   lxc_harden
   lxc_install_docker
   lxc_setup_gpu
+  if [[ "$TEMPLATE_HYGIENE" == 1 && -e "$AIO_DIR" ]]; then
+    lxc_die "Template hygiene requires a fresh project directory; refusing to reuse ${AIO_DIR}."
+  fi
   lxc_prepare_aiostreams
   lxc_install_aio_watchdog_unit
   lxc_install_aio_backup
   lxc_install_aio_disk_watch
-  lxc_aio_up
-  lxc_apply_template_hygiene
+  if [[ "$TEMPLATE_HYGIENE" == 1 ]]; then
+    [[ ! -e "${AIO_DIR}/.env" ]] || lxc_die "Refusing to clone an active configuration."
+    lxc_apply_template_hygiene
+  else
+    lxc_aio_up
+  fi
   lxc_log_success "Inner LXC provisioning complete."
 }
 
@@ -8911,7 +8668,10 @@ stream_lxc_payload() {
 
   if [[ "${DRY_RUN}" == "1" ]]; then
     log_info "[DRY-RUN] Would stream inner LXC provisioning payload to CT ${CTID} via 'pct exec ${CTID} -- bash -s' (gpu=${resolved_gpu}, secrets quoted via printf '%q', never on argv)."
-    if (( AIO_UP )); then
+    if (( AIO_UP && TEMPLATE_HYGIENE )); then
+      log_info "[DRY-RUN] Auto-start is deferred until the clone's first boot."
+    elif (( AIO_UP )); then
+      AIO_UP_RESULT="dry-run"
       log_info "[DRY-RUN] Auto-start is on: the stack would start with 'docker compose up -d' after provisioning."
     else
       log_info "[DRY-RUN] Auto-start is off (--no-aio-up): the stack would NOT start after provisioning."
@@ -8935,8 +8695,6 @@ stream_lxc_payload() {
     aio_compose_b64="$(base64 < "$AIO_COMPOSE_FILE" | tr -d '\r\n')"
   fi
 
-  EFFECTIVE_ZEROCONF=""
-  EFFECTIVE_ZEROCONF_FALLBACK=""
   ensure_tmp_dir
   local payload_out="${TMP_WORK_DIR}/lxc_payload.out"
   log_info "Streaming inner LXC provisioning payload to CT ${CTID} (GPU mode: ${resolved_gpu})..."
@@ -8944,14 +8702,10 @@ stream_lxc_payload() {
     printf 'DRY_RUN=%q\n' "$DRY_RUN"
     printf 'ADMIN_USER=%q\n' "$ADMIN_USER"
     printf 'SSH_PUBKEY=%q\n' "$SSH_PUBKEY"
-    printf 'DOCKTUN_PORT=%q\n' "$DOCKTUN_PORT"
-    printf 'DOCKTUN_DIR=%q\n' "$DOCKTUN_DIR"
-    printf 'DOCKTUN_ADMIN_USER=%q\n' "$DOCKTUN_ADMIN_USER"
-    printf 'DOCKTUN_ADMIN_PASSWORD=%q\n' "$DOCKTUN_ADMIN_PASSWORD"
+    printf 'AIO_DIR=%q\n' "$AIO_DIR"
     printf 'LAN_SUBNETS=%q\n' "$LAN_SUBNETS"
     printf 'ENABLE_UFW=%q\n' "1"
     printf 'ENABLE_WIREGUARD_PORT=%q\n' "1"
-    printf 'WITH_ZEROCONF=%q\n' "$WITH_ZEROCONF"
     printf 'WITH_WOLF_INPUT=%q\n' "$WITH_WOLF_INPUT"
     printf 'GPU_MODE=%q\n' "$resolved_gpu"
     printf 'AIO_DOMAIN=%q\n' "$AIO_DOMAIN"
@@ -8972,19 +8726,9 @@ stream_lxc_payload() {
     [[ -n "$AIO_REPO_URL" ]] && printf 'AIO_REPO_URL=%q\n' "$AIO_REPO_URL"
     [[ -n "$AIO_REPO_BRANCH" ]] && printf 'AIO_REPO_BRANCH=%q\n' "$AIO_REPO_BRANCH"
     [[ -n "$host_nv_ver" ]] && printf 'HOST_NVIDIA_VERSION=%q\n' "$host_nv_ver"
-    [[ -n "${DOCKTUN_IMAGE:-}" ]] && printf 'DOCKTUN_IMAGE=%q\n' "$DOCKTUN_IMAGE"
     [[ -n "${NVIDIA_SMOKE_IMAGE:-}" ]] && printf 'NVIDIA_SMOKE_IMAGE=%q\n' "$NVIDIA_SMOKE_IMAGE"
-    [[ -n "${DOCKTUN_HEALTH_TIMEOUT:-}" ]] && printf 'DOCKTUN_HEALTH_TIMEOUT=%q\n' "$DOCKTUN_HEALTH_TIMEOUT"
     emit_lxc_payload
   } | pct exec "$CTID" -- bash -s | tee "$payload_out"
-  if grep -q 'DOCKTUN_ZEROCONF_ACTIVE=0' "$payload_out" 2>/dev/null; then
-    EFFECTIVE_ZEROCONF=0
-  elif grep -q 'DOCKTUN_ZEROCONF_ACTIVE=1' "$payload_out" 2>/dev/null; then
-    EFFECTIVE_ZEROCONF=1
-  fi
-  if grep -q 'DOCKTUN_ZEROCONF_FALLBACK=port80' "$payload_out" 2>/dev/null; then
-    EFFECTIVE_ZEROCONF_FALLBACK="port80"
-  fi
   if grep -q 'AIO_INDEXERS_APPLY_RESULT=' "$payload_out" 2>/dev/null; then
     AIO_INDEXERS_APPLY_RESULT="$(grep 'AIO_INDEXERS_APPLY_RESULT=' "$payload_out" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '[:space:]')"
   fi
@@ -9022,44 +8766,6 @@ detect_ct_eth0_ip() {
   printf '%s' "$ip"
 }
 
-detect_ct_docktun_port() {
-  local ctid="${1:-$CTID}"
-  if [[ "${DRY_RUN}" == "1" ]] || ! command -v pct >/dev/null 2>&1; then
-    printf '%s\n' "$DOCKTUN_PORT"
-    return 0
-  fi
-  local port=""
-  port="$(pct exec "$ctid" -- bash -c '
-    if command -v docker >/dev/null 2>&1; then
-      p="$(docker port docktun 3001/tcp 2>/dev/null | head -n1 | awk -F: "{print \$NF}" | tr -d "[:space:]")"
-      if [[ "$p" =~ ^[0-9]+$ ]]; then
-        printf "%s\n" "$p"
-        exit 0
-      fi
-    fi
-    for cf in "${dt_dir}/compose.yml" "${dt_dir}/compose.yaml" "${dt_dir}/docker-compose.yml" "${dt_dir}/docker-compose.yaml"; do
-      if [[ -r "$cf" ]]; then
-        p="$(awk "!/^[[:space:]]*#/ && /[0-9]+:3001(\\/(tcp|udp))?([\"'\'']|[[:space:]]|#|\$)/ { if (match(\$0, /[0-9]+:3001/)) { s=substr(\$0, RSTART, RLENGTH); sub(/:3001\$/, \"\", s); print s; exit } }" "$cf" 2>/dev/null)"
-        if [[ "$p" =~ ^[0-9]+$ ]]; then
-          printf "%s\n" "$p"
-          exit 0
-        fi
-        p="$(awk -F: "!/^[[:space:]]*#/ && /^[[:space:]]*PORT:[[:space:]]*[0-9]+/ {sub(/#.*/, \"\", \$2); gsub(/[^0-9]/, \"\", \$2); print \$2; exit}" "$cf" 2>/dev/null)"
-        if [[ "$p" =~ ^[0-9]+$ ]]; then
-          printf "%s\n" "$p"
-          exit 0
-        fi
-      fi
-    done
-  ' _ "$DOCKTUN_DIR" 2>/dev/null || true)"
-  port="${port//[^0-9]/}"
-  if [[ "$port" =~ ^[1-9][0-9]*$ ]] && (( 10#$port >= 1 && 10#$port <= 65535 )); then
-    printf '%s\n' "$port"
-  else
-    printf '%s\n' "$DOCKTUN_PORT"
-  fi
-}
-
 resolve_ct_display_ip() {
   local ctid="${1:-$CTID}"
   local lxc_ip=""
@@ -9072,92 +8778,32 @@ resolve_ct_display_ip() {
   printf '%s' "${lxc_ip:-<lxc-ip>}"
 }
 
-detect_ct_zeroconf_active() {
-  local ctid="${1:-$CTID}"
-  if [[ -n "${EFFECTIVE_ZEROCONF:-}" ]]; then
-    printf '%s\n' "$EFFECTIVE_ZEROCONF"
-    return 0
-  fi
-  if [[ "${WITH_ZEROCONF}" == "0" ]]; then
-    printf '0\n'
-    return 0
-  fi
-  if [[ "${DRY_RUN}" == "1" ]] || ! command -v pct >/dev/null 2>&1; then
-    printf '%s\n' "$WITH_ZEROCONF"
-    return 0
-  fi
-  local zc_state=""
-  zc_state="$(pct exec "$ctid" -- bash -c '
-    if command -v docker >/dev/null 2>&1; then
-      z_run="$(docker inspect -f "{{.State.Running}}" docktun-zeroconf 2>/dev/null || true)"
-      if [[ "$z_run" == "true" ]]; then
-        printf "1\n"
-        exit 0
-      fi
-      d_run="$(docker inspect -f "{{.State.Running}}" docktun 2>/dev/null || true)"
-      if [[ "$d_run" == "true" ]]; then
-        printf "0\n"
-        exit 0
-      fi
-    fi
-    for cf in "${dt_dir}/compose.yml" "${dt_dir}/compose.yaml" "${dt_dir}/docker-compose.yml" "${dt_dir}/docker-compose.yaml"; do
-      if [[ -r "$cf" ]]; then
-        if grep -qE "^[[:space:]]*(zeroconf:|container_name:[[:space:]]*docktun-zeroconf)" "$cf" 2>/dev/null; then
-          printf "1\n"
-        else
-          printf "0\n"
-        fi
-        exit 0
-      fi
-    done
-  ' _ "$DOCKTUN_DIR" 2>/dev/null || true)"
-  zc_state="${zc_state//[^01]/}"
-  if [[ "$zc_state" == "0" || "$zc_state" == "1" ]]; then
-    printf '%s\n' "$zc_state"
-  else
-    printf '%s\n' "$WITH_ZEROCONF"
-  fi
-}
-
 update_lxc_notes() {
   if ! command -v pct >/dev/null 2>&1 && [[ "${DRY_RUN}" != "1" ]]; then
     return 0
   fi
-  local lxc_ip="" gpu_summary="" docktun_port="" zc_active="" aio_dir="${DOCKTUN_DIR}/projects/aiostreams"
+  local lxc_ip="" gpu_summary="" aio_dir="${AIO_DIR}"
   gpu_summary="$(resolve_stream_gpu_mode)"
-  docktun_port="$(detect_ct_docktun_port "$CTID")"
-  zc_active="$(detect_ct_zeroconf_active "$CTID")"
-
-  local mdns_line="Disabled (--no-zeroconf)"
-  if [[ "$zc_active" == "1" ]]; then
-    mdns_line="http://docktun.local"
-  elif [[ "${EFFECTIVE_ZEROCONF_FALLBACK:-}" == "port80" ]]; then
-    mdns_line="Disabled (port 80 conflict fallback)"
-  elif (( WITH_ZEROCONF )); then
-    mdns_line="Disabled (not configured in compose)"
-  fi
 
   local notes=""
   if (( TEMPLATE_HYGIENE )); then
     notes="$(cat <<EOF
-DockTun + AIOStreams Media LXC (Template)
-=========================================
+AIOStreams Media LXC (Template)
+===============================
 
 Template - stripped for cloning; SSH host keys and
 .env.generated regenerate on first boot.
 
 ACCESS
-  DockTun dashboard : http://<clone-ip>:${docktun_port}
-  mDNS              : ${mdns_line}
   Setup Portal      : http://<clone-ip>:8088
                       setup, health, logs, backups, restarts
   SSH               : ssh ${ADMIN_USER}@<clone-ip>
 
 SERVICES
   AIOStreams        : http://<clone-ip>:3001
-  AIOMetadata       : http://<clone-ip>:4005
-  Yomi API          : http://<clone-ip>:8001 (when enabled)
-  Anime Meta        : http://<clone-ip>:7006 (when enabled)
+  AIOMetadata       : http://127.0.0.1:4005 (inside clone)
+  Yomi API          : http://127.0.0.1:8001 (inside LXC, when enabled)
+  Anime Meta        : http://127.0.0.1:7006 (inside LXC, when enabled)
 
 CONFIG
   Admin user        : ${ADMIN_USER}
@@ -9168,33 +8814,24 @@ COMMANDS - run inside the booted clone
   ${aio_dir}/check-readiness.sh
   curl -fsS http://127.0.0.1:8088/
   docker ps
-  docker exec docktun cat /app/data/setup.token
 EOF
 )"
   else
     lxc_ip="$(resolve_ct_display_ip "$CTID")"
-    local auth_line=""
-    if [[ -z "$DOCKTUN_ADMIN_PASSWORD" ]]; then
-      auth_line="  pct exec ${CTID} -- docker exec docktun cat /app/data/setup.token"
-    else
-      auth_line="  # DockTun admin user pre-seeded: ${DOCKTUN_ADMIN_USER:-admin}"
-    fi
     notes="$(cat <<EOF
-DockTun + AIOStreams Media LXC (CT ${CTID})
-=========================================
+AIOStreams Media LXC (CT ${CTID})
+================================
 
 ACCESS
-  DockTun dashboard : http://${lxc_ip}:${docktun_port}
-  mDNS              : ${mdns_line}
   Setup Portal      : http://${lxc_ip}:8088
                       setup, health, logs, backups, restarts
   SSH               : ssh ${ADMIN_USER}@${lxc_ip}
 
 SERVICES
   AIOStreams        : http://${lxc_ip}:3001
-  AIOMetadata       : http://${lxc_ip}:4005
-  Yomi API          : http://${lxc_ip}:8001 (when enabled)
-  Anime Meta        : http://${lxc_ip}:7006 (when enabled)
+  AIOMetadata       : http://127.0.0.1:4005 (inside LXC)
+  Yomi API          : http://127.0.0.1:8001 (inside LXC, when enabled)
+  Anime Meta        : http://127.0.0.1:7006 (inside LXC, when enabled)
 
 CONFIG
   Admin user        : ${ADMIN_USER}
@@ -9205,7 +8842,6 @@ COMMANDS - run on the Proxmox host
   pct exec ${CTID} -- ${aio_dir}/check-readiness.sh
   pct exec ${CTID} -- curl -fsS http://127.0.0.1:8088/
   pct exec ${CTID} -- docker ps
-${auth_line}
 EOF
 )"
   fi
@@ -9340,26 +8976,8 @@ run_post_provision_smoke_test() {
 }
 
 print_post_install_cheat_sheet() {
-  local lxc_ip="" docktun_port="" zc_active="" setup_token=""
+  local lxc_ip="" aio_dir="$AIO_DIR"
   lxc_ip="$(resolve_ct_display_ip "$CTID")"
-  docktun_port="$(detect_ct_docktun_port "$CTID")"
-  zc_active="$(detect_ct_zeroconf_active "$CTID")"
-  if [[ "${DRY_RUN}" != "1" ]] && command -v pct >/dev/null 2>&1; then
-    if [[ -z "$DOCKTUN_ADMIN_PASSWORD" && "$TEMPLATE_HYGIENE" != "1" ]]; then
-      setup_token="$(pct exec "$CTID" -- docker exec docktun sh -c 'cat /app/data/setup.token 2>/dev/null' 2>/dev/null || true)"
-    fi
-  fi
-
-  local mdns_suffix=""
-  if [[ "$zc_active" == "1" ]]; then
-    mdns_suffix="  (mDNS: http://docktun.local)"
-  elif [[ "${EFFECTIVE_ZEROCONF_FALLBACK:-}" == "port80" ]]; then
-    mdns_suffix="  (mDNS skipped: port 80 in use)"
-  elif (( WITH_ZEROCONF )); then
-    mdns_suffix="  (mDNS disabled in compose)"
-  fi
-
-  local aio_dir="${DOCKTUN_DIR}/projects/aiostreams"
   local gpu_line=""
   if (( DO_NVIDIA || DO_INTEL || DO_AMD )); then
     local -a gpu_on=()
@@ -9390,30 +9008,23 @@ print_post_install_cheat_sheet() {
     printf '  Console Auth      : password set for '\''root'\'' and '\''%s'\''\n' "$ADMIN_USER"
   fi
   if (( TEMPLATE_HYGIENE )); then
-    printf '  Clone Dashboard   : http://<clone-ip>:%s%s\n' "$docktun_port" "$mdns_suffix"
-    printf '  Clone Setup Token : Run on booted clone: docker exec docktun cat /app/data/setup.token\n'
+    printf '  Clone Setup Portal: http://<clone-ip>:8088 (after stack startup)\n'
     printf '  Security Note     : "%s" is in the docker group (root-equivalent on this LXC).\n' "$ADMIN_USER"
     printf '  GPU               : %s\n' "$gpu_line"
     printf '  AIOStreams Setup  :\n'
-    printf '    1. On booted clone: .env.generated is auto-created with unique secrets; run: cd %s && cp -n .env.generated .env && chmod 0600 .env (or use compose.setup.yml env-init)\n' "$aio_dir"
-    printf '    2. Deploy via DockTun UI (/opt/projects/aiostreams) or docker compose up -d\n'
+    printf '    1. Check clone configuration: systemctl status aio-firstboot.service\n'
+    printf '    2. Check services: cd %s && docker compose ps\n' "$aio_dir"
     printf '    3. Verify on booted clone: %s/check-readiness.sh\n' "$aio_dir"
     printf '    4. Reverse proxy & directory guide: %s/nginx-proxy-streaming.conf.example (https://%s) | %s/README.md\n' "$aio_dir" "$AIO_DOMAIN" "$aio_dir"
     printf '  Template Convert  : pct stop %s && pct template %s\n' "$CTID" "$CTID"
   else
-    printf '  DockTun Dashboard : http://%s:%s%s\n' "$lxc_ip" "$docktun_port" "$mdns_suffix"
-    if [[ -n "$DOCKTUN_ADMIN_PASSWORD" ]]; then
-      printf '  DockTun Auth      : pre-seeded username "%s"\n' "${DOCKTUN_ADMIN_USER:-admin}"
-    elif [[ -n "$setup_token" ]]; then
-      printf '  DockTun Token     : %s\n' "$setup_token"
-    else
-      printf '  DockTun Token     : pct exec %s -- docker exec docktun cat /app/data/setup.token\n' "$CTID"
-    fi
+    printf '  Setup Portal      : http://%s:8088 (after stack startup)\n' "$lxc_ip"
+    printf '  AIOStreams        : http://%s:3001 (after stack startup)\n' "$lxc_ip"
     printf '  Security Note     : "%s" is in the docker group (root-equivalent on this LXC).\n' "$ADMIN_USER"
     printf '  GPU               : %s\n' "$gpu_line"
     printf '  AIOStreams Setup  :\n'
     printf '    1. pct exec %s -- bash -lc '\''cd %s && if [ -f compose.setup.yml ]; then SETUP_UID="$(id -u)" SETUP_GID="$(id -g)" docker compose -f compose.setup.yml --profile setup run --rm env-init; else cp -n .env.generated .env && chmod 0600 .env; fi'\''\n' "$CTID" "$aio_dir"
-    printf '    2. Deploy via DockTun UI (/opt/projects/aiostreams) or docker compose up -d\n'
+    printf '    2. Start if needed: pct exec %s -- bash -lc "cd %s && docker compose up -d"\n' "$CTID" "$aio_dir"
     printf '    3. Re-verify anytime: pct exec %s -- %s/check-readiness.sh\n' "$CTID" "$aio_dir"
     printf '    4. Reverse proxy & directory guide: %s/nginx-proxy-streaming.conf.example (https://%s) | %s/README.md\n' "$aio_dir" "$AIO_DOMAIN" "$aio_dir"
     printf '  Watchdog          : aio-watchdog.service (systemctl status aio-watchdog inside the LXC)\n'
@@ -9421,6 +9032,7 @@ print_post_install_cheat_sheet() {
     (( AIO_BACKUP )) && printf '  Backups           : daily aio-backup.timer (archives in %s/backups, 7-day retention)\n' "$aio_dir"
     if (( AIO_UP )); then
       case "${AIO_UP_RESULT:-}" in
+        dry-run) printf '  Auto-start        : planned (dry-run)\n' ;;
         ran) printf '  Auto-start        : on (docker compose up -d ran after provisioning)\n' ;;
         skipped-no-compose) printf '  Auto-start        : skipped (no compose file found in %s)\n' "$aio_dir" ;;
         skipped-env-init) printf '  Auto-start        : skipped (env-init failed inside %s)\n' "$aio_dir" ;;
@@ -9454,13 +9066,14 @@ create_and_provision_lxc() {
   (( WITH_FUSE )) && features="${features},fuse=1"
 
   local net0="name=eth0,bridge=${BRIDGE},firewall=1,ip=${IP_ADDR},type=veth"
+  log_info "Proxmox firewall remains enabled on net0. If filtering inbound traffic, allow trusted LAN clients to TCP 22, 3001 and 8088 and permit DHCP when used."
   if [[ "${IP_ADDR,,}" != "dhcp" && -n "$GW_ADDR" ]]; then
     net0="${net0},gw=${GW_ADDR}"
   fi
   [[ -n "$VLAN_TAG" ]] && net0="${net0},tag=${VLAN_TAG}"
   [[ -n "$MTU_BYTES" ]] && net0="${net0},mtu=${MTU_BYTES}"
 
-  local tags="media;docker;docktun"
+  local tags="media;docker;aiostreams"
   if (( DO_NVIDIA || DO_INTEL || DO_AMD )); then
     tags="${tags};gpu"
   fi
@@ -9555,21 +9168,27 @@ create_and_provision_lxc() {
     wait_lxc_systemd_ready
   fi
 
-  wait_lxc_net_ready
+  wait_lxc_net_ready || die "Network not ready; stopping before guest provisioning."
   stream_lxc_payload
 
   if [[ "${DRY_RUN}" != "1" ]]; then
     PROVISION_SUCCEEDED=1
   fi
-  run_post_provision_smoke_test
+  if (( ! TEMPLATE_HYGIENE )); then
+    run_post_provision_smoke_test
+  fi
   update_lxc_notes
 
-  if (( TEMPLATE_HYGIENE )); then
+  if (( TEMPLATE_HYGIENE && ! DRY_RUN )); then
     log_warn "Template hygiene applied. To convert CT ${CTID} into a template: pct stop ${CTID} && pct template ${CTID}"
   fi
 
   print_post_install_cheat_sheet
-  log_success "LXC ${CTID} (${HOSTNAME}) created and provisioned successfully."
+  if (( DRY_RUN )); then
+    log_success "[DRY-RUN] Creation plan for LXC ${CTID} complete. No container created."
+  else
+    log_success "LXC ${CTID} (${HOSTNAME}) created and provisioned successfully."
+  fi
 }
 
 derive_gpu_from_pct_config() {
@@ -9660,18 +9279,22 @@ run_provision_only() {
     log_info "[DRY-RUN] Would verify CTID ${CTID} exists and is unprivileged, derive GPU mode from pct config, ensure running, and stream payload"
   fi
 
-  wait_lxc_net_ready
+  wait_lxc_net_ready || die "Network not ready; stopping before guest provisioning."
   stream_lxc_payload
   run_post_provision_smoke_test
   update_lxc_notes
   print_post_install_cheat_sheet
-  log_success "LXC ${CTID} re-provisioned successfully."
+  if (( DRY_RUN )); then
+    log_success "[DRY-RUN] Update plan for LXC ${CTID} complete. No container changed."
+  else
+    log_success "LXC ${CTID} re-provisioned successfully."
+  fi
 }
 
 run_doctor_mode() {
   log_info "Running --doctor health inspection on LXC ${CTID}..."
   if [[ "${DRY_RUN}" == "1" ]]; then
-    log_info "[DRY-RUN] Would inspect 'pct config ${CTID}' (unprivileged, keyctl, nesting, TUN, GPU), check inner /dev/net/tun & GPU/input permissions, run ${DOCKTUN_DIR}/projects/aiostreams/check-readiness.sh (incl. stack HTTP endpoints AIOStreams :3001, AIOMetadata :4005, portal :8088), and detect actual DockTun port"
+    log_info "[DRY-RUN] Would inspect 'pct config ${CTID}' (unprivileged, keyctl, nesting, TUN, GPU), check inner /dev/net/tun & GPU/input permissions, run ${AIO_DIR}/check-readiness.sh (incl. stack HTTP endpoints AIOStreams :3001, AIOMetadata :4005, portal :8088)"
     return 0
   fi
 
@@ -9738,7 +9361,7 @@ run_doctor_mode() {
     fi
   fi
 
-  local readiness_script="${DOCKTUN_DIR}/projects/aiostreams/check-readiness.sh"
+  local readiness_script="${AIO_DIR}/check-readiness.sh"
   if pct exec "$CTID" -- test -x "$readiness_script" 2>/dev/null; then
     pct exec "$CTID" -- "$readiness_script" || doc_fail=1
   else
@@ -9752,13 +9375,11 @@ run_doctor_mode() {
       doc_fail=1
     fi
     pct exec "$CTID" -- iptables -S DOCKER-USER || doc_fail=1
-    if pct exec "$CTID" -- ip6tables -L -n >/dev/null 2>&1; then
+    if pct exec "$CTID" -- grep -q '^# BEGIN AIO DOCKER-USER$' /etc/ufw/after6.rules 2>/dev/null && \
+       pct exec "$CTID" -- ip6tables -L -n >/dev/null 2>&1; then
       pct exec "$CTID" -- ip6tables -S DOCKER-USER || doc_fail=1
     fi
-    pct exec "$CTID" -- docker exec docktun curl -fsS http://127.0.0.1:3001/healthz >/dev/null || doc_fail=1
-    # Stack HTTP endpoints (the same three check-readiness.sh probes, run
-    # directly when the readiness script is missing). Warn-only: unlike
-    # DockTun, the stack may legitimately not be deployed yet.
+    # The stack may not be deployed yet; report endpoint failures as warnings.
     local ep_name="" ep_url="" ep_codes="" ep_code=""
     for ep in "AIOStreams|http://127.0.0.1:3001/api/v1/status|200 401" "AIOMetadata|http://127.0.0.1:4005/health/live|200" "Setup Portal|http://127.0.0.1:8088/|200"; do
       ep_name="${ep%%|*}"; ep_url="${ep#*|}"; ep_url="${ep_url%%|*}"; ep_codes="${ep##*|}"
@@ -9770,25 +9391,45 @@ run_doctor_mode() {
     done
   fi
 
-  local lxc_ip="" actual_port="" zc_active=""
+  local lxc_ip=""
   lxc_ip="$(detect_ct_eth0_ip "$CTID")"
-  actual_port="$(detect_ct_docktun_port "$CTID")"
-  zc_active="$(detect_ct_zeroconf_active "$CTID")"
   if [[ -n "$lxc_ip" ]]; then
-    log_info "Reachable DockTun URL: http://${lxc_ip}:${actual_port}"
-  fi
-  if [[ "$zc_active" == "1" ]]; then
-    log_info "DockTun ZeroConf mDNS: active (http://docktun.local)"
-  else
-    log_info "DockTun ZeroConf mDNS: inactive"
+    log_info "Setup Portal: http://${lxc_ip}:8088"
+    for ep in 3001/api/v1/status 8088/; do
+      ep_code="$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' --max-time 3 "http://${lxc_ip}:${ep}" 2>/dev/null || true)"
+      case "${ep}:${ep_code}" in
+        3001/*:200|3001/*:401|8088/:200) log_success "Host reached ${lxc_ip}:${ep} (HTTP ${ep_code})" ;;
+        *) log_warn "Host could not verify ${lxc_ip}:${ep}; check curl, service startup, LAN binds and firewall rules." ;;
+      esac
+    done
   fi
   (( doc_fail == 0 )) || exit 1
   log_success "Doctor check completed cleanly for CT ${CTID}."
 }
 
+# Print 'ctid|status|name|tags|cfg_ip' lines for all aiostreams-tagged Proxmox LXCs.
+find_aiostreams_lxcs() {
+  command -v pct >/dev/null 2>&1 || return 0
+  local list_out=""
+  list_out="$(pct list 2>/dev/null || true)"
+  [[ -n "$list_out" ]] || return 0
+  local vmid="" status="" name="" cfg="" tags="" cfg_ip=""
+  while read -r vmid status _; do
+    [[ "$vmid" =~ ^[0-9]+$ ]] || continue
+    cfg="$(strip_pct_snapshots "$(pct config "$vmid" 2>/dev/null || true)")"
+    tags="$(awk -F': ' '/^tags:/ {print $2; exit}' <<< "$cfg" || true)"
+    if ! grep -qE '(^|[;,[:space:]])aiostreams([;,[:space:]]|$)' <<< "$tags"; then
+      continue
+    fi
+    name="$(awk -F': ' '/^hostname:/ {print $2; exit}' <<< "$cfg" || true)"
+    cfg_ip="$(sed -nE 's/^net0:.*ip=([^,]+).*/\1/p' <<< "$cfg" | head -n1 || true)"
+    printf '%s|%s|%s|%s|%s\n' "$vmid" "$status" "${name:-unknown}" "$tags" "${cfg_ip:-dhcp}"
+  done < <(awk 'NR>1 {print $1, $2}' <<< "$list_out")
+}
+
 run_list_mode() {
   if [[ "${DRY_RUN}" == "1" ]]; then
-    log_info "[DRY-RUN] Would list docktun-tagged Proxmox LXCs via 'pct list' and 'pct config'"
+    log_info "[DRY-RUN] Would list aiostreams-tagged Proxmox LXCs via 'pct list' and 'pct config'"
     return 0
   fi
   command -v pct >/dev/null 2>&1 || die "'pct' command not found; --list must be run on a Proxmox VE host."
@@ -9801,7 +9442,7 @@ run_list_mode() {
   fi
 
   local entries=""
-  entries="$(find_docktun_lxcs)"
+  entries="$(find_aiostreams_lxcs)"
   printf '%-8s %-10s %-20s %-18s %s\n' "CTID" "STATUS" "NAME" "IP" "TAGS"
   local vmid="" status="" name="" tags="" cfg_ip="" ip="" found=0
   while IFS='|' read -r vmid status name tags cfg_ip; do
@@ -9817,7 +9458,7 @@ run_list_mode() {
   done <<< "$entries"
 
   if (( ! found )); then
-    log_info "No docktun-tagged LXCs found."
+    log_info "No aiostreams-tagged LXCs found."
   fi
   return 0
 }
@@ -10106,6 +9747,11 @@ main() {
     log_warn "Running in --dry-run mode as non-root user."
   fi
 
+  if (( NON_INTERACTIVE && AIO_UP && ! PROVISION_ONLY && ! HOST_PREP_ONLY && ! LIST_MODE && ! DESTROY_MODE && ! RESIZE_MODE && ! DOCTOR_MODE )) &&
+     [[ -z "$AIO_REPO_URL" && -z "$AIO_COMPOSE_FILE" ]]; then
+    AIO_REPO_URL="$DEFAULT_AIO_REPO"
+    log_info "Using default AIOStreams repository: ${AIO_REPO_URL}"
+  fi
   validate_early_cli_inputs
 
   if (( LIST_MODE )); then

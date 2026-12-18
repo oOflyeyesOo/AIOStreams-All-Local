@@ -104,15 +104,14 @@ Notes:
     'php artisan indexer:anime --delay=1 >> /tmp/indexer-anime.log 2>&1'
   ```
 
-Existing DockTun installs were placed on host port 8081 and keep
-that port when the installer re-runs (it preserves the detected
-port). To move DockTun to 8080 instead: in
-`/opt/docktun/docker-compose.yml` replace the three `8081` literals
-(the `ports:` mapping, the `PORT=8081` environment, and zeroconf
-`DOCKTUN_PORT=8081`) with `8080`, then recreate with
-`docker compose up -d` in that directory. Only do this if Wolf Den
-does not also run in this LXC — Wolf Den defaults to 8080 as well,
-and both cannot bind it; leave DockTun on 8081 in that case.
+Fresh standalone installs run Compose in `/opt/aiostreams`. On an
+existing LXC, use the original project directory to keep its data and
+credentials. Do not start a second stack in the new directory.
+
+From a trusted LAN client, check `http://<lxc-ip>:8088/` (Setup Portal)
+and `http://<lxc-ip>:3001/api/v1/status` (AIOStreams). Keep companion
+services on loopback. For local diagnostics, run
+`sudo ./check-readiness.sh` in the project directory.
 
 ## 6. Re-apply and verify
 

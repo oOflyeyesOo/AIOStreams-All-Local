@@ -2537,6 +2537,7 @@ const SERVICE_KEY_MAP = {
   aiostreams: 'aiostreams',
   prowlarr: 'prowlarr',
   byparr: 'flaresolverr',
+  bypassarr: 'flaresolverr',
   flaresolverr: 'flaresolverr',
   zilean: 'zilean',
   aiometadata: 'aiometadata',
@@ -5981,7 +5982,7 @@ async function runOperations() {
   }],
   ['btn-probe-flaresolverr', 'op', 'flaresolverr-state-pill', 'Checking…', async () => {
     const out = output('flaresolverr-output');
-    if (out) out.textContent = 'Checking Reclassified (FlareSolverr) connection...';
+    if (out) out.textContent = 'Checking Bypassarr (FlareSolverr API) connection...';
     try {
       const res = await api('/api/flaresolverr');
       const status = String(res.status || '').toLowerCase();
@@ -6401,7 +6402,7 @@ function buildDiagnosticsSummary() {
 
   const optionalOutputs = [
     ['BENCHMARK', 'benchmark-output', 'Not run yet.'],
-    ['BYPARR', 'flaresolverr-output', 'Not probed yet.'],
+    ['BYPASSARR', 'flaresolverr-output', 'Not probed yet.'],
     ['SMOKE TEST', 'smoke-output', 'Not run yet.'],
     ['PROVIDER CHECK', 'provider-output', 'Not run yet.'],
     ['PROFILE RECOMMENDATION', 'profile-output', 'Not run yet.'],

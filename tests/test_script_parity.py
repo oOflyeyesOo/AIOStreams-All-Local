@@ -833,11 +833,15 @@ class ProxmoxLxcScriptTests(unittest.TestCase):
                 'AIO_PROFILES="core,tunnel"\n'
                 'AIO_ANIME="0"\n'
                 'AIO_DOMAIN="aio.example.com"\n'
+                'lxc_detect_primary_ip() { echo 127.0.0.1; }\n'
+                'if lxc_resolve_aio_urls base meta; then exit 1; fi\n'
+                'lxc_detect_primary_ip() { echo 192.0.2.17; }\n'
                 'lxc_render_aio_env "REPLACE_WITH_64_HEX_CHARS"\n',
                 cwd=tmp_dir,
             )
             self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
             self.assertIn("AIO_TUNNEL_REPLICAS=1", res.stdout)
+            self.assertIn("BASE_URL=http://192.0.2.17:3001", res.stdout)
 
     def test_proxmox_lxc_load_existing_ct_reprovision_defaults_anime_precedence(self):
         if not self.bash:

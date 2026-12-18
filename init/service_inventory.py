@@ -3,7 +3,7 @@
 INTEGRATIONS = (
     ("AIOStreams", "aiostreams", 3000, "Core"),
     ("Prowlarr", "prowlarr", 9696, "Indexers"),
-    ("Reclassified", "flaresolverr", 8191, "Indexers"),
+    ("Bypassarr", "flaresolverr", 8191, "Indexers"),
     ("Zilean", "zilean", 8181, "Indexers"),
     ("AIOMetadata", "aiometadata", 4005, "Metadata"),
     ("Yomi Anime Meta", "anime-meta", 8080, "Metadata"),

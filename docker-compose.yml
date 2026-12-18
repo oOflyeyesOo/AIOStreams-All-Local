@@ -173,7 +173,7 @@ services:
       - 1.1.1.1
       - 8.8.8.8
     ports:
-      - "${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_AIOSTREAMS:-3001}:3000"
+      - "${AIOSTREAMS_BIND_IP:-${INTERNAL_BIND_IP:-127.0.0.1}}:${PORT_AIOSTREAMS:-3001}:3000"
     environment:
       - PORT=3000
       - NODE_OPTIONS=--dns-result-order=ipv4first --max-old-space-size=512
@@ -549,12 +549,13 @@ services:
           - stack-bootstrap
           - bootstrap
 
-  # Cloudflare solver (FlareSolverr API): Reclassified FlareSolverr fork —
-  # nodriver driving real Chrome, single engine, 1.18GB image (Solverr dual-
-  # engine was 2.44GB; Byparr before it crashed here on userns EPERM).
+  # Cloudflare solver (FlareSolverr-compatible API): Bypassarr
+  # (ghcr.io/ooflyeyesoo/bypassarr, source revision 185fe9d, verified pinned).
+  # Fork lineage: Reclassified FlareSolverr / FlareSolverr (nodriver + real
+  # Chrome). Preserves flaresolverr service DNS/API/port for Prowlarr+AIO.
   # Verified live: cold solves on 1337x + EZTV and both public CF demos.
   flaresolverr:
-    image: ghcr.io/reclassified/flaresolverr@sha256:f9cc17f834440e1ae9bbb35fc1e513f6f3086f5ee5fc3e4c2661196d2ca54bca
+    image: ghcr.io/ooflyeyesoo/bypassarr@sha256:59c5a9d8dcaf4e5b3c3ba628f08090a1342b06a0b925e1917559364b4bbcea92
     shm_size: "512mb"
     # Browsers need far more than 200 tasks (Chrome threads/processes);
     # 200 caused chromedriver exits and "can't start new thread" failures.

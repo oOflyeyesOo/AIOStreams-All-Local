@@ -164,7 +164,7 @@ class GuidedLxcKeysTests(unittest.TestCase):
             'pct() {\n'
             '  case "${1:-}" in\n'
             '    list) printf "VMID       Status     Lock         Name\\n106        running                 media-lxc\\n" ;;\n'
-            '    config) printf "hostname: media-lxc\\ntags: media;docker;docktun\\nnet0: name=eth0,ip=dhcp\\n" ;;\n'
+            '    config) printf "hostname: media-lxc\\ntags: media;docker;aiostreams\\nnet0: name=eth0,ip=dhcp\\n" ;;\n'
             '    status) echo "status: running" ;;\n'
             '    exec) echo "" ;;\n'
             '  esac\n'
@@ -185,7 +185,7 @@ class GuidedLxcKeysTests(unittest.TestCase):
             answers=["1", ""],
         )
         self.assert_ok(result)
-        self.assertIn("Detected existing AIOStreams/DockTun LXC", result.stdout + result.stderr)
+        self.assertIn("Detected existing AIOStreams LXC", result.stdout + result.stderr)
 
     def test_interactive_provision_only_runs_keys_and_indexers_prompts(self):
         result, _ = self.run_fixture(

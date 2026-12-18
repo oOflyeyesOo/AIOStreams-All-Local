@@ -680,7 +680,7 @@
       <label class="optional-service" for="cache-warmup-on-startup"><input id="cache-warmup-on-startup" type="checkbox"> Warm AIOMetadata cache on startup (<code>CACHE_WARMUP_ON_STARTUP</code>)</label>
       <label for="bttrsubs-public-url"><span class="field-label">BttrSubs public URL <span>BTTRSUBS_PUBLIC_URL</span></span><input id="bttrsubs-public-url" type="url" placeholder="http://bttrsubs:7000"></label>
       <label for="pictorium-quality-source"><span class="field-label">Pictorium quality source <span>PICTORIUM_QUALITY_SOURCE</span></span><input id="pictorium-quality-source" type="text" placeholder="justwatch"></label>
-      <label for="flaresolverr-log-level"><span class="field-label">Solver log level <span>FLARESOLVERR_LOG_LEVEL</span></span><select id="flaresolverr-log-level"><option value="error">error</option><option value="warn" selected>warn</option><option value="info">info</option><option value="debug">debug</option></select></label>
+      <label for="flaresolverr-log-level"><span class="field-label">Bypassarr log level <span>FLARESOLVERR_LOG_LEVEL</span></span><select id="flaresolverr-log-level"><option value="error">error</option><option value="warn" selected>warn</option><option value="info">info</option><option value="debug">debug</option></select></label>
       <label class="optional-service" for="lumiere-suggest-enabled"><input id="lumiere-suggest-enabled" type="checkbox"> Lumiere search suggestions (<code>LUMIERE_SUGGEST_ENABLED</code>)</label>
       <label for="prowlarr-extra-indexers"><span class="field-label">Extra Prowlarr indexers <span>PROWLARR_EXTRA_INDEXERS</span></span><input id="prowlarr-extra-indexers" type="text" placeholder="comma-separated slugs"></label>
       <label for="jikan-api-base"><span class="field-label">Jikan API source <span>JIKAN_API_BASE</span></span><select id="jikan-api-base"><option value="https://api.tenrai.org/v4">Tenrai public mirror</option><option value="http://jikan-api:8080/v4">Local Jikan (this stack)</option></select></label>
@@ -1062,7 +1062,7 @@
           </select>
         </div>
         <div class="op-input-group">
-          <label class="field-label" for="flaresolverr-mem-limit">FlareSolverr</label>
+          <label class="field-label" for="flaresolverr-mem-limit">Bypassarr (FlareSolverr API)</label>
           <select id="flaresolverr-mem-limit" aria-label="FlareSolverr memory limit">
             <option value="512m">512m</option>
             <option value="768m">768m</option>
@@ -1399,16 +1399,16 @@
     <div class="op-card-header">
       <div class="op-card-title-group">
         <span class="op-badge">BYPASS</span>
-        <h3>Reclassified (FlareSolverr) connection check</h3>
+        <h3>Bypassarr (FlareSolverr API) connection check</h3>
       </div>
       <div class="op-card-status">
         <span id="flaresolverr-state-pill" class="op-state-pill" data-state="idle">Idle</span>
         <span class="op-status-dot"></span>
       </div>
     </div>
-    <p class="op-card-desc">Checks Reclassified through its FlareSolverr-compatible API. Individual indexers can still reject requests.</p>
+    <p class="op-card-desc">Checks Bypassarr through its FlareSolverr-compatible API. Individual indexers can still reject requests.</p>
     <div class="op-card-actions">
-      <button type="button" id="btn-probe-flaresolverr" class="light-button">Check Reclassified</button>
+      <button type="button" id="btn-probe-flaresolverr" class="light-button">Check Bypassarr</button>
     </div>
     <div class="op-console">
       <div class="op-console-header"><span>flaresolverr · session</span><span class="code-dot">● ● ●</span></div>
@@ -1709,7 +1709,7 @@
   </div>
   <div class="log-dialog-toolbar">
     <label for="logs-container-select">Service</label>
-    <select id="logs-container-select" aria-label="Select container service to inspect"><option value="aiostreams" selected>AIOStreams (Aggregator)</option><option value="prowlarr">Prowlarr (Indexers)</option><option value="flaresolverr">Reclassified (FlareSolverr)</option><option value="zilean">Zilean (DMM Indexer)</option><option value="aiometadata">AIOMetadata (Metadata)</option><option value="anime-meta">Yomi Anime Meta (Metadata)</option><option value="jikan-api">Yomi API (Jikan-compatible MAL Metadata)</option><option value="pictorium">Pictorium (Metadata)</option><option value="bttrsubs">BttrSubs (Subtitles)</option><option value="lumiere-db">LumiereDB (IMDb Search)</option><option value="shared-postgres">Shared PostgreSQL (Database)</option><option value="shared-redis">Shared Redis (Cache)</option><option value="portal">Portal Server</option><option value="controller">Controller &amp; Watchdog</option><option value="setup">Stack Setup (Provisioner)</option></select>
+    <select id="logs-container-select" aria-label="Select container service to inspect"><option value="aiostreams" selected>AIOStreams (Aggregator)</option><option value="prowlarr">Prowlarr (Indexers)</option><option value="flaresolverr">Bypassarr (FlareSolverr API)</option><option value="zilean">Zilean (DMM Indexer)</option><option value="aiometadata">AIOMetadata (Metadata)</option><option value="anime-meta">Yomi Anime Meta (Metadata)</option><option value="jikan-api">Yomi API (Jikan-compatible MAL Metadata)</option><option value="pictorium">Pictorium (Metadata)</option><option value="bttrsubs">BttrSubs (Subtitles)</option><option value="lumiere-db">LumiereDB (IMDb Search)</option><option value="shared-postgres">Shared PostgreSQL (Database)</option><option value="shared-redis">Shared Redis (Cache)</option><option value="portal">Portal Server</option><option value="controller">Controller &amp; Watchdog</option><option value="setup">Stack Setup (Provisioner)</option></select>
     <button type="button" id="btn-fetch-logs" class="text-button">Refresh</button>
     <button type="button" id="copy-service-logs" class="text-button" disabled>Copy logs</button>
   </div>
