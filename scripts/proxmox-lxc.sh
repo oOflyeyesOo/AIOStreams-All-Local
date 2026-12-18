@@ -1160,11 +1160,15 @@ check_zeroconf_collision() {
   local existing_ip=""
   if command -v avahi-resolve >/dev/null 2>&1; then
     if command -v timeout >/dev/null 2>&1; then
+      existing_ip="$(timeout 2 avahi-resolve -n -4 docktun.local 2>/dev/null | awk '{print $2; exit}' || true)"
     else
+      existing_ip="$(avahi-resolve -n -4 docktun.local 2>/dev/null | awk '{print $2; exit}' || true)"
     fi
   elif command -v getent >/dev/null 2>&1; then
+    existing_ip="$(getent hosts docktun.local 2>/dev/null | awk '{print $1; exit}' || true)"
   fi
   if [[ -n "$existing_ip" ]]; then
+    log_warn "docktun.local already responds on this LAN (${existing_ip}). For a secondary LXC, pass --no-zeroconf to avoid mDNS collisions."
   fi
   return 0
 }
@@ -1387,6 +1391,7 @@ print_summary_banner() {
 
   local mdns_desc="disabled (port 80 free)"
   if (( WITH_ZEROCONF )); then
+    mdns_desc="enabled (http://docktun.local)"
   fi
   local wolf_desc="off"
   if (( WITH_WOLF_INPUT )); then
@@ -2382,7 +2387,10 @@ load_existing_ct_reprovision_defaults() {
     SWAP="$cfg_swap"
   fi
   [[ "$status_out" == *"running"* ]] || return 0
+  if ! wizard_was_given docktun-port; then
     local detected_port=""
+    detected_port="$(detect_ct_docktun_port "$ctid")"
+    [[ -n "$detected_port" ]] && DOCKTUN_PORT="$detected_port"
   fi
   local ct_meta=""
   ct_meta="$(pct exec "$ctid" -- bash -c '
@@ -2394,6 +2402,7 @@ load_existing_ct_reprovision_defaults() {
     if command -v systemctl >/dev/null 2>&1 && systemctl is-enabled aio-backup.timer >/dev/null 2>&1; then
       echo "AIO_BACKUP_ENABLED=1"
     fi
+  ' _ "$DOCKTUN_DIR" 2>/dev/null || true)"
   local line="" val="" saw_anime_replicas=0
   while IFS= read -r line; do
     line="${line%$'\r'}"
@@ -3411,6 +3420,7 @@ validate_extra_mounts() {
   fi
   local -A seen_ct_paths=()
   [[ -n "$MEDIA_DIR" ]] && seen_ct_paths["/mnt/media"]=1
+  docktun_norm="$(normalize_mount_target "$DOCKTUN_DIR")"
   for mnt in "${EXTRA_MOUNTS[@]}"; do
     [[ "$mnt" == *:* ]] || \
       die "Invalid --mount '${mnt}' (expected <host_path>:<ct_path>)"
@@ -3428,6 +3438,8 @@ validate_extra_mounts() {
     if is_protected_system_path "$norm_ct" 0; then
       die "Invalid --mount '${mnt}': refusing protected container target '${norm_ct}'"
     fi
+    if [[ "$norm_ct" == "$docktun_norm" || "$norm_ct" == "${docktun_norm}/"* || "$docktun_norm" == "${norm_ct}/"* ]]; then
+      die "Invalid --mount '${mnt}': container target collides with --docktun-dir (${docktun_norm})"
     fi
     if [[ -n "${seen_ct_paths[$norm_ct]+x}" ]]; then
       die "Duplicate container mount target '${norm_ct}' in --mount / --media-dir"
@@ -3942,6 +3954,9 @@ validate_inputs() {
     return 0
   fi
 
+  [[ "$DOCKTUN_PORT" =~ ^[1-9][0-9]*$ ]] && (( 10#$DOCKTUN_PORT >= 1 && 10#$DOCKTUN_PORT <= 65535 )) || die "Invalid --docktun-port '${DOCKTUN_PORT}'"
+  if [[ "$DOCKTUN_PORT" == "8080" ]]; then
+    log_warn "--docktun-port 8080 collides with Wolf Den if you run it in this LXC (it defaults to 8080); Docker treats 0.0.0.0:8080 as overlapping, so Wolf Den would fail to start. Pass --docktun-port 8081 if you run Wolf Den here."
   fi
   [[ "$ADMIN_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "Invalid --admin-user '${ADMIN_USER}' (must be a valid Linux username)"
   case "$ADMIN_USER" in
@@ -3960,6 +3975,8 @@ validate_inputs() {
   fi
 
   validate_timezone_value
+  if (( 10#$DOCKTUN_PORT == 80 && WITH_ZEROCONF == 1 )); then
+    die "--docktun-port 80 conflicts with docktun-zeroconf (port 80). Use a different --docktun-port or pass --no-zeroconf."
   fi
   validate_aio_compose_file
   validate_aio_env_file
@@ -7039,6 +7056,7 @@ lxc_is_existing_zeroconf_running() {
   [[ "$running" == "true" ]]
 }
 
+lxc_install_docktun() {
   local projects_dir="${DOCKTUN_DIR}/projects"
   lxc_run_cmd install -d -m 0755 "$DOCKTUN_DIR" "$projects_dir"
   lxc_run_cmd chmod 0775 "$projects_dir"
@@ -7050,12 +7068,15 @@ lxc_is_existing_zeroconf_running() {
     chmod 2775 "$projects_dir"
   fi
 
+  if [[ "$DOCKTUN_PORT" == "8080" ]]; then
+    lxc_log_warn "DockTun is on port 8080, which collides with Wolf Den (defaults to 8080); Docker treats 0.0.0.0:8080 as overlapping, so Wolf Den will fail to start if you run it in this LXC. Keeping INTERNAL_BIND_IP=127.0.0.1 does NOT prevent this - only moving DockTun's port does. Re-run with --docktun-port 8081."
   fi
 
   if [[ "${DRY_RUN}" != "1" ]] && lxc_port_in_use "$DOCKTUN_PORT"; then
     if lxc_is_existing_docktun_on_port "$DOCKTUN_PORT"; then
       lxc_log_info "Port ${DOCKTUN_PORT} is already held by running 'docktun' container (idempotent update)."
     else
+      lxc_die "Port ${DOCKTUN_PORT} is already bound by another service inside the LXC. Re-run with --docktun-port 8081."
     fi
   fi
 
@@ -7149,6 +7170,7 @@ lxc_is_existing_zeroconf_running() {
   WITH_ZEROCONF="$zc_active"
   if ! lxc_wait_for "$DOCKTUN_HEALTH_TIMEOUT" "DockTun /healthz" lxc_docktun_health_probe; then
     docker logs --tail 50 docktun >&2 || true
+    lxc_die "DockTun healthcheck failed."
   fi
 
   local host_ip=""
@@ -7158,6 +7180,7 @@ lxc_is_existing_zeroconf_running() {
     printf '[LXC STATE] DOCKTUN_ZEROCONF_FALLBACK=port80\n'
   fi
   if [[ "$zc_active" == "1" ]]; then
+    lxc_log_success "DockTun is healthy and reachable at http://${host_ip}:${DOCKTUN_PORT} (or http://docktun.local via mDNS)"
   else
     lxc_log_success "DockTun is healthy and reachable at http://${host_ip}:${DOCKTUN_PORT}"
   fi
@@ -9028,6 +9051,7 @@ detect_ct_docktun_port() {
         fi
       fi
     done
+  ' _ "$DOCKTUN_DIR" 2>/dev/null || true)"
   port="${port//[^0-9]/}"
   if [[ "$port" =~ ^[1-9][0-9]*$ ]] && (( 10#$port >= 1 && 10#$port <= 65535 )); then
     printf '%s\n' "$port"
@@ -9086,6 +9110,7 @@ detect_ct_zeroconf_active() {
         exit 0
       fi
     done
+  ' _ "$DOCKTUN_DIR" 2>/dev/null || true)"
   zc_state="${zc_state//[^01]/}"
   if [[ "$zc_state" == "0" || "$zc_state" == "1" ]]; then
     printf '%s\n' "$zc_state"
@@ -9105,6 +9130,7 @@ update_lxc_notes() {
 
   local mdns_line="Disabled (--no-zeroconf)"
   if [[ "$zc_active" == "1" ]]; then
+    mdns_line="http://docktun.local"
   elif [[ "${EFFECTIVE_ZEROCONF_FALLBACK:-}" == "port80" ]]; then
     mdns_line="Disabled (port 80 conflict fallback)"
   elif (( WITH_ZEROCONF )); then
@@ -9326,6 +9352,7 @@ print_post_install_cheat_sheet() {
 
   local mdns_suffix=""
   if [[ "$zc_active" == "1" ]]; then
+    mdns_suffix="  (mDNS: http://docktun.local)"
   elif [[ "${EFFECTIVE_ZEROCONF_FALLBACK:-}" == "port80" ]]; then
     mdns_suffix="  (mDNS skipped: port 80 in use)"
   elif (( WITH_ZEROCONF )); then
@@ -9725,7 +9752,7 @@ run_doctor_mode() {
       doc_fail=1
     fi
     pct exec "$CTID" -- iptables -S DOCKER-USER || doc_fail=1
-       pct exec "$CTID" -- ip6tables -L -n >/dev/null 2>&1; then
+    if pct exec "$CTID" -- ip6tables -L -n >/dev/null 2>&1; then
       pct exec "$CTID" -- ip6tables -S DOCKER-USER || doc_fail=1
     fi
     pct exec "$CTID" -- docker exec docktun curl -fsS http://127.0.0.1:3001/healthz >/dev/null || doc_fail=1
@@ -9751,6 +9778,7 @@ run_doctor_mode() {
     log_info "Reachable DockTun URL: http://${lxc_ip}:${actual_port}"
   fi
   if [[ "$zc_active" == "1" ]]; then
+    log_info "DockTun ZeroConf mDNS: active (http://docktun.local)"
   else
     log_info "DockTun ZeroConf mDNS: inactive"
   fi
