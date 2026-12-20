@@ -1379,8 +1379,8 @@ input[data-saved="true"]::placeholder {
 }
 
 .stack-password-setting {
-  background: var(--surface, #171e27);
-  border: 1px solid var(--line);
+  background: var(--panel-elevated);
+  border: 1px solid var(--panel-border);
   border-radius: var(--radius-lg);
   margin: 0 0 20px;
   padding: 16px;
@@ -6146,15 +6146,46 @@ summary:focus-visible,
 
 /* Portal reflow polish: stacked catalogs panel, 2x2 home steps, picker alignment, compact services. */
 #portal-task-catalogs:not([hidden]) { display:block; }
-#portal-task-catalogs > .template-selector-box { max-width:680px; }
+#portal-task-catalogs > .template-selector-box { max-width:none; }
 @media (min-width: 900px) {
   .home-guide[data-collapsed="false"] .home-guide-steps { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px 20px; }
   .home-guide-steps::before { display:none; }
   .home-guide-desc { max-width:none; }
 }
 @media (min-width: 761px) {
-  .service-picker { max-width:min(400px, calc((100% - 28px) / 3)); }
+  .service-picker { max-width:420px; }
 }
 .portal-page .integrations-section { padding-top:16px; }
 .service-grid { align-items:start; }
 .service-card { justify-content:flex-start; }
+
+/* Layout, grid balance, and overflow polish */
+.portal-task-panel { align-items:start; }
+#portal-task-subtitles-tracking,
+#portal-task-playback-jellyfin,
+#portal-task-access,
+#portal-task-backups,
+#portal-task-storage { grid-template-columns:minmax(0, 1fr); }
+.field-grid > .service-picker,
+.field-grid > .show-all-keys { grid-column:1 / -1; }
+#public-databases-panel .field-grid { grid-template-columns:minmax(0, 1fr); }
+#service-quick-settings .field-grid,
+#yomi-tuning-box .field-grid { align-items:start; }
+.optional-service { flex-wrap:wrap; }
+.optional-service input[type="number"] { width:88px; min-width:76px; }
+.optional-service select { width:auto; min-width:150px; }
+.portal-page .op-card { justify-content:flex-start; }
+#live-tv-section.optional-setup {
+  margin-top:16px;
+  padding:18px 20px;
+  background:var(--panel-elevated);
+  border:1px solid var(--panel-border);
+  border-radius:var(--radius-md);
+}
+#log-alerts-card { max-height:210px; overflow-y:auto; }
+.service-card-title-row { position:relative; padding-right:28px; }
+.service-card-title-row .service-fold-btn { position:absolute; right:0; top:0; }
+.topbar-nav-link:focus:not(:focus-visible) { outline:none; box-shadow:none; }
+@media (min-width: 960px) {
+  .telemetry-grid { grid-template-columns:repeat(3, minmax(0, 1fr)); }
+}
