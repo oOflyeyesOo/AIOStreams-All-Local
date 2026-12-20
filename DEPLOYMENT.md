@@ -54,7 +54,8 @@ your account, configure registry credentials with package read access. Do not
 run a source deployment and a manager deployment on the same host with the
 default ports.
 
-The portal and controller mount the Docker socket and therefore have significant
+The `controller` container mounts the Docker socket, and the `portal` communicates
+with it over the internal `control-socket` volume; together they have significant
 control over the Docker Engine. Keep portal access restricted. Do not expose
 port `8088` publicly as part of player ingress.
 

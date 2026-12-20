@@ -23,7 +23,6 @@ Start with the guide that matches what you want to do:
 - [Streaming flow](STREAMING-PATH.md) — how requests move through the stack
 - [Benchmarking](BENCHMARKING.md) — bounded local tests and provider-safety limits
 - [Immutable release bundles](IMMUTABLE-RELEASES.md) — advanced packaged upgrades
-- [Tracing and packaging](TRACING-AND-PACKAGING.md) — internal HTTP tracing and manager image packaging notes
 
 ## Historical notes and validation
 
@@ -37,6 +36,7 @@ integration.
   - [Development roadmap](archive/DEVELOPMENT-ROADMAP.md)
   - [Portal roadmap](archive/PORTAL-ROADMAP.md)
   - [Preset apply review](archive/PRESET-APPLY-REVIEW.md)
+  - [Tracing and packaging (historical)](TRACING-AND-PACKAGING.md) — internal HTTP tracing and early manager image packaging notes
 - Validation reports:
   - [Feature validation](validation/FEATURE-VALIDATION.md)
   - [Optional sources validation](validation/OPTIONAL-SOURCES-VALIDATION.md)

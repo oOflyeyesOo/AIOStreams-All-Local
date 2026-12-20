@@ -18,7 +18,7 @@ What changes in this update, in brief:
   deleted.
 - Optional Yomi serves the anime API and addon from one image and stores
   SQLite data in `./data/yomi`.
-- AIOStreams pinned to v2.39.0.
+- AIOStreams pinned to v2.39.1.
 
 ## 1. Enter the LXC and preserve local edits
 
@@ -79,7 +79,7 @@ configs:
 
 ```sh
 docker compose build          # locally built services
-docker compose pull           # aiostreams v2.39.0 and other pinned images
+docker compose pull           # aiostreams v2.39.1 and other pinned images
 docker compose up -d
 ```
 
@@ -98,7 +98,7 @@ credentials. Do not start a second stack in the new directory.
 From a trusted LAN client, check `http://<lxc-ip>:8088/` (Setup Portal)
 and `http://<lxc-ip>:3001/api/v1/status` (AIOStreams). Keep companion
 services on loopback. For local diagnostics, run
-`sudo ./check-readiness.sh` in the project directory.
+`./setup.sh status` in the project directory (or use the portal's Diagnostics page).
 
 ## 6. Re-apply and verify
 

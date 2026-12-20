@@ -59,8 +59,8 @@ class SystemBenchmarkTests(unittest.TestCase):
 
         allowed_hosts = {
             "portal", "aiostreams", "prowlarr", "flaresolverr", "zilean",
-            "aiometadata", "anime-meta", "pictorium", "subsense",
-            "stremthru", "lumiere-db",
+            "aiometadata", "anime-meta", "pictorium", "bttrsubs",
+            "lumiere-db",
         }
         requested_hosts = {
             urlsplit(call.args[2]).hostname for call in http.call_args_list

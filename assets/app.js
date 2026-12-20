@@ -4807,7 +4807,7 @@ function renderPlaybackReadiness() {
   // test contexts without the guide nodes simply skip it.
   const guide = document.getElementById('home-guide');
   if (guide) {
-    const keyLabels = {REALDEBRID_API_KEY: 'Real-Debrid', PREMIUMIZE_API_KEY: 'Premiumize', TORBOX_API_KEY: 'TorBox', ALLDEBRID_API_KEY: 'AllDebrid', DEBRIDLINK_API_KEY: 'DebridLink', USENET_PASSWORD: 'Usenet', EASYNEWS_PASSWORD: 'Easynews'};
+    const keyLabels = {REALDEBRID_API_KEY: 'Real-Debrid', PREMIUMIZE_API_KEY: 'Premiumize', TORBOX_API_KEY: 'TorBox', ALLDEBRID_API_KEY: 'AllDebrid', DEBRIDLINK_API_KEY: 'DebridLink', EASYDEBRID_API_KEY: 'EasyDebrid', OFFCLOUD_API_KEY: 'Offcloud', SEEDR_API_KEY: 'Seedr', USENET_PASSWORD: 'Usenet', EASYNEWS_PASSWORD: 'Easynews'};
     const saved = (typeof savedKeys !== 'undefined' && savedKeys) ? savedKeys : null;
     const savedNames = Object.keys(keyLabels).filter(name =>
       (saved && saved.has(name)) ||

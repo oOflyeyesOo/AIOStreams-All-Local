@@ -1958,39 +1958,39 @@ input[data-saved="true"]::placeholder {
 }
 
 .service-role-badge[data-role-tone="indexer"] {
-  border-color: rgba(129, 140, 248, 0.34);
-  background: rgba(129, 140, 248, 0.12);
-  color: #c7d2fe;
+  border-color: var(--accent-cyan);
+  background: var(--accent-cyan-bg);
+  color: var(--accent-cyan);
 }
 
 .service-role-badge[data-role-tone="metadata"] {
-  border-color: rgba(45, 212, 191, 0.32);
-  background: rgba(45, 212, 191, 0.11);
-  color: #99f6e4;
+  border-color: var(--accent-cyan);
+  background: var(--accent-cyan-bg);
+  color: var(--accent-cyan);
 }
 
 .service-role-badge[data-role-tone="subtitles"] {
-  border-color: rgba(251, 191, 36, 0.32);
-  background: rgba(251, 191, 36, 0.12);
-  color: #fde68a;
+  border-color: var(--amber);
+  background: var(--amber-bg);
+  color: var(--amber);
 }
 
 .service-role-badge[data-role-tone="proxy"] {
-  border-color: rgba(52, 211, 153, 0.32);
-  background: rgba(52, 211, 153, 0.11);
-  color: #a7f3d0;
+  border-color: var(--green);
+  background: var(--green-bg);
+  color: var(--green);
 }
 
 .service-role-badge[data-role-tone="infra"] {
-  border-color: rgba(96, 165, 250, 0.32);
-  background: rgba(96, 165, 250, 0.11);
-  color: #bfdbfe;
+  border-color: var(--panel-border-hover);
+  background: var(--panel-sunken);
+  color: var(--text-sub);
 }
 
 .service-card .service-role-badge.service-update-badge {
-  border-color: rgba(251, 191, 36, 0.45);
-  background: rgba(251, 191, 36, 0.16);
-  color: #fde68a;
+  border-color: var(--amber);
+  background: var(--amber-bg);
+  color: var(--amber);
 }
 
 .service-card-resources {
@@ -2086,11 +2086,11 @@ input[data-saved="true"]::placeholder {
   gap: 5px;
   width: auto;
   height: auto;
-  border: 1px solid rgba(16, 185, 129, 0.4);
+  border: 1px solid var(--green);
   border-radius: 999px;
-  background: rgba(16, 185, 129, 0.13);
+  background: var(--green-bg);
   box-shadow: none;
-  color: #6ee7b7;
+  color: var(--green);
   margin-left: auto;
   flex-shrink: 0;
   margin-top: 0;
@@ -2111,9 +2111,9 @@ input[data-saved="true"]::placeholder {
 }
 
 .service-state.starting {
-  border-color: rgba(245, 158, 11, 0.45);
-  background: rgba(245, 158, 11, 0.15);
-  color: #fcd34d;
+  border-color: var(--amber);
+  background: var(--amber-bg);
+  color: var(--amber);
 }
 
 .service-state.profile-disabled {
@@ -4003,20 +4003,20 @@ a.disabled, button.disabled {
 
 .addon-hub-card .manifest-preview {
   margin: 0;
-  background: #080c10;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--panel-sunken);
+  border: 1px solid var(--panel-border);
   border-radius: var(--radius-sm);
-  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.45);
+  box-shadow: none;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 .addon-hub-card .manifest-preview[data-copied="true"] {
-  border-color: rgba(16, 185, 129, 0.55);
-  box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.25), inset 0 1px 4px rgba(0, 0, 0, 0.45);
+  border-color: var(--green);
+  box-shadow: 0 0 0 1px var(--green-bg);
 }
 .addon-hub-card .code-label {
   padding: 3px 8px;
   font-size: 10.5px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid var(--panel-border);
 }
 .addon-hub-card .manifest-preview code {
   padding: 7px 10px;
@@ -4030,7 +4030,7 @@ a.disabled, button.disabled {
   color: var(--text-muted);
 }
 .addon-hub-card .manifest-preview code[data-populated="true"] {
-  color: #7dd3fc;
+  color: var(--accent-cyan);
 }
 .manifest-client-hint {
   display: flex;
@@ -4128,9 +4128,9 @@ a.disabled, button.disabled {
   min-height: 32px;
   width: auto;
   margin: 0;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--panel-border-hover);
   border-radius: var(--radius-sm);
-  background: rgba(255, 255, 255, 0.05);
+  background: transparent;
   color: var(--text-main);
   text-decoration: none;
   display: inline-flex;
@@ -4140,8 +4140,8 @@ a.disabled, button.disabled {
   transition: all 0.2s ease;
 }
 .hub-card-actions .light-button:hover:not(:disabled):not(.disabled) {
-  background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 255, 255, 0.2);
+  background: var(--accent-cyan-bg);
+  border-color: var(--accent-cyan);
   transform: translateY(-1px);
 }
 .hub-card-actions .subtle-link {
@@ -4364,7 +4364,7 @@ a.disabled, button.disabled {
   pointer-events: auto;
   min-width: 280px;
   max-width: 420px;
-  background: rgba(17, 23, 32, 0.95);
+  background: var(--panel-elevated);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   border: 1px solid var(--panel-border);
@@ -4384,7 +4384,7 @@ a.disabled, button.disabled {
 }
 .toast-card.toast-error {
   border-left: 4px solid var(--red);
-  background: rgba(35, 14, 18, 0.95);
+  background: var(--panel-elevated);
 }
 @keyframes toastIn {
   from { opacity: 0; transform: translateX(30px); }
@@ -4743,21 +4743,21 @@ a.disabled, button.disabled {
   border-radius: var(--radius-xs);
   font-size: 12px;
   line-height: 1.45;
-  border: 1px solid rgba(251, 191, 36, 0.35);
-  background: rgba(251, 191, 36, 0.1);
-  color: #fde68a;
+  border: 1px solid var(--amber);
+  background: var(--amber-bg);
+  color: var(--amber);
 }
 
 .cf-origin-warning.cf-origin-warning-danger {
-  border-color: rgba(248, 113, 113, 0.45);
-  background: rgba(248, 113, 113, 0.12);
-  color: #fecaca;
+  border-color: var(--red);
+  background: var(--red-bg);
+  color: var(--red);
 }
 
 .cf-origin-warning.cf-origin-warning-info {
-  border-color: rgba(56, 189, 248, 0.32);
-  background: rgba(56, 189, 248, 0.09);
-  color: #bae6fd;
+  border-color: var(--accent-cyan);
+  background: var(--accent-cyan-bg);
+  color: var(--accent-cyan);
 }
 
 .reachability-results-panel { margin-top: 12px; }
@@ -5400,7 +5400,7 @@ details.op-card summary.op-card-header::-webkit-details-marker,
   display: none;
   margin-top: 10px;
   padding: 8px 10px;
-  background: #101720;
+  background: var(--panel-sunken);
   border-radius: 6px;
   font-size: 13.5px;
   color: var(--text-sub);

@@ -8,8 +8,8 @@ Use the benchmark command against an already-running installation:
 .\setup.ps1 -Benchmark
 ```
 
-The command runs inside `aio-portal`, so it uses the private Docker network and
-the Docker socket already mounted for the appliance. It writes timestamped JSON
+The command runs inside `aio-portal` on the private Docker network (and queries
+`controller` when Docker metrics are needed). It writes timestamped JSON
 and Markdown reports under `data/benchmark-reports/` (the portal's `/data`
 mount), and prints the human-readable report. The output folder is ignored by
 Git.
@@ -24,8 +24,8 @@ docker exec aio-portal python3 /app/tests/benchmark_system.py --runs 5 --timeout
 ```
 
 `--runs` accepts 1–10 and `--timeout` accepts 0.1–10 seconds. The probes cover
-Portal, AIOStreams, Prowlarr, FlareSolverr, Zilean, AIOMetadata, Yomi Anime Meta, Pictorium,
-SubSense, StremThru, LumiereDB, shared PostgreSQL, and shared Redis. The local
+Portal, AIOStreams, Prowlarr, Bypassarr (FlareSolverr API), Zilean, AIOMetadata,
+Yomi Anime Meta, Pictorium, BttrSubs, LumiereDB, shared PostgreSQL, and shared Redis. The local
 search case is one indexed Zilean lookup per sample. The benchmark also reads
 the installed AIOStreams profile (if locally available) to inventory enabled
 preset types and provider services; it keeps credential values, manifest URLs,

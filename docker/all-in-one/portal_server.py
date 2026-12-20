@@ -1704,7 +1704,11 @@ def save_env_updates(updates):
         if "ADDON_PASSWORD" in updates:
             prior = saved.get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD") or ""
             if prior != updates["ADDON_PASSWORD"] or saved.get("AIO_PORTAL_MANAGED_PASSWORD") != "true":
-                if saved.get("AIO_PASSWORD_PREVIOUS") and prior != updates["ADDON_PASSWORD"] and SETUP_JOB.get("status") == "running":
+                try:
+                    current_status = setup_snapshot().get("status")
+                except Exception:
+                    current_status = SETUP_JOB.get("status")
+                if saved.get("AIO_PASSWORD_PREVIOUS") and prior != updates["ADDON_PASSWORD"] and current_status == "running":
                     raise ValueError("Finish applying the previous password change before entering another password")
                 saved_previous = saved.get("AIO_PASSWORD_PREVIOUS") or ""
                 updates = {**updates,
@@ -3415,7 +3419,7 @@ button:hover {{ background: #0369a1; }}
         if path.startswith("/stremio/"):
             self.proxy_to_service("aiostreams", path, query, is_alias=False)
             return
-        if path == "/jellyfin" or path.startswith("/jellyfin/") or path.startswith("/u/"):
+        if path == "/jellyfin" or path.startswith("/jellyfin/"):
             self.proxy_to_service("aiostreams", path, query, is_alias=True)
             return
 
@@ -3814,7 +3818,15 @@ button:hover {{ background: #0369a1; }}
                         pass
 
             if not config_data:
-                raw_tmpl = env_vars.get("AIOMETADATA_TEMPLATE", "tamtaro-aiometadata-with-anime.json")
+                raw_tmpl = (env_vars.get("AIOMETADATA_TEMPLATE") or "tamtaro-aiometadata-with-anime.json").strip()
+                tmpl_aliases = {
+                    "with-anime": "tamtaro-aiometadata-with-anime.json",
+                    "without-anime": "tamtaro-aiometadata-without-anime.json",
+                    "grabberhawk": "grabberhawk-aiometadata-config.json",
+                    "usenet-only": "tamtaro-aiometadata-without-anime.json",
+                    "usenet-only.json": "tamtaro-aiometadata-without-anime.json",
+                }
+                raw_tmpl = tmpl_aliases.get(raw_tmpl.lower(), raw_tmpl)
                 tmpl_name = os.path.basename(raw_tmpl)
                 if not tmpl_name or tmpl_name.startswith(".") or ".." in tmpl_name:
                     tmpl_name = "tamtaro-aiometadata-with-anime.json"
@@ -4690,10 +4702,14 @@ button:hover {{ background: #0369a1; }}
                 self.json_response({"success": False, "error": "Anime sources must be enabled or disabled"}, 400)
                 return
             updates["ENABLE_ANIME_SOURCES"] = "true" if str(anime).lower() == "true" else "false"
-        with SETUP_LOCK:
-            if SETUP_JOB["status"] == "running":
-                self.json_response({"success": False, "error": "Setup is already running."}, 409)
-                return
+        try:
+            current_status = setup_snapshot().get("status")
+        except Exception:
+            with SETUP_LOCK:
+                current_status = SETUP_JOB["status"]
+        if current_status == "running":
+            self.json_response({"success": False, "error": "Setup is already running."}, 409)
+            return
         if updates:
             try:
                 save_env_updates(updates)

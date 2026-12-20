@@ -59,8 +59,7 @@ HTTP_PROBES = (
     ("AIOMetadata", "Metadata", "http://aiometadata:4005/health/live", (200,)),
     ("Yomi Anime Meta", "Metadata", "http://anime-meta:8080/manifest.json", (200,)),
     ("Pictorium", "Metadata", "http://pictorium:8080/api/health?probe=1", (200,)),
-    ("SubSense", "Subtitles", "http://subsense:3100/manifest.json", (200,)),
-    ("StremThru", "Proxies", "http://stremthru:8080/v0/health", (200,)),
+    ("BttrSubs", "Subtitles", "http://bttrsubs:7000/manifest.json", (200,)),
     ("LumiereDB", "Metadata", "http://lumiere-db:8000/health", (200,)),
 )
 
@@ -80,8 +79,7 @@ HTTP_CONTAINER_NAMES = {
     "AIOMetadata": "aiometadata",
     "Yomi Anime Meta": "yomi",
     "Pictorium": "pictorium",
-    "SubSense": "stremio-subsense",
-    "StremThru": "stremthru",
+    "BttrSubs": "bttrsubs",
     "LumiereDB": "lumiere-db",
     "Zilean local search": "zilean",
 }

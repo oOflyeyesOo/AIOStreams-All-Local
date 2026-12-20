@@ -704,8 +704,8 @@ parse_args() {
       --swap) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--swap requires a value"; val="$2"; shift; }; SWAP="$val"; CREATION_FLAGS_USED+=("--swap"); shift ;;
       --disk) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--disk requires a value"; val="$2"; shift; }; DISK="$val"; CREATION_FLAGS_USED+=("--disk"); wizard_mark_given disk; shift ;;
       --bridge) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--bridge requires a value"; val="$2"; shift; }; BRIDGE="$val"; CREATION_FLAGS_USED+=("--bridge"); wizard_mark_given bridge; shift ;;
-      --vlan) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--vlan requires a value"; val="$2"; shift; }; VLAN_TAG="$val"; CREATION_FLAGS_USED+=("--vlan"); shift ;;
-      --mtu) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--mtu requires a value"; val="$2"; shift; }; MTU_BYTES="$val"; CREATION_FLAGS_USED+=("--mtu"); shift ;;
+      --vlan) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--vlan requires a value"; val="$2"; shift; }; VLAN_TAG="$val"; CREATION_FLAGS_USED+=("--vlan"); wizard_mark_given vlan; shift ;;
+      --mtu) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--mtu requires a value"; val="$2"; shift; }; MTU_BYTES="$val"; CREATION_FLAGS_USED+=("--mtu"); wizard_mark_given mtu; shift ;;
       --ip) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--ip requires a value"; val="$2"; shift; }; IP_ADDR="$val"; CREATION_FLAGS_USED+=("--ip"); wizard_mark_given ip; shift ;;
       --gw) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--gw requires a value"; val="$2"; shift; }; GW_ADDR="$val"; CREATION_FLAGS_USED+=("--gw"); wizard_mark_given gw; shift ;;
       --dns) (( has_eq )) || { [[ "$#" -ge 2 ]] || die "--dns requires a value"; val="$2"; shift; }; DNS_ADDR="$val"; CREATION_FLAGS_USED+=("--dns"); shift ;;
@@ -768,8 +768,8 @@ load_config_file() {
       swap) SWAP="$val"; CREATION_FLAGS_USED+=("--swap") ;;
       disk) DISK="$val"; CREATION_FLAGS_USED+=("--disk"); wizard_mark_given disk ;;
       bridge) BRIDGE="$val"; CREATION_FLAGS_USED+=("--bridge"); wizard_mark_given bridge ;;
-      vlan) VLAN_TAG="$val"; CREATION_FLAGS_USED+=("--vlan") ;;
-      mtu) MTU_BYTES="$val"; CREATION_FLAGS_USED+=("--mtu") ;;
+      vlan) VLAN_TAG="$val"; CREATION_FLAGS_USED+=("--vlan"); wizard_mark_given vlan ;;
+      mtu) MTU_BYTES="$val"; CREATION_FLAGS_USED+=("--mtu"); wizard_mark_given mtu ;;
       ip) IP_ADDR="$val"; CREATION_FLAGS_USED+=("--ip"); wizard_mark_given ip ;;
       gw) GW_ADDR="$val"; CREATION_FLAGS_USED+=("--gw"); wizard_mark_given gw ;;
       dns) DNS_ADDR="$val"; CREATION_FLAGS_USED+=("--dns") ;;
@@ -3811,7 +3811,7 @@ preflight_creation_network() {
     fi
   fi
   # --- Static IP free on the LAN (arping first, else a short ping) ---
-  if [[ "${IP_ADDR,,}" != "dhcp" ]]; then
+  if [[ "${IP_ADDR,,}" != "dhcp" ]] && ! { (( PROVISION_ONLY )) && ! wizard_was_given ip; }; then
     local bare_ip="${IP_ADDR%/*}" ip_conflict=0
     if command -v arping >/dev/null 2>&1; then
       local arp_rc=0
@@ -4040,7 +4040,7 @@ validate_inputs() {
       *) die "Unsupported --os '${OS_CHOICE}'. Expected: debian12|debian13|ubuntu2404" ;;
     esac
 
-    if [[ "${IP_ADDR,,}" != "dhcp" ]]; then
+    if [[ "${IP_ADDR,,}" != "dhcp" ]] && ! { (( PROVISION_ONLY )) && ! wizard_was_given ip; }; then
       is_valid_ipv4_cidr "$IP_ADDR" || die "Invalid --ip '${IP_ADDR}'; expected IPv4 CIDR (e.g. 192.168.1.50/24) or 'dhcp'."
       local ip_prefix="${IP_ADDR#*/}"
       if (( 10#$ip_prefix < 1 || 10#$ip_prefix > 32 )); then
@@ -4737,6 +4737,22 @@ ensure_host_locale() {
       return 1
     fi
   fi
+  if [[ -f /etc/locale.gen ]]; then
+    local want_base="${want%%.*}" want_norm_lc="${want_norm}"
+    local matched_line=""
+    matched_line="$(awk -v w="$want_norm_lc" '
+      {
+        line=$0; sub(/^[[:space:]]*#[[:space:]]*/, "", line);
+        split(line, a, /[[:space:]]+/);
+        n=tolower(a[1]); gsub(/-/, "", n);
+        if (n == w) { print NR; exit }
+      }' /etc/locale.gen 2>/dev/null || true)"
+    if [[ -n "$matched_line" ]]; then
+      sed -i -E "${matched_line}s|^[[:space:]]*#[[:space:]]*||" /etc/locale.gen || true
+    elif [[ -n "$want_base" ]]; then
+      printf '%s UTF-8\n' "${want_base}.UTF-8" >> /etc/locale.gen || true
+    fi
+  fi
   if ! run_cmd locale-gen "$want"; then
     log_warn "locale-gen '${want}' failed; locale stays ungenerated (cosmetic warnings may continue)."
     return 1
@@ -5421,7 +5437,7 @@ ADMIN_USER="${ADMIN_USER:-mediaadmin}"
 SSH_PUBKEY="${SSH_PUBKEY:-}"
 LAN_SUBNETS="${LAN_SUBNETS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}"
 ENABLE_UFW="${ENABLE_UFW:-1}"
-ENABLE_WIREGUARD_PORT="${ENABLE_WIREGUARD_PORT:-1}"
+ENABLE_WIREGUARD_PORT="${ENABLE_WIREGUARD_PORT:-0}"
 WITH_WOLF_INPUT="${WITH_WOLF_INPUT:-0}"
 GPU_MODE="${GPU_MODE:-auto}"
 AIO_DOMAIN="${AIO_DOMAIN:-aio.example.com}"
@@ -5861,10 +5877,18 @@ lxc_ensure_locale() {
     fi
   fi
   if [[ -f /etc/locale.gen ]]; then
-    if grep -qE "^[[:space:]]*#[[:space:]]*${want}[[:space:]]" /etc/locale.gen 2>/dev/null; then
-      sed -i -E "s|^[[:space:]]*#[[:space:]]*(${want}[[:space:]].*)|\1|" /etc/locale.gen || true
-    elif ! grep -qE "^[[:space:]]*${want}[[:space:]]" /etc/locale.gen 2>/dev/null; then
-      printf '%s UTF-8\n' "${want%% *}" >> /etc/locale.gen || true
+    local want_base="${want%%.*}" matched_line=""
+    matched_line="$(awk -v w="$want_norm" '
+      {
+        line=$0; sub(/^[[:space:]]*#[[:space:]]*/, "", line);
+        split(line, a, /[[:space:]]+/);
+        n=tolower(a[1]); gsub(/-/, "", n);
+        if (n == w) { print NR; exit }
+      }' /etc/locale.gen 2>/dev/null || true)"
+    if [[ -n "$matched_line" ]]; then
+      sed -i -E "${matched_line}s|^[[:space:]]*#[[:space:]]*||" /etc/locale.gen || true
+    elif [[ -n "$want_base" ]]; then
+      printf '%s UTF-8\n' "${want_base}.UTF-8" >> /etc/locale.gen || true
     fi
   fi
   if ! lxc_run_cmd locale-gen "$want"; then
@@ -7635,17 +7659,17 @@ if command -v curl >/dev/null 2>&1; then
   if [[ "\$aio_code" == "200" || "\$aio_code" == "401" ]]; then ok "AIOStreams :3001 /api/v1/status responded HTTP \$aio_code"; else warn "AIOStreams :3001 /api/v1/status did not respond (HTTP \$aio_code)"; fi
   meta_code="\$(http_status http://127.0.0.1:4005/health/live)"
   if [[ "\$meta_code" == "200" ]]; then ok "AIOMetadata :4005 /health/live responded HTTP 200"; else warn "AIOMetadata :4005 /health/live did not respond (HTTP \$meta_code)"; fi
-  portal_code="\$(http_status http://127.0.0.1:8088/)"
-  if [[ "\$portal_code" == "200" ]]; then ok "Setup Portal :8088 / responded HTTP 200"; else warn "Setup Portal :8088 / did not respond (HTTP \$portal_code)"; fi
+  portal_code="\$(http_status http://127.0.0.1:8088/healthz)"
+  if [[ "\$portal_code" == "200" ]]; then ok "Setup Portal :8088 /healthz responded HTTP 200"; else warn "Setup Portal :8088 /healthz did not respond (HTTP \$portal_code)"; fi
   $(declare -f lxc_detect_primary_ip)
   lan_ip="\$(lxc_detect_primary_ip)"
   if [[ "\$lan_ip" == 127.* || -z "\$lan_ip" ]]; then
     warn "No guest IPv4 address for LAN bind checks"
   else
-    for endpoint in 3001/api/v1/status 8088/; do
+    for endpoint in 3001/api/v1/status 8088/healthz; do
       code="\$(http_status "http://\${lan_ip}:\${endpoint}")"
       case "\${endpoint}:\${code}" in
-        3001/*:200|3001/*:401|8088/:200) ok "Guest address \${lan_ip}:\${endpoint} responded HTTP \$code" ;;
+        3001/*:200|3001/*:401|8088/*:200|8088/*:401) ok "Guest address \${lan_ip}:\${endpoint} responded HTTP \$code" ;;
         *) warn "Check service startup and LAN bind on \${lan_ip}:\${endpoint} (HTTP \${code:-000})" ;;
       esac
     done
@@ -8991,13 +9015,13 @@ run_post_provision_smoke_test() {
     (( AIO_UP )) && portal_attempts=3
     local attempt=0
     for (( attempt = 1; attempt <= portal_attempts; attempt++ )); do
-      portal_code="$(curl -fsS -o /dev/null -w '%{http_code}' --max-time 5 "$portal_url" 2>/dev/null || true)"
+      portal_code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "${portal_url%/}/healthz" 2>/dev/null || true)"
       [[ "$portal_code" == "200" ]] && break
       (( attempt < portal_attempts )) && sleep 10
     done
     if [[ "$portal_code" == "200" ]]; then
       SMOKE_PORTAL="PASS (HTTP 200)"
-      log_info "Smoke test: Setup Portal responds on ${portal_url} (HTTP 200)."
+      log_info "Smoke test: Setup Portal responds on ${portal_url%/}/healthz (HTTP 200)."
     else
       SMOKE_PORTAL="WARN: no response on :8088 (stack may still be starting or not deployed yet)"
       log_warn "Smoke test: Setup Portal did not respond on ${portal_url} (HTTP ${portal_code:-none}); the stack may still be starting, or is not deployed yet."
@@ -9411,7 +9435,7 @@ run_doctor_mode() {
     fi
     # The stack may not be deployed yet; report endpoint failures as warnings.
     local ep_name="" ep_url="" ep_codes="" ep_code=""
-    for ep in "AIOStreams|http://127.0.0.1:3001/api/v1/status|200 401" "AIOMetadata|http://127.0.0.1:4005/health/live|200" "Setup Portal|http://127.0.0.1:8088/|200"; do
+    for ep in "AIOStreams|http://127.0.0.1:3001/api/v1/status|200 401" "AIOMetadata|http://127.0.0.1:4005/health/live|200" "Setup Portal|http://127.0.0.1:8088/healthz|200"; do
       ep_name="${ep%%|*}"; ep_url="${ep#*|}"; ep_url="${ep_url%%|*}"; ep_codes="${ep##*|}"
       ep_code="$(pct exec "$CTID" -- curl -s -o /dev/null -w '%{http_code}' --max-time 2 "$ep_url" 2>/dev/null || true)"
       case " $ep_codes " in
@@ -9425,10 +9449,10 @@ run_doctor_mode() {
   lxc_ip="$(detect_ct_eth0_ip "$CTID")"
   if [[ -n "$lxc_ip" ]]; then
     log_info "Setup Portal: http://${lxc_ip}:8088"
-    for ep in 3001/api/v1/status 8088/; do
+    for ep in 3001/api/v1/status 8088/healthz; do
       ep_code="$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' --max-time 3 "http://${lxc_ip}:${ep}" 2>/dev/null || true)"
       case "${ep}:${ep_code}" in
-        3001/*:200|3001/*:401|8088/:200) log_success "Host reached ${lxc_ip}:${ep} (HTTP ${ep_code})" ;;
+        3001/*:200|3001/*:401|8088/*:200|8088/*:401) log_success "Host reached ${lxc_ip}:${ep} (HTTP ${ep_code})" ;;
         *) log_warn "Host could not verify ${lxc_ip}:${ep}; check curl, service startup, LAN binds and firewall rules." ;;
       esac
     done

@@ -6,8 +6,8 @@
   surface; do not route public player traffic to it.
 - Keep provider credentials and generated secrets in `.env` or the portal.
   Never commit `.env`, `data/`, or backup archives.
-- The portal and controller mount the host Docker socket. Treat their access as
-  Docker Engine administrator access.
+- The `controller` mounts the host Docker socket and `portal` drives it over the
+  internal control socket. Treat portal access as Docker Engine administrator access.
 - Internal service ports bind to loopback by default. Changing
   `INTERNAL_BIND_IP` to `0.0.0.0` makes those ports reachable on all host
   interfaces; apply firewall rules before doing so.

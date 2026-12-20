@@ -28,7 +28,7 @@ try:
    assert json.load(tar.extractfile('backup-manifest.json'))['postgresIncluded']
  print('PASS: live backup auth, current configuration in repeated downloads, PostgreSQL and Prowlarr coverage')
 finally:env.write_bytes(original)
-cache=Path('/app/data/stremthru/cache')
+cache=Path('/app/data/aiometadata/cache')
 cache.mkdir(parents=True,exist_ok=True);(cache/'feature-test-sentinel.tmp').write_text('fixture')
 status,body,_=call('/api/clean-cache','POST')
 assert status==200 and json.loads(body)['success']

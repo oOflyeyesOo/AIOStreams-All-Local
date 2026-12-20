@@ -1041,7 +1041,7 @@
     </div>
     <div class="op-safety-callout">
       <div class="op-safety-title"><strong class="u-text-amber">Rollback Recovery:</strong> If an upgrade encounters issues:</div>
-      <code>docker compose exec portal python3 /app/tools/release_manager.py rollback --project aio --state backups/upgrade-state.json</code>
+      <code>docker compose -f compose.tools.yml run --rm release-tools rollback --project aio --state backups/upgrade-state.json</code>
     </div>
   </div>
 

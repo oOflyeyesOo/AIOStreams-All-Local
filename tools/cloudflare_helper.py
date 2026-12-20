@@ -55,7 +55,8 @@ def _tunnel_via_controller(action, token):
     try:
         connection.request("POST", "/tunnel", payload,
                             {"Content-Type": "application/json",
-                             "Content-Length": str(len(payload))})
+                             "Content-Length": str(len(payload)),
+                             "X-AIO-Control-Token": os.environ.get("AIO_CONTROL_TOKEN", "")})
         response = connection.getresponse()
         data = json.loads(response.read())
     except Exception as error:
@@ -948,6 +949,7 @@ def manage_local_tunnel(action: str, cwd: str = None, token: str = None) -> dict
         return {"success": False, "error": f"Invalid tunnel action '{action}'. Use start, stop, restart, or status."}
 
     run_env = os.environ.copy()
+    env_token = ""
     # Resolve token before starting
     if action in ("start", "restart"):
         env_token = (token or "").strip() or os.environ.get("CLOUDFLARE_TUNNEL_TOKEN", "").strip()

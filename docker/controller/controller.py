@@ -547,6 +547,11 @@ def apply():
                     previous_env[key] = os.environ.get(key)
                 os.environ[key] = re.split(r'\s+#', value, maxsplit=1)[0].rstrip()
         for key in protected:
+            if key == 'ADDON_PASSWORD' and env_values.get('AIO_PORTAL_MANAGED_PASSWORD', '').strip().lower() == 'true' and env_values.get(key):
+                if key not in previous_env:
+                    previous_env[key] = os.environ.get(key)
+                os.environ[key] = re.split(r'\s+#', env_values[key], maxsplit=1)[0].rstrip()
+                continue
             if not os.environ.get(key) and env_values.get(key):
                 if key not in previous_env:
                     previous_env[key] = os.environ.get(key)
