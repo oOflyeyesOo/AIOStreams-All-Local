@@ -17,7 +17,7 @@ INTEGRATIONS = (
 # INTEGRATIONS/HEALTH_PROBES — these have no HTTP surface and the
 # reachability/watchdog probe specs derive from INTEGRATIONS.
 INFRA_SERVICES = (
-    ("Yomi API (Jikan-compatible)", "jikan-api", 8080, "Metadata"),
+    ("Yomi API (Jikan-compatible)", "yomi", 8080, "Metadata"),
     ("PostgreSQL", "shared-postgres", 5432, "Infra"),
     ("Redis (shared)", "shared-redis", 6379, "Infra"),
     ("Cloudflare Tunnel", "cloudflared", 8080, "Infra"),
@@ -37,26 +37,26 @@ SERVICE_PORT_MAP = {
     "bttrsubs": (7000, 7000, "PORT_BTTRSUBS"),
     "anime-meta": (8080, 7006, "PORT_ANIME_META"),
     "lumiere-db": (8000, 8000, "PORT_LUMIERE_DB"),
-    "jikan-api": (8080, 8001, "PORT_JIKAN_API"),
+    "yomi": (8080, 8001, "PORT_YOMI"),
 }
 
 # Logical inventory host -> real Compose service/container, used where a
 # container name (not the network alias) is needed. anime-meta is no longer
 # a Compose service: the addon routes are served by the Yomi process
-# (jikan-api, container port 8080) and kept reachable as the `anime-meta`
+# (container port 8080) and kept reachable as the `anime-meta`
 # network alias, so presets/probes using http://anime-meta:8080 keep working.
 # The portal (container_name: aio-portal) is never probed by watchdog.
-SERVICE_CONTAINERS = {"anime-meta": "jikan-api"}
+SERVICE_CONTAINERS = {"anime-meta": "yomi"}
 
 # Optional services gated by Compose replica env flags; absent hosts are always on.
 OPTIONAL_SERVICE_REPLICAS = {
     "anime-meta": "AIO_ANIME_REPLICAS",
-    "jikan-api": "AIO_ANIME_REPLICAS",
+    "yomi": "AIO_ANIME_REPLICAS",
     "cloudflared": "AIO_TUNNEL_REPLICAS",
 }
 
 # Compose service names (not logical aliases): anime-meta is an alias of
-# jikan-api, so it is deliberately absent here.
+# yomi, so it is deliberately absent here.
 MANAGED_SERVICES = frozenset({
     "aiostreams",
     "prowlarr",
@@ -66,7 +66,7 @@ MANAGED_SERVICES = frozenset({
     "pictorium",
     "bttrsubs",
     "lumiere-db",
-    "jikan-api",
+    "yomi",
     "shared-postgres",
     "shared-redis",
     "cloudflared",
@@ -87,7 +87,7 @@ SUPPORTED_LEGACY_PROFILES = frozenset({
 HEALTH_PROBES = {
     "aiostreams": {"path": "/api/v1/status", "expected_code": [200, 401], "critical": True, "host_exposed": True},
     "prowlarr": {"path": "/ping", "expected_code": [200], "critical": False, "host_exposed": True},
-    "flaresolverr": {"path": "/", "expected_code": [200], "critical": False, "host_exposed": True},
+    "flaresolverr": {"path": "/health", "expected_code": [200], "critical": False, "host_exposed": True},
     "zilean": {"path": "/dmm/filtered?query=ping", "expected_code": [200], "critical": False, "host_exposed": True},
     "aiometadata": {"path": "/health/live", "expected_code": [200], "critical": True, "host_exposed": True},
     "anime-meta": {"path": "/manifest.json", "expected_code": [200], "critical": False, "host_exposed": True},
@@ -96,7 +96,7 @@ HEALTH_PROBES = {
     "lumiere-db": {"path": "/health", "expected_code": [200], "critical": False, "host_exposed": False},
     # Not in INTEGRATIONS (it is an optional anime support service), but probed
     # by reachability and the live-stack checker, so it belongs here too.
-    "jikan-api": {"path": "/v4", "expected_code": [200], "critical": False, "host_exposed": True},
+    "yomi": {"path": "/health", "expected_code": [200], "critical": False, "host_exposed": True},
 }
 
 

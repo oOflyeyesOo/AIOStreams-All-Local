@@ -175,7 +175,7 @@
         ['playback-jellyfin', 'Playback & Jellyfin', ['#playback-caching-panel', '#player-prefs-card']]
       ]],
       ['step-admin-network', [
-        ['access', 'Addresses & password', ['.step-settings-grid', '.endpoints-grid', '#aio-anime-replicas']],
+        ['access', 'Addresses & password', ['.step-settings-grid', '.endpoints-grid']],
         ['cloudflare', 'Cloudflare tunnel', ['#remote-access-guide']]
       ]]
     ];

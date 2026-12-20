@@ -12,7 +12,7 @@ and **AIOMetadata**.
 ## Measured basics (Yomi, local, 2026-12-15)
 
 Measured on this development host against the pulled image
-`ghcr.io/ooflyeyesoo/yomi-api:latest` (digest
+`ghcr.io/ooflyeyesoo/yomi:latest` (digest
 `sha256:3d99e86304b166cf7095556d21e97a019accd60c82f4c5b48ae1f6333fb40273`),
 empty temp data volume, `PORT=8080` (as in `compose.manager.yml`; the image
 itself defaults to port 3000 when unset). Temp containers/volumes were removed
@@ -61,7 +61,7 @@ never averaged, startup-to-healthy never merged with create-to-start.
 | Maintenance | V — you run/update 1 container; optional in this stack | V (documented) — provider-run | V — you run it | V — you run/host it | V — part of the stack you run |
 | License | V — MIT | U | V — MIT | V — Apache-2.0 | U |
 
-Sources: Yomi rows from `yomi-api` source (`src/addon/router.js`) and this
+Sources: Yomi rows from `yomi` source (`src/addon/router.js`) and this
 repo's compose/README; kagami-api and stremio-kitsu-anime rows from their
 GitHub READMEs (fetched 2026-12-15); Tenrai rows from tenrai.org
 documentation (no WAN/API probe was made).

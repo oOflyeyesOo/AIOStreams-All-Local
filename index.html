@@ -30,23 +30,44 @@
     <span class="host-badge"><span class="status-dot" id="topbar-status-dot"></span> <span id="topbar-health-text">LOCAL</span></span>
     <span class="host-badge latency-badge" id="topbar-latency-badge" title="Live fleet ping latency"><span class="latency-dot"></span> <span id="topbar-latency-text">-- ms</span></span>
     <button type="button" id="btn-shortcuts-help" class="icon-button topbar-shortcut-btn" title="Keyboard Shortcuts (?)" aria-label="Keyboard Shortcuts (?)"><span aria-hidden="true">⌨</span></button>
-    <select id="theme-select" class="theme-select" title="Theme (saved in this browser only)" aria-label="Theme"><option value="system">System</option><option value="dark">Dark</option><option value="light">Light</option><option value="ocean">Ocean</option><option value="ember">Ember</option></select>
+    <select id="theme-select" class="theme-select" title="Theme (saved in this browser only)" aria-label="Theme"><option value="dark">Dark</option><option value="light">Light</option><option value="ocean">Ocean</option><option value="ember">Ember</option></select>
   </div>
 </header>
-<section id="startup-readiness" class="startup-readiness waiting" aria-labelledby="startup-title">
-  <div class="stack-status" role="status">
-    <div class="stack-status-heading">
-      <h1 id="startup-title">Checking your stack</h1>
-      <span id="startup-status-pill" class="readiness-status-pill" data-state="waiting"><span class="readiness-status-dot" aria-hidden="true"></span><span id="startup-status-label">Checking</span></span>
+<section id="startup-readiness" class="startup-readiness waiting status-bar" aria-labelledby="startup-title">
+  <div class="status-bar-main">
+    <div class="stack-status" role="status">
+      <div class="stack-status-heading">
+        <p class="status-kicker">System status</p>
+        <div class="status-title-row">
+          <h1 id="startup-title">Checking your stack</h1>
+          <span id="startup-status-pill" class="readiness-status-pill" data-state="waiting"><span class="readiness-status-dot" aria-hidden="true"></span><span id="startup-status-label">Checking</span></span>
+        </div>
+        <p id="startup-message">Checking services and setup progress.</p>
+      </div>
     </div>
-    <p id="startup-message">Checking services and setup progress.</p>
+    <div class="stack-actions status-bar-actions" id="stack-next-actions">
+      <a class="text-button" href="#manifest">Addon hub</a>
+      <a class="text-button" id="open-stack-settings" href="#setup">Stack settings</a>
+      <a class="text-button" id="open-stack-password" href="#stack-admin-password">Set admin password</a>
+      <a class="text-button" href="#integrations">Manage services</a>
+    </div>
   </div>
-  <details class="startup-checklist"><summary><span>Service checks</span><span id="startup-checks-badge" class="checks-summary-badge" data-state="waiting">Checking…</span></summary><pre id="startup-checks">Checking services…</pre></details>
-  <div class="stack-actions" id="stack-next-actions">
-    <a class="text-button" href="#manifest">Addon hub</a>
-    <a class="text-button" id="open-stack-settings" href="#setup">Stack settings</a>
-    <a class="text-button" id="open-stack-password" href="#stack-admin-password">Set admin password</a>
-    <a class="text-button" href="#integrations">Manage services</a>
+  <div class="status-bar-drawers">
+    <details class="startup-checklist status-drawer"><summary><span>Service checks</span><span id="startup-checks-badge" class="checks-summary-badge" data-state="waiting">Checking</span></summary><pre id="startup-checks">Checking services.</pre></details>
+    <section class="progress-panel status-drawer" id="progress-panel" hidden>
+      <div class="progress-panel-head">
+        <div class="progress-panel-copy">
+          <p class="status-kicker">Setup output</p>
+          <h3 id="progress-title">Setup progress</h3>
+          <p id="progress-description" role="status" aria-live="polite">Setup output appears here when you connect your stack.</p>
+        </div>
+        <div class="progress-actions u-progress-actions" id="progress-actions">
+          <button type="button" id="btn-toggle-setup-logs" class="mini-action-btn" hidden>Show details</button>
+          <button type="button" id="btn-inspect-container-logs" class="mini-action-btn">Container logs</button>
+        </div>
+      </div>
+      <details id="setup-details" class="setup-details-accordion" hidden><summary>Setup details</summary><pre id="setup-logs"></pre></details>
+    </section>
   </div>
 </section>
 <section id="ready-actions" class="ready-banner-bar" hidden>
@@ -261,7 +282,6 @@
       <button type="button" id="quick-settings-apply" class="primary-button">Connect my stack <span>↗</span></button>
     </footer>
   </section>
-<section class="progress-panel panel" id="progress-panel" hidden><div><h3 id="progress-title">Setup progress</h3><p id="progress-description" role="status" aria-live="polite">Setup output will appear here when you connect your stack.</p><div class="progress-actions u-progress-actions" id="progress-actions"><button type="button" id="btn-toggle-setup-logs" class="mini-action-btn" hidden>View setup output ▾</button><button type="button" id="btn-inspect-container-logs" class="mini-action-btn">Inspect container logs ↓</button></div></div><details id="setup-details" class="setup-details-accordion" hidden><summary>Setup details</summary><pre id="setup-logs"></pre></details></section>
 <div id="playback-test-card" class="playback-test-card u-hidden">
   <div class="op-card-header playback-test-header">
     <div>
@@ -352,8 +372,6 @@
     </div>
   </div>
 
-  <input type="hidden" id="aio-anime-replicas" name="AIO_ANIME_REPLICAS" value="0">
-
   <div id="remote-access-guide" class="remote-access-guide-card" style="display:none;">
     <div class="remote-settings-heading">
       <h4>Remote access</h4>
@@ -409,7 +427,7 @@
             <span>Type: <code>CNAME</code></span>
             <span>Name: <code id="cf-cname-subdomain">watch</code></span>
             <span>Target: <code id="cf-cname-target">&lt;tunnel_id&gt;.cfargotunnel.com</code></span>
-            <span>Proxy: <code style="color:#fbbf24;">Proxied (Orange Cloud)</code></span>
+            <span>Proxy: <code class="u-text-amber">Proxied (Orange Cloud)</code></span>
             <button type="button" id="btn-copy-cf-cname" class="mini-action-btn u-ml-auto">Copy target</button>
           </div>
         </div>
@@ -681,9 +699,11 @@
       <label for="bttrsubs-public-url"><span class="field-label">BttrSubs public URL <span>BTTRSUBS_PUBLIC_URL</span></span><input id="bttrsubs-public-url" type="url" placeholder="http://bttrsubs:7000"></label>
       <label for="pictorium-quality-source"><span class="field-label">Pictorium quality source <span>PICTORIUM_QUALITY_SOURCE</span></span><input id="pictorium-quality-source" type="text" placeholder="justwatch"></label>
       <label for="flaresolverr-log-level"><span class="field-label">Bypassarr log level <span>FLARESOLVERR_LOG_LEVEL</span></span><select id="flaresolverr-log-level"><option value="error">error</option><option value="warn" selected>warn</option><option value="info">info</option><option value="debug">debug</option></select></label>
+      <label class="optional-service" for="bypassarr-http-probe-first"><input id="bypassarr-http-probe-first" type="checkbox"> Bypassarr HTTP probe before browser (<code>BYPASSARR_HTTP_PROBE_FIRST</code>)</label>
+      <label for="port-flaresolverr"><span class="field-label">Bypassarr host port <span>PORT_FLARESOLVERR</span></span><input id="port-flaresolverr" type="number" min="1" max="65535" placeholder="8191"></label>
       <label class="optional-service" for="lumiere-suggest-enabled"><input id="lumiere-suggest-enabled" type="checkbox"> Lumiere search suggestions (<code>LUMIERE_SUGGEST_ENABLED</code>)</label>
       <label for="prowlarr-extra-indexers"><span class="field-label">Extra Prowlarr indexers <span>PROWLARR_EXTRA_INDEXERS</span></span><input id="prowlarr-extra-indexers" type="text" placeholder="comma-separated slugs"></label>
-      <label for="jikan-api-base"><span class="field-label">Jikan API source <span>JIKAN_API_BASE</span></span><select id="jikan-api-base"><option value="https://api.tenrai.org/v4">Tenrai public mirror</option><option value="http://jikan-api:8080/v4">Local Jikan (this stack)</option></select></label>
+      <label for="yomi-base"><span class="field-label">Yomi API source <span>JIKAN_API_BASE</span></span><select id="yomi-base"><option value="https://api.tenrai.org/v4">Tenrai public mirror</option><option value="http://yomi:8080/v4">Yomi (one process)</option></select></label>
       <label for="port-pictorium"><span class="field-label">Pictorium host port <span>PORT_PICTORIUM</span></span><input id="port-pictorium" type="number" min="1" max="65535" placeholder="8090"></label>
     </div>
   </div>
@@ -694,8 +714,9 @@
         <div class="eyebrow">ANIME · OPTIONAL MODULE</div>
         <h3>Anime Support &amp; Local Metadata</h3>
       </div>
-      <span id="anime-status-pill" class="quick-status-pill" data-state="off">Off · Saves ~800 MiB RAM</span>
+      <span id="anime-status-pill" class="quick-status-pill" data-state="off">Off · Saves ~256 MiB RAM</span>
     </div>
+    <input type="hidden" id="aio-anime-replicas" name="AIO_ANIME_REPLICAS" value="0">
     <p class="anime-section-desc">Enable or disable the full self-hosted anime pipeline with one switch — managing the local Yomi anime Docker containers, AIOMetadata anime catalogs, and native anime torrent sources together.</p>
     <div class="anime-master-bar">
       <label class="optional-service anime-master-toggle" for="enable-anime-support">
@@ -707,7 +728,7 @@
     <div class="anime-feature-grid">
       <div class="anime-feature-tile">
         <div class="anime-tile-head"><strong>Local Containers</strong><span id="anime-profile-badge" class="anime-mini-badge" data-state="off">Core only</span></div>
-        <p>Controls <code>jikan-api</code> (Yomi, incl. the anime-meta addon alias) via <code>AIO_ANIME_REPLICAS</code> (~256 MiB RAM cap for Yomi when active).</p>
+        <p>Controls <code>yomi</code> (one process, incl. the anime-meta addon alias) via <code>AIO_ANIME_REPLICAS</code> (~256 MiB RAM cap for Yomi when active).</p>
       </div>
       <div class="anime-feature-tile">
         <div class="anime-tile-head"><strong>Anime Catalogs</strong><span id="anime-catalog-badge" class="anime-mini-badge" data-state="off">Standard</span></div>
@@ -718,6 +739,21 @@
         <label class="optional-service anime-sources-label" for="enable-anime-sources">
           <input id="enable-anime-sources" type="checkbox"> Enable Anime Tosho, nekoBT &amp; TsukiHime
         </label>
+      </div>
+    </div>
+    <div class="yomi-tuning-box aniskip-box" id="yomi-tuning-box">
+      <div class="aniskip-header">
+        <label class="field-label" style="margin:0;font-weight:600;">Yomi Tuning &amp; Live Telemetry <span>YOMI</span></label>
+        <span id="yomi-telemetry-pill" class="quick-status-pill" data-state="off">Checking Yomi…</span>
+      </div>
+      <p id="yomi-telemetry-summary" class="field-help">Crosswalk, cache, and metadata provider status appear here when Yomi is running.</p>
+      <div class="field-grid u-mt-10">
+        <label class="optional-service" for="yomi-indexer-enabled"><input id="yomi-indexer-enabled" type="checkbox"> Enable Yomi Torznab indexer (<code>YOMI_INDEXER_ENABLED</code>)</label>
+        <label for="yomi-public-url"><span class="field-label">Yomi public URL <span>YOMI_PUBLIC_URL</span></span><input id="yomi-public-url" type="url" placeholder="https://yomi.yourdomain.com"></label>
+        <label for="YOMI_TMDB_TOKEN"><span class="field-label">Yomi TMDB v4 Read Access Token (optional) <span>YOMI_TMDB_TOKEN</span></span><input id="YOMI_TMDB_TOKEN" type="password" autocomplete="new-password" placeholder="Optional TMDB v4 Read Access Token (Bearer JWT, distinct from v3 TMDB_API_KEY)"></label>
+        <label for="YOMI_ADMIN_TOKEN"><span class="field-label">Yomi admin token (optional) <span>YOMI_ADMIN_TOKEN</span></span><input id="YOMI_ADMIN_TOKEN" type="password" autocomplete="new-password" placeholder="Optional bearer token for Yomi admin routes"></label>
+        <label for="port-yomi"><span class="field-label">Yomi API host port <span>PORT_YOMI</span></span><input id="port-yomi" type="number" min="1" max="65535" placeholder="8001"></label>
+        <label for="port-anime-meta"><span class="field-label">Yomi Stremio addon port <span>PORT_ANIME_META</span></span><input id="port-anime-meta" type="number" min="1" max="65535" placeholder="7006"></label>
       </div>
     </div>
     <div class="aniskip-box">
@@ -733,18 +769,12 @@
       </div>
       <div id="aniskip-test-results" class="aniskip-results"></div>
     </div>
-    <div class="field-grid u-mt-14">
-      <label for="jikan-rate-limit-requests"><span class="field-label">Jikan rate limit requests <span>JIKAN_RATE_LIMIT_REQUESTS</span></span><input id="jikan-rate-limit-requests" type="number" min="1" max="1000" value="60"></label>
-      <label for="jikan-rate-limit-duration"><span class="field-label">Jikan rate limit window (s) <span>JIKAN_RATE_LIMIT_DURATION</span></span><input id="jikan-rate-limit-duration" type="number" min="1" max="60" value="1"></label>
-      <label class="optional-service" for="jikan-micro-caching-enabled"><input id="jikan-micro-caching-enabled" type="checkbox" checked> Enable Jikan micro-caching (<code>JIKAN_MICRO_CACHING_ENABLED</code>)</label>
-      <label for="jikan-micro-caching-duration"><span class="field-label">Jikan micro-cache TTL (s) <span>JIKAN_MICRO_CACHING_DURATION</span></span><input id="jikan-micro-caching-duration" type="number" min="1" max="3600" value="10"></label>
-    </div>
   </div>
 
   <div class="optional-setup" id="public-databases-panel"><h3>Public &amp; Community Databases — optional</h3>
       <label class="optional-service" for="enable-torrentio"><input id="enable-torrentio" type="checkbox" checked> Enable Torrentio (Public Index Database)</label>
       <div class="credential-sharing-notice notice-callout notice-callout-warning">
-        <strong class="u-text-gold">Credential Sharing Notice:</strong> Torrentio operates as an external hosted index. When enabled in Debrid mode, your provider API key is passed to Torrentio so it can resolve and unrestrict cached cloud streams. If you prefer your debrid keys never leave your server, uncheck Torrentio to route search queries exclusively through your local scrapers (MediaFusion, Jackett, Prowlarr, TorBox/Real-Debrid direct).
+        <strong class="u-text-gold">Credential Sharing Notice:</strong> Torrentio operates as an external hosted index. When enabled in Debrid mode, your provider API key is passed to Torrentio so it can resolve and unrestrict cached cloud streams. If you prefer your debrid keys never leave your server, uncheck Torrentio to route search queries exclusively through your local scrapers (Zilean, Prowlarr, TorBox/Real-Debrid direct).
       </div>
       <div id="overlap-warning-banner" class="overlap-warning-banner notice-callout notice-callout-info">
         <strong class="u-text-cyan">💡 Scraper Overlap &amp; Deduplication:</strong> Both Torrentio and local indexers (Prowlarr) query public torrent indexers (1337x, EZTV, YTS). AIOStreams automatically deduplicates identical info-hashes so you will not see duplicated stream rows in Stremio. However, enabling both issues concurrent queries across the web.
@@ -1145,8 +1175,8 @@
           </select>
         </div>
         <div class="op-input-group">
-          <label class="field-label" for="jikan-api-mem-limit">Yomi (Anime Meta + API)</label>
-          <select id="jikan-api-mem-limit" aria-label="Yomi memory limit">
+          <label class="field-label" for="yomi-mem-limit">Yomi (one process)</label>
+          <select id="yomi-mem-limit" aria-label="Yomi memory limit">
             <option value="128m">128m</option>
             <option value="256m" selected>256m (Default)</option>
             <option value="384m">384m</option>
@@ -1595,8 +1625,7 @@
         <option value="pictorium">pictorium</option>
         <option value="bttrsubs">bttrsubs</option>
         <option value="lumiere-db">lumiere-db</option>
-        <option value="jikan-api">jikan-api</option>
-        <option value="anime-meta">anime-meta</option>
+        <option value="yomi">yomi</option>
         <option value="cloudflared">cloudflared</option>
         <option value="shared-postgres">shared-postgres</option>
         <option value="shared-redis">shared-redis</option>
@@ -1709,7 +1738,7 @@
   </div>
   <div class="log-dialog-toolbar">
     <label for="logs-container-select">Service</label>
-    <select id="logs-container-select" aria-label="Select container service to inspect"><option value="aiostreams" selected>AIOStreams (Aggregator)</option><option value="prowlarr">Prowlarr (Indexers)</option><option value="flaresolverr">Bypassarr (FlareSolverr API)</option><option value="zilean">Zilean (DMM Indexer)</option><option value="aiometadata">AIOMetadata (Metadata)</option><option value="anime-meta">Yomi Anime Meta (Metadata)</option><option value="jikan-api">Yomi API (Jikan-compatible MAL Metadata)</option><option value="pictorium">Pictorium (Metadata)</option><option value="bttrsubs">BttrSubs (Subtitles)</option><option value="lumiere-db">LumiereDB (IMDb Search)</option><option value="shared-postgres">Shared PostgreSQL (Database)</option><option value="shared-redis">Shared Redis (Cache)</option><option value="portal">Portal Server</option><option value="controller">Controller &amp; Watchdog</option><option value="setup">Stack Setup (Provisioner)</option></select>
+    <select id="logs-container-select" aria-label="Select container service to inspect"><option value="aiostreams" selected>AIOStreams (Aggregator)</option><option value="prowlarr">Prowlarr (Indexers)</option><option value="flaresolverr">Bypassarr (FlareSolverr API)</option><option value="zilean">Zilean (DMM Indexer)</option><option value="aiometadata">AIOMetadata (Metadata)</option><option value="anime-meta">Yomi Anime Meta (Metadata)</option><option value="yomi">Yomi (one process, Jikan-compatible MAL Metadata)</option><option value="pictorium">Pictorium (Metadata)</option><option value="bttrsubs">BttrSubs (Subtitles)</option><option value="lumiere-db">LumiereDB (IMDb Search)</option><option value="shared-postgres">Shared PostgreSQL (Database)</option><option value="shared-redis">Shared Redis (Cache)</option><option value="portal">Portal Server</option><option value="controller">Controller &amp; Watchdog</option><option value="setup">Stack Setup (Provisioner)</option></select>
     <button type="button" id="btn-fetch-logs" class="text-button">Refresh</button>
     <button type="button" id="copy-service-logs" class="text-button" disabled>Copy logs</button>
   </div>

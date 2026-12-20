@@ -80,7 +80,7 @@ check_prerequisites() {
     fi
 
     # Host-published ports: AIOStreams, BttrSubs, AIOMetadata, Yomi Anime Meta,
-    # Jikan, Portal, Zilean, FlareSolverr/Byparr, Pictorium, Prowlarr
+    # Jikan, Portal, Zilean, Bypassarr (FlareSolverr API), Pictorium, Prowlarr
     local ports=(3001 4005 7000 7006 8001 8088 8181 8191 8090 9696)
     local conflicts=0
 

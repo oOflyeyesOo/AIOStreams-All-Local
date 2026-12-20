@@ -71,7 +71,7 @@ Yomi Anime Meta, LumiereDB, and Redis) and adjust runtime settings:
 - `BACKUP_KEEP_LAST` — number of retained backup archives (`1`–`100`, default `7`).
 - `LUMIERE_SEARCH_TIMEOUT_MS` (default `5000`), `LUMIERE_SEARCH_TTL_SECONDS` (default `86400`), and `LUMIERE_SEARCH_RESULT_LIMIT` (`1`–`50`, default `12`).
 - `ZILEAN_CPU_LIMIT`, `ZILEAN_CPU_SHARES`, and `ZILEAN_MEM_LIMIT` — see [Zilean tuning](ZILEAN-TUNING.md).
-- `JIKAN_RATE_LIMIT_DURATION`, `JIKAN_RATE_LIMIT_REQUESTS`, and `JIKAN_MICRO_CACHING_*` — see [Anime options](ANIME-AND-PROFILES.md).
+- `YOMI_MEM_LIMIT` and `YOMI_INDEXER_ENABLED` — see [Anime options](ANIME-AND-PROFILES.md).
 
 ## Updates
 

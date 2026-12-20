@@ -331,6 +331,7 @@ services:
       - ./data/aiostreams:/aiostreams
       - ./data/lumiere-db:/lumiere-db
       - ./data/bttrsubs:/bttrsubs
+      - ./data/yomi:/yomi
     command:
       - sh
       - -ec
@@ -338,6 +339,9 @@ services:
         umask 077
         mkdir -p /prowlarr /aiometadata /pictorium /aiostreams /lumiere-db /bttrsubs
         chown -R 1000:1000 /bttrsubs
+        # A fresh bind mount is root-owned; Yomi runs as node (uid 1000).
+        chown 1000:1000 /yomi
+        chmod 0700 /yomi
         if grep -q '"uuid": *null' /aiostreams/aiostreams_install.json 2>/dev/null; then
           rm -f /aiostreams/aiostreams_install.json
         fi
@@ -550,12 +554,11 @@ services:
           - bootstrap
 
   # Cloudflare solver (FlareSolverr-compatible API): Bypassarr
-  # (ghcr.io/ooflyeyesoo/bypassarr, source revision 185fe9d, verified pinned).
+  # (ghcr.io/ooflyeyesoo/bypassarr, 3.9.1).
   # Fork lineage: Reclassified FlareSolverr / FlareSolverr (nodriver + real
   # Chrome). Preserves flaresolverr service DNS/API/port for Prowlarr+AIO.
-  # Verified live: cold solves on 1337x + EZTV and both public CF demos.
   flaresolverr:
-    image: ghcr.io/ooflyeyesoo/bypassarr@sha256:59c5a9d8dcaf4e5b3c3ba628f08090a1342b06a0b925e1917559364b4bbcea92
+    image: ghcr.io/ooflyeyesoo/bypassarr@sha256:c25f6ea82452d099100e16b5674fcf7d4c091793e6b253373bbc130839d614b9
     shm_size: "512mb"
     # Browsers need far more than 200 tasks (Chrome threads/processes);
     # 200 caused chromedriver exits and "can't start new thread" failures.
@@ -564,18 +567,19 @@ services:
     restart: unless-stopped
     logging: *default-logging
     # NOTE: no no-new-privileges here — it blocks the user-namespace clone()
-    # browser sandboxes need (EPERM crashes, same failure that killed Byparr
-    # in this stack). Browser sandboxing is the containment.
+    # browser sandboxes need (the previous proxy crashed with EPERM).
+    # Browser sandboxing is the containment.
     ports:
       - "${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_FLARESOLVERR:-8191}:8191"
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsSL http://localhost:8191/ > /dev/null || curl -fsSL http://localhost:8191/docs > /dev/null || curl -fsSL http://localhost:8191/health > /dev/null || exit 1"]
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8191/health"]
       interval: 15s
       timeout: 5s
       retries: 5
       start_period: 15s
     environment:
       - LOG_LEVEL=${FLARESOLVERR_LOG_LEVEL:-warn}
+      - HTTP_PROBE_FIRST=${BYPASSARR_HTTP_PROBE_FIRST:-false}
       - CAPTCHA_SOLVER=none
       - TZ=Etc/UTC
     mem_limit: ${FLARESOLVERR_MEM_LIMIT:-2048m}
@@ -717,7 +721,7 @@ services:
   # ============================================================================
   # Yomi: lean self-hosted Jikan v4-compatible API (Node + SQLite, single
   # process) plus the merged anime-meta Stremio addon routes (/manifest.json,
-  # /catalog/*, /meta/*) at the same root. Pulled from the yomi-api repo
+  # /catalog/*, /meta/*) at the same root. Pulled from the yomi repo
   # image (never built here); it scrapes MyAnimeList on demand and caches
   # responses in SQLite, so there are no Mongo/Typesense sidecars and no
   # seeding step. The container listens on 8080 (PORT below); both host
@@ -725,20 +729,23 @@ services:
   # `anime-meta` network alias keeps the internal addon URL working as
   # http://anime-meta:8080/manifest.json. Addon datasets live next to the
   # SQLite cache under /app/data (dirname(DB_PATH)).
-  jikan-api:
-    image: ghcr.io/ooflyeyesoo/yomi-api:latest
-    container_name: jikan-api
+  yomi:
+    image: ghcr.io/ooflyeyesoo/yomi:latest
+    container_name: yomi
+    depends_on:
+      init-configs:
+        condition: service_completed_successfully
     deploy:
       replicas: ${AIO_ANIME_REPLICAS:-0}
     restart: unless-stopped
     logging: *default-logging
-    mem_limit: ${JIKAN_API_MEM_LIMIT:-256m}
+    mem_limit: ${YOMI_MEM_LIMIT:-256m}
     pids_limit: 200
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
     ports:
-      - "${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_JIKAN_API:-8001}:8080"
+      - "${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_YOMI:-8001}:8080"
       - "${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_ANIME_META:-7006}:8080"
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
@@ -750,14 +757,18 @@ services:
       - PORT=8080
       - DB_PATH=/app/data/cache.db
       - INDEXER_ENABLED=${YOMI_INDEXER_ENABLED:-false}
+      - YOMI_PUBLIC_URL=${YOMI_PUBLIC_URL:-}
+      - ADMIN_TOKEN=${YOMI_ADMIN_TOKEN:-}
       - LUMIERE_API_BASE=${LUMIERE_API_BASE:-http://lumiere-db:8000}
       - FANART_APIKEY=${FANART_API_KEY:-}
+      - TVDB_APIKEY=${TVDB_API_KEY:-}
+      # Yomi uses a bearer token, not the v3 key consumed by AIOMetadata.
+      - TMDB_TOKEN=${YOMI_TMDB_TOKEN:-}
     volumes:
       - ./data/yomi:/app/data
     networks:
       stremio-net:
         aliases:
-          - jikan-api
           - anime-meta
 
   # Pictorium (Dynamic poster generator: rating/quality badges, logos, episode

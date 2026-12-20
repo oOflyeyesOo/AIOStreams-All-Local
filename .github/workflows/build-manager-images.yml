@@ -213,7 +213,7 @@ jobs:
           fi
 
   # Publish a human version tag for the five packaged images when a
-  # (Yomi is pulled directly from ghcr.io/ooflyeyesoo/yomi-api and is not
+  # (Yomi is pulled directly from ghcr.io/ooflyeyesoo/yomi and is not
   #  retagged here; release bundles pin it by digest instead.)
   # proxmox-lxc-v* release is published. The images for the release commit
   # were already published as :<sha> by the publish job on the main push, so

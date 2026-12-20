@@ -19,6 +19,7 @@ Start with the guide that matches what you want to do:
 
 ## Understand and measure
 
+- [Services & architecture](SERVICES-AND-ARCHITECTURE.md) — how the 13 services connect, Yomi/Bypassarr/BttrSubs details, and port exposure rules
 - [Streaming flow](STREAMING-PATH.md) — how requests move through the stack
 - [Benchmarking](BENCHMARKING.md) — bounded local tests and provider-safety limits
 - [Immutable release bundles](IMMUTABLE-RELEASES.md) — advanced packaged upgrades

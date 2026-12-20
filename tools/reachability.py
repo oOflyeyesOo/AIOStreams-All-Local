@@ -46,8 +46,7 @@ HOST_EXPOSED_SERVICES = {
 ALL_INTERFACE_SERVICES = {"aiostreams", "aiometadata", "portal"}
 
 # Probe paths and criticality derive from HEALTH_PROBES; display names come
-# from INTEGRATIONS. jikan-api is not in INTEGRATIONS (anime-profile
-# support service), so its entry is added explicitly.
+# from INTEGRATIONS, including both endpoints of the Yomi process.
 SERVICE_REACHABILITY_SPECS = {
     host: {
         "name": display,
@@ -55,11 +54,6 @@ SERVICE_REACHABILITY_SPECS = {
         "critical": HEALTH_PROBES[host]["critical"],
     }
     for display, host, _port, _category in INTEGRATIONS
-}
-SERVICE_REACHABILITY_SPECS["jikan-api"] = {
-    "name": "Jikan API",
-    "path": HEALTH_PROBES["jikan-api"]["path"],
-    "critical": HEALTH_PROBES["jikan-api"]["critical"],
 }
 
 
@@ -320,7 +314,9 @@ def active_reachability_services(env_vars: dict = None) -> list[str]:
         for key in ("AIO_ANIME_REPLICAS", "AIO_TUNNEL_REPLICAS", "CLOUDFLARE_TUNNEL_TOKEN"):
             if key not in env_map and os.environ.get(key):
                 env_map[key] = os.environ[key]
-    ordered = [host for _, host, _, _ in INTEGRATIONS] + ["jikan-api"]
+    ordered = [host for _, host, _, _ in INTEGRATIONS]
+    # The API is an infrastructure card, separate from the addon manifest.
+    ordered.append("yomi")
     return [svc for svc in ordered if is_service_active(svc, env_map)]
 
 

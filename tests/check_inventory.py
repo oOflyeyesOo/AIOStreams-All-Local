@@ -16,7 +16,7 @@ def main():
     )
     services = set(result.stdout.split())
     inventory_hosts = {host for _, host, _, _ in INTEGRATIONS}
-    # Logical hosts may alias another Compose service (anime-meta -> jikan-api).
+    # Logical hosts may alias another Compose service (anime-meta -> yomi).
     compose_hosts = {SERVICE_CONTAINERS.get(host, host) for host in inventory_hosts}
     missing = sorted(compose_hosts - services)
     if missing:

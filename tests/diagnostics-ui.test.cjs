@@ -307,7 +307,7 @@ test('Troubleshooting action buttons manage loading state pills and always relea
         };
       }
       if (path === '/api/flaresolverr') {
-        return { status: 'ok', message: 'Byparr session active' };
+        return { status: 'ok', message: 'Bypassarr session active' };
       }
       if (path === '/api/validate-provider') {
         return { status: 'valid', detail: 'TMDB key verified' };
@@ -349,8 +349,8 @@ test('Troubleshooting action buttons manage loading state pills and always relea
   assert.equal(env.nodes.get('benchmark-state-pill').textContent, 'Partial');
   assert.match(env.nodes.get('benchmark-output').textContent, /4\.2 ms \(OK\)/);
 
-  const byparrBtn = env.nodes.get('btn-probe-flaresolverr');
-  await byparrBtn.handlers.click({ currentTarget: byparrBtn });
+  const flaresolverrBtn = env.nodes.get('btn-probe-flaresolverr');
+  await flaresolverrBtn.handlers.click({ currentTarget: flaresolverrBtn });
   assert.equal(env.nodes.get('flaresolverr-state-pill').dataset.state, 'ok');
   assert.equal(env.nodes.get('flaresolverr-state-pill').textContent, 'Online');
 

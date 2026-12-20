@@ -19,9 +19,10 @@ test('head theme.js resolves the stored theme before the stylesheet', () => {
   assert.match(themeJs, /document\.documentElement\.dataset\.theme/);
 });
 
-test('topbar picker offers system, dark, light, ocean and ember', () => {
+test('topbar picker offers dark, light, ocean and ember', () => {
   assert.match(html, /id="theme-select"/);
-  for (const value of ['system', 'dark', 'light', 'ocean', 'ember']) {
+  assert.doesNotMatch(html, /<option[^>]+value="system"/);
+  for (const value of ['dark', 'light', 'ocean', 'ember']) {
     assert.match(html, new RegExp(`value="${value}"`), `option ${value}`);
   }
 });
@@ -34,8 +35,7 @@ test('css defines light, ocean and ember token overrides', () => {
   assert.match(css, /\.theme-select/);
 });
 
-test('app.js wires the picker to localStorage and live system changes', () => {
+test('app.js wires the picker to localStorage', () => {
   assert.match(js, /function initThemePicker\(\)/);
   assert.match(js, /localStorage\.setItem\('aio-theme'/);
-  assert.match(js, /prefers-color-scheme: light/);
 });

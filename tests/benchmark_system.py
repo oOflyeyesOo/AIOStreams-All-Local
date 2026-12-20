@@ -78,7 +78,7 @@ HTTP_CONTAINER_NAMES = {
     "Bypassarr": "flaresolverr",
     "Zilean": "zilean",
     "AIOMetadata": "aiometadata",
-    "Yomi Anime Meta": "jikan-api",
+    "Yomi Anime Meta": "yomi",
     "Pictorium": "pictorium",
     "SubSense": "stremio-subsense",
     "StremThru": "stremthru",

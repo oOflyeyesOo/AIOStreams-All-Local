@@ -366,7 +366,7 @@ class ApplianceTests(unittest.TestCase):
             for svc_name, svc in services.items():
                 # flaresolverr deliberately omits no-new-privileges: its
                 # browser sandbox needs user-namespace clone, which the
-                # flag blocks (Byparr's Camoufox died with EPERM under it).
+                # flag blocks (the previous solver's Camoufox hit EPERM under it).
                 if svc_name != 'flaresolverr':
                     self.assertIn('no-new-privileges:true', svc.get('security_opt', []), f'{filename}:{svc_name} missing no-new-privileges')
                 # pictorium deliberately omits pids_limit: its
@@ -390,7 +390,7 @@ class ApplianceTests(unittest.TestCase):
 
         cap_drop_services = (
             'stack-check', 'controller', 'portal', 'stack-bootstrap', 'cloudflared',
-            'jikan-api', 'lumiere-db', 'pictorium', 'bttrsubs',
+            'yomi', 'lumiere-db', 'pictorium', 'bttrsubs',
         )
         read_only_services = ('stack-check', 'controller', 'cloudflared')
         secret_default_re = re.compile(

@@ -88,6 +88,7 @@ services:
     - BTTRSUBS_PUBLIC_URL=${BTTRSUBS_PUBLIC_URL:-}
     - BUILTIN_DEFAULT_ZILEAN_TIMEOUT=${BUILTIN_DEFAULT_ZILEAN_TIMEOUT:-}
     - BUILTIN_ZILEAN_URL=${BUILTIN_ZILEAN_URL:-}
+    - BYPASSARR_HTTP_PROBE_FIRST=${BYPASSARR_HTTP_PROBE_FIRST:-}
     - CACHE_WARMUP_ON_STARTUP=${CACHE_WARMUP_ON_STARTUP:-}
     - CLOUDFLARE_MEM_LIMIT=${CLOUDFLARE_MEM_LIMIT:-}
     - CLOUDFLARE_TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN:-}
@@ -119,7 +120,6 @@ services:
     - JELLYFIN_ENABLED=${JELLYFIN_ENABLED:-}
     - JELLYFIN_PIN_SIGN_IN=${JELLYFIN_PIN_SIGN_IN:-}
     - JIKAN_API_BASE=${JIKAN_API_BASE:-}
-    - JIKAN_API_MEM_LIMIT=${JIKAN_API_MEM_LIMIT:-}
     - LOG_BUFFER_MAX_BYTES=${LOG_BUFFER_MAX_BYTES:-}
     - LOG_BUFFER_MAX_ENTRIES=${LOG_BUFFER_MAX_ENTRIES:-}
     - LUMIERE_API_BASE=${LUMIERE_API_BASE:-}
@@ -148,10 +148,10 @@ services:
     - PORT_ANIME_META=${PORT_ANIME_META:-}
     - PORT_BTTRSUBS=${PORT_BTTRSUBS:-}
     - PORT_FLARESOLVERR=${PORT_FLARESOLVERR:-}
-    - PORT_JIKAN_API=${PORT_JIKAN_API:-}
     - PORT_PICTORIUM=${PORT_PICTORIUM:-}
     - PORT_PORTAL=${PORT_PORTAL:-}
     - PORT_PROWLARR=${PORT_PROWLARR:-}
+    - PORT_YOMI=${PORT_YOMI:-}
     - PORT_ZILEAN=${PORT_ZILEAN:-}
     - POSTGRES_MEM_LIMIT=${POSTGRES_MEM_LIMIT:-}
     - PREMIUMIZE_API_KEY=${PREMIUMIZE_API_KEY:-}
@@ -192,7 +192,11 @@ services:
     - WHITELISTED_SEL_URLS=${WHITELISTED_SEL_URLS:-}
     - WHITELISTED_SYNC_REFRESH_INTERVAL=${WHITELISTED_SYNC_REFRESH_INTERVAL:-}
     - WYZIE_API_KEY=${WYZIE_API_KEY:-}
+    - YOMI_ADMIN_TOKEN=${YOMI_ADMIN_TOKEN:-}
     - YOMI_INDEXER_ENABLED=${YOMI_INDEXER_ENABLED:-}
+    - YOMI_MEM_LIMIT=${YOMI_MEM_LIMIT:-}
+    - YOMI_PUBLIC_URL=${YOMI_PUBLIC_URL:-}
+    - YOMI_TMDB_TOKEN=${YOMI_TMDB_TOKEN:-}
     - ZILEAN_BATCH_SIZE=${ZILEAN_BATCH_SIZE:-}
     - ZILEAN_CPU_LIMIT=${ZILEAN_CPU_LIMIT:-}
     - ZILEAN_CPU_SHARES=${ZILEAN_CPU_SHARES:-}
@@ -308,7 +312,7 @@ services:
     - PORT_PROWLARR=${PORT_PROWLARR:-9696}
     - PORT_FLARESOLVERR=${PORT_FLARESOLVERR:-8191}
     - PORT_AIOMETADATA=${PORT_AIOMETADATA:-4005}
-    - PORT_JIKAN_API=${PORT_JIKAN_API:-8001}
+    - PORT_YOMI=${PORT_YOMI:-8001}
     - PORT_ANIME_META=${PORT_ANIME_META:-7006}
     - PORT_PICTORIUM=${PORT_PICTORIUM:-8090}
     - PORT_BTTRSUBS=${PORT_BTTRSUBS:-7000}
@@ -499,11 +503,13 @@ services:
     - aiostreams-data:/aiostreams
     - lumiere-db-data:/lumiere-db
     - bttrsubs-data:/bttrsubs
+    - yomi-data:/yomi
     command:
     - sh
     - -ec
     - "umask 077\nmkdir -p /prowlarr /aiometadata /pictorium /aiostreams /lumiere-db /bttrsubs\nchown -R 1000:1000 /bttrsubs\n\
-      if grep -q '\"uuid\": *null' /aiostreams/aiostreams_install.json 2>/dev/null; then\n  rm -f /aiostreams/aiostreams_install.json\n\
+      # A fresh bind mount is root-owned; Yomi runs as node (uid 1000).\nchown 1000:1000 /yomi\nchmod 0700 /yomi\nif grep\
+      \ -q '\"uuid\": *null' /aiostreams/aiostreams_install.json 2>/dev/null; then\n  rm -f /aiostreams/aiostreams_install.json\n\
       fi\nif [ ! -f /prowlarr/config.xml ]; then\n  awk '\n    function xml_escape(s, out, i, c) {\n      out = \"\"\n   \
       \   for (i = 1; i <= length(s); i++) {\n        c = substr(s, i, 1)\n        if (c == \"&\") out = out \"&amp;\"\n \
       \       else if (c == \"<\") out = out \"&lt;\"\n        else if (c == \">\") out = out \"&gt;\"\n        else if (c\
@@ -657,7 +663,7 @@ services:
         - bootstrap
     user: 1000:1000
   flaresolverr:
-    image: ghcr.io/ooflyeyesoo/bypassarr@sha256:59c5a9d8dcaf4e5b3c3ba628f08090a1342b06a0b925e1917559364b4bbcea92
+    image: ghcr.io/ooflyeyesoo/bypassarr@sha256:c25f6ea82452d099100e16b5674fcf7d4c091793e6b253373bbc130839d614b9
     shm_size: 512mb
     pids_limit: 1024
     restart: unless-stopped
@@ -671,15 +677,19 @@ services:
     - ${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_FLARESOLVERR:-8191}:8191
     healthcheck:
       test:
-      - CMD-SHELL
-      - curl -fsSL http://localhost:8191/ > /dev/null || curl -fsSL http://localhost:8191/docs > /dev/null || curl -fsSL http://localhost:8191/health
-        > /dev/null || exit 1
+      - CMD
+      - curl
+      - -fsS
+      - -o
+      - /dev/null
+      - http://127.0.0.1:8191/health
       interval: 15s
       timeout: 5s
       retries: 5
       start_period: 15s
     environment:
     - LOG_LEVEL=${FLARESOLVERR_LOG_LEVEL:-warn}
+    - HTTP_PROBE_FIRST=${BYPASSARR_HTTP_PROBE_FIRST:-false}
     - CAPTCHA_SOLVER=none
     - TZ=Etc/UTC
     mem_limit: ${FLARESOLVERR_MEM_LIMIT:-2048m}
@@ -827,8 +837,11 @@ services:
     depends_on:
       init-configs:
         condition: service_completed_successfully
-  jikan-api:
-    image: ghcr.io/ooflyeyesoo/yomi-api:latest
+  yomi:
+    image: ghcr.io/ooflyeyesoo/yomi:latest
+    depends_on:
+      init-configs:
+        condition: service_completed_successfully
     deploy:
       replicas: ${AIO_ANIME_REPLICAS:-0}
     restart: unless-stopped
@@ -838,14 +851,14 @@ services:
         max-size: 10m
         max-file: '3'
         compress: 'true'
-    mem_limit: ${JIKAN_API_MEM_LIMIT:-256m}
+    mem_limit: ${YOMI_MEM_LIMIT:-256m}
     pids_limit: 200
     cap_drop:
     - ALL
     security_opt:
     - no-new-privileges:true
     ports:
-    - ${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_JIKAN_API:-8001}:8080
+    - ${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_YOMI:-8001}:8080
     - ${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_ANIME_META:-7006}:8080
     healthcheck:
       test:
@@ -861,14 +874,17 @@ services:
     - PORT=8080
     - DB_PATH=/app/data/cache.db
     - INDEXER_ENABLED=${YOMI_INDEXER_ENABLED:-false}
+    - YOMI_PUBLIC_URL=${YOMI_PUBLIC_URL:-}
+    - ADMIN_TOKEN=${YOMI_ADMIN_TOKEN:-}
     - LUMIERE_API_BASE=${LUMIERE_API_BASE:-http://lumiere-db:8000}
     - FANART_APIKEY=${FANART_API_KEY:-}
+    - TVDB_APIKEY=${TVDB_API_KEY:-}
+    - TMDB_TOKEN=${YOMI_TMDB_TOKEN:-}
     volumes:
     - yomi-data:/app/data
     networks:
       stremio-net:
         aliases:
-        - jikan-api
         - anime-meta
   pictorium:
     image: ghcr.io/eful97/pictorium@sha256:423177a227a5081f990cc090cff37cefae7aa93bec15eb45d0b382a6435b2584
