@@ -2342,6 +2342,18 @@ load_existing_ct_reprovision_defaults() {
     cfg_bridge="${BASH_REMATCH[1]}"
     [[ -n "$cfg_bridge" ]] && BRIDGE="$cfg_bridge"
   fi
+  if [[ "$cfg_net0" =~ ip=([^,[:space:]]+) ]] && ! wizard_was_given ip; then
+    IP_ADDR="${BASH_REMATCH[1]}"
+  fi
+  if [[ "$cfg_net0" =~ gw=([^,[:space:]]+) ]] && ! wizard_was_given gw; then
+    GW_ADDR="${BASH_REMATCH[1]}"
+  fi
+  if [[ "$cfg_net0" =~ tag=([0-9]+) ]] && ! wizard_was_given vlan; then
+    VLAN_TAG="${BASH_REMATCH[1]}"
+  fi
+  if [[ "$cfg_net0" =~ mtu=([0-9]+) ]] && ! wizard_was_given mtu; then
+    MTU_BYTES="${BASH_REMATCH[1]}"
+  fi
   cfg_mem="$(awk -F': ' '/^memory:/ {print $2; exit}' <<< "$cfg" || true)"
   if [[ "$cfg_mem" =~ ^[0-9]+$ ]] && ! wizard_was_given memory; then
     MEMORY="$cfg_mem"
@@ -5792,6 +5804,16 @@ lxc_verify_docker_user_rules() {
     lxc_ufw_exec_safe --force disable >/dev/null 2>&1 || true
     lxc_ufw_exec_safe --force enable >/dev/null 2>&1 || true
     rules="$(iptables -S DOCKER-USER 2>/dev/null || true)"
+  fi
+  if [[ -z "$rules" ]] || ! grep -q "^-A DOCKER-USER -j ufw-user-forward" <<< "$rules"; then
+    if [[ -r /etc/ufw/after.rules ]] && command -v iptables-restore >/dev/null 2>&1; then
+      local docker_block=""
+      docker_block="$(sed -n '/^# BEGIN AIO DOCKER-USER/,/^# END AIO DOCKER-USER/p' /etc/ufw/after.rules 2>/dev/null || true)"
+      if [[ -n "$docker_block" ]]; then
+        iptables-restore -n <<< "$docker_block" >/dev/null 2>&1 || true
+        rules="$(iptables -S DOCKER-USER 2>/dev/null || true)"
+      fi
+    fi
   fi
   if [[ -z "$rules" ]] || ! grep -q "^-A DOCKER-USER -j ufw-user-forward" <<< "$rules"; then
     lxc_die "DOCKER-USER rules are not in the kernel after enabling UFW (chain missing or jump to ufw-user-forward absent); firewall protection could not be verified."
@@ -9418,10 +9440,10 @@ find_aiostreams_lxcs() {
     [[ "$vmid" =~ ^[0-9]+$ ]] || continue
     cfg="$(strip_pct_snapshots "$(pct config "$vmid" 2>/dev/null || true)")"
     tags="$(awk -F': ' '/^tags:/ {print $2; exit}' <<< "$cfg" || true)"
-    if ! grep -qE '(^|[;,[:space:]])aiostreams([;,[:space:]]|$)' <<< "$tags"; then
+    name="$(awk -F': ' '/^hostname:/ {print $2; exit}' <<< "$cfg" || true)"
+    if ! grep -qE '(^|[;,[:space:]])aiostreams([;,[:space:]]|$)' <<< "$tags" && [[ "$name" != "media-lxc" && "$name" != *"aiostreams"* ]]; then
       continue
     fi
-    name="$(awk -F': ' '/^hostname:/ {print $2; exit}' <<< "$cfg" || true)"
     cfg_ip="$(sed -nE 's/^net0:.*ip=([^,]+).*/\1/p' <<< "$cfg" | head -n1 || true)"
     printf '%s|%s|%s|%s|%s\n' "$vmid" "$status" "${name:-unknown}" "$tags" "${cfg_ip:-dhcp}"
   done < <(awk 'NR>1 {print $1, $2}' <<< "$list_out")
