@@ -786,7 +786,7 @@ const MEM_LIMIT_FIELD_DEFS = [
   { id: 'pictorium-mem-limit', key: 'PICTORIUM_MEM_LIMIT', type: 'select', default: '512m' },
   { id: 'prowlarr-mem-limit', key: 'PROWLARR_MEM_LIMIT', type: 'select', default: '384m' },
   { id: 'bttrsubs-mem-limit', key: 'BTTRSUBS_MEM_LIMIT', type: 'select', default: '256m' },
-  { id: 'jikan-api-mem-limit', key: 'JIKAN_API_MEM_LIMIT', type: 'select', default: '256m' },
+  { id: 'yomi-mem-limit', key: 'YOMI_MEM_LIMIT', type: 'select', default: '256m' },
   { id: 'lumiere-mem-limit', key: 'LUMIERE_MEM_LIMIT', type: 'select', default: '512m' },
   { id: 'redis-mem-limit', key: 'REDIS_MEM_LIMIT', type: 'select', default: '256m' },
 ];
@@ -801,7 +801,7 @@ const MEM_LIMIT_PRESETS = {
     PICTORIUM_MEM_LIMIT: '512m',
     PROWLARR_MEM_LIMIT: '384m',
     BTTRSUBS_MEM_LIMIT: '256m',
-    JIKAN_API_MEM_LIMIT: '256m',
+    YOMI_MEM_LIMIT: '256m',
     LUMIERE_MEM_LIMIT: '512m',
     REDIS_MEM_LIMIT: '256m',
   },
@@ -814,7 +814,7 @@ const MEM_LIMIT_PRESETS = {
     PICTORIUM_MEM_LIMIT: '256m',
     PROWLARR_MEM_LIMIT: '256m',
     BTTRSUBS_MEM_LIMIT: '128m',
-    JIKAN_API_MEM_LIMIT: '128m',
+    YOMI_MEM_LIMIT: '128m',
     LUMIERE_MEM_LIMIT: '256m',
     REDIS_MEM_LIMIT: '128m',
   },
@@ -827,7 +827,7 @@ const MEM_LIMIT_PRESETS = {
     PICTORIUM_MEM_LIMIT: '384m',
     PROWLARR_MEM_LIMIT: '384m',
     BTTRSUBS_MEM_LIMIT: '256m',
-    JIKAN_API_MEM_LIMIT: '256m',
+    YOMI_MEM_LIMIT: '256m',
     LUMIERE_MEM_LIMIT: '512m',
     REDIS_MEM_LIMIT: '256m',
   },
@@ -840,7 +840,7 @@ const MEM_LIMIT_PRESETS = {
     PICTORIUM_MEM_LIMIT: '768m',
     PROWLARR_MEM_LIMIT: '512m',
     BTTRSUBS_MEM_LIMIT: '384m',
-    JIKAN_API_MEM_LIMIT: '384m',
+    YOMI_MEM_LIMIT: '384m',
     LUMIERE_MEM_LIMIT: '768m',
     REDIS_MEM_LIMIT: '384m',
   },
@@ -887,14 +887,10 @@ const SETUP_ENV_FIELD_DEFS = [
   { id: 'lumiere-suggest-enabled', key: 'LUMIERE_SUGGEST_ENABLED', type: 'bool', default: 'false' },
   { id: 'prowlarr-extra-indexers', key: 'PROWLARR_EXTRA_INDEXERS', default: '' },
   { id: 'flaresolverr-log-level', key: 'FLARESOLVERR_LOG_LEVEL', type: 'select', default: 'warn' },
-  { id: 'jikan-api-base', key: 'JIKAN_API_BASE', type: 'select', default: 'https://api.tenrai.org/v4' },
+  { id: 'yomi-base', key: 'JIKAN_API_BASE', type: 'select', default: 'https://api.tenrai.org/v4' },
   { id: 'bttrsubs-public-url', key: 'BTTRSUBS_PUBLIC_URL', default: '' },
   { id: 'port-pictorium', key: 'PORT_PICTORIUM', default: '8090' },
   { id: 'aio-root-redirect-to-player', key: 'AIO_ROOT_REDIRECT_TO_PLAYER', type: 'bool', default: 'true' },
-  { id: 'jikan-rate-limit-requests', key: 'JIKAN_RATE_LIMIT_REQUESTS', default: '60' },
-  { id: 'jikan-rate-limit-duration', key: 'JIKAN_RATE_LIMIT_DURATION', default: '1' },
-  { id: 'jikan-micro-caching-enabled', key: 'JIKAN_MICRO_CACHING_ENABLED', type: 'bool', default: 'true' },
-  { id: 'jikan-micro-caching-duration', key: 'JIKAN_MICRO_CACHING_DURATION', default: '10' },
   ...STACK_TUNING_FIELD_DEFS,
 ];
 
@@ -2297,28 +2293,28 @@ async function refreshServices() {
       body.append(makeEl('div', 'service-meta-stats', { dataset: { zileanBadge: 'true' }, text: 'Zilean status pending…' }));
     }
 
-    if (serviceKey === 'jikan-api' || service.host === 'jikan-api') {
-      const widget = makeEl('div', 'service-jikan-widget');
-      const searchInput = makeEl('input', 'service-jikan-input');
+    if (serviceKey === 'yomi' || service.host === 'yomi') {
+      const widget = makeEl('div', 'service-yomi-widget');
+      const searchInput = makeEl('input', 'service-yomi-input');
       searchInput.type = 'text';
-      searchInput.placeholder = 'Search anime on Jikan…';
+      searchInput.placeholder = 'Search anime on Yomi…';
       const searchOut = makeEl('div', 'service-meta-stats', { text: '' });
-      const runJikanSearch = async () => {
+      const runYomiSearch = async () => {
         const q = searchInput.value.trim();
         if (!q) return;
         searchOut.textContent = 'Searching…';
         try {
-          const res = await api(`/service-proxy/jikan-api/v4/anime?q=${encodeURIComponent(q)}`);
+          const res = await api(`/service-proxy/yomi/v4/anime?q=${encodeURIComponent(q)}`);
           const first = res?.data?.[0];
           searchOut.textContent = first ? `${first.title || 'Result'}${first.year ? ` (${first.year})` : ''}` : 'No results';
         } catch (_) {
-          searchOut.textContent = 'Jikan search unavailable';
+          searchOut.textContent = 'Yomi search unavailable';
         }
       };
       const searchBtn = makeAction('button', 'service-log-link', 'Try', {
-        title: 'Search Jikan',
-        ariaLabel: 'Search Jikan',
-        onClick: () => runJikanSearch(),
+        title: 'Search Yomi',
+        ariaLabel: 'Search Yomi',
+        onClick: () => runYomiSearch(),
       });
       widget.append(searchInput, searchBtn, searchOut);
       body.append(widget);
@@ -2349,7 +2345,7 @@ async function refreshServices() {
   const strip = document.getElementById('service-status-strip');
   if (strip) {
     strip.replaceChildren?.();
-    const chainOrder = ['aiostreams', 'aiometadata', 'prowlarr', 'zilean', 'lumiere-db', 'bttrsubs', 'pictorium', 'jikan-api'];
+    const chainOrder = ['aiostreams', 'aiometadata', 'prowlarr', 'zilean', 'lumiere-db', 'bttrsubs', 'pictorium', 'yomi'];
     const ordered = flowEntries
       .filter((entry) => entry.service.enabled !== false)
       .sort((a, b) => {
@@ -2457,7 +2453,7 @@ async function refreshServices() {
 
 const LOG_ALERT_KEYS = new Set([
   'aiostreams', 'aiometadata', 'prowlarr', 'zilean', 'lumiere-db',
-  'bttrsubs', 'pictorium', 'anime-meta', 'jikan-api',
+  'bttrsubs', 'pictorium', 'anime-meta', 'yomi',
   'flaresolverr', 'shared-postgres', 'shared-redis', 'portal',
   'controller', 'cloudflared',
 ]);
@@ -2536,7 +2532,6 @@ async function refreshLogAlerts(flowEntries) {
 const SERVICE_KEY_MAP = {
   aiostreams: 'aiostreams',
   prowlarr: 'prowlarr',
-  byparr: 'flaresolverr',
   bypassarr: 'flaresolverr',
   flaresolverr: 'flaresolverr',
   zilean: 'zilean',
@@ -2551,8 +2546,7 @@ const SERVICE_KEY_MAP = {
   'lumiere-db': 'lumiere-db',
   cloudflared: 'cloudflared',
   reclassified: 'flaresolverr',
-  'jikan-api': 'jikan-api',
-  jikanapi: 'jikan-api',
+  yomi: 'yomi',
   'shared-postgres': 'shared-postgres',
   postgresql: 'shared-postgres',
   postgres: 'shared-postgres',
@@ -2566,7 +2560,7 @@ const RESTARTABLE_SERVICES = new Set([
   'aiostreams', 'zilean', 'prowlarr', 'aiometadata',
   'bttrsubs', 'cloudflared', 'shared-postgres', 'shared-redis',
   'anime-meta', 'lumiere-db',
-  'pictorium', 'flaresolverr', 'jikan-api',
+  'pictorium', 'flaresolverr', 'yomi',
 ]);
 
 const SERVICE_CATALOG = {
@@ -2580,7 +2574,7 @@ const SERVICE_CATALOG = {
   'lumiere-db': { role: 'Metadata', tone: 'metadata', summary: 'Local IMDb search index' },
   bttrsubs: { role: 'Media/Subtitles', tone: 'subtitles', summary: 'Retimed subtitles synced to your file' },
   cloudflared: { role: 'Tunnel/Proxy', tone: 'proxy', summary: 'Cloudflare edge tunnel' },
-  'jikan-api': { role: 'Metadata', tone: 'metadata', summary: 'Yomi anime database API (Jikan-compatible MAL mirror)' },
+  yomi: { role: 'Metadata', tone: 'metadata', summary: 'Anime metadata and cross-provider ID mappings' },
   'shared-postgres': { role: 'Infra', tone: 'infra', summary: 'Stack database — health only, no UI' },
   'shared-redis': { role: 'Infra', tone: 'infra', summary: 'Shared Redis cache (volatile)' },
 };
@@ -2867,7 +2861,7 @@ async function pollSetup(authHeaders) {
     }
     if (toggleBtn) {
       toggleBtn.hidden = job.status === 'idle';
-      toggleBtn.textContent = (setupDetails && setupDetails.open) ? 'Hide setup output ▴' : 'View setup output ▾';
+      toggleBtn.textContent = (setupDetails && setupDetails.open) ? 'Hide details' : 'Show details';
     }
     const running = job.status === 'running';
     const finished = job.status === 'complete' || job.status === 'partial';
@@ -2875,11 +2869,14 @@ async function pollSetup(authHeaders) {
     document.getElementById('setup-button').firstElementChild.textContent = running ? 'Connecting your stack…' : 'Connect my stack';
     if (running || job.status === 'failed' || job.status === 'partial') {
       const detail = running
-        ? 'See setup output for details.'
+        ? 'Setup is running. Open details if you need the live log.'
         : (job.status === 'partial'
-          ? 'Manifest is ready, though optional sections reported warnings. Check setup output.'
-          : 'Review the last error and inspect the affected service.');
-      setProgress(job.step, detail, running);
+          ? 'Manifest is ready, but some optional setup steps need attention.'
+          : 'Setup hit an error. Open details for the last log lines.');
+      setProgress(job.step || (running ? 'Connecting your stack' : 'Setup needs attention'), detail, running);
+    } else if (job.status === 'idle') {
+      const progressPanel = document.getElementById('progress-panel');
+      if (progressPanel) progressPanel.hidden = true;
     }
     const progressPanel = document.getElementById('progress-panel');
     if (progressPanel) progressPanel.classList.toggle('setup-complete', finished);
@@ -4737,7 +4734,14 @@ function renderPlaybackReadiness() {
   }
 
   const banner = document.getElementById('startup-readiness');
-  if (banner) banner.className = `startup-readiness ${state}`;
+  if (banner) {
+    if (banner.classList && typeof banner.classList.remove === 'function') {
+      banner.classList.remove('waiting','setup','ready','failed');
+      banner.classList.add('startup-readiness','status-bar', state);
+    } else {
+      banner.className = `startup-readiness status-bar ${state}`;
+    }
+  }
   const statusPill = document.getElementById('startup-status-pill');
   const statusLabel = document.getElementById('startup-status-label');
   const pillLabels = {
@@ -5971,9 +5975,9 @@ async function runOperations() {
     const setupDetails = document.getElementById('setup-details');
     if (setupDetails) {
       setupDetails.open = !setupDetails.open;
-      const toggleBtn = document.getElementById('btn-toggle-setup-logs');
+            const toggleBtn = document.getElementById('btn-toggle-setup-logs');
       if (toggleBtn) {
-        toggleBtn.textContent = setupDetails.open ? 'Hide setup output ▴' : 'View setup output ▾';
+        toggleBtn.textContent = setupDetails.open ? 'Hide details' : 'Show details';
       }
       if (setupDetails.open) {
         setupDetails.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -6951,10 +6955,9 @@ const BUNDLE_IMPORT_ALLOWED_KEYS = new Set([
   'MEDIA_INFO_PROBE', 'MEDIA_INFO_PROBE_ON', 'BTTRSUBS_PUBLIC_URL', 'CACHE_WARMUP_ON_STARTUP',
   'STREAM_CACHE_TTL', 'PIPELINE_CACHE_TTL', 'PICTORIUM_QUALITY_SOURCE', 'LUMIERE_SUGGEST_ENABLED',
   'PROWLARR_EXTRA_INDEXERS', 'FLARESOLVERR_LOG_LEVEL', 'JIKAN_API_BASE',
-  'JIKAN_RATE_LIMIT_REQUESTS', 'JIKAN_RATE_LIMIT_DURATION', 'JIKAN_MICRO_CACHING_ENABLED', 'JIKAN_MICRO_CACHING_DURATION',
   'ZILEAN_MEM_LIMIT', 'FLARESOLVERR_MEM_LIMIT', 'AIOMETADATA_MEM_LIMIT',
   'AIOSTREAMS_MEM_LIMIT', 'POSTGRES_MEM_LIMIT', 'PICTORIUM_MEM_LIMIT',
-  'PROWLARR_MEM_LIMIT', 'BTTRSUBS_MEM_LIMIT', 'JIKAN_API_MEM_LIMIT',
+  'PROWLARR_MEM_LIMIT', 'BTTRSUBS_MEM_LIMIT', 'YOMI_MEM_LIMIT',
   'LUMIERE_MEM_LIMIT', 'REDIS_MEM_LIMIT',
   'USENET_ENABLED', 'USENET_HOST', 'USENET_PORT', 'USENET_USER', 'USENET_PASS',
   'USENET_CONNECTIONS', 'USENET_SSL', 'USENET_PRIORITY', 'USENET_PAR2_REBUILD',

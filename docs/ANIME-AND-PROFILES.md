@@ -10,13 +10,10 @@ AIOMetadata is always on as part of the core stack. The example configuration se
 The available catalogs and metadata depend on the selected AIOMetadata template
 and the upstream service.
 
-`jikan-api` (Yomi — our lean self-hosted anime database, which also serves
-the anime-meta addon routes) is an optional service gated by
-`AIO_ANIME_REPLICAS` (default `0`). With the toggle off,
-anime metadata uses the public Tenrai API; with it on, requests go to your
-local Yomi instead. The example `.env` points metadata requests to the public
-Tenrai API (`JIKAN_API_BASE=https://api.tenrai.org/v4`). To use the local Yomi
-service instead, set `JIKAN_API_BASE=http://jikan-api:8080/v4`.
+Yomi (`yomi`) serves both the Jikan-compatible API and the `anime-meta`
+addon. It is off by default. During setup, AIOMetadata uses
+`http://yomi:8080/v4` if Yomi passes its health check, or the public Tenrai
+endpoint otherwise. A custom `JIKAN_API_BASE` overrides automatic selection.
 
 ## Optional search sources
 
@@ -25,21 +22,20 @@ The portal's **Extras** page includes an **Anime Support** switch that sets both
 to `0` / `false` when turned off). Catalog templates and metadata keys are
 managed on **Catalog & playback**. Fresh installs default to off.
 
-## Enable services and Jikan tuning
+## Enable and tune Yomi
 
 To enable the local anime services directly in `.env`:
 
 ```dotenv
 AIO_ANIME_REPLICAS=1
 ENABLE_ANIME_SOURCES=true
-JIKAN_API_BASE=http://jikan-api:8080/v4
 ```
 
-Optional self-hosted Jikan settings in `.env` (also configurable in **Tools → Stack tuning**):
+Optional `.env` settings:
 
-- `JIKAN_RATE_LIMIT_DURATION` (`1`s) and `JIKAN_RATE_LIMIT_REQUESTS` (`60`) — API rate-limit window
-- `JIKAN_MICRO_CACHING_ENABLED` (`true`) and `JIKAN_MICRO_CACHING_DURATION` (`10`s) — response micro-cache
-- `JIKAN_API_MEM_LIMIT` (`256m`) — container memory cap for the merged Yomi process
+- `YOMI_MEM_LIMIT` (`256m`) caps memory for both the API and addon.
+- `YOMI_INDEXER_ENABLED` (`false`) controls background indexing.
+- `YOMI_TMDB_TOKEN` accepts a TMDB read access token, not a v3 API key.
 
 Then recreate the stack:
 

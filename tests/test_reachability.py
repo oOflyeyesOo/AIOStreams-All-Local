@@ -60,7 +60,7 @@ class TestComposePortConsistency(unittest.TestCase):
         for svc, (internal_port, default_host_port, _) in SERVICE_PORT_MAP.items():
             if svc in ("lumiere-db",):
                 continue  # internal-only: no published host port in either compose
-            # Logical hosts can alias a real service (anime-meta -> jikan-api,
+            # Logical hosts can alias a real service (anime-meta -> yomi,
             # published a second time on the alias's host port), so resolve
             # through SERVICE_CONTAINERS and match among all its ports.
             svc_name = SERVICE_CONTAINERS.get(svc, svc)
@@ -88,7 +88,7 @@ class TestComposePortConsistency(unittest.TestCase):
             SERVICE_PORT_MAP["pictorium"],
             SERVICE_PORT_MAP["bttrsubs"],
             SERVICE_PORT_MAP["anime-meta"],
-            SERVICE_PORT_MAP["jikan-api"],
+            SERVICE_PORT_MAP["yomi"],
         ):
             self.assertIn((host_port, host_port), aio_ports)
 
@@ -128,17 +128,17 @@ class TestReachabilityModule(unittest.TestCase):
         self.assertIn("aiometadata", core)
         self.assertIn("lumiere-db", core)
         self.assertNotIn("anime-meta", core)
-        self.assertNotIn("jikan-api", core)
+        self.assertNotIn("yomi", core)
 
         anime = reachability.active_reachability_services({"AIO_ANIME_REPLICAS": "1"})
         self.assertIn("anime-meta", anime)
-        self.assertIn("jikan-api", anime)
+        self.assertEqual(anime.count("yomi"), 1)
         for _, host, _, _ in INTEGRATIONS:
             self.assertIn(host, anime)
 
         legacy = reachability.active_reachability_services({"COMPOSE_PROFILES": "all"})
         self.assertIn("anime-meta", legacy)
-        self.assertIn("jikan-api", legacy)
+        self.assertIn("yomi", legacy)
 
     def test_run_reachability_checks_full_pass_with_external_3001_origin(self):
         mock_containers = {

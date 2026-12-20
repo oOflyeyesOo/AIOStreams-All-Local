@@ -23,7 +23,7 @@ addons may still independently contact the same external sites: the policy above
 does not establish global external-call deduplication.
 
 Scraper routing prioritizes high-speed local indexing and public cached databases.
-The Search Broker deduplicates identical concurrent queries to Prowlarr and Byparr,
+The Search Broker deduplicated identical concurrent queries to Prowlarr and the legacy solver,
 caching responses for 60 seconds and placing failing indexers in cooldown. Upstream
 [addon groups documentation](https://github.com/Viren070/AIOStreams/blob/main/packages/docs/content/docs/guides/groups.mdx)
 describes sequential execution; the tests below verify the actual installed server.

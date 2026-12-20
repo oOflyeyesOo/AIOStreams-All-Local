@@ -33,15 +33,15 @@ security hardening. There is no app version tag for this work yet.
 
 - **Saved anime preset URL port changed inside the stack** (`b520cc8`):
   the standalone `anime-meta` Compose service is deleted and the
-  `jikan-api` service now pulls `ghcr.io/ooflyeyesoo/yomi-api:latest`
+  anime service now pulls the published Yomi image
   with no build step. One Yomi listener on container port 8080 serves
   the Jikan `/v4` API plus the addon routes (`/manifest.json`,
   `/catalog/*`, `/meta/*`). Internal addon URLs therefore change from
   `http://anime-meta:7006/manifest.json` to
   `http://anime-meta:8080/manifest.json` (setup preset, portal
   targets, probes and benchmarks updated). Host-side links are
-  unchanged: host ports 8001 (`PORT_JIKAN_API`) and 7006
-  (`PORT_ANIME_META`) both map to container 8080, and `jikan-api`
+  unchanged: host ports 8001 and 7006 both map to container 8080,
+  and the anime service
   carries the `anime-meta` network alias.
 - **`anime-kitsu` removed** (`3db99de`, cleanup `16e70d9`): the
   standalone anime-kitsu service, its build tree and its
@@ -64,7 +64,7 @@ security hardening. There is no app version tag for this work yet.
 - **Service swaps users may notice:** StremThru replaced by
   AIOStreams' native Library preset (`e820130`), SubSense replaced by
   the BttrSubs subtitle addon (`d48fe77`), Posters+ replaced by the
-  Pictorium poster provider (`e8156aa`), Byparr replaced by Solverr
+  Pictorium poster provider (`e8156aa`), legacy proxy replaced by Solverr
   and then by Reclassified FlareSolverr (`43c4edf`, `6694b5d`), and
   the Bento preset plus the `STREMTHRU_AUTH` secret cluster deleted
   (`eb0f26f`, `b55fa04`).
@@ -139,7 +139,7 @@ security hardening. There is no app version tag for this work yet.
   fields, nightly Fribb+Otaku crosswalk merge, Kitsu catalog
   snapshots into the data volume).
 - Final form at the tip: `anime-meta` served from the pulled Yomi
-  image, packaged/manager images drop the in-repo jikan-api and
+  image, packaged/manager images drop the in-repo anime API and
   anime-meta builds (five packaged images remain), and the orphaned
   `ANIME_META_MEM_LIMIT` control is repurposed as
   `JIKAN_API_MEM_LIMIT` (`b520cc8`). The packaged portal image also
@@ -364,7 +364,7 @@ below are the same body of work seen from two sides.
   changes (`6566362`, `f4ea88f`).
 - Metadata fallback, scoped restarts and preserving setup updates
   fixed (`0d0206a`); AIOMetadata TVDB lookups fall back when the key
-  is unset and jikan-api/portal memory is capped (`3734143`); the
+  is unset and anime API/portal memory is capped (`3734143`); the
   unused Jellyfin Quick Connect Pair button and toolbar are removed
   (`afe02ae`).
 
@@ -396,7 +396,7 @@ thresholds, and structured Maintenance/Config cards.
 - Portal navigation and accounts streamlined while preserving LAN
   access (`34603c4`); Setup refined with Usenet priorities and player
   access verification (`c6054c1`); remote setup simplified and
-  appliance cache/Byparr routing repaired (`b98c2b4`).
+  appliance cache/solver routing repaired (`b98c2b4`).
 - LumiereDB gets a service card with rebuild action, database stats
   modal, live index metrics and rebuild progress (`56483cd`,
   `8aef371`, sandbox in `5f7f962`); the addon hub is elevated to a
@@ -553,7 +553,7 @@ navigation, Prowlarr/InfiniDysk proxy hardening.
   Prowlarr (`bf31528`).
 - InfiniDysk admin auto-provisioned and reconciled with the master
   password (`87e50da`); antibot proxy probe made resilient to both
-  Byparr and FlareSolverr payloads (`09738c9`).
+  legacy proxy and FlareSolverr payloads (`09738c9`).
 
 ### Services and streaming paths
 
@@ -581,7 +581,7 @@ navigation, Prowlarr/InfiniDysk proxy hardening.
   stremthru-store (`1d6f2ce`), mediaflow retired (`b3be0a8`),
   MediaFusion retired (`32e47ca`), Sootio retired with Prowlarr DHT
   indexers expanded (`5f4b878`), FlareSolverr swapped for the modern
-  Byparr Camoufox solver (`f89fcfe`).
+  legacy Camoufox solver (`f89fcfe`).
 - Usenet: a prominent Usenet-Only mode with templates and
   BuiltinProxy routing (`bcde06c`), separated from AIOMetadata
   catalog selection (`8e8ab1e`); the portal is simplified to support multiple

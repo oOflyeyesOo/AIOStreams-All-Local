@@ -51,10 +51,10 @@ Not merged or published; live installation and provider credentials were not use
 
 1. Replace the oversized remote-access tutorial with compact routing controls, keeping local setup equally accessible and preserving input IDs/state.
 2. Recognize only the appliance's intentional data-root link for cache cleanup; retain traversal protection and show file/space totals even for partial failures.
-3. Name Byparr accurately while retaining FlareSolverr-compatible API identifiers; audit and repair managed Prowlarr proxy routing tags without overwriting custom proxies.
+3. Name Bypassarr accurately while retaining FlareSolverr-compatible API identifiers; audit and repair managed Prowlarr proxy routing tags without overwriting custom proxies.
 4. Verify desktop/mobile routing, cache behavior and provisioning regressions before merge.
 
-Implemented: compact remote form, accurate Byparr labels, cache file/space totals on partial failure, narrow appliance data-link support, and managed Prowlarr proxy/indexer routing tags. Custom challenge proxies and disabled indexers remain unchanged. Cache agent implemented and tested path safety; proxy agent identified the configuration gap before its usage limit, and the lead completed provisioning, UI and integration. Validation: 439 Linux Python tests completed successfully (two skipped), 80 UI tests passed, desktop/mobile routing checks, inventory, Compose generation/config and portal structural checks passed. No live indexer challenge was attempted; upstream site availability remains unverified. User approved merging this tested update on December 1, 2026.
+Implemented: compact remote form, accurate Bypassarr labels, cache file/space totals on partial failure, narrow appliance data-link support, and managed Prowlarr proxy/indexer routing tags. Custom challenge proxies and disabled indexers remain unchanged. Cache agent implemented and tested path safety; proxy agent identified the configuration gap before its usage limit, and the lead completed provisioning, UI and integration. Validation: 439 Linux Python tests completed successfully (two skipped), 80 UI tests passed, desktop/mobile routing checks, inventory, Compose generation/config and portal structural checks passed. No live indexer challenge was attempted; upstream site availability remains unverified. User approved merging this tested update on December 1, 2026.
 
 ## Appliance registry throttling recovery — November 30, 2026
 

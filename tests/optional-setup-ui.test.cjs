@@ -436,7 +436,7 @@ test('newly exposed consumer-backed service tuning options are present in index.
   for (const id of [
     'zilean-cpu-limit', 'zilean-cpu-shares', 'zilean-use-lucene',
     'lumiere-suggest-timeout-ms', 'watchdog-interval', 'backup-keep-last',
-    'prowlarr-mem-limit', 'bttrsubs-mem-limit', 'jikan-api-mem-limit',
+    'prowlarr-mem-limit', 'bttrsubs-mem-limit', 'yomi-mem-limit',
     'lumiere-mem-limit', 'redis-mem-limit',
   ]) {
     assert.ok(html.includes(`id="${id}"`), `index.html missing #${id}`);
@@ -1390,7 +1390,7 @@ test('index.html exposes required diagnostics, log containers, playback inputs, 
   for(const val of ['alldebrid','debridlink','easydebrid','usenet','nzb']){
     assert.match(html,new RegExp(`id="provider-check"[\\s\\S]*?value="${val}"`));
   }
-  for(const val of ['shared-postgres','shared-redis','jikan-api']){
+  for(const val of ['shared-postgres','shared-redis','yomi']){
     assert.match(html,new RegExp(`id="logs-container-select"[\\s\\S]*?value="${val}"`));
   }
   assert.match(html,/id="smoke-kind"[\s\S]*?value="anime"/);
@@ -2610,15 +2610,14 @@ test('readExtraUsenetSources preserves saved API key when promoted extra NZB ind
 
 test('Service options, expanded restart select, and BUNDLE_IMPORT_ALLOWED_KEYS parity', async () => {
   const html = fs.readFileSync('index.html', 'utf8');
-  for (const svc of ['flaresolverr', 'pictorium', 'lumiere-db', 'jikan-api', 'anime-meta']) {
+  for (const svc of ['flaresolverr', 'pictorium', 'lumiere-db', 'yomi']) {
     assert.ok(html.includes(`<option value="${svc}">${svc}</option>`), `Missing ${svc} in #restart-service-select`);
   }
   for (const id of [
     'port-pictorium', 'scraper-timeout-ms', 'builtin-default-zilean-timeout',
     'lumiere-search-result-limit', 'lumiere-search-timeout-ms', 'lumiere-search-ttl-seconds',
     'etl-poll-interval', 'etl-rebuild-window', 'aio-root-redirect-to-player',
-    'jikan-rate-limit-requests', 'jikan-rate-limit-duration',
-    'jikan-micro-caching-enabled', 'jikan-micro-caching-duration',
+    'yomi-base', 'yomi-mem-limit',
   ]) {
     assert.ok(html.includes(`id="${id}"`), `Missing #${id} in index.html`);
   }
@@ -2636,8 +2635,7 @@ test('Service options, expanded restart select, and BUNDLE_IMPORT_ALLOWED_KEYS p
     'SCRAPER_TIMEOUT_MS', 'BUILTIN_DEFAULT_ZILEAN_TIMEOUT',
     'LUMIERE_SEARCH_RESULT_LIMIT', 'LUMIERE_SEARCH_TIMEOUT_MS', 'LUMIERE_SEARCH_TTL_SECONDS',
     'ETL_POLL_INTERVAL', 'ETL_REBUILD_WINDOW', 'AIO_ROOT_REDIRECT_TO_PLAYER',
-    'JIKAN_RATE_LIMIT_REQUESTS', 'JIKAN_RATE_LIMIT_DURATION',
-    'JIKAN_MICRO_CACHING_ENABLED', 'JIKAN_MICRO_CACHING_DURATION',
+    'YOMI_MEM_LIMIT',
   ];
   for (const key of expectedKeys) {
     assert.ok(allowed.has(key), `BUNDLE_IMPORT_ALLOWED_KEYS missing ${key}`);
@@ -2653,16 +2651,12 @@ test('Service options, expanded restart select, and BUNDLE_IMPORT_ALLOWED_KEYS p
     ETL_POLL_INTERVAL: '6h',
     ETL_REBUILD_WINDOW: '02:00-04:00',
     AIO_ROOT_REDIRECT_TO_PLAYER: 'false',
-    JIKAN_RATE_LIMIT_REQUESTS: '30',
-    JIKAN_RATE_LIMIT_DURATION: '2',
-    JIKAN_MICRO_CACHING_ENABLED: 'false',
-    JIKAN_MICRO_CACHING_DURATION: '30',
+    JIKAN_API_BASE: 'https://metadata.example.org/v4',
     configuredKeys: ['PROVIDER_KEY', 'BTTRSUBS_MANIFEST_URL'],
   });
   await vm.runInContext('loadSettings()', env.context);
   assert.equal(env.document.getElementById('port-pictorium').value, '8095');
   assert.equal(env.document.getElementById('scraper-timeout-ms').value, '4500');
   assert.equal(env.document.getElementById('aio-root-redirect-to-player').checked, false);
-  assert.equal(env.document.getElementById('jikan-micro-caching-enabled').checked, false);
-  assert.equal(env.document.getElementById('jikan-rate-limit-requests').value, '30');
+  assert.equal(env.document.getElementById('yomi-base').value, 'https://metadata.example.org/v4');
 });

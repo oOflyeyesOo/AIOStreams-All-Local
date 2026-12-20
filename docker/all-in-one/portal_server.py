@@ -155,12 +155,10 @@ ALLOWED_SAVE_ENV_KEYS = {
     "PORT_PICTORIUM", "SCRAPER_TIMEOUT_MS", "AIO_ROOT_REDIRECT_TO_PLAYER",
     "LUMIERE_SEARCH_RESULT_LIMIT", "LUMIERE_SEARCH_TIMEOUT_MS", "LUMIERE_SEARCH_TTL_SECONDS", "LUMIERE_SUGGEST_TIMEOUT_MS",
     "ETL_POLL_INTERVAL", "ETL_REBUILD_WINDOW", "BACKUP_KEEP_LAST", "WATCHDOG_INTERVAL",
-    "JIKAN_RATE_LIMIT_REQUESTS", "JIKAN_RATE_LIMIT_DURATION",
-    "JIKAN_MICRO_CACHING_ENABLED", "JIKAN_MICRO_CACHING_DURATION",
     "PROWLARR_EXTRA_INDEXERS", "FLARESOLVERR_LOG_LEVEL", "JIKAN_API_BASE",
     "ZILEAN_MEM_LIMIT", "FLARESOLVERR_MEM_LIMIT", "AIOMETADATA_MEM_LIMIT",
     "AIOSTREAMS_MEM_LIMIT", "POSTGRES_MEM_LIMIT", "PICTORIUM_MEM_LIMIT",
-    "PROWLARR_MEM_LIMIT", "BTTRSUBS_MEM_LIMIT", "JIKAN_API_MEM_LIMIT",
+    "PROWLARR_MEM_LIMIT", "BTTRSUBS_MEM_LIMIT", "YOMI_MEM_LIMIT",
     "LUMIERE_MEM_LIMIT", "REDIS_MEM_LIMIT",
     "USENET_ENABLED", "USENET_HOST", "USENET_PORT", "USENET_USER", "USENET_PASS",
     "USENET_CONNECTIONS", "USENET_SSL", "USENET_PRIORITY", "USENET_PAR2_REBUILD",
@@ -329,7 +327,7 @@ _BOOL_ENV_KEYS = (
     "AIO_AUTO_REMOVE_DOWNLOADS", "AIO_PRELOAD_STREAMS", "AIO_ARE_YOU_STILL_THERE",
     "AIO_PRECACHE_FAILOVER", "AIO_LIVE_TV_ENABLED", "USENET_PAR2_REBUILD",
     "MEDIA_INFO_PROBE", "CACHE_WARMUP_ON_STARTUP", "LUMIERE_SUGGEST_ENABLED",
-    "AIO_ROOT_REDIRECT_TO_PLAYER", "JIKAN_MICRO_CACHING_ENABLED", "ZILEAN_USE_LUCENE",
+    "AIO_ROOT_REDIRECT_TO_PLAYER", "ZILEAN_USE_LUCENE",
 )
 _LIVE_TV_URL_KEYS = ("AIO_LIVE_TV_M3U_URL", "AIO_LIVE_TV_XMLTV_URL", "AIO_LIVE_TV_XTREAM_SERVER")
 _POSITIVE_INT_ENV_KEYS = (
@@ -338,15 +336,14 @@ _POSITIVE_INT_ENV_KEYS = (
     "STREAM_CACHE_TTL", "PIPELINE_CACHE_TTL",
     "SCRAPER_TIMEOUT_MS", "LUMIERE_SEARCH_RESULT_LIMIT",
     "LUMIERE_SEARCH_TIMEOUT_MS", "LUMIERE_SEARCH_TTL_SECONDS", "LUMIERE_SUGGEST_TIMEOUT_MS",
-    "JIKAN_RATE_LIMIT_REQUESTS", "JIKAN_RATE_LIMIT_DURATION",
-    "JIKAN_MICRO_CACHING_DURATION", "ZILEAN_CPU_SHARES", "BUILTIN_DEFAULT_ZILEAN_TIMEOUT",
+    "ZILEAN_CPU_SHARES", "BUILTIN_DEFAULT_ZILEAN_TIMEOUT",
     "BACKUP_KEEP_LAST", "WATCHDOG_INTERVAL",
 )
 _PORT_ENV_KEYS = ("PORT_PORTAL", "PORT_AIOSTREAMS", "PORT_AIOMETADATA", "PORT_BTTRSUBS", "PORT_PICTORIUM", "USENET_PORT")
 _MEM_LIMIT_ENV_KEYS = (
     "ZILEAN_MEM_LIMIT", "FLARESOLVERR_MEM_LIMIT", "AIOMETADATA_MEM_LIMIT",
     "AIOSTREAMS_MEM_LIMIT", "POSTGRES_MEM_LIMIT", "PICTORIUM_MEM_LIMIT",
-    "PROWLARR_MEM_LIMIT", "BTTRSUBS_MEM_LIMIT", "JIKAN_API_MEM_LIMIT",
+    "PROWLARR_MEM_LIMIT", "BTTRSUBS_MEM_LIMIT", "YOMI_MEM_LIMIT",
     "LUMIERE_MEM_LIMIT", "REDIS_MEM_LIMIT",
 )
 
@@ -574,14 +571,15 @@ HOST_PORT_MAP = {
     "aiostreams": 3001, "aiometadata": 4005, "zilean": 8181,
     "prowlarr": 9696, "flaresolverr": 8191, "pictorium": 8090,
     "bttrsubs": 7000, "lumiere-db": 8000, "anime-meta": 7006,
-    "jikan-api": 8001
+    "yomi": 8001
 }
 SERVICE_UI_PATHS = {
     "aiostreams": "/configure", "aiometadata": "/configure",
     "prowlarr": "/",
     "bttrsubs": "/configure", "pictorium": "/",
     "lumiere-db": "/stats",
-    "jikan-api": "/v4",
+    "yomi": "/v4",
+    "flaresolverr": "/stats",
 }
 
 INTERNAL_SERVICE_TARGETS = {
@@ -593,8 +591,8 @@ INTERNAL_SERVICE_TARGETS = {
     "pictorium": ("pictorium", 8080, 8090),
     "bttrsubs": ("bttrsubs", 7000, 7000),
     "lumiere-db": ("lumiere-db", 8000, 8000),
-    "jikan-api": ("jikan-api", 8080, 8001),
-    "anime-meta": ("jikan-api", 8080, 7006),  # alias of the Yomi process; host port 7006
+    "yomi": ("yomi", 8080, 8001),
+    "anime-meta": ("yomi", 8080, 7006),
 }
 
 def get_service_fallback_url(url):
@@ -4003,12 +4001,10 @@ button:hover {{ background: #0369a1; }}
             "PORT_PICTORIUM", "SCRAPER_TIMEOUT_MS", "AIO_ROOT_REDIRECT_TO_PLAYER",
             "LUMIERE_SEARCH_RESULT_LIMIT", "LUMIERE_SEARCH_TIMEOUT_MS", "LUMIERE_SEARCH_TTL_SECONDS", "LUMIERE_SUGGEST_TIMEOUT_MS",
             "ETL_POLL_INTERVAL", "ETL_REBUILD_WINDOW", "BACKUP_KEEP_LAST", "WATCHDOG_INTERVAL",
-            "JIKAN_RATE_LIMIT_REQUESTS", "JIKAN_RATE_LIMIT_DURATION",
-            "JIKAN_MICRO_CACHING_ENABLED", "JIKAN_MICRO_CACHING_DURATION",
             "PROWLARR_EXTRA_INDEXERS", "FLARESOLVERR_LOG_LEVEL", "JIKAN_API_BASE",
             "ZILEAN_MEM_LIMIT", "FLARESOLVERR_MEM_LIMIT", "AIOMETADATA_MEM_LIMIT",
             "AIOSTREAMS_MEM_LIMIT", "POSTGRES_MEM_LIMIT", "PICTORIUM_MEM_LIMIT",
-            "PROWLARR_MEM_LIMIT", "BTTRSUBS_MEM_LIMIT", "JIKAN_API_MEM_LIMIT",
+            "PROWLARR_MEM_LIMIT", "BTTRSUBS_MEM_LIMIT", "YOMI_MEM_LIMIT",
             "LUMIERE_MEM_LIMIT", "REDIS_MEM_LIMIT",
             "USENET_ENABLED", "USENET_HOST", "USENET_PORT", "USENET_USER",
             "USENET_CONNECTIONS", "USENET_SSL", "USENET_PRIORITY", "NZB_INDEXER_URL", "NZB_INDEXER_API_KEY",
@@ -4388,10 +4384,6 @@ button:hover {{ background: #0369a1; }}
                 "LUMIERE_SUGGEST_TIMEOUT_MS": env_vars.get("LUMIERE_SUGGEST_TIMEOUT_MS") or os.environ.get("LUMIERE_SUGGEST_TIMEOUT_MS") or "1500",
                 "ETL_POLL_INTERVAL": env_vars.get("ETL_POLL_INTERVAL") or os.environ.get("ETL_POLL_INTERVAL") or "12h",
                 "ETL_REBUILD_WINDOW": env_vars.get("ETL_REBUILD_WINDOW") or os.environ.get("ETL_REBUILD_WINDOW") or "03:00-05:00",
-                "JIKAN_RATE_LIMIT_REQUESTS": env_vars.get("JIKAN_RATE_LIMIT_REQUESTS") or os.environ.get("JIKAN_RATE_LIMIT_REQUESTS") or "60",
-                "JIKAN_RATE_LIMIT_DURATION": env_vars.get("JIKAN_RATE_LIMIT_DURATION") or os.environ.get("JIKAN_RATE_LIMIT_DURATION") or "1",
-                "JIKAN_MICRO_CACHING_ENABLED": env_vars.get("JIKAN_MICRO_CACHING_ENABLED") or os.environ.get("JIKAN_MICRO_CACHING_ENABLED") or "true",
-                "JIKAN_MICRO_CACHING_DURATION": env_vars.get("JIKAN_MICRO_CACHING_DURATION") or os.environ.get("JIKAN_MICRO_CACHING_DURATION") or "10",
                 "PROWLARR_EXTRA_INDEXERS": env_vars.get("PROWLARR_EXTRA_INDEXERS") or os.environ.get("PROWLARR_EXTRA_INDEXERS") or "",
                 "FLARESOLVERR_LOG_LEVEL": env_vars.get("FLARESOLVERR_LOG_LEVEL") or os.environ.get("FLARESOLVERR_LOG_LEVEL") or "warn",
                 "JIKAN_API_BASE": env_vars.get("JIKAN_API_BASE") or os.environ.get("JIKAN_API_BASE") or "https://api.tenrai.org/v4",
@@ -4403,7 +4395,7 @@ button:hover {{ background: #0369a1; }}
                 "PICTORIUM_MEM_LIMIT": env_vars.get("PICTORIUM_MEM_LIMIT") or os.environ.get("PICTORIUM_MEM_LIMIT") or "",
                 "PROWLARR_MEM_LIMIT": env_vars.get("PROWLARR_MEM_LIMIT") or os.environ.get("PROWLARR_MEM_LIMIT") or "",
                 "BTTRSUBS_MEM_LIMIT": env_vars.get("BTTRSUBS_MEM_LIMIT") or os.environ.get("BTTRSUBS_MEM_LIMIT") or "",
-                "JIKAN_API_MEM_LIMIT": env_vars.get("JIKAN_API_MEM_LIMIT") or os.environ.get("JIKAN_API_MEM_LIMIT") or "",
+                "YOMI_MEM_LIMIT": env_vars.get("YOMI_MEM_LIMIT") or os.environ.get("YOMI_MEM_LIMIT") or "",
                 "LUMIERE_MEM_LIMIT": env_vars.get("LUMIERE_MEM_LIMIT") or os.environ.get("LUMIERE_MEM_LIMIT") or "",
                 "REDIS_MEM_LIMIT": env_vars.get("REDIS_MEM_LIMIT") or os.environ.get("REDIS_MEM_LIMIT") or "",
                 "TRAKT_CLIENT_ID_SAVED": bool(env_vars.get("TRAKT_CLIENT_ID")),
@@ -4692,7 +4684,7 @@ button:hover {{ background: #0369a1; }}
             "prowlarr", "zilean", "shared-postgres", "shared-redis",
             "pictorium", "anime-meta", "bttrsubs",
             "aiometadata", "lumiere-db", "setup",
-            "jikan-api", "cloudflared"
+            "yomi", "cloudflared"
         }
 
         if container:
@@ -4762,7 +4754,7 @@ button:hover {{ background: #0369a1; }}
 
     def handle_api_flaresolverr(self):
         flaresolverr_url = os.environ.get("FLARESOLVERR_URL", "http://flaresolverr:8191").rstrip("/")
-        endpoints = [f"{flaresolverr_url}/"]
+        endpoints = [f"{flaresolverr_url}/health"]
         fb = get_service_fallback_url(endpoints[0])
         if fb and fb not in endpoints:
             endpoints.append(fb)
@@ -4803,7 +4795,7 @@ button:hover {{ background: #0369a1; }}
         targets = [
             ("aiostreams", os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/") + "/manifest.json"),
             ("aiometadata", os.environ.get("AIOMETADATA_URL", "http://aiometadata:4005").rstrip("/") + "/manifest.json"),
-            ("flaresolverr", os.environ.get("FLARESOLVERR_URL", "http://flaresolverr:8191").rstrip("/") + "/"),
+            ("flaresolverr", os.environ.get("FLARESOLVERR_URL", "http://flaresolverr:8191").rstrip("/") + "/health"),
             ("zilean", os.environ.get("ZILEAN_URL", "http://zilean:8181").rstrip("/") + "/dmm/filtered?query=Inception"),
             ("prowlarr", os.environ.get("PROWLARR_URL", "http://prowlarr:9696").rstrip("/") + "/ping")
         ]
@@ -4946,7 +4938,7 @@ button:hover {{ background: #0369a1; }}
                         "aiostreams", "zilean", "prowlarr", "aiometadata",
                         "bttrsubs", "cloudflared", "shared-postgres", "shared-redis",
                         "lumiere-db",
-                        "pictorium", "flaresolverr", "jikan-api", "anime-meta",
+                        "pictorium", "flaresolverr", "yomi", "anime-meta",
                     }
                     if candidate not in allowed_services:
                         self.json_response({"success": False, "error": f"Unknown or unsupported service: {candidate}"}, 400)

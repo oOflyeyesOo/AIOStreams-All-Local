@@ -129,7 +129,7 @@ _WATCHDOG_PROBE_ORDER = (
     "flaresolverr",
     "pictorium",
     "lumiere-db",
-    "jikan-api",
+    "yomi",
     "anime-meta",
 )
 

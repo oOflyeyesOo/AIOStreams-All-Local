@@ -1997,7 +1997,7 @@ input[data-saved="true"]::placeholder {
   display: none;
 }
 
-.service-jikan-widget {
+.service-yomi-widget {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -2005,7 +2005,7 @@ input[data-saved="true"]::placeholder {
   margin-top: 10px;
 }
 
-.service-jikan-input {
+.service-yomi-input {
   flex: 1 1 160px;
   min-width: 0;
 }
@@ -3742,15 +3742,36 @@ main { max-width: 1600px; }
 #startup-title { font-size: 20px; }
 .player-showcase-bar { margin: 0; padding: 0; }
 
-/* Startup readiness grid layout */
-#startup-readiness { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 18px; }
-#startup-readiness .stack-status p { margin: 4px 0 0; font-size: 13.5px; }
-#startup-readiness #manifest,
-#startup-readiness > #quick-settings-group,
-#startup-readiness > .startup-checklist,
-#startup-readiness > #progress-panel,
-#startup-readiness > #playback-test-card { grid-column: 1 / -1; min-width: 0; }
-#startup-readiness #stack-next-actions { align-self: start; margin: 0; gap: 6px; }
+/* Startup readiness compact status bar */
+#startup-readiness.status-bar { display: block; padding: 14px 18px; margin-bottom: 14px; }
+#startup-readiness .status-bar-main { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px 18px; flex-wrap: wrap; }
+#startup-readiness .stack-status { min-width: 0; flex: 1 1 320px; }
+#startup-readiness .status-kicker { margin: 0 0 4px; font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+#startup-readiness .status-title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+#startup-readiness #startup-title { margin: 0; font-size: 20px; line-height: 1.2; }
+#startup-readiness .stack-status p#startup-message { margin: 6px 0 0; font-size: 13px; color: var(--text-sub); max-width: 72ch; }
+#startup-readiness #stack-next-actions { margin: 0; gap: 6px; align-self: flex-start; justify-content: flex-end; }
+#startup-readiness .status-bar-drawers { margin-top: 12px; display: grid; gap: 8px; }
+#startup-readiness .status-drawer { border: 1px solid rgba(119, 141, 168, 0.16); border-radius: 10px; background: rgba(255,255,255,0.02); }
+#startup-readiness .startup-checklist { padding: 0; margin: 0; }
+#startup-readiness .startup-checklist > summary { padding: 9px 12px; font-size: 12px; color: var(--text-sub); }
+#startup-readiness .startup-checklist pre { margin: 0 12px 12px; max-height: 180px; overflow: auto; }
+#startup-readiness .progress-panel { margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
+#startup-readiness .progress-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 10px 12px; }
+#startup-readiness .progress-panel-copy { min-width: 0; }
+#startup-readiness .progress-panel-copy h3 { margin: 2px 0 0; font-size: 14px; font-weight: 600; color: var(--text-main); }
+#startup-readiness .progress-panel-copy p { margin: 4px 0 0; font-size: 12px; color: var(--text-sub); }
+#startup-readiness #progress-panel .progress-actions { margin: 0; gap: 8px; flex-shrink: 0; }
+#startup-readiness #progress-panel .mini-action-btn { min-height: 30px; padding: 5px 10px; font-size: 12px; }
+#startup-readiness #setup-details { margin: 0 12px 12px; }
+#startup-readiness #setup-details summary { font-size: 12px; color: var(--text-sub); }
+#startup-readiness #setup-logs { margin-top: 8px; max-height: 220px; overflow: auto; font-size: 11px; line-height: 1.45; }
+#startup-readiness.setup #progress-panel, #startup-readiness.failed #progress-panel { border-color: rgba(119, 141, 168, 0.22); }
+@media (max-width: 720px) {
+  #startup-readiness .status-bar-main { flex-direction: column; }
+  #startup-readiness #stack-next-actions { justify-content: flex-start; }
+  #startup-readiness .progress-panel-head { flex-direction: column; }
+}
 .ready-banner-bar {
   border-top: 1px solid var(--line);
   padding-top: 10px;
@@ -6109,3 +6130,18 @@ summary:focus-visible,
     justify-content: flex-start;
   }
 }
+
+/* Portal reflow polish: stacked catalogs panel, 2x2 home steps, picker alignment, compact services. */
+#portal-task-catalogs:not([hidden]) { display:block; }
+#portal-task-catalogs > .template-selector-box { max-width:680px; }
+@media (min-width: 900px) {
+  .home-guide[data-collapsed="false"] .home-guide-steps { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px 20px; }
+  .home-guide-steps::before { display:none; }
+  .home-guide-desc { max-width:none; }
+}
+@media (min-width: 761px) {
+  .service-picker { max-width:min(400px, calc((100% - 28px) / 3)); }
+}
+.portal-page .integrations-section { padding-top:16px; }
+.service-grid { align-items:start; }
+.service-card { justify-content:flex-start; }

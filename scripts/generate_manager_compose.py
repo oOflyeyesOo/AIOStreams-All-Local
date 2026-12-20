@@ -6,8 +6,8 @@ import re
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-# jikan-api is deliberately absent: the manager stack pulls the published
-# Yomi image (ghcr.io/ooflyeyesoo/yomi-api, carried through from the source
+# yomi is deliberately absent from PACKAGED: the manager stack pulls the published
+# Yomi image (ghcr.io/ooflyeyesoo/yomi, carried through from the source
 # Compose image) instead of an aio-local retag, and the release bundle pins
 # it by digest like every other image.
 PACKAGED = {
@@ -46,7 +46,7 @@ def generate(source):
                 numbers = re.findall(r'(?:-?)([0-9]+)', original.rsplit(':', 1)[0])
                 default = numbers[-1]
                 # A service may publish the same container port twice under
-                # different host variables (jikan-api: PORT_JIKAN_API and
+                # different host variables (yomi: PORT_YOMI and
                 # PORT_ANIME_META both target 8080). Preserve the variable
                 # named in the source port when there is one.
                 named = re.findall(r'\$\{(PORT_[A-Z0-9_]+):-([0-9]+)\}', original)
@@ -97,7 +97,7 @@ def generate(source):
     for name, service in source['services'].items():
         if service.get('ports') and name != 'portal':
             # One entry per distinct PORT_* variable (a service can publish
-            # two host ports, e.g. jikan-api on 8001 and 7006).
+            # two host ports, e.g. yomi on 8001 and 7006).
             seen = set()
             for port in service['ports']:
                 for variable, default in re.findall(r'\$\{(PORT_[A-Z0-9_]+):-([0-9]+)\}', port):

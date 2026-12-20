@@ -630,11 +630,11 @@ class BootstrapTests(unittest.TestCase):
         indexers = self._tune_indexers_fixture()
         puts, posts = {}, []
         with patch.object(bootstrap, "make_request",
-                          side_effect=self._tune_dispatch(indexers, [{"id": 2, "label": "aio-byparr"}], puts, posts)), \
+                          side_effect=self._tune_dispatch(indexers, [{"id": 2, "label": "aio-bypassarr"}], puts, posts)), \
              patch.object(bootstrap, "update_env_file", return_value=True) as env_file:
             bootstrap.tune_prowlarr_indexers()
         self.assertEqual(posts, [{"label": "aio-main"}, {"label": "aio-fallback"}])
-        self.assertEqual(puts[1]["tags"], [2, 3])   # YTS pri 10 -> aio-main, byparr kept
+        self.assertEqual(puts[1]["tags"], [2, 3])   # YTS pri 10 -> aio-main, bypassarr kept
         self.assertEqual(puts[1]["priority"], 10)
         self.assertEqual(puts[2]["tags"], [2, 3])   # Anime Tosho via definitionName -> pri 5 -> main
         self.assertEqual(puts[2]["priority"], 5)
@@ -648,7 +648,7 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(len(env_file.call_args[0][1]), 32)
 
     def test_tune_prowlarr_indexers_idempotent_and_swaps_stale_tier(self):
-        tags = [{"id": 2, "label": "aio-byparr"}, {"id": 3, "label": "aio-main"},
+        tags = [{"id": 2, "label": "aio-bypassarr"}, {"id": 3, "label": "aio-main"},
                 {"id": 4, "label": "aio-fallback"}]
         converged = [
             {"id": 1, "name": "YTS", "implementation": "Cardigann", "enable": True, "priority": 10, "tags": [2, 3]},
@@ -702,7 +702,7 @@ class BootstrapTests(unittest.TestCase):
             if url.endswith("/api/v1/tag") and kwargs.get("method") == "POST":
                 return {"error": 503}
             if url.endswith("/api/v1/tag"):
-                return [{"id": 2, "label": "aio-byparr"}, {"id": 3, "label": "aio-main"}]
+                return [{"id": 2, "label": "aio-bypassarr"}, {"id": 3, "label": "aio-main"}]
             if "/api/v1/indexer/" in url:
                 puts[int(url.rsplit("/", 1)[1])] = kwargs.get("data")
                 return {"success": True}
@@ -1320,11 +1320,68 @@ class BootstrapTests(unittest.TestCase):
     def test_jikan_api_base_resolution(self):
         # Default should return Tenrai
         self.assertEqual(bootstrap.resolve_jikan_api_base("", probe_services=False), "https://api.tenrai.org/v4")
-        # Explicit custom URL should be respected
-        self.assertEqual(bootstrap.resolve_jikan_api_base("https://custom.jikan.moe/v4", probe_services=False), "https://custom.jikan.moe/v4")
-        # When local jikan is reachable, seamlessly select it
-        with patch.object(bootstrap, "is_url_reachable", side_effect=lambda url, timeout=1.0: "jikan-api" in url):
-            self.assertEqual(bootstrap.resolve_jikan_api_base("", probe_services=True), "http://jikan-api:8080/v4")
+        # Explicit custom URL should be respected, with or without probing
+        self.assertEqual(bootstrap.resolve_jikan_api_base("https://custom.example/v4/", probe_services=False), "https://custom.example/v4")
+        with patch.object(bootstrap, "is_url_reachable", return_value=False):
+            self.assertEqual(bootstrap.resolve_jikan_api_base("https://custom.example/v4", probe_services=True), "https://custom.example/v4")
+        # When local Yomi is ready, seamlessly select it (readiness via
+        # its /health endpoint only; never /v4 data routes or port 80)
+        probed = []
+        def _local_only(url, timeout=1.0):
+            probed.append(url)
+            return url == "http://yomi:8080/health"
+        with patch.object(bootstrap, "is_url_reachable", side_effect=_local_only):
+            self.assertEqual(bootstrap.resolve_jikan_api_base("", probe_services=True), "http://yomi:8080/v4")
+        self.assertEqual(probed, ["http://yomi:8080/health"])
+        self.assertTrue(all(url == "http://yomi:8080/health" for url in probed))
+        self.assertFalse(any("/v4" in url or "seasons" in url for url in probed))
+        # A persisted local base is provisional: with Yomi disabled or
+        # unreachable, fall back to the cloud endpoint.
+        with patch.object(bootstrap, "is_url_reachable", return_value=False):
+            self.assertEqual(bootstrap.resolve_jikan_api_base("http://yomi:8080/v4", probe_services=True), "https://api.tenrai.org/v4")
+            self.assertEqual(bootstrap.resolve_jikan_api_base("http://yomi:8080/v4/", probe_services=True), "https://api.tenrai.org/v4")
+
+    def test_aiometadata_setup_labels_yomi_base_without_logging_custom_url(self):
+        secret = "s3cr3t-fixture-token"
+        custom = f"https://user:{secret}@custom.example/v4?token={secret}"
+        response = {"success": True, "userUUID": "fixture"}
+        # Custom base: propagated as the contract value, never logged,
+        # and never labelled as the local Yomi service.
+        env = {"AIOMETADATA_PROFILE_UUID": "", "JIKAN_API_BASE": custom}
+        with patch.dict(bootstrap.os.environ, env), patch.object(bootstrap, "make_request", return_value=response) as request, patch.object(bootstrap, "update_env_file") as persist:
+            captured = io.StringIO()
+            with contextlib.redirect_stdout(captured):
+                bootstrap.setup_aiometadata_tamtaro()
+        out = captured.getvalue()
+        self.assertNotIn(secret, out)
+        self.assertNotIn(custom, out)
+        self.assertNotIn("Local Yomi", out)
+        self.assertIn("Using custom Jikan API endpoint.", out)
+        config = request.call_args.kwargs["data"]["config"]
+        self.assertEqual(config["jikanApiBase"], custom)
+        self.assertEqual(config["jikanUrl"], custom)
+        persist.assert_any_call("JIKAN_API_BASE", custom)
+        persist.assert_any_call("JIKAN_API_URL", custom)
+        # Local base (ready via /health): labelled local, known constant only.
+        env = {"AIOMETADATA_PROFILE_UUID": "", "JIKAN_API_BASE": bootstrap.LOCAL_JIKAN_URL}
+        with patch.dict(bootstrap.os.environ, env), patch.object(bootstrap, "make_request", return_value=response) as request, patch.object(bootstrap, "update_env_file") as persist:
+            captured = io.StringIO()
+            with contextlib.redirect_stdout(captured):
+                bootstrap.setup_aiometadata_tamtaro()
+        out = captured.getvalue()
+        self.assertIn("Local Yomi Anime DB detected", out)
+        self.assertIn(bootstrap.LOCAL_JIKAN_URL, out)
+        # Persisted local base with Yomi disabled/unready: cloud fallback.
+        env = {"AIOMETADATA_PROFILE_UUID": "", "JIKAN_API_BASE": bootstrap.LOCAL_JIKAN_URL}
+        with patch.dict(bootstrap.os.environ, env), patch.object(bootstrap, "is_url_reachable", return_value=False), patch.object(bootstrap, "make_request", return_value=response) as request, patch.object(bootstrap, "update_env_file"):
+            captured = io.StringIO()
+            with contextlib.redirect_stdout(captured):
+                bootstrap.setup_aiometadata_tamtaro()
+        out = captured.getvalue()
+        self.assertIn("Using cloud Jikan endpoint", out)
+        self.assertNotIn("Local Yomi", out)
+        config = request.call_args.kwargs["data"]["config"]
+        self.assertEqual(config["jikanApiBase"], bootstrap.DEFAULT_JIKAN_URL)
 
     def test_deprecated_presets_removal(self):
         base = {

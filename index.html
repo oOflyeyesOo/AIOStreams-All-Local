@@ -33,20 +33,41 @@
     <select id="theme-select" class="theme-select" title="Theme (saved in this browser only)" aria-label="Theme"><option value="system">System</option><option value="dark">Dark</option><option value="light">Light</option><option value="ocean">Ocean</option><option value="ember">Ember</option></select>
   </div>
 </header>
-<section id="startup-readiness" class="startup-readiness waiting" aria-labelledby="startup-title">
-  <div class="stack-status" role="status">
-    <div class="stack-status-heading">
-      <h1 id="startup-title">Checking your stack</h1>
-      <span id="startup-status-pill" class="readiness-status-pill" data-state="waiting"><span class="readiness-status-dot" aria-hidden="true"></span><span id="startup-status-label">Checking</span></span>
+<section id="startup-readiness" class="startup-readiness waiting status-bar" aria-labelledby="startup-title">
+  <div class="status-bar-main">
+    <div class="stack-status" role="status">
+      <div class="stack-status-heading">
+        <p class="status-kicker">System status</p>
+        <div class="status-title-row">
+          <h1 id="startup-title">Checking your stack</h1>
+          <span id="startup-status-pill" class="readiness-status-pill" data-state="waiting"><span class="readiness-status-dot" aria-hidden="true"></span><span id="startup-status-label">Checking</span></span>
+        </div>
+        <p id="startup-message">Checking services and setup progress.</p>
+      </div>
     </div>
-    <p id="startup-message">Checking services and setup progress.</p>
+    <div class="stack-actions status-bar-actions" id="stack-next-actions">
+      <a class="text-button" href="#manifest">Addon hub</a>
+      <a class="text-button" id="open-stack-settings" href="#setup">Stack settings</a>
+      <a class="text-button" id="open-stack-password" href="#stack-admin-password">Set admin password</a>
+      <a class="text-button" href="#integrations">Manage services</a>
+    </div>
   </div>
-  <details class="startup-checklist"><summary><span>Service checks</span><span id="startup-checks-badge" class="checks-summary-badge" data-state="waiting">Checking…</span></summary><pre id="startup-checks">Checking services…</pre></details>
-  <div class="stack-actions" id="stack-next-actions">
-    <a class="text-button" href="#manifest">Addon hub</a>
-    <a class="text-button" id="open-stack-settings" href="#setup">Stack settings</a>
-    <a class="text-button" id="open-stack-password" href="#stack-admin-password">Set admin password</a>
-    <a class="text-button" href="#integrations">Manage services</a>
+  <div class="status-bar-drawers">
+    <details class="startup-checklist status-drawer"><summary><span>Service checks</span><span id="startup-checks-badge" class="checks-summary-badge" data-state="waiting">Checking</span></summary><pre id="startup-checks">Checking services.</pre></details>
+    <section class="progress-panel status-drawer" id="progress-panel" hidden>
+      <div class="progress-panel-head">
+        <div class="progress-panel-copy">
+          <p class="status-kicker">Setup output</p>
+          <h3 id="progress-title">Setup progress</h3>
+          <p id="progress-description" role="status" aria-live="polite">Setup output appears here when you connect your stack.</p>
+        </div>
+        <div class="progress-actions u-progress-actions" id="progress-actions">
+          <button type="button" id="btn-toggle-setup-logs" class="mini-action-btn" hidden>Show details</button>
+          <button type="button" id="btn-inspect-container-logs" class="mini-action-btn">Container logs</button>
+        </div>
+      </div>
+      <details id="setup-details" class="setup-details-accordion" hidden><summary>Setup details</summary><pre id="setup-logs"></pre></details>
+    </section>
   </div>
 </section>
 <section id="ready-actions" class="ready-banner-bar" hidden>
@@ -261,7 +282,6 @@
       <button type="button" id="quick-settings-apply" class="primary-button">Connect my stack <span>↗</span></button>
     </footer>
   </section>
-<section class="progress-panel panel" id="progress-panel" hidden><div><h3 id="progress-title">Setup progress</h3><p id="progress-description" role="status" aria-live="polite">Setup output will appear here when you connect your stack.</p><div class="progress-actions u-progress-actions" id="progress-actions"><button type="button" id="btn-toggle-setup-logs" class="mini-action-btn" hidden>View setup output ▾</button><button type="button" id="btn-inspect-container-logs" class="mini-action-btn">Inspect container logs ↓</button></div></div><details id="setup-details" class="setup-details-accordion" hidden><summary>Setup details</summary><pre id="setup-logs"></pre></details></section>
 <div id="playback-test-card" class="playback-test-card u-hidden">
   <div class="op-card-header playback-test-header">
     <div>
@@ -683,7 +703,7 @@
       <label for="flaresolverr-log-level"><span class="field-label">Bypassarr log level <span>FLARESOLVERR_LOG_LEVEL</span></span><select id="flaresolverr-log-level"><option value="error">error</option><option value="warn" selected>warn</option><option value="info">info</option><option value="debug">debug</option></select></label>
       <label class="optional-service" for="lumiere-suggest-enabled"><input id="lumiere-suggest-enabled" type="checkbox"> Lumiere search suggestions (<code>LUMIERE_SUGGEST_ENABLED</code>)</label>
       <label for="prowlarr-extra-indexers"><span class="field-label">Extra Prowlarr indexers <span>PROWLARR_EXTRA_INDEXERS</span></span><input id="prowlarr-extra-indexers" type="text" placeholder="comma-separated slugs"></label>
-      <label for="jikan-api-base"><span class="field-label">Jikan API source <span>JIKAN_API_BASE</span></span><select id="jikan-api-base"><option value="https://api.tenrai.org/v4">Tenrai public mirror</option><option value="http://jikan-api:8080/v4">Local Jikan (this stack)</option></select></label>
+      <label for="yomi-base"><span class="field-label">Yomi API source <span>JIKAN_API_BASE</span></span><select id="yomi-base"><option value="https://api.tenrai.org/v4">Tenrai public mirror</option><option value="http://yomi:8080/v4">Yomi (one process)</option></select></label>
       <label for="port-pictorium"><span class="field-label">Pictorium host port <span>PORT_PICTORIUM</span></span><input id="port-pictorium" type="number" min="1" max="65535" placeholder="8090"></label>
     </div>
   </div>
@@ -707,7 +727,7 @@
     <div class="anime-feature-grid">
       <div class="anime-feature-tile">
         <div class="anime-tile-head"><strong>Local Containers</strong><span id="anime-profile-badge" class="anime-mini-badge" data-state="off">Core only</span></div>
-        <p>Controls <code>jikan-api</code> (Yomi, incl. the anime-meta addon alias) via <code>AIO_ANIME_REPLICAS</code> (~256 MiB RAM cap for Yomi when active).</p>
+        <p>Controls <code>yomi</code> (one process, incl. the anime-meta addon alias) via <code>AIO_ANIME_REPLICAS</code> (~256 MiB RAM cap for Yomi when active).</p>
       </div>
       <div class="anime-feature-tile">
         <div class="anime-tile-head"><strong>Anime Catalogs</strong><span id="anime-catalog-badge" class="anime-mini-badge" data-state="off">Standard</span></div>
@@ -732,12 +752,6 @@
         <button type="button" id="btn-test-aniskip" class="light-button">Test Skip Timestamps ⚡</button>
       </div>
       <div id="aniskip-test-results" class="aniskip-results"></div>
-    </div>
-    <div class="field-grid u-mt-14">
-      <label for="jikan-rate-limit-requests"><span class="field-label">Jikan rate limit requests <span>JIKAN_RATE_LIMIT_REQUESTS</span></span><input id="jikan-rate-limit-requests" type="number" min="1" max="1000" value="60"></label>
-      <label for="jikan-rate-limit-duration"><span class="field-label">Jikan rate limit window (s) <span>JIKAN_RATE_LIMIT_DURATION</span></span><input id="jikan-rate-limit-duration" type="number" min="1" max="60" value="1"></label>
-      <label class="optional-service" for="jikan-micro-caching-enabled"><input id="jikan-micro-caching-enabled" type="checkbox" checked> Enable Jikan micro-caching (<code>JIKAN_MICRO_CACHING_ENABLED</code>)</label>
-      <label for="jikan-micro-caching-duration"><span class="field-label">Jikan micro-cache TTL (s) <span>JIKAN_MICRO_CACHING_DURATION</span></span><input id="jikan-micro-caching-duration" type="number" min="1" max="3600" value="10"></label>
     </div>
   </div>
 
@@ -1145,8 +1159,8 @@
           </select>
         </div>
         <div class="op-input-group">
-          <label class="field-label" for="jikan-api-mem-limit">Yomi (Anime Meta + API)</label>
-          <select id="jikan-api-mem-limit" aria-label="Yomi memory limit">
+          <label class="field-label" for="yomi-mem-limit">Yomi (one process)</label>
+          <select id="yomi-mem-limit" aria-label="Yomi memory limit">
             <option value="128m">128m</option>
             <option value="256m" selected>256m (Default)</option>
             <option value="384m">384m</option>
@@ -1595,8 +1609,7 @@
         <option value="pictorium">pictorium</option>
         <option value="bttrsubs">bttrsubs</option>
         <option value="lumiere-db">lumiere-db</option>
-        <option value="jikan-api">jikan-api</option>
-        <option value="anime-meta">anime-meta</option>
+        <option value="yomi">yomi</option>
         <option value="cloudflared">cloudflared</option>
         <option value="shared-postgres">shared-postgres</option>
         <option value="shared-redis">shared-redis</option>
@@ -1709,7 +1722,7 @@
   </div>
   <div class="log-dialog-toolbar">
     <label for="logs-container-select">Service</label>
-    <select id="logs-container-select" aria-label="Select container service to inspect"><option value="aiostreams" selected>AIOStreams (Aggregator)</option><option value="prowlarr">Prowlarr (Indexers)</option><option value="flaresolverr">Bypassarr (FlareSolverr API)</option><option value="zilean">Zilean (DMM Indexer)</option><option value="aiometadata">AIOMetadata (Metadata)</option><option value="anime-meta">Yomi Anime Meta (Metadata)</option><option value="jikan-api">Yomi API (Jikan-compatible MAL Metadata)</option><option value="pictorium">Pictorium (Metadata)</option><option value="bttrsubs">BttrSubs (Subtitles)</option><option value="lumiere-db">LumiereDB (IMDb Search)</option><option value="shared-postgres">Shared PostgreSQL (Database)</option><option value="shared-redis">Shared Redis (Cache)</option><option value="portal">Portal Server</option><option value="controller">Controller &amp; Watchdog</option><option value="setup">Stack Setup (Provisioner)</option></select>
+    <select id="logs-container-select" aria-label="Select container service to inspect"><option value="aiostreams" selected>AIOStreams (Aggregator)</option><option value="prowlarr">Prowlarr (Indexers)</option><option value="flaresolverr">Bypassarr (FlareSolverr API)</option><option value="zilean">Zilean (DMM Indexer)</option><option value="aiometadata">AIOMetadata (Metadata)</option><option value="anime-meta">Yomi Anime Meta (Metadata)</option><option value="yomi">Yomi (one process, Jikan-compatible MAL Metadata)</option><option value="pictorium">Pictorium (Metadata)</option><option value="bttrsubs">BttrSubs (Subtitles)</option><option value="lumiere-db">LumiereDB (IMDb Search)</option><option value="shared-postgres">Shared PostgreSQL (Database)</option><option value="shared-redis">Shared Redis (Cache)</option><option value="portal">Portal Server</option><option value="controller">Controller &amp; Watchdog</option><option value="setup">Stack Setup (Provisioner)</option></select>
     <button type="button" id="btn-fetch-logs" class="text-button">Refresh</button>
     <button type="button" id="copy-service-logs" class="text-button" disabled>Copy logs</button>
   </div>

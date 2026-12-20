@@ -78,7 +78,7 @@ the integrated anime-meta Stremio addon available. Leave the switch off if you
 do not need anime-specific catalogs or sources.
 
 Yomi's API and addon use the same published image—
-[`ghcr.io/ooflyeyesoo/yomi-api`](https://github.com/oOflyeyesOo/yomi-api)—and
+[`ghcr.io/ooflyeyesoo/yomi`](https://github.com/oOflyeyesOo/yomi)—and
 one container. In the stack, the API is exposed on host port `8001` and the
 addon on `7006`; internally, both are routes on the same service, also
 reachable through the `anime-meta:8080` network alias.
@@ -167,7 +167,7 @@ health into one interface:
 | BttrSubs | `7000` | Local subtitles from OpenSubtitles, SubDL, SubSource, and YIFY | Always |
 | LumiereDB | `8000` | Fast local metadata search powering catalogs | Always |
 | PostgreSQL + Redis (shared) | internal | Databases and cache shared by the core services | Always |
-| Yomi API (`jikan-api`) | `8001` | Your own lean Jikan-compatible anime database (SQLite) | Optional — anime |
+| Yomi API (`yomi`) | `8001` | Your own lean Jikan-compatible anime database (SQLite) | Optional — anime |
 | Yomi Anime Meta | `7006` | Anime catalogs and rich title pages inside your addon | Optional — anime |
 | Cloudflare Tunnel (`cloudflared`) | internal | Publishes AIOStreams/AIOMetadata on your domain with TLS | Optional — tunnel |
 

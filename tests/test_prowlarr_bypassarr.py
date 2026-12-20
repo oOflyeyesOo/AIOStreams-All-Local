@@ -3,7 +3,7 @@ from unittest.mock import patch
 from test_bootstrap import bootstrap as b
 
 
-class ByparrRoutingTests(unittest.TestCase):
+class BypassarrRoutingTests(unittest.TestCase):
     def test_new_proxy_uses_compatible_api_and_shared_tag(self):
         with patch.object(b, 'make_request', side_effect=[[], [], {'id': 7}, {'id': 2}]) as request:
             self.assertEqual(b.setup_prowlarr_flaresolverr(), 7)
@@ -17,7 +17,7 @@ class ByparrRoutingTests(unittest.TestCase):
     def test_legacy_proxy_preserves_custom_fields_and_tags(self):
         proxy = {'id': 2, 'name': 'FlareSolverr Local', 'implementation': 'FlareSolverr', 'enable': True,
                  'tags': [4], 'fields': [{'name': 'host', 'value': b.FLARESOLVERR_URL}, {'name': 'requestTimeout', 'value': 90}]}
-        with patch.object(b, 'make_request', side_effect=[[proxy], [{'id': 7, 'label': 'aio-byparr'}], {'id': 2}]) as request:
+        with patch.object(b, 'make_request', side_effect=[[proxy], [{'id': 7, 'label': 'aio-bypassarr'}], {'id': 2}]) as request:
             self.assertEqual(b.setup_prowlarr_flaresolverr(), 7)
         payload = request.call_args.kwargs['data']
         self.assertEqual(request.call_args.kwargs['method'], 'PUT')
@@ -32,11 +32,11 @@ class ByparrRoutingTests(unittest.TestCase):
                 self.assertEqual(request.call_count, 1)
 
     def test_existing_disabled_proxy_stays_disabled(self):
-        proxy = {'id': 2, 'name': 'Byparr Local', 'implementation': 'FlareSolverr', 'enable': False,
+        proxy = {'id': 2, 'name': 'Solverr Local', 'implementation': 'FlareSolverr', 'enable': False,
                  'tags': [7], 'fields': [{'name': 'host', 'value': b.FLARESOLVERR_URL}]}
-        # Name migrates Byparr Local -> Bypassarr Local, so one PUT happens;
+        # Name migrates Solverr Local -> Bypassarr Local, so one PUT happens;
         # the proxy must still report disabled (None) and stay disabled.
-        with patch.object(b, 'make_request', side_effect=[[proxy], [{'id': 7, 'label': 'aio-byparr'}], {'id': 2}]) as request:
+        with patch.object(b, 'make_request', side_effect=[[proxy], [{'id': 7, 'label': 'aio-bypassarr'}], {'id': 2}]) as request:
             self.assertIsNone(b.setup_prowlarr_flaresolverr())
             self.assertEqual(request.call_count, 3)
             payload = request.call_args.kwargs['data']
@@ -49,7 +49,7 @@ class ByparrRoutingTests(unittest.TestCase):
         proxy = {'id': 2, 'name': 'Bypassarr Local', 'implementation': 'FlareSolverr',
                  'tags': [7], 'fields': [{'name': 'host', 'value': b.FLARESOLVERR_URL},
                                           {'name': 'requestTimeout', 'value': 120}]}
-        with patch.object(b, 'make_request', side_effect=[[proxy], [{'id': 7, 'label': 'aio-byparr'}]]) as request:
+        with patch.object(b, 'make_request', side_effect=[[proxy], [{'id': 7, 'label': 'aio-bypassarr'}]]) as request:
             self.assertEqual(b.setup_prowlarr_flaresolverr(), 7)
         self.assertEqual(request.call_count, 2)
 
@@ -60,7 +60,7 @@ class ByparrRoutingTests(unittest.TestCase):
         proxy = {'id': 2, 'name': 'Solverr Local', 'implementation': 'FlareSolverr', 'enable': True,
                  'tags': [7], 'fields': [{'name': 'host', 'value': b.FLARESOLVERR_URL},
                                           {'name': 'requestTimeout', 'value': 120}]}
-        with patch.object(b, 'make_request', side_effect=[[proxy], [{'id': 7, 'label': 'aio-byparr'}], {'id': 2}]) as request:
+        with patch.object(b, 'make_request', side_effect=[[proxy], [{'id': 7, 'label': 'aio-bypassarr'}], {'id': 2}]) as request:
             self.assertEqual(b.setup_prowlarr_flaresolverr(), 7)
             self.assertEqual(request.call_count, 3)
             self.assertEqual(request.call_args.kwargs['method'], 'PUT')
@@ -74,7 +74,7 @@ class ByparrRoutingTests(unittest.TestCase):
                  'tags': [7], 'fields': [{'name': 'host', 'value': b.FLARESOLVERR_URL},
                                           {'name': 'requestTimeout', 'value': 60}]}
         original_fields = [dict(f) for f in proxy['fields']]
-        with patch.object(b, 'make_request', side_effect=[[proxy], [{'id': 7, 'label': 'aio-byparr'}], {'id': 2}]) as request:
+        with patch.object(b, 'make_request', side_effect=[[proxy], [{'id': 7, 'label': 'aio-bypassarr'}], {'id': 2}]) as request:
             self.assertEqual(b.setup_prowlarr_flaresolverr(), 7)
             self.assertEqual(request.call_count, 3)
             payload = request.call_args.kwargs['data']
@@ -90,7 +90,7 @@ class ByparrRoutingTests(unittest.TestCase):
         proxy = {'id': 2, 'name': 'Reclassified Local', 'implementation': 'FlareSolverr', 'enable': True,
                  'tags': [7, 9], 'fields': [{'name': 'host', 'value': b.FLARESOLVERR_URL},
                                             {'name': 'requestTimeout', 'value': 90}]}
-        with patch.object(b, 'make_request', side_effect=[[proxy], [{'id': 7, 'label': 'aio-byparr'}], {'id': 2}]) as request:
+        with patch.object(b, 'make_request', side_effect=[[proxy], [{'id': 7, 'label': 'aio-bypassarr'}], {'id': 2}]) as request:
             self.assertEqual(b.setup_prowlarr_flaresolverr(), 7)
             payload = request.call_args.kwargs['data']
             self.assertEqual(request.call_args.kwargs['method'], 'PUT')
@@ -101,7 +101,7 @@ class ByparrRoutingTests(unittest.TestCase):
         migrated = {'id': 2, 'name': 'Bypassarr Local', 'implementation': 'FlareSolverr', 'enable': True,
                     'tags': [7, 9], 'fields': [{'name': 'host', 'value': b.FLARESOLVERR_URL},
                                                {'name': 'requestTimeout', 'value': 120}]}
-        with patch.object(b, 'make_request', side_effect=[[migrated], [{'id': 7, 'label': 'aio-byparr'}]]) as request:
+        with patch.object(b, 'make_request', side_effect=[[migrated], [{'id': 7, 'label': 'aio-bypassarr'}]]) as request:
             self.assertEqual(b.setup_prowlarr_flaresolverr(), 7)
             self.assertEqual(request.call_count, 2)
 

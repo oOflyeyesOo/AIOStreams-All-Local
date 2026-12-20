@@ -506,7 +506,7 @@ Options:
                                   Fresh unattended auto-start defaults to the official
                                   repository unless --aio-compose is supplied.
       --aio-branch <ref>          Optional Git branch or tag for --aio-repo
-      --aio-anime <yes|no>        Enable or disable local Yomi Anime Meta & Jikan containers
+      --aio-anime <yes|no>        Enable or disable Yomi (anime API and metadata addon)
                                   and native anime sources (default: no; stages
                                   AIO_ANIME_REPLICAS=0|1 and ENABLE_ANIME_SOURCES)
       --aio-profiles <list>       [deprecated alias] Maps legacy Compose profiles

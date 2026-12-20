@@ -72,7 +72,7 @@ def main():
     inventory_hosts = {host for _, host, _, _ in INTEGRATIONS}
 
     restart_services = _restart_services()
-    # Logical hosts restart via their real Compose service (anime-meta -> jikan-api).
+    # Logical hosts restart via their real Compose service (anime-meta -> yomi).
     missing = sorted({SERVICE_CONTAINERS.get(host, host) for host in inventory_hosts} - restart_services)
     if missing:
         failures.append(

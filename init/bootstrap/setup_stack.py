@@ -582,16 +582,21 @@ def _poll_until(
     return False
 
 DEFAULT_JIKAN_URL = "https://api.tenrai.org/v4"
-LOCAL_JIKAN_URL = "http://jikan-api:8080/v4"
+LOCAL_JIKAN_URL = "http://yomi:8080/v4"
+LOCAL_YOMI_HEALTH_URL = "http://yomi:8080/health"
 
 def resolve_jikan_api_base(configured_url="", probe_services=True):
-    explicit = (configured_url or os.environ.get("JIKAN_API_BASE") or "").strip()
-    if explicit and explicit != DEFAULT_JIKAN_URL:
-        return explicit.rstrip("/")
+    explicit = (configured_url or os.environ.get("JIKAN_API_BASE") or "").strip().rstrip("/")
+    # An explicitly configured custom URL always wins. A persisted local
+    # URL is provisional, though: when Yomi is disabled/unreachable, fall
+    # back to the cloud endpoint instead of keeping the stale local base.
+    if explicit and explicit not in (DEFAULT_JIKAN_URL, LOCAL_JIKAN_URL):
+        return explicit
     if probe_services:
-        for candidate in (LOCAL_JIKAN_URL, "http://jikan-api:80/v4", "http://jikan-api/v4"):
-            if is_url_reachable(candidate, timeout=1.0) or is_url_reachable(f"{candidate}/seasons/now", timeout=1.0):
-                return candidate
+        if is_url_reachable(LOCAL_YOMI_HEALTH_URL, timeout=1.0):  # /health only: never /v4 routes that scrape upstream MAL
+            return LOCAL_JIKAN_URL
+        if explicit == LOCAL_JIKAN_URL:
+            return DEFAULT_JIKAN_URL
     return explicit or DEFAULT_JIKAN_URL
 
 JIKAN_API_BASE = os.environ.get("JIKAN_API_BASE") or DEFAULT_JIKAN_URL
@@ -673,7 +678,7 @@ def setup_prowlarr_flaresolverr():
         print("[Prowlarr Setup] Could not read proxy configuration; leaving it unchanged.", flush=True)
         return None
     compatible = [p for p in proxies if isinstance(p, dict) and p.get('implementation', '').lower() == 'flaresolverr']
-    managed_names = ('FlareSolverr Local', 'Byparr Local', 'Solverr Local', 'Reclassified Local', 'Bypassarr Local')
+    managed_names = ('FlareSolverr Local', 'Solverr Local', 'Reclassified Local', 'Bypassarr Local')
     managed = next((p for p in compatible if p.get('name') in managed_names
                     and any(f.get('name') == 'host' and str(f.get('value', '')).rstrip('/') == FLARESOLVERR_URL
                             for f in p.get('fields', []) if isinstance(f, dict))), None)
@@ -683,9 +688,9 @@ def setup_prowlarr_flaresolverr():
     tags = make_request(f"{PROWLARR_URL}/api/v1/tag", headers=headers)
     if not isinstance(tags, list):
         return None
-    tag = next((t for t in tags if isinstance(t, dict) and t.get('label') == 'aio-byparr'), None)
+    tag = next((t for t in tags if isinstance(t, dict) and t.get('label') == 'aio-bypassarr'), None)
     if tag is None:
-        tag = make_request(f"{PROWLARR_URL}/api/v1/tag", method='POST', data={'label': 'aio-byparr'}, headers=headers)
+        tag = make_request(f"{PROWLARR_URL}/api/v1/tag", method='POST', data={'label': 'aio-bypassarr'}, headers=headers)
     if not isinstance(tag, dict) or not isinstance(tag.get('id'), int) or tag['id'] <= 0:
         return None
     tag_id = tag['id']
@@ -700,10 +705,10 @@ def setup_prowlarr_flaresolverr():
             'fields': [{'name': 'host', 'value': FLARESOLVERR_URL}, {'name': 'requestTimeout', 'value': 120}],
         }
     # Preserve existing timeout, enabled state and unrelated tags/settings.
-    # Stack-managed proxies (former Byparr/Solverr/Reclassified names, now Bypassarr Local)
+    # Stack-managed proxies (former Solverr/Reclassified names, now Bypassarr Local)
     # get a 120s floor: real Cloudflare solves routinely exceed the old 60s default.
     # FlareSolverr Local remains managed/recognized but keeps its existing timeout.
-    if managed and managed.get('name') in ('Byparr Local', 'Solverr Local', 'Reclassified Local', 'Bypassarr Local'):
+    if managed and managed.get('name') in ('Solverr Local', 'Reclassified Local', 'Bypassarr Local'):
         for f in payload.get('fields') or []:
             if isinstance(f, dict) and f.get('name') == 'requestTimeout':
                 try:
@@ -934,7 +939,7 @@ def tune_prowlarr_indexers():
     priority <= 15 carry aio-main, slower ones aio-fallback, so
     AIOStreams can query the long tail only below a cached-result
     threshold (see build_default_config groups). Existing tags
-    (aio-byparr, user tags) are always preserved.
+    (aio-bypassarr, user tags) are always preserved.
     """
     headers = {"X-Api-Key": PROWLARR_API_KEY}
     deadline = time.monotonic() + PROWLARR_TUNE_BUDGET_SECONDS
@@ -1571,17 +1576,21 @@ def setup_aiometadata_tamtaro(pictorium_available=True):
         for k in ("trakt", "simkl", "anilist", "mal", "mdblist")
     }
 
-    current_jikan = resolve_jikan_api_base(os.environ.get("JIKAN_API_BASE"))
-    if current_jikan != DEFAULT_JIKAN_URL:
-        print(f"[AIOMetadata Setup] ✓ Local Jikan Anime DB detected ({current_jikan}).", flush=True)
-    else:
+    current_yomi_base = resolve_jikan_api_base(os.environ.get("JIKAN_API_BASE"))
+    if current_yomi_base == LOCAL_JIKAN_URL:
+        print(f"[AIOMetadata Setup] ✓ Local Yomi Anime DB detected ({LOCAL_JIKAN_URL}).", flush=True)
+    elif current_yomi_base == DEFAULT_JIKAN_URL:
         print(f"[AIOMetadata Setup] Using cloud Jikan endpoint ({DEFAULT_JIKAN_URL}).", flush=True)
-    config["jikanApiBase"] = current_jikan
-    config["jikanUrl"] = current_jikan
+    else:
+        # Never log a custom base: it may carry credentials/query secrets,
+        # and a custom endpoint must not be labelled as the local service.
+        print("[AIOMetadata Setup] Using custom Jikan API endpoint.", flush=True)
+    config["jikanApiBase"] = current_yomi_base
+    config["jikanUrl"] = current_yomi_base
     # Persist the resolved base: the AIOMetadata container honours its
     # JIKAN_API_BASE/JIKAN_API_URL env over the profile value.
-    update_env_file("JIKAN_API_BASE", current_jikan)
-    update_env_file("JIKAN_API_URL", current_jikan)
+    update_env_file("JIKAN_API_BASE", current_yomi_base)
+    update_env_file("JIKAN_API_URL", current_yomi_base)
 
     res, saved = _save_aiometadata_profile(config)
     if not saved:

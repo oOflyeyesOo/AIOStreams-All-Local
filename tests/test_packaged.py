@@ -45,7 +45,7 @@ class PackagedPortalTests(unittest.TestCase):
                     self.assertEqual(service.get('profiles'), ['test'], label)
                 else:
                     self.assertNotIn('profiles', service, f'{label}:{name} should not define profiles')
-            for gated_anime in ('jikan-api',):
+            for gated_anime in ('yomi',):
                 self.assertEqual(config['services'][gated_anime]['deploy']['replicas'], '${AIO_ANIME_REPLICAS:-0}')
             # The standalone anime-meta service is gone: its routes are
             # served by the Yomi process via the anime-meta network alias.
@@ -57,7 +57,7 @@ class PackagedPortalTests(unittest.TestCase):
         if shutil.which('docker'):
             avail = subprocess.run(['docker', 'compose', 'version'], capture_output=True)
             if avail.returncode == 0:
-                gated = {'jikan-api': 'AIO_ANIME_REPLICAS',
+                gated = {'yomi': 'AIO_ANIME_REPLICAS',
                          'cloudflared': 'AIO_TUNNEL_REPLICAS'}
                 for flags, expected_replicas in (
                     ({'AIO_ANIME_REPLICAS': '0', 'AIO_TUNNEL_REPLICAS': '0'}, 0),
@@ -273,22 +273,83 @@ class PackagedPortalTests(unittest.TestCase):
             self.assertIn('SECRET_KEY=custom-existing-secret\n', updated)
 
     def test_yomi_is_pulled_not_built(self):
-        # The merged Yomi process (Jikan API + anime-meta addon routes) is
-        # pulled from the yomi-api repo image; neither Compose file builds
-        # it, the packaged Dockerfile has no Yomi stages, and the old
-        # in-repo build trees are gone.
+        # The merged Yomi process (Jikan v4-compatible API + anime-meta
+        # addon routes) is pulled from the yomi repo image under the
+        # `yomi` service; neither Compose file builds it, the packaged
+        # Dockerfile has no Yomi stages, and the old in-repo build trees
+        # (including the obsolete PHP Jikan tree) are gone.
         for filename in ('docker-compose.yml', 'compose.manager.yml'):
-            config = yaml.safe_load((ROOT / filename).read_text(encoding='utf-8'))
-            jikan = config['services']['jikan-api']
-            self.assertEqual(jikan['image'], 'ghcr.io/ooflyeyesoo/yomi-api:latest', filename)
-            self.assertNotIn('build', jikan, filename)
-            self.assertIn('anime-meta', jikan['networks']['stremio-net']['aliases'], filename)
+            contents = (ROOT / filename).read_text(encoding='utf-8')
+            # The PHP-era service name and its dead tunables must not
+            # survive in either deployment path. (JIKAN_API_BASE is the
+            # external-endpoint variable AIOMetadata still consumes, so
+            # it is deliberately not asserted absent.)
+            for dead in ('jikan-api', 'PORT_JIKAN_API', 'JIKAN_API_MEM_LIMIT',
+                         'JIKAN_RATE_LIMIT', 'JIKAN_MICRO_CACHING'):
+                self.assertNotIn(dead, contents, filename)
+            config = yaml.safe_load(contents)
+            self.assertNotIn('jikan-api', config['services'], filename)
+            yomi = config['services']['yomi']
+            self.assertEqual(yomi['image'], 'ghcr.io/ooflyeyesoo/yomi:latest', filename)
+            self.assertNotIn('build', yomi, filename)
+            self.assertIn('anime-meta', yomi['networks']['stremio-net']['aliases'], filename)
             self.assertNotIn('anime-meta', config['services'], filename)
+            # Mount: the SQLite cache and addon datasets persist under
+            # /app/data (source bind mount, manager named volume).
+            self.assertTrue(
+                any(str(volume).endswith(':/app/data') for volume in yomi['volumes']),
+                f'{filename}: yomi data mount missing',
+            )
+            # Options: replicas gate, memory cap, hardening, health.
+            self.assertEqual(yomi['deploy']['replicas'], '${AIO_ANIME_REPLICAS:-0}', filename)
+            self.assertEqual(yomi['mem_limit'], '${YOMI_MEM_LIMIT:-256m}', filename)
+            self.assertEqual(yomi['pids_limit'], 200, filename)
+            self.assertEqual(yomi['cap_drop'], ['ALL'], filename)
+            self.assertIn('no-new-privileges:true', yomi['security_opt'], filename)
+            self.assertIn('/health', str(yomi['healthcheck']['test']), filename)
+            ports = [str(port) for port in yomi['ports']]
+            self.assertTrue(any('PORT_YOMI' in port and port.endswith(':8080') for port in ports), filename)
+            self.assertTrue(any('PORT_ANIME_META' in port and port.endswith(':8080') for port in ports), filename)
+            # Yomi-only credentials stay on the yomi service: the
+            # transformed names must not leak into any other service.
+            self.assertIn('TVDB_APIKEY=${TVDB_API_KEY:-}', yomi['environment'], filename)
+            self.assertIn('TMDB_TOKEN=${YOMI_TMDB_TOKEN:-}', yomi['environment'], filename)
+            for name, service in config['services'].items():
+                if name == 'yomi':
+                    continue
+                env = [str(entry) for entry in service.get('environment') or []]
+                leaked = [entry for entry in env if entry.startswith(('TVDB_APIKEY=', 'TMDB_TOKEN='))]
+                self.assertEqual(leaked, [], f'{filename}:{name} received Yomi credentials')
+        # Manager-only invariants: the generator drops container_name,
+        # and the controller's by-design pass-through of every source
+        # variable is the only place a YOMI_TMDB_TOKEN= entry may appear
+        # outside the yomi service (there it feeds TMDB_TOKEN itself).
+        manager = yaml.safe_load((ROOT / 'compose.manager.yml').read_text(encoding='utf-8'))
+        self.assertNotIn('container_name', manager['services']['yomi'])
+        self.assertIn('yomi-data:/app/data', manager['services']['yomi']['volumes'])
+        self.assertIn(
+            'PORT_YOMI=${PORT_YOMI:-8001}',
+            manager['services']['portal']['environment'],
+        )
+        for name, service in manager['services'].items():
+            if name in ('yomi', 'controller'):
+                continue
+            env = [str(entry) for entry in service.get('environment') or []]
+            leaked = [entry for entry in env if entry.startswith('YOMI_TMDB_TOKEN=')]
+            self.assertEqual(leaked, [], f'compose.manager.yml:{name} received YOMI_TMDB_TOKEN')
+        portal_env = manager['services']['portal']['environment']
+        self.assertFalse(any(
+            'YOMI_TMDB_TOKEN' in str(entry) or 'TMDB_TOKEN=' in str(entry)
+            for entry in portal_env
+        ))
         packaged = (ROOT / 'docker/packaged/Dockerfile').read_text(encoding='utf-8')
         self.assertNotIn('yomi-build', packaged)
         self.assertNotIn('anime-meta-build', packaged)
+        self.assertNotIn('jikan-api', packaged)
         self.assertFalse((ROOT / 'docker/yomi').exists())
         self.assertFalse((ROOT / 'docker/anime-meta').exists())
+        self.assertFalse((ROOT / 'docker/jikan/Dockerfile').exists())
+        self.assertFalse((ROOT / 'docker/jikan/RepositoryQuery.php').exists())
 
     def test_packaged_portal_runs_as_uid_1000(self):
         dockerfile = (ROOT / 'docker/packaged/Dockerfile').read_text(encoding='utf-8')

@@ -57,6 +57,19 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(args[-3:], ['restart', '--no-deps', 'zilean'])
         self.assertEqual(args[args.index('-p') + 1], 'aio-fixture')
 
+    def test_anime_meta_alias_restarts_yomi_service(self):
+        own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-fixture'}},
+               'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
+        with patch.dict(controller.os.environ, {'HOSTNAME': 'fixture'}), \
+             patch.object(controller, 'command_json', return_value=[own]), \
+             patch.object(controller, 'log_command') as logged:
+            controller.restart_service('anime-meta')
+        self.assertEqual(controller.SERVICE_ALIASES, {'anime-meta': 'yomi'})
+        self.assertIn('yomi', controller.RESTART_SERVICES)
+        self.assertEqual(controller.JOB['status'], 'complete')
+        args = logged.call_args.args[0]
+        self.assertEqual(args[-3:], ['restart', '--no-deps', 'yomi'])
+
     def test_restart_rejects_arbitrary_service_and_reports_failure(self):
         with patch.object(controller, 'command_json') as inspected, patch.object(controller, 'log_command') as logged:
             controller.restart_service('--all')
@@ -79,7 +92,7 @@ class ControllerTests(unittest.TestCase):
                'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
         config = {'services': {'aiostreams': {},
                               'zilean': {},
-                              'jikan-api': {'deploy': {'replicas': 0}},
+                              'yomi': {'deploy': {'replicas': 0}},
                               'anime-kitsu': {'deploy': {'replicas': 0}},
                               'cloudflared': {'deploy': {'replicas': 0}},
                               'stack-check': {'profiles': ['test']},
@@ -94,7 +107,7 @@ class ControllerTests(unittest.TestCase):
         self.assertIn('--profile', cmd_json.call_args_list[1].args[0])
         rm_calls = [call.args[0] for call in logged.call_args_list if 'rm' in call.args[0] and '-s' in call.args[0]]
         self.assertEqual(len(rm_calls), 1)
-        self.assertEqual(rm_calls[0][rm_calls[0].index('rm') + 3:], ['jikan-api', 'anime-kitsu', 'cloudflared'])
+        self.assertEqual(rm_calls[0][rm_calls[0].index('rm') + 3:], ['yomi', 'anime-kitsu', 'cloudflared'])
         starts = [call.args[0] for call in logged.call_args_list if 'up' in call.args[0]]
         self.assertEqual(len(starts), 1)
         started = starts[0][starts[0].index('--wait-timeout') + 2:]
@@ -283,7 +296,7 @@ class ControllerTests(unittest.TestCase):
             'pictorium': {},
             'lumiere-db': {},
             'anime-kitsu': {'deploy': {'replicas': 1}},
-            'jikan-api': {'deploy': {'replicas': 1}},
+            'yomi': {'deploy': {'replicas': 1}},
             'cloudflared': {'deploy': {'replicas': 1}},
         }}
         seen_env = {}
@@ -309,7 +322,7 @@ class ControllerTests(unittest.TestCase):
                 controller.apply()
 
         self.assertEqual(seen_env, {'AIO_ANIME_REPLICAS': '1', 'AIO_TUNNEL_REPLICAS': '1'})
-        for svc in ['prowlarr', 'zilean', 'flaresolverr', 'stremthru', 'aiometadata', 'pictorium', 'lumiere-db', 'anime-kitsu', 'jikan-api', 'cloudflared']:
+        for svc in ['prowlarr', 'zilean', 'flaresolverr', 'stremthru', 'aiometadata', 'pictorium', 'lumiere-db', 'anime-kitsu', 'yomi', 'cloudflared']:
             self.assertIn(svc, started)
 
     def test_log_command_allows_configured_codes_and_rejects_others(self):
@@ -376,12 +389,12 @@ class ControllerTests(unittest.TestCase):
 
         self.assertEqual(seen_env, {'AIO_ANIME_REPLICAS': '1', 'AIO_TUNNEL_REPLICAS': '1'})
 
-    def test_controller_starts_databases_before_jikan_api(self):
+    def test_controller_starts_databases_before_yomi(self):
         own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
                'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
         config = {'services': {
             'shared-postgres': {},
-            'jikan-api': {'deploy': {'replicas': 1}},
+            'yomi': {'deploy': {'replicas': 1}},
             'stack-bootstrap': {'restart': 'no'},
         }}
         up_calls = []
@@ -398,7 +411,7 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(up_calls[0][0], 'Applying database settings')
         self.assertEqual(up_calls[0][1], ['shared-postgres'])
         self.assertEqual(up_calls[1][0], 'Applying keys and starting services')
-        self.assertEqual(up_calls[1][1], ['jikan-api'])
+        self.assertEqual(up_calls[1][1], ['yomi'])
 
     def test_apply_builds_locally_built_images_before_starting_them(self):
         own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
@@ -406,7 +419,7 @@ class ControllerTests(unittest.TestCase):
         config = {'services': {
             'aiostreams': {},
             'anime-kitsu': {'build': {'context': '/srv/aio'}, 'deploy': {'replicas': 1}},
-            'jikan-api': {'deploy': {'replicas': 1}},
+            'yomi': {'deploy': {'replicas': 1}},
             'stack-bootstrap': {'restart': 'no'},
         }}
         steps = []
@@ -431,7 +444,7 @@ class ControllerTests(unittest.TestCase):
         started = steps[first_up][1][steps[first_up][1].index('--wait-timeout') + 2:]
         self.assertIn('anime-kitsu', started)
         # Enabled services without a build section are never built.
-        self.assertNotIn('jikan-api', build_calls[0][1])
+        self.assertNotIn('yomi', build_calls[0][1])
         self.assertEqual(controller.JOB['status'], 'complete')
 
     def test_logs_reject_unknown_container_without_docker_calls(self):
@@ -512,13 +525,19 @@ class ControllerTests(unittest.TestCase):
             self.assertTrue(controller.docker_ready())
         run.assert_called_once()
 
-    def test_apply_seeds_empty_jikan_and_recreates_aiometadata(self):
+    def test_apply_recreates_aiometadata_when_yomi_base_changes(self):
+        self._check_metadata_switch(1, '', 'http://yomi:8080/v4')
+
+    def test_apply_reverts_aiometadata_when_yomi_disabled(self):
+        self._check_metadata_switch(0, 'http://yomi:8080/v4', 'https://api.tenrai.org/v4')
+
+    def _check_metadata_switch(self, replicas, before, after):
         own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
                'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
         config = {'services': {
             'aiostreams': {},
             'aiometadata': {},
-            'jikan-api': {'deploy': {'replicas': 1}},
+            'yomi': {'deploy': {'replicas': replicas}},
             'stack-bootstrap': {'restart': 'no'},
         }}
         steps = []
@@ -531,36 +550,32 @@ class ControllerTests(unittest.TestCase):
              patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
              patch.object(controller, 'command_json', side_effect=[[own], config]), \
              patch.object(controller, 'read_env_values', side_effect=[
-                 {},
-                 {'JIKAN_API_BASE': 'http://jikan-api:8080/v4'},
-                 {'JIKAN_API_BASE': 'http://jikan-api:8080/v4'},
-                 {'JIKAN_API_BASE': 'http://jikan-api:8080/v4'},
+                 {'JIKAN_API_BASE': before},
+                 {'JIKAN_API_BASE': after},
+                 {'JIKAN_API_BASE': after},
+                 {'JIKAN_API_BASE': after},
              ]), \
-             patch.object(controller.subprocess, 'run', side_effect=[
-                 # Legacy PHP Jikan: the Yomi /health probe misses (no Yomi
-                 # payload), so seeding falls through to the genres probe.
-                 Mock(returncode=1, stdout=''),
-                 Mock(returncode=0, stdout='{"data":[]}'),
-                 Mock(returncode=0, stdout='{"data":[{"mal_id":1}]}'),
-             ]), \
+             patch.object(controller.subprocess, 'run') as run, \
              patch.object(controller, 'log_command', side_effect=command):
             controller.apply()
 
-        seeded = [args for _step, args in steps if 'indexer:genres' in args]
-        self.assertEqual(len(seeded), 1)
-        self.assertIn('exec', seeded[0])
+        # Yomi needs no seeding: no exec/php/artisan/indexer calls at all.
+        run.assert_not_called()
+        self.assertFalse(any('indexer:' in arg or arg in ('php', 'artisan', 'exec') for _step, args in steps for arg in args))
         recreated = [args for step, args in steps if step == 'Refreshing AIOMetadata metadata source']
         self.assertEqual(len(recreated), 1)
         self.assertIn('aiometadata', recreated[0])
+        self.assertEqual(config['services']['aiometadata']['environment'],
+                         {'JIKAN_API_BASE': after, 'JIKAN_API_URL': after})
         self.assertEqual(controller.JOB['status'], 'complete')
 
-    def test_apply_skips_jikan_seeding_when_populated_and_unchanged(self):
+    def test_apply_skips_aiometadata_recreate_when_yomi_base_unchanged(self):
         own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
                'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
         config = {'services': {
             'aiostreams': {},
             'aiometadata': {},
-            'jikan-api': {'deploy': {'replicas': 1}},
+            'yomi': {'deploy': {'replicas': 1}},
             'stack-bootstrap': {'restart': 'no'},
         }}
         steps = []
@@ -568,59 +583,21 @@ class ControllerTests(unittest.TestCase):
         def command(args, step, **kwargs):
             steps.append((step, args))
 
-        populated = '{"data":[{"mal_id":1,"name":"Action"}]}'
         with tempfile.TemporaryDirectory() as directory, \
              patch.object(controller, 'ROOT', Path(directory)), \
              patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
              patch.object(controller, 'command_json', side_effect=[[own], config]), \
              patch.object(controller, 'read_env_values', side_effect=[
-                 {'JIKAN_API_BASE': 'http://jikan-api:8080/v4'},
-                 {'JIKAN_API_BASE': 'http://jikan-api:8080/v4/'},
-                 {'JIKAN_API_BASE': 'http://jikan-api:8080/v4/'},
+                 {'JIKAN_API_BASE': 'http://yomi:8080/v4'},
+                 {'JIKAN_API_BASE': 'http://yomi:8080/v4/'},
+                 {'JIKAN_API_BASE': 'http://yomi:8080/v4/'},
              ]), \
-             patch.object(controller.subprocess, 'run',
-                          return_value=Mock(returncode=0, stdout=populated)), \
+             patch.object(controller.subprocess, 'run') as run, \
              patch.object(controller, 'log_command', side_effect=command):
             controller.apply()
 
-        self.assertFalse(any('indexer:' in arg for _step, args in steps for arg in args))
-        self.assertFalse(any(step == 'Refreshing AIOMetadata metadata source' for step, _args in steps))
-        self.assertEqual(controller.JOB['status'], 'complete')
-
-    def test_apply_skips_jikan_seeding_for_yomi(self):
-        own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
-               'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
-        config = {'services': {
-            'aiostreams': {},
-            'aiometadata': {},
-            'jikan-api': {'deploy': {'replicas': 1}},
-            'stack-bootstrap': {'restart': 'no'},
-        }}
-        steps = []
-
-        def command(args, step, **kwargs):
-            steps.append((step, args))
-
-        # Yomi answers /health with its name and scrapes on demand: exactly
-        # one probe run, no genres probe, no indexer seeding. A second
-        # subprocess.run would exhaust the side_effect list and fail here.
-        with tempfile.TemporaryDirectory() as directory, \
-             patch.object(controller, 'ROOT', Path(directory)), \
-             patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
-             patch.object(controller, 'command_json', side_effect=[[own], config]), \
-             patch.object(controller, 'read_env_values', side_effect=[
-                 {'JIKAN_API_BASE': 'http://jikan-api:8080/v4'},
-                 {'JIKAN_API_BASE': 'http://jikan-api:8080/v4/'},
-                 {'JIKAN_API_BASE': 'http://jikan-api:8080/v4/'},
-             ]), \
-             patch.object(controller.subprocess, 'run', side_effect=[
-                 Mock(returncode=0, stdout='{"status":"ok","name":"Yomi","version":"1.0.0"}'),
-             ]) as run, \
-             patch.object(controller, 'log_command', side_effect=command):
-            controller.apply()
-
-        self.assertEqual(run.call_count, 1)
-        self.assertFalse(any('indexer:' in arg for _step, args in steps for arg in args))
+        run.assert_not_called()
+        self.assertFalse(any('indexer:' in arg or arg in ('php', 'artisan', 'exec') for _step, args in steps for arg in args))
         self.assertFalse(any(step == 'Refreshing AIOMetadata metadata source' for step, _args in steps))
         self.assertEqual(controller.JOB['status'], 'complete')
 
@@ -630,7 +607,7 @@ class ControllerTests(unittest.TestCase):
         config = {'services': {
             'aiostreams': {},
             'aiometadata': {},
-            'jikan-api': {'deploy': {'replicas': 1}},
+            'yomi': {'deploy': {'replicas': 1}},
             'stack-bootstrap': {'restart': 'no'},
         }}
         steps = []
@@ -638,18 +615,15 @@ class ControllerTests(unittest.TestCase):
         def command(args, step, **kwargs):
             steps.append((step, args))
 
-        populated = '{"data":[{"mal_id":1,"name":"Action"}]}'
         with tempfile.TemporaryDirectory() as directory, \
              patch.object(controller, 'ROOT', Path(directory)), \
              patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
              patch.object(controller, 'command_json', side_effect=[[own], config]), \
              patch.object(controller, 'read_env_values', side_effect=[
-                 {'JIKAN_API_BASE': 'http://jikan-api:8080/v4', 'PROWLARR_TIER_TAGS_STATE': 'old-digest'},
-                 {'JIKAN_API_BASE': 'http://jikan-api:8080/v4'},
-                 {'JIKAN_API_BASE': 'http://jikan-api:8080/v4', 'PROWLARR_TIER_TAGS_STATE': 'new-digest'},
+                 {'JIKAN_API_BASE': 'http://yomi:8080/v4', 'PROWLARR_TIER_TAGS_STATE': 'old-digest'},
+                 {'JIKAN_API_BASE': 'http://yomi:8080/v4'},
+                 {'JIKAN_API_BASE': 'http://yomi:8080/v4', 'PROWLARR_TIER_TAGS_STATE': 'new-digest'},
              ]), \
-             patch.object(controller.subprocess, 'run',
-                          return_value=Mock(returncode=0, stdout=populated)), \
              patch.object(controller, 'log_command', side_effect=command):
             controller.apply()
 

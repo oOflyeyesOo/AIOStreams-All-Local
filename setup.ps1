@@ -205,7 +205,7 @@ function Test-SystemPrerequisites {
         @{ Port = 8001; Service = "Jikan API" }
         @{ Port = 8088; Service = "Setup Portal" }
         @{ Port = 8181; Service = "Zilean (DMM Cache)" }
-        @{ Port = 8191; Service = "FlareSolverr / Byparr" }
+        @{ Port = 8191; Service = "Bypassarr (FlareSolverr API)" }
         @{ Port = 8090; Service = "Pictorium" }
         @{ Port = 9696; Service = "Prowlarr" }
     )

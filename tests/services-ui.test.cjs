@@ -310,7 +310,7 @@ test('refreshServices renders status pills, role badges, normalized service keys
   const env = createServicesEnv({
     integrations: [
       { name: 'AIOStreams', group: 'Core', enabled: true, reachable: true, proxyUrl: '/service-proxy/aiostreams/', uiUrl: 'http://server:3001' },
-      { name: 'Byparr', group: 'Indexers', enabled: true, reachable: true, uiUrl: 'http://server:8191' },
+      { name: 'Bypassarr', group: 'Indexers', enabled: true, reachable: true, uiUrl: 'http://server:8191' },
       { name: 'Yomi Anime Meta', group: 'Metadata', enabled: true, starting: true, reachable: false, uiUrl: 'http://server:7006' },
       { name: 'BttrSubs', group: 'Subtitles', enabled: true, reachable: false, uiUrl: 'http://server:7001' },
       { name: 'Pictorium', group: 'Metadata', enabled: false, reachable: false },
@@ -324,7 +324,7 @@ test('refreshServices renders status pills, role badges, normalized service keys
   const grid = env.nodes.get('service-grid');
   assert.equal(grid.children.length, 6);
 
-  const [aioCard, byparrCard, kitsuCard, bttrCard, postersCard, lumiereCard] = grid.children;
+  const [aioCard, bypassarrCard, kitsuCard, bttrCard, postersCard, lumiereCard] = grid.children;
 
   // Status pills: Online, Starting, Stopped, Profile Off
   assert.equal(aioCard.querySelector('.service-state').textContent, 'Online');
@@ -341,18 +341,18 @@ test('refreshServices renders status pills, role badges, normalized service keys
 
   // Role badges
   assert.equal(aioCard.querySelector('.service-role-badge').textContent, 'Debrid/Store');
-  assert.equal(byparrCard.querySelector('.service-role-badge').textContent, 'Indexer');
+  assert.equal(bypassarrCard.querySelector('.service-role-badge').textContent, 'Indexer');
   assert.equal(kitsuCard.querySelector('.service-role-badge').textContent, 'Metadata');
   assert.equal(bttrCard.querySelector('.service-role-badge').textContent, 'Media/Subtitles');
   assert.equal(postersCard.querySelector('.service-role-badge').textContent, 'Metadata');
 
   // Normalized service keys for Logs & Restart
-  assert.equal(byparrCard.dataset.serviceKey, 'flaresolverr');
+  assert.equal(bypassarrCard.dataset.serviceKey, 'flaresolverr');
   assert.equal(kitsuCard.dataset.serviceKey, 'anime-meta');
   assert.equal(lumiereCard.dataset.serviceKey, 'lumiere-db');
 
   // Inline Logs action uses normalized key
-  byparrCard.querySelector('.service-log-link').click();
+  bypassarrCard.querySelector('.service-log-link').click();
   kitsuCard.querySelector('.service-log-link').click();
   assert.deepEqual(env.logCalls, ['flaresolverr', 'anime-meta']);
 
@@ -364,7 +364,7 @@ test('refreshServices renders status pills, role badges, normalized service keys
 
   // Restart button present only on active restartable services (omitted on Profile Off Pictorium)
   assert.ok(aioCard.querySelector('.service-restart-btn'));
-  assert.ok(byparrCard.querySelector('.service-restart-btn'));
+  assert.ok(bypassarrCard.querySelector('.service-restart-btn'));
   assert.ok(kitsuCard.querySelector('.service-restart-btn'));
   assert.ok(bttrCard.querySelector('.service-restart-btn'));
   assert.ok(lumiereCard.querySelector('.service-restart-btn'));
@@ -739,7 +739,7 @@ test('mockup-9 infra cards route to service-infra-grid, omit flow strip, and ren
   const env = createServicesEnv({
     integrations: [
       { name: 'AIOStreams', host: 'aiostreams', group: 'Core', reachable: true, enabled: true, uiUrl: 'http://server:3001' },
-      { name: 'Jikan API', host: 'jikan-api', group: 'Metadata', reachable: true, enabled: true, infra: true, uiUrl: 'http://server:8080/v4' },
+      { name: 'Yomi', host: 'yomi', group: 'Metadata', reachable: true, enabled: true, infra: true, uiUrl: 'http://server:8001/v4' },
       { name: 'Cloudflare Tunnel', host: 'cloudflared', group: 'Infra', reachable: false, enabled: true, infra: true },
     ],
   });
@@ -754,13 +754,13 @@ test('mockup-9 infra cards route to service-infra-grid, omit flow strip, and ren
   // Flow strip excludes infra services
   const flowStrip = env.nodes.get('service-status-strip');
   assert.match(flowStrip.textContent, /AIOStreams/);
-  assert.doesNotMatch(flowStrip.textContent, /Jikan API/);
+  assert.doesNotMatch(flowStrip.textContent, /Yomi/);
   assert.doesNotMatch(flowStrip.textContent, /Cloudflare Tunnel/);
 
-  // Jikan API infra card gets external API ↗ link rather than interactive embed click
-  const jikanCard = infraGrid.children[0];
-  assert.equal(jikanCard.classList.contains('service-card-interactive'), false);
-  const apiLink = byText(jikanCard, 'API ↗');
+  // Yomi infra card gets an external API link rather than an interactive embed.
+  const yomiCard = infraGrid.children[0];
+  assert.equal(yomiCard.classList.contains('service-card-interactive'), false);
+  const apiLink = byText(yomiCard, 'API ↗');
   assert.ok(apiLink, 'Expected external API link on infra card');
   assert.equal(apiLink.target, '_blank');
 

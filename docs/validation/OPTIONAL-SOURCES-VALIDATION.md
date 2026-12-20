@@ -110,8 +110,8 @@ decompression or Usenet media decoding. Those remain acceptance gates.
 
 Slow external multi-scrapers (such as Sootio) were retired in favor of the Intelligent
 Search Broker and native public databases. Rather than sequentially querying slow public
-crawlers, search requests leverage local Prowlarr indexers protected by Byparr Cloudflare
-challenge solving and instant DMM hash cache lookups.
+crawlers, search requests used local Prowlarr indexers with the then-current
+Cloudflare challenge solver and instant DMM hash cache lookups.
 
 ## Fresh-run routing fixture isolation
 

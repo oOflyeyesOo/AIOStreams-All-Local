@@ -41,11 +41,11 @@ LOCK = threading.Lock()
 JOB = {'status': 'idle', 'step': 'Ready to configure', 'logs': deque(maxlen=80), 'exit_code': None}
 RESTART_SERVICES = {'aiostreams', 'zilean', 'prowlarr', 'aiometadata', 'bttrsubs',
                     'cloudflared', 'shared-postgres', 'shared-redis',
-                    'anime-meta', 'lumiere-db', 'pictorium', 'flaresolverr', 'jikan-api'}
+                    'anime-meta', 'lumiere-db', 'pictorium', 'flaresolverr', 'yomi'}
 # Logical inventory name -> real Compose service. anime-meta is served by the
-# merged Yomi process (jikan-api) and only remains as a network alias, so
+# merged Yomi process (yomi) and only remains as a network alias, so
 # restart/log lookups must translate before hitting Compose/container labels.
-SERVICE_ALIASES = {'anime-meta': 'jikan-api'}
+SERVICE_ALIASES = {'anime-meta': 'yomi'}
 # Containers whose logs the portal may request. The portal serves its own
 # "setup" pseudo-container from the job snapshot, so it is not listed here.
 LOG_CONTAINERS = RESTART_SERVICES | {'portal', 'controller'}
@@ -517,52 +517,6 @@ def log_command(arguments, step, timeout=900, allowed_codes=(0,)):
         return code
 
 
-def ensure_jikan_seeded(compose_run):
-    """Seed Jikan's fast metadata sets when its database is empty.
-
-    Direct lookups scrape MAL on demand, but the genre/producer endpoints
-    serve from Jikan's own database, which starts empty — and those are
-    exactly what AIOMetadata warm-up fetches. The current-season and
-    schedule indexers are deliberately excluded here: they self-call the
-    API hundreds of times and MAL throttles them into HTTP 500s, while the
-    container's own scheduler retries them in the background. Each step
-    runs independently; seeding counts as done once genres answer.
-    Returns True when seeding ran. Idempotent: gated on the genres
-    endpoint actually being empty, so steady-state applies skip it.
-    """
-    # Yomi (Node/SQLite) scrapes MAL on demand and caches in SQLite: there
-    # is no database to seed and no artisan indexer to run. Detect it via
-    # its /health payload and skip seeding entirely. A failed probe falls
-    # through to the legacy PHP path below (which raises as before).
-    try:
-        yomi_probe = subprocess.run(
-            compose_run + ['exec', '-T', 'jikan-api', 'wget', '-qO-', 'http://127.0.0.1:8080/health'],
-            capture_output=True, text=True, timeout=30)
-        if yomi_probe.returncode == 0 and 'Yomi' in (yomi_probe.stdout or ''):
-            return False
-    except (RuntimeError, OSError):
-        pass
-
-    def _genres_empty():
-        probe = subprocess.run(
-            compose_run + ['exec', '-T', 'jikan-api', 'wget', '-qO-', 'http://127.0.0.1:8080/v4/genres/anime'],
-            capture_output=True, text=True, timeout=30)
-        if probe.returncode != 0:
-            raise RuntimeError('Local Jikan probe failed')
-        return '"data":[]' in (probe.stdout or '').replace(' ', '')
-
-    if not _genres_empty():
-        return False
-    for command in ('indexer:genres', 'indexer:common'):
-        try:
-            log_command(compose_run + ['exec', '-T', 'jikan-api', 'php', 'artisan', command],
-                        f'Seeding local Jikan ({command})', timeout=600)
-        except (RuntimeError, OSError) as error:
-            with LOCK:
-                JOB['logs'].append(redact(f'Warning: {error}. Seeding step {command} skipped; the Jikan scheduler will retry it.'))
-    return not _genres_empty()
-
-
 def apply():
     temporary = None
     try:
@@ -663,25 +617,20 @@ def apply():
             'Connecting indexers, metadata, subtitles and players',
             allowed_codes=(0, 2),
         )
-        # Local Jikan serves AIOMetadata's MAL data. The bootstrap resolves
+        # Local Yomi serves AIOMetadata's MAL data. The bootstrap resolves
         # the base URL (local when reachable, Tenrai cloud otherwise) and
-        # persists it to .env for the aiometadata container env. Seed the
-        # fast metadata sets when the local database is empty, and recreate
-        # AIOMetadata when either the base changed or seeding ran, so its
-        # warm-up caches come from the right source in a single apply.
-        if 'jikan-api' in services:
-            try:
-                seeded = ensure_jikan_seeded(run)
-            except (RuntimeError, OSError) as error:
-                with LOCK:
-                    JOB['logs'].append(redact(f'Warning: {error}. Local Jikan seeding skipped.'))
-                seeded = False
-            jikan_base_changed = (
+        # persists it to .env for the aiometadata container env. Recreate
+        # AIOMetadata when the base changed, so its warm-up caches come
+        # from the right source in a single apply. Yomi scrapes on demand
+        # (Node/SQLite), so there is no database seeding step here.
+        # Include zero replicas: switching Yomi off must refresh the fallback too.
+        if 'yomi' in candidate_services:
+            yomi_base_changed = (
                 read_env_values().get('JIKAN_API_BASE', '').rstrip('/')
                 != env_values.get('JIKAN_API_BASE', '').rstrip('/'))
-            if (seeded or jikan_base_changed) and 'aiometadata' in services:
+            if yomi_base_changed and 'aiometadata' in services:
                 # The rendered config baked in the pre-bootstrap env; patch
-                # the resolved Jikan base in (mirroring the alias refresh
+                # the resolved Yomi base in (mirroring the alias refresh
                 # for aiostreams below) so the recreate lands in this apply.
                 new_base = read_env_values().get('JIKAN_API_BASE', '').rstrip('/')
                 if new_base:
@@ -693,7 +642,7 @@ def apply():
                     log_command(run + up + ['aiometadata'], 'Refreshing AIOMetadata metadata source')
                 except (RuntimeError, OSError) as error:
                     with LOCK:
-                        JOB['logs'].append(redact(f'Warning: {error}. AIOMetadata restart skipped; it will pick up the new Jikan base on its next restart.'))
+                        JOB['logs'].append(redact(f'Warning: {error}. AIOMetadata restart skipped; it will pick up the new Yomi base on its next restart.'))
         # AIOStreams caches Prowlarr's indexer list (tier tags included)
         # at startup, so changed aio-main/aio-fallback assignments only
         # take effect after a restart. The bootstrap persists a digest

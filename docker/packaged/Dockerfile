@@ -59,9 +59,9 @@ COPY templates /templates
 COPY tests/check_stack.py tests/check_streams.py tests/check_playback.py /
 
 # Yomi (Jikan v4 API + anime-meta addon routes) is NOT built here: both
-# Compose files pull ghcr.io/ooflyeyesoo/yomi-api directly (see the
-# jikan-api service). Building it in this repo would drift from the
-# published yomi-api image, which is the single source of truth.
+# Compose files pull ghcr.io/ooflyeyesoo/yomi directly (see the
+# yomi service). Building it in this repo would drift from the
+# published yomi image, which is the single source of truth.
 
 # BttrSubs with slim ffmpeg/ffprobe (~10MB each vs upstream's ~140MB
 # mwader statics), rebased onto node:26.15.0-bookworm-slim so the large

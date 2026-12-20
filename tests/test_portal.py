@@ -202,7 +202,7 @@ class PortalTests(unittest.TestCase):
         # Mockup-9 infrastructure cards: separate card-only inventory,
         # deliberately outside INTEGRATIONS/HEALTH_PROBES.
         infra_hosts = {host for _, host, _, _ in portal.INFRA_SERVICES}
-        self.assertEqual(infra_hosts, {"jikan-api", "shared-postgres", "shared-redis", "cloudflared"})
+        self.assertEqual(infra_hosts, {"yomi", "shared-postgres", "shared-redis", "cloudflared"})
         self.assertTrue(infra_hosts.isdisjoint(actual))
         from init.service_inventory import HEALTH_PROBES, MANAGED_SERVICES
         # BttrSubs / redirects 302 -> /configure; probes must hit the raw-200 path.
@@ -1117,7 +1117,7 @@ class PortalTests(unittest.TestCase):
     def test_missing_profile_defaults_to_core(self):
         with patch.object(portal, "read_saved_env", return_value={}), \
              patch("socket.create_connection") as connect:
-            result = portal.probe_integration(("Jikan", "jikan-api", 8080, "anime"))
+            result = portal.probe_integration(("Yomi", "yomi", 8080, "anime"))
             self.assertFalse(result["enabled"])
             connect.assert_not_called()
 
@@ -1450,7 +1450,7 @@ class PortalTests(unittest.TestCase):
         with patch.object(portal, "read_saved_env", return_value={"AIO_ANIME_REPLICAS": "0"}), patch("socket.create_connection") as connect:
             for service, port, group in [
                 ("anime-meta", 8080, "Metadata"),
-                ("jikan-api", 8080, "Metadata"),
+                ("yomi", 8080, "Metadata"),
             ]:
                 result = portal.probe_integration((service.title(), service, port, group))
                 self.assertFalse(result["enabled"])
@@ -1459,26 +1459,26 @@ class PortalTests(unittest.TestCase):
         with patch.object(portal, "read_saved_env", return_value={"AIO_ANIME_REPLICAS": "1"}), patch("socket.create_connection"):
             result = portal.probe_integration(("Yomi Anime Meta", "anime-meta", 8080, "Metadata"))
             self.assertTrue(result["enabled"])
-            result = portal.probe_integration(("Jikan API", "jikan-api", 8080, "Metadata"))
+            result = portal.probe_integration(("Yomi", "yomi", 8080, "Metadata"))
             self.assertTrue(result["enabled"])
             result = portal.probe_integration(("Zilean", "zilean", 8181, "Indexers"))
             self.assertTrue(result["enabled"])
 
     def test_legacy_profiles_probe_and_migration(self):
-        # 1. Legacy 'scrapers' enables core; anime-meta & jikan-api stay off unless anime is enabled
+        # 1. Legacy 'scrapers' enables core; both Yomi endpoints stay off
         with patch.object(portal, "read_saved_env", return_value={"COMPOSE_PROFILES": "scrapers"}), patch("socket.create_connection"):
             res_prowlarr = portal.probe_integration(("Prowlarr", "prowlarr", 9696, "Indexers"))
             self.assertTrue(res_prowlarr["enabled"])
             res_kitsu = portal.probe_integration(("Yomi Anime Meta", "anime-meta", 8080, "Metadata"))
             self.assertFalse(res_kitsu["enabled"])
-            res_jikan = portal.probe_integration(("Jikan API", "jikan-api", 8080, "Metadata"))
+            res_jikan = portal.probe_integration(("Yomi", "yomi", 8080, "Metadata"))
             self.assertFalse(res_jikan["enabled"])
 
-        # 2. Legacy 'anime-db' enables anime-meta and jikan-api while keeping core services on
+        # 2. Legacy 'anime-db' enables both Yomi endpoints and core services
         with patch.object(portal, "read_saved_env", return_value={"COMPOSE_PROFILES": "anime-db"}), patch("socket.create_connection"):
             res_kitsu = portal.probe_integration(("Yomi Anime Meta", "anime-meta", 8080, "Metadata"))
             self.assertTrue(res_kitsu["enabled"])
-            res_jikan = portal.probe_integration(("Jikan API", "jikan-api", 8080, "Metadata"))
+            res_jikan = portal.probe_integration(("Yomi", "yomi", 8080, "Metadata"))
             self.assertTrue(res_jikan["enabled"])
             res_prowlarr = portal.probe_integration(("Prowlarr", "prowlarr", 9696, "Indexers"))
             self.assertTrue(res_prowlarr["enabled"])
@@ -2910,7 +2910,7 @@ class PortalTests(unittest.TestCase):
             self.assertEqual(pb["kind"], "anime")
             self.assertEqual(pb["content_id"], "kitsu:12:1")
 
-        for svc in ("shared-postgres", "shared-redis", "jikan-api"):
+        for svc in ("shared-postgres", "shared-redis", "yomi"):
             with patch.dict(os.environ, {"COMPOSE_CONTROL_SOCKET": "/tmp/fixture-control.sock"}), \
                  patch.object(portal, "control_request", return_value=(200, {"container": svc, "logs": f"{svc} log line\n"})):
                 status, body, _ = self.request(f"/api/logs?container={svc}", auth=True)
@@ -4408,10 +4408,6 @@ class PortalTests(unittest.TestCase):
             "LUMIERE_SEARCH_TTL_SECONDS": "3600",
             "ETL_POLL_INTERVAL": "6h",
             "ETL_REBUILD_WINDOW": "02:00-04:00",
-            "JIKAN_RATE_LIMIT_REQUESTS": "30",
-            "JIKAN_RATE_LIMIT_DURATION": "2",
-            "JIKAN_MICRO_CACHING_ENABLED": "false",
-            "JIKAN_MICRO_CACHING_DURATION": "15",
         }
         status, _, _ = self.request("/api/save-env", "POST", valid, auth=True)
         self.assertEqual(status, 200)
@@ -4460,7 +4456,7 @@ class PortalTests(unittest.TestCase):
         valid = {
             "PROWLARR_MEM_LIMIT": "384m",
             "BTTRSUBS_MEM_LIMIT": "256m",
-            "JIKAN_API_MEM_LIMIT": "256m",
+            "YOMI_MEM_LIMIT": "256m",
             "LUMIERE_MEM_LIMIT": "512m",
             "REDIS_MEM_LIMIT": "256m",
             "ZILEAN_CPU_LIMIT": "1.5",

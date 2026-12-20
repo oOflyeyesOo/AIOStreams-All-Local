@@ -52,7 +52,7 @@ flags:
 
 | Variable | Services | Behavior |
 | --- | --- | --- |
-| `AIO_ANIME_REPLICAS` | `jikan-api` (Yomi; also reachable as the `anime-meta` network alias) | `0` by default (off); `1` starts the local anime stack. Turning anime on in the portal's **Extras** page sets `AIO_ANIME_REPLICAS=1` and `ENABLE_ANIME_SOURCES=true`. |
+| `AIO_ANIME_REPLICAS` | `yomi` (network alias `anime-meta`) | `0` by default (off); `1` starts Yomi. Turning anime on in the portal's **Extras** page sets `AIO_ANIME_REPLICAS=1` and `ENABLE_ANIME_SOURCES=true`. |
 | `AIO_TUNNEL_REPLICAS` | `cloudflared` | Derived automatically: `1` when `CLOUDFLARE_TUNNEL_TOKEN` is non-empty, otherwise `0`. |
 
 One internal exception remains: `stack-check` keeps `profiles: ["test"]` so
@@ -90,7 +90,7 @@ interface; do this only on a trusted network with suitable firewall rules.
 Per-service memory limits are configured via `*_MEM_LIMIT` environment variables
 (for example `AIOSTREAMS_MEM_LIMIT`, `ZILEAN_MEM_LIMIT`, `FLARESOLVERR_MEM_LIMIT`,
 `AIOMETADATA_MEM_LIMIT`, `POSTGRES_MEM_LIMIT`, `PICTORIUM_MEM_LIMIT`,
-`PROWLARR_MEM_LIMIT`, `BTTRSUBS_MEM_LIMIT`, `JIKAN_API_MEM_LIMIT`,
+`PROWLARR_MEM_LIMIT`, `BTTRSUBS_MEM_LIMIT`, `YOMI_MEM_LIMIT`,
 `LUMIERE_MEM_LIMIT`, and `REDIS_MEM_LIMIT`). You can apply **Auto**, **4GB**,
 **8GB**, or **16GB+** host RAM presets or adjust individual limits in the
 portal's **Tools → Stack tuning** section.
@@ -101,7 +101,7 @@ Additional tuning variables in `.env.example` include:
 - `BACKUP_KEEP_LAST` (`7` by default, `1`–`100`) and `WATCHDOG_INTERVAL` (`60`s by default, `10`–`3600`).
 - `ZILEAN_CPU_LIMIT`, `ZILEAN_CPU_SHARES`, and `ZILEAN_MEM_LIMIT` — see [Zilean tuning](docs/ZILEAN-TUNING.md).
 - `LUMIERE_SEARCH_TIMEOUT_MS`, `LUMIERE_SEARCH_TTL_SECONDS`, and `LUMIERE_SEARCH_RESULT_LIMIT`.
-- `JIKAN_API_BASE`, `JIKAN_RATE_LIMIT_*`, and `JIKAN_MICRO_CACHING_*` — see [Anime options](docs/ANIME-AND-PROFILES.md).
+- `JIKAN_API_BASE`, `YOMI_MEM_LIMIT`, and `YOMI_INDEXER_ENABLED` — see [Anime options](docs/ANIME-AND-PROFILES.md).
 
 ## Configuration and checks
 

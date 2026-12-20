@@ -16,9 +16,8 @@ What changes in this update, in brief:
   portal apply rewires AIOMetadata's poster provider to Pictorium.
   The old `data/postersplus` directory is no longer used and can be
   deleted.
-- Local Jikan now runs with Redis + Typesense sidecars and a patched
-  image (worker-leak fix baked in); full-text anime search works for
-  titles present in the local catalog.
+- Optional Yomi serves the anime API and addon from one image and stores
+  SQLite data in `./data/yomi`.
 - AIOStreams pinned to v2.39.0.
 
 ## 1. Enter the LXC and preserve local edits
@@ -54,11 +53,8 @@ Keep this LXC's own values. In particular:
   Never copy tunnel credentials or secrets from a different install.
 - Provider keys (TMDB, MDBList, debrid, Usenet/indexers) as before.
 
-New generated secrets are created automatically on first apply when
-missing (`JIKAN_TYPESENSE_API_KEY`, `BTTRSUBS_CONFIG_SECRET`) and
-preserved once set. (The Jikan response cache now lives on the shared
-Redis, DB 0 — hardcoded upstream, so no separate Jikan Redis or
-password.)
+First apply generates `BTTRSUBS_CONFIG_SECRET` if missing and preserves it
+once set.
 
 ## 4. BttrSubs subtitle configuration (auto-wired)
 
@@ -82,27 +78,18 @@ configs:
 ## 5. Build, pull, and start
 
 ```sh
-docker compose build          # controller + locally built jikan-api (patched image)
+docker compose build          # locally built services
 docker compose pull           # aiostreams v2.39.0 and other pinned images
 docker compose up -d
 ```
 
 Notes:
 
-- `jikan-typesense` starts with the anime profile and creates its own
-  `data/` volume (the Jikan cache uses the shared Redis, DB 0). Do not
-  add a `pids_limit` to `jikan-typesense`: version 0.24.1 crash-loops
-  under a PID cap.
+- With anime enabled, check Yomi inside the LXC with
+  `curl -fsS http://127.0.0.1:8001/health` (default port).
 - `pictorium` replaces the old `postersplus` service (host port
   `PORT_PICTORIUM`, default 8090). If 8090 is already taken on this
   host, set `PORT_PICTORIUM` in `.env` before `docker compose up`.
-- First Jikan start seeds genres/producers automatically. The full
-  catalog crawl is manual and optional (hours, MAL rate-limited):
-
-  ```sh
-  docker exec -d <jikan-api-container> sh -c \
-    'php artisan indexer:anime --delay=1 >> /tmp/indexer-anime.log 2>&1'
-  ```
 
 Fresh standalone installs run Compose in `/opt/aiostreams`. On an
 existing LXC, use the original project directory to keep its data and
@@ -130,7 +117,7 @@ services on loopback. For local diagnostics, run
 ```sh
 git checkout docs/portal-redesign   # previous branch
 docker compose up -d --build
-docker compose stop jikan-typesense bttrsubs pictorium   # optional
+docker compose stop bttrsubs pictorium   # optional
 ```
 
 Then re-apply in the portal. Note that applying under the old code

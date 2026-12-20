@@ -102,7 +102,7 @@ class EndpointDerivationTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"AIO_ANIME_REPLICAS": "0"}):
             services = [e["service"] for e in self._endpoints(True)]
         self.assertNotIn("anime-kitsu", services)
-        self.assertNotIn("jikan-api", services)
+        self.assertNotIn("yomi", services)
         self.assertIn("aiostreams", services)
         self.assertIn("prowlarr", services)
 
@@ -372,11 +372,11 @@ class ProbeStatusTests(unittest.TestCase):
         ):
             summary = watchdog.probe_all_services(auto_restart=False, check_memory=False)
         unknown = {u["service"]: u["status"] for u in summary["unknown_services"]}
-        # lumiere-db is not host-exposed; anime-kitsu and jikan-api are
+        # lumiere-db is not host-exposed; anime-kitsu and yomi are
         # inactive on the core profile — none of them was probed.
         self.assertEqual(unknown["lumiere-db"], "unknown")
         self.assertEqual(unknown["anime-meta"], "unknown")
-        self.assertEqual(unknown["jikan-api"], "unknown")
+        self.assertEqual(unknown["yomi"], "unknown")
         self.assertNotIn("aiostreams", unknown)
         self.assertNotIn("zilean", unknown)
         self.assertTrue(all(s["status"] == "healthy" for s in summary["services"]))
