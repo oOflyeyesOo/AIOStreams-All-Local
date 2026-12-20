@@ -4,11 +4,9 @@
 // picker and live system changes afterwards.
 (function () {
   try {
-    var t = localStorage.getItem('aio-theme') || 'system';
-    var r = t === 'system'
-      ? (window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
-      : t;
+    var t = localStorage.getItem('aio-theme') || 'dark';
+    var r = (t === 'dark' || t === 'light' || t === 'ocean' || t === 'ember') ? t : 'dark';
     document.documentElement.dataset.theme = r;
-    document.documentElement.dataset.themePref = t;
+    document.documentElement.dataset.themePref = r;
   } catch (e) { /* private mode etc: fall back to stylesheet defaults */ }
 })();

@@ -156,6 +156,8 @@ ALLOWED_SAVE_ENV_KEYS = {
     "LUMIERE_SEARCH_RESULT_LIMIT", "LUMIERE_SEARCH_TIMEOUT_MS", "LUMIERE_SEARCH_TTL_SECONDS", "LUMIERE_SUGGEST_TIMEOUT_MS",
     "ETL_POLL_INTERVAL", "ETL_REBUILD_WINDOW", "BACKUP_KEEP_LAST", "WATCHDOG_INTERVAL",
     "PROWLARR_EXTRA_INDEXERS", "FLARESOLVERR_LOG_LEVEL", "JIKAN_API_BASE",
+    "YOMI_INDEXER_ENABLED", "YOMI_PUBLIC_URL", "YOMI_ADMIN_TOKEN", "YOMI_TMDB_TOKEN",
+    "PORT_YOMI", "PORT_ANIME_META", "BYPASSARR_HTTP_PROBE_FIRST", "PORT_FLARESOLVERR",
     "ZILEAN_MEM_LIMIT", "FLARESOLVERR_MEM_LIMIT", "AIOMETADATA_MEM_LIMIT",
     "AIOSTREAMS_MEM_LIMIT", "POSTGRES_MEM_LIMIT", "PICTORIUM_MEM_LIMIT",
     "PROWLARR_MEM_LIMIT", "BTTRSUBS_MEM_LIMIT", "YOMI_MEM_LIMIT",
@@ -328,6 +330,7 @@ _BOOL_ENV_KEYS = (
     "AIO_PRECACHE_FAILOVER", "AIO_LIVE_TV_ENABLED", "USENET_PAR2_REBUILD",
     "MEDIA_INFO_PROBE", "CACHE_WARMUP_ON_STARTUP", "LUMIERE_SUGGEST_ENABLED",
     "AIO_ROOT_REDIRECT_TO_PLAYER", "ZILEAN_USE_LUCENE",
+    "YOMI_INDEXER_ENABLED", "BYPASSARR_HTTP_PROBE_FIRST",
 )
 _LIVE_TV_URL_KEYS = ("AIO_LIVE_TV_M3U_URL", "AIO_LIVE_TV_XMLTV_URL", "AIO_LIVE_TV_XTREAM_SERVER")
 _POSITIVE_INT_ENV_KEYS = (
@@ -339,7 +342,7 @@ _POSITIVE_INT_ENV_KEYS = (
     "ZILEAN_CPU_SHARES", "BUILTIN_DEFAULT_ZILEAN_TIMEOUT",
     "BACKUP_KEEP_LAST", "WATCHDOG_INTERVAL",
 )
-_PORT_ENV_KEYS = ("PORT_PORTAL", "PORT_AIOSTREAMS", "PORT_AIOMETADATA", "PORT_BTTRSUBS", "PORT_PICTORIUM", "USENET_PORT")
+_PORT_ENV_KEYS = ("PORT_PORTAL", "PORT_AIOSTREAMS", "PORT_AIOMETADATA", "PORT_BTTRSUBS", "PORT_PICTORIUM", "PORT_YOMI", "PORT_ANIME_META", "PORT_FLARESOLVERR", "USENET_PORT")
 _MEM_LIMIT_ENV_KEYS = (
     "ZILEAN_MEM_LIMIT", "FLARESOLVERR_MEM_LIMIT", "AIOMETADATA_MEM_LIMIT",
     "AIOSTREAMS_MEM_LIMIT", "POSTGRES_MEM_LIMIT", "PICTORIUM_MEM_LIMIT",
@@ -577,8 +580,8 @@ SERVICE_UI_PATHS = {
     "aiostreams": "/configure", "aiometadata": "/configure",
     "prowlarr": "/",
     "bttrsubs": "/configure", "pictorium": "/",
-    "lumiere-db": "/stats",
     "yomi": "/v4",
+    "anime-meta": "/manifest.json",
     "flaresolverr": "/stats",
 }
 
@@ -617,6 +620,30 @@ def get_service_fallback_url(url):
     except Exception:
         pass
     return None
+
+_ROOT_ABSOLUTE_SKIP_PREFIXES = ("/service-proxy/", "/jellyfin", "/stremio/", "/u/")
+
+
+def rewrite_root_absolute_urls(text, service, kind):
+    """Prefix root-absolute URLs in proxied HTML/CSS with /service-proxy/<service>.
+
+    Service pages loaded through the portal proxy must not resolve their own
+    absolute asset paths (/ui/app.css, /assets/js/app.js, url(/ui/font.woff2))
+    against the portal origin, which serves different files or 404s.
+    """
+    prefix = f"/service-proxy/{service}"
+
+    def replace(match):
+        target = match.group(2)
+        if target.startswith("//") or target.startswith(_ROOT_ABSOLUTE_SKIP_PREFIXES):
+            return match.group(0)
+        return f"{match.group(1)}{prefix}{target}"
+
+    if kind == "css":
+        text = re.sub(r"(url\(\s*[\"']?)(/(?!/)[^)\"']*)", replace, text)
+        return re.sub(r"(@import\s+[\"'])(/(?!/)[^\"']*)", replace, text)
+    return re.sub(r"((?:href|src|action|poster)=[\"'])(/(?!/)[^\"']*)", replace, text, flags=re.I)
+
 
 class NoRedirectHandler(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -1113,9 +1140,18 @@ def playback_readiness():
         checks.append({"name": item.get("name", "Unknown"), "status": status})
     # Port acceptance alone does not mean the selected application path is usable.
     env = read_saved_env()
+    install_info = _read_aiostreams_install_info([
+        os.path.join(WEB_ROOT, "data", "aiostreams", "aiostreams_install.json"),
+        os.path.join(WEB_ROOT, "data", "aiostreams_install.json"),
+        "/data/aiostreams/aiostreams_install.json",
+        "/data/aiostreams_install.json",
+    ])
+    aio_uuid = str(install_info.get("uuid") or env.get("DEFAULT_AIO_UUID") or "").strip()
+    aio_enc = str(install_info.get("encrypted_password") or install_info.get("encryptedPassword") or env.get("DEFAULT_AIO_ENCRYPTED_PASSWORD") or "").strip()
+    aio_manifest_path = f"/stremio/{aio_uuid}/{aio_enc}/manifest.json" if (aio_uuid and aio_enc and aio_uuid not in ("null", "None") and aio_enc not in ("null", "None")) else "/stremio/u/local/manifest.json"
     aio_url = os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/")
     targets = [
-        ("Configured streaming manifest", aio_url + "/stremio/u/local/manifest.json", True),
+        ("Configured streaming manifest", aio_url + aio_manifest_path, True),
         ("Prowlarr", "http://prowlarr:9696/ping", False),
     ]
     def check_http(target):
@@ -1909,7 +1945,10 @@ def service_ui_url(service, request_host, env):
             path = "/configure"
     elif service == "aiostreams":
         aios_uuid = env.get("DEFAULT_AIO_UUID") or os.environ.get("DEFAULT_AIO_UUID")
-        if aios_uuid:
+        aios_enc = env.get("DEFAULT_AIO_ENCRYPTED_PASSWORD") or os.environ.get("DEFAULT_AIO_ENCRYPTED_PASSWORD")
+        if aios_uuid and aios_enc:
+            path = f"/stremio/{urllib.parse.quote(str(aios_uuid).strip(), safe='')}/{urllib.parse.quote(str(aios_enc).strip(), safe='')}/configure"
+        elif aios_uuid:
             path = "/stremio/u/local/configure"
     address_key = {"aiostreams": "BASE_URL", "aiometadata": "AIOMETADATA_HOST"}.get(service)
     address = (env.get(address_key) or os.environ.get(address_key)) if address_key else None
@@ -2327,7 +2366,7 @@ PORTAL_API_GET_PATHS = {
     "/api/status", "/api/manifest-info", "/api/env", "/api/logs",
     "/api/templates", "/api/backup", "/api/resources", "/api/health-stats", "/api/engine-status",
     "/api/watchdog", "/api/zilean", "/api/zilean-stats",
-    "/api/lumiere/stats", "/api/backups", "/api/activity",
+    "/api/lumiere/stats", "/api/yomi/stats", "/api/bypassarr/stats", "/api/backups", "/api/activity",
     "/api/lumiere/search",
     "/api/flaresolverr", "/api/benchmark", "/api/clean-cache",
     "/api/aniskip", "/api/health-stream", "/api/player-preferences",
@@ -2340,7 +2379,7 @@ PORTAL_API_POST_PATHS = {
     "/api/config-import", "/api/save-env",
     "/api/env", "/api/save", "/api/restart",
     "/api/clean-cache", "/api/watchdog", "/api/backup", "/api/backups/prune", "/api/backups/restore",
-    "/api/lumiere/rebuild", "/api/player-preferences",
+    "/api/lumiere/rebuild", "/api/bypassarr/probe", "/api/player-preferences",
     "/api/cloudflare/push-dns", "/api/cloudflare/tunnel", "/api/reachability", "/api/player-users", "/api/people",
     "/api/config-bundle-raw",
 }
@@ -2677,10 +2716,12 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
             self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
         else:
             self.send_header("Cache-Control", "no-store")
+        allow_frame = norm_path.startswith(("/service-proxy", "/watch", "/jellyfin", "/stremio", "/u/"))
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("X-Frame-Options", "SAMEORIGIN" if allow_frame else "DENY")
         self.send_header("Referrer-Policy", "same-origin")
-        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: http: https:; connect-src 'self'; frame-src 'self' http: https: about:; worker-src 'none'; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'")
+        frame_ancestors = "'self'" if allow_frame else "'none'"
+        self.send_header("Content-Security-Policy", f"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: http: https:; connect-src 'self'; frame-src 'self' http: https: about:; worker-src 'none'; manifest-src 'self'; form-action 'self'; frame-ancestors {frame_ancestors}; object-src 'none'; base-uri 'self'")
         super().end_headers()
 
     def read_json_body(self, max_size=65536):
@@ -3013,11 +3054,38 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
             if "x-api-key" not in [k.lower() for k in forward_headers]:
                 prowlarr_key = env_vars.get("PROWLARR_API_KEY") or os.environ.get("PROWLARR_API_KEY") or ""
                 forward_headers["X-Api-Key"] = prowlarr_key
+        elif service == "aiostreams" and normalized_subpath.startswith("/api/v1/user"):
+            addon_pw = env_vars.get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD") or ""
+            install_info = _read_aiostreams_install_info([
+                os.path.join(WEB_ROOT, "data", "aiostreams", "aiostreams_install.json"),
+                os.path.join(WEB_ROOT, "data", "aiostreams_install.json"),
+                "/data/aiostreams/aiostreams_install.json",
+                "/data/aiostreams_install.json",
+            ])
+            aio_uuid = str(install_info.get("uuid") or env_vars.get("DEFAULT_AIO_UUID") or "").strip()
+            if aio_uuid and addon_pw and aio_uuid not in ("null", "None"):
+                creds = base64.b64encode(f"{aio_uuid}:{addon_pw}".encode("utf-8")).decode("ascii")
+                forward_headers["Authorization"] = f"Basic {creds}"
+        elif service == "aiometadata" and self.command == "POST" and normalized_subpath.startswith("/api/config/load/"):
+            addon_pw = env_vars.get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD") or ""
+            if addon_pw:
+                try:
+                    parsed_body = json.loads(body.decode("utf-8")) if body else {}
+                    if isinstance(parsed_body, dict) and not parsed_body.get("password"):
+                        parsed_body["password"] = addon_pw
+                        parsed_body["addonPassword"] = addon_pw
+                        body = json.dumps(parsed_body).encode("utf-8")
+                        forward_headers["Content-Type"] = "application/json"
+                        forward_headers["Content-Length"] = str(len(body))
+                except Exception:
+                    pass
 
         status_code = None
         resp_headers = None
         response_data = None
         last_error = None
+        active_base = None
+        extra_set_cookies = []
 
         for base in candidates:
             target_url = f"{base}{rel_url}"
@@ -3033,15 +3101,72 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
                         status_code = resp.status
                         resp_headers = resp.headers
                         response_data = resp.read()
+                        active_base = base
                         break
                 except urllib.error.HTTPError as e:
                     status_code = e.code
                     resp_headers = e.headers
                     response_data = e.read()
+                    active_base = base
                     break
             except Exception as e:
                 last_error = e
                 continue
+
+        if (service in ("bttrsubs", "aiostreams") and active_base
+                and status_code in (301, 302, 303, 307, 308)
+                and "/login" in (resp_headers.get("Location") or "")):
+            addon_pw = env_vars.get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD") or ""
+            if addon_pw:
+                try:
+                    if service == "bttrsubs":
+                        login_body = urllib.parse.urlencode({"password": addon_pw, "next": normalized_subpath}).encode("utf-8")
+                        login_req = urllib.request.Request(
+                            f"{active_base}/login",
+                            data=login_body,
+                            headers={"Content-Type": "application/x-www-form-urlencoded"},
+                            method="POST",
+                        )
+                    else:
+                        login_body = json.dumps({"username": "admin", "password": addon_pw}).encode("utf-8")
+                        login_req = urllib.request.Request(
+                            f"{active_base}/api/v1/auth/login",
+                            data=login_body,
+                            headers={"Content-Type": "application/json"},
+                            method="POST",
+                        )
+                    login_headers = None
+                    try:
+                        with _PROXY_OPENER.open(login_req, timeout=5) as lresp:
+                            login_headers = lresp.headers
+                    except urllib.error.HTTPError as le:
+                        if le.code in (301, 302, 303, 307, 308):
+                            login_headers = le.headers
+                    if login_headers:
+                        raw_cookies = login_headers.get_all("Set-Cookie") or []
+                        cookie_pairs = [c.split(";", 1)[0].strip() for c in raw_cookies if "=" in c.split(";", 1)[0]]
+                        if cookie_pairs:
+                            extra_set_cookies = raw_cookies
+                            existing_cookie = forward_headers.get("Cookie", "").strip()
+                            merged = "; ".join([p for p in [existing_cookie] + cookie_pairs if p])
+                            forward_headers["Cookie"] = merged
+                            retry_req = urllib.request.Request(
+                                f"{active_base}{rel_url}",
+                                data=body,
+                                headers=forward_headers,
+                                method=self.command,
+                            )
+                            try:
+                                with _PROXY_OPENER.open(retry_req, timeout=10) as rresp:
+                                    status_code = rresp.status
+                                    resp_headers = rresp.headers
+                                    response_data = rresp.read()
+                            except urllib.error.HTTPError as re_err:
+                                status_code = re_err.code
+                                resp_headers = re_err.headers
+                                response_data = re_err.read()
+                except Exception:
+                    pass
 
         if status_code is None:
             self._is_proxy_response = True
@@ -3108,17 +3233,30 @@ button:hover {{ background: #0369a1; }}
                 if match:
                     encoding = match.group(1)
                 html_text = response_data.decode(encoding, errors="replace")
+                is_root_stremio = self.path.startswith("/stremio/")
                 if is_alias:
                     if watch_base:
                         base_href = watch_base
                     else:
                         base_href = "/jellyfin/web/" if "/web" in normalized_subpath else "/jellyfin/"
+                elif is_root_stremio:
+                    base_href = "/"
                 else:
                     base_href = f"/service-proxy/{service}/"
 
                 if service == "prowlarr":
                     html_text = re.sub(r"(urlBase:\s*['\"])(['\"])", r"\1/service-proxy/prowlarr\2", html_text)
                     html_text = re.sub(r'((?:href|src)=["\'])/(Content/|index-[^"\']+)', r'\1/service-proxy/prowlarr/\2', html_text)
+                if not is_alias and not is_root_stremio:
+                    # Root-absolute asset URLs (/ui/..., /assets/...) in service
+                    # pages would otherwise resolve against the portal origin.
+                    html_text = rewrite_root_absolute_urls(html_text, service, "html")
+                    html_text = re.sub(
+                        r'<meta\s+name=["\']referrer["\']\s+content=["\']no-referrer["\']\s*/?>',
+                        '<meta name="referrer" content="same-origin">',
+                        html_text,
+                        flags=re.I,
+                    )
 
                 if "<base" not in html_text.lower():
                     base_tag = f'<base href="{base_href}">'
@@ -3128,7 +3266,17 @@ button:hover {{ background: #0369a1; }}
                         html_text = re.sub(r"(<html[^>]*>)", r"\1<head>" + base_tag + "</head>", html_text, count=1, flags=re.I)
                     else:
                         html_text = base_tag + html_text
-                    response_data = html_text.encode(encoding)
+                response_data = html_text.encode(encoding)
+            except Exception:
+                pass
+        elif response_data and not is_alias and "text/css" in content_type.lower():
+            try:
+                encoding = "utf-8"
+                match = re.search(r"charset=([a-zA-Z0-9_-]+)", content_type, re.I)
+                if match:
+                    encoding = match.group(1)
+                css_text = response_data.decode(encoding, errors="replace")
+                response_data = rewrite_root_absolute_urls(css_text, service, "css").encode(encoding)
             except Exception:
                 pass
 
@@ -3147,7 +3295,7 @@ button:hover {{ background: #0369a1; }}
         self._is_proxy_response = True
         try:
             self.send_response(status_code)
-            scope_path = "/jellyfin/" if is_alias else f"/service-proxy/{service}/"
+            scope_path = "/" if (is_alias or self.path.startswith("/stremio/")) else f"/service-proxy/{service}/"
             for k, v in resp_headers.items():
                 k_lower = k.lower()
                 if k_lower in ("transfer-encoding", "content-length", "connection", "accept-ranges"):
@@ -3158,6 +3306,9 @@ button:hover {{ background: #0369a1; }}
                 if k_lower == "content-security-policy":
                     v = re.sub(r"frame-ancestors\s+[^;]+;?", "frame-ancestors 'self';", v, flags=re.I)
                     self.send_header(k, v)
+                    continue
+                if k_lower == "referrer-policy":
+                    self.send_header("Referrer-Policy", "same-origin")
                     continue
                 if k_lower == "location" and location:
                     self.send_header("Location", location)
@@ -3186,7 +3337,26 @@ button:hover {{ background: #0369a1; }}
                     continue
                 self.send_header(k, v)
 
-            self.send_header("Set-Cookie", f"active_service_proxy={service}; Path=/service-proxy/; HttpOnly; SameSite=Lax{self._cookie_secure_suffix()}")
+            for raw_sc in extra_set_cookies:
+                parts = [p.strip() for p in raw_sc.split(";") if p.strip()]
+                if parts:
+                    kept = [parts[0]]
+                    has_samesite = False
+                    for attr in parts[1:]:
+                        attr_l = attr.lower()
+                        if attr_l.startswith("path=") or attr_l.startswith("domain=") or attr_l == "secure":
+                            continue
+                        if attr_l.startswith("samesite="):
+                            has_samesite = True
+                        kept.append(attr)
+                    kept.append(f"Path={scope_path}")
+                    if not has_samesite:
+                        kept.append("SameSite=Lax")
+                    if self._cookie_secure_suffix():
+                        kept.append("Secure")
+                    self.send_header("Set-Cookie", "; ".join(kept))
+
+            self.send_header("Set-Cookie", f"active_service_proxy={service}; Path=/; HttpOnly; SameSite=Lax{self._cookie_secure_suffix()}")
 
             if "x-frame-options" not in [k.lower() for k in resp_headers.keys()]:
                 self.send_header("X-Frame-Options", "SAMEORIGIN")
@@ -3251,7 +3421,11 @@ button:hover {{ background: #0369a1; }}
 
     def get_active_service_from_request(self):
         clean_path = _normalize_request_path(urllib.parse.urlsplit(self.path).path)
-        if (clean_path.startswith("/assets/") or clean_path.startswith("/templates/")
+        is_portal_static = (
+            (clean_path.startswith("/assets/") or clean_path.startswith("/templates/"))
+            and os.path.isfile(os.path.join(WEB_ROOT, clean_path.lstrip("/")))
+        )
+        if (is_portal_static
                 or clean_path in ("/", "/index.html", "/dashboard", "/admin", "/dashboard.html", "/app.webmanifest", "/favicon.ico")
                 or clean_path in PORTAL_API_GET_PATHS or clean_path in PORTAL_API_POST_PATHS):
             return None, False
@@ -3262,6 +3436,8 @@ button:hover {{ background: #0369a1; }}
                 return match.group(1), False
             if ("/jellyfin" in referer or "/u/" in referer) and "aiostreams" in INTERNAL_SERVICE_TARGETS:
                 return "aiostreams", True
+            if "/stremio/" in referer and "aiostreams" in INTERNAL_SERVICE_TARGETS:
+                return "aiostreams", False
         cookie_header = self.headers.get("Cookie", "")
         if cookie_header:
             match = re.search(r"(?:^|;\s*)active_service_proxy=([a-zA-Z0-9_-]+)", cookie_header)
@@ -3509,14 +3685,28 @@ button:hover {{ background: #0369a1; }}
 
     def _fetch_aiostreams_manifest(self, timeout=3, require_resources=False):
         base = os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/")
-        for ep in self._service_candidate_urls(base + "/stremio/u/local/manifest.json"):
-            try:
-                with urllib.request.urlopen(ep, timeout=timeout) as response:
-                    manifest = json.load(response)
-                    if isinstance(manifest, dict) and manifest.get("id") and (not require_resources or manifest.get("resources")):
-                        return manifest
-            except Exception:
-                pass
+        env = read_saved_env()
+        install_info = _read_aiostreams_install_info([
+            os.path.join(WEB_ROOT, "data", "aiostreams", "aiostreams_install.json"),
+            os.path.join(WEB_ROOT, "data", "aiostreams_install.json"),
+            "/data/aiostreams/aiostreams_install.json",
+            "/data/aiostreams_install.json",
+        ])
+        aio_uuid = str(install_info.get("uuid") or env.get("DEFAULT_AIO_UUID") or "").strip()
+        aio_enc = str(install_info.get("encrypted_password") or install_info.get("encryptedPassword") or env.get("DEFAULT_AIO_ENCRYPTED_PASSWORD") or "").strip()
+        paths = []
+        if aio_uuid and aio_enc and aio_uuid not in ("null", "None") and aio_enc not in ("null", "None"):
+            paths.append(f"/stremio/{aio_uuid}/{aio_enc}/manifest.json")
+        paths.append("/stremio/u/local/manifest.json")
+        for path in paths:
+            for ep in self._service_candidate_urls(base + path):
+                try:
+                    with urllib.request.urlopen(ep, timeout=timeout) as response:
+                        manifest = json.load(response)
+                        if isinstance(manifest, dict) and manifest.get("id") and (not require_resources or manifest.get("resources")):
+                            return manifest
+                except Exception:
+                    pass
         return None
 
     def handle_manifest_ready(self):
@@ -3553,9 +3743,25 @@ button:hover {{ background: #0369a1; }}
                 ui_url = service_ui_url(service, self.headers.get("Host", "localhost"), env)
                 if ui_url:
                     item["uiUrl"] = ui_url
-                proxy_path = SERVICE_UI_PATHS.get(service)
-                if proxy_path is not None:
-                    item["proxyUrl"] = f"/service-proxy/{service}{proxy_path}"
+                if service == "aiostreams":
+                    install_info = _read_aiostreams_install_info([
+                        os.path.join(WEB_ROOT, "data", "aiostreams", "aiostreams_install.json"),
+                        os.path.join(WEB_ROOT, "data", "aiostreams_install.json"),
+                        "/data/aiostreams/aiostreams_install.json",
+                        "/data/aiostreams_install.json",
+                    ])
+                    aio_uuid = str(install_info.get("uuid") or env.get("DEFAULT_AIO_UUID") or "").strip()
+                    aio_enc = str(install_info.get("encrypted_password") or install_info.get("encryptedPassword") or env.get("DEFAULT_AIO_ENCRYPTED_PASSWORD") or "").strip()
+                    if aio_uuid and aio_enc and aio_uuid not in ("null", "None") and aio_enc not in ("null", "None"):
+                        item["proxyUrl"] = f"/stremio/{aio_uuid}/{aio_enc}/configure"
+                    else:
+                        item["proxyUrl"] = "/stremio/u/local/configure"
+                else:
+                    proxy_path = SERVICE_UI_PATHS.get(service)
+                    if service == "aiometadata" and env.get("AIOMETADATA_PROFILE_UUID"):
+                        proxy_path = f"/stremio/{env['AIOMETADATA_PROFILE_UUID']}/configure"
+                    if proxy_path is not None:
+                        item["proxyUrl"] = f"/service-proxy/{service}{proxy_path}"
             for item in infra:
                 item["infra"] = True
             for item in integrations:
@@ -3797,6 +4003,8 @@ button:hover {{ background: #0369a1; }}
             "/api/zilean": self.handle_api_zilean_stats,
             "/api/zilean-stats": self.handle_api_zilean_stats,
             "/api/lumiere/stats": self.handle_api_lumiere_stats,
+            "/api/yomi/stats": self.handle_api_yomi_stats,
+            "/api/bypassarr/stats": self.handle_api_bypassarr_stats,
             "/api/lumiere/search": self.handle_api_lumiere_search,
             "/api/backups": self.handle_api_backups_list,
             "/api/activity": self.handle_api_activity,
@@ -4002,6 +4210,9 @@ button:hover {{ background: #0369a1; }}
             "LUMIERE_SEARCH_RESULT_LIMIT", "LUMIERE_SEARCH_TIMEOUT_MS", "LUMIERE_SEARCH_TTL_SECONDS", "LUMIERE_SUGGEST_TIMEOUT_MS",
             "ETL_POLL_INTERVAL", "ETL_REBUILD_WINDOW", "BACKUP_KEEP_LAST", "WATCHDOG_INTERVAL",
             "PROWLARR_EXTRA_INDEXERS", "FLARESOLVERR_LOG_LEVEL", "JIKAN_API_BASE",
+            "YOMI_INDEXER_ENABLED", "YOMI_PUBLIC_URL", "YOMI_ADMIN_TOKEN", "YOMI_TMDB_TOKEN",
+            "PORT_YOMI", "PORT_ANIME_META",
+            "BYPASSARR_HTTP_PROBE_FIRST", "PORT_FLARESOLVERR",
             "ZILEAN_MEM_LIMIT", "FLARESOLVERR_MEM_LIMIT", "AIOMETADATA_MEM_LIMIT",
             "AIOSTREAMS_MEM_LIMIT", "POSTGRES_MEM_LIMIT", "PICTORIUM_MEM_LIMIT",
             "PROWLARR_MEM_LIMIT", "BTTRSUBS_MEM_LIMIT", "YOMI_MEM_LIMIT",
@@ -4112,6 +4323,7 @@ button:hover {{ background: #0369a1; }}
             "/api/cloudflare/tunnel": self.handle_api_cloudflare_tunnel_action,
             "/api/reachability": lambda: self.handle_api_reachability(is_post=True),
             "/api/lumiere/rebuild": self.handle_api_lumiere_rebuild,
+            "/api/bypassarr/probe": self.handle_api_bypassarr_probe,
         }
         if path in post_routes:
             post_routes[path]()
@@ -4386,7 +4598,13 @@ button:hover {{ background: #0369a1; }}
                 "ETL_REBUILD_WINDOW": env_vars.get("ETL_REBUILD_WINDOW") or os.environ.get("ETL_REBUILD_WINDOW") or "03:00-05:00",
                 "PROWLARR_EXTRA_INDEXERS": env_vars.get("PROWLARR_EXTRA_INDEXERS") or os.environ.get("PROWLARR_EXTRA_INDEXERS") or "",
                 "FLARESOLVERR_LOG_LEVEL": env_vars.get("FLARESOLVERR_LOG_LEVEL") or os.environ.get("FLARESOLVERR_LOG_LEVEL") or "warn",
+                "BYPASSARR_HTTP_PROBE_FIRST": env_vars.get("BYPASSARR_HTTP_PROBE_FIRST") or os.environ.get("BYPASSARR_HTTP_PROBE_FIRST") or "false",
+                "PORT_FLARESOLVERR": env_vars.get("PORT_FLARESOLVERR") or os.environ.get("PORT_FLARESOLVERR") or "8191",
                 "JIKAN_API_BASE": env_vars.get("JIKAN_API_BASE") or os.environ.get("JIKAN_API_BASE") or "https://api.tenrai.org/v4",
+                "YOMI_INDEXER_ENABLED": env_vars.get("YOMI_INDEXER_ENABLED") or os.environ.get("YOMI_INDEXER_ENABLED") or "false",
+                "YOMI_PUBLIC_URL": env_vars.get("YOMI_PUBLIC_URL") or os.environ.get("YOMI_PUBLIC_URL") or "",
+                "PORT_YOMI": env_vars.get("PORT_YOMI") or os.environ.get("PORT_YOMI") or "8001",
+                "PORT_ANIME_META": env_vars.get("PORT_ANIME_META") or os.environ.get("PORT_ANIME_META") or "7006",
                 "ZILEAN_MEM_LIMIT": env_vars.get("ZILEAN_MEM_LIMIT") or os.environ.get("ZILEAN_MEM_LIMIT") or "",
                 "FLARESOLVERR_MEM_LIMIT": env_vars.get("FLARESOLVERR_MEM_LIMIT") or os.environ.get("FLARESOLVERR_MEM_LIMIT") or "",
                 "AIOMETADATA_MEM_LIMIT": env_vars.get("AIOMETADATA_MEM_LIMIT") or os.environ.get("AIOMETADATA_MEM_LIMIT") or "",
@@ -4796,6 +5014,7 @@ button:hover {{ background: #0369a1; }}
             ("aiostreams", os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/") + "/manifest.json"),
             ("aiometadata", os.environ.get("AIOMETADATA_URL", "http://aiometadata:4005").rstrip("/") + "/manifest.json"),
             ("flaresolverr", os.environ.get("FLARESOLVERR_URL", "http://flaresolverr:8191").rstrip("/") + "/health"),
+            ("yomi", os.environ.get("YOMI_URL", "http://yomi:8080").rstrip("/") + "/health"),
             ("zilean", os.environ.get("ZILEAN_URL", "http://zilean:8181").rstrip("/") + "/dmm/filtered?query=Inception"),
             ("prowlarr", os.environ.get("PROWLARR_URL", "http://prowlarr:9696").rstrip("/") + "/ping")
         ]
@@ -5216,6 +5435,79 @@ button:hover {{ background: #0369a1; }}
             self.json_response(result)
         except Exception:
             self.json_response({"success": False, "error": "Internal server error occurred while retrieving Lumiere statistics."}, 500)
+
+    def handle_api_yomi_stats(self):
+        try:
+            base = os.environ.get("YOMI_URL", "http://yomi:8080").rstrip("/")
+            endpoints = self._service_candidate_urls(base + "/health")
+            for ep in endpoints:
+                try:
+                    req = urllib.request.Request(ep, headers={"User-Agent": "AIO-Portal"})
+                    with urllib.request.urlopen(req, timeout=2) as resp:
+                        if resp.status == 200:
+                            data = json.loads(resp.read().decode("utf-8"))
+                            if isinstance(data, dict):
+                                self.json_response({"success": True, **data})
+                                return
+                except Exception:
+                    continue
+            self.json_response({"success": False, "error": "Yomi is unreachable or not enabled."}, 503)
+        except Exception:
+            self.json_response({"success": False, "error": "Internal server error occurred while retrieving Yomi statistics."}, 500)
+
+    def handle_api_bypassarr_stats(self):
+        try:
+            base = os.environ.get("FLARESOLVERR_URL", "http://flaresolverr:8191").rstrip("/")
+            endpoints = self._service_candidate_urls(base + "/stats?format=json")
+            for ep in endpoints:
+                try:
+                    req = urllib.request.Request(ep, headers={"User-Agent": "AIO-Portal"})
+                    with urllib.request.urlopen(req, timeout=2) as resp:
+                        if resp.status == 200:
+                            data = json.loads(resp.read().decode("utf-8"))
+                            if isinstance(data, dict):
+                                self.json_response({"success": True, **data})
+                                return
+                except Exception:
+                    continue
+            self.json_response({"success": False, "error": "Bypassarr is unreachable or not started."}, 503)
+        except Exception:
+            self.json_response({"success": False, "error": "Internal server error occurred while retrieving Bypassarr statistics."}, 500)
+
+    def handle_api_bypassarr_probe(self):
+        try:
+            payload = self.read_json_body()
+            raw_url = str(payload.get("url") or "https://www.scrapingcourse.com/cloudflare-challenge").strip()
+            parsed = urllib.parse.urlsplit(raw_url)
+            host = (parsed.hostname or "").lower()
+            if parsed.scheme not in ("http", "https") or not host or host in ("localhost", "127.0.0.1", "::1") or host.startswith(("10.", "192.168.", "169.254.")):
+                self.json_response({"success": False, "error": "Provide a valid public http(s) URL to probe."}, 400)
+                return
+            base = os.environ.get("FLARESOLVERR_URL", "http://flaresolverr:8191").rstrip("/")
+            req_body = json.dumps({"cmd": "request.get", "url": raw_url, "maxTimeout": 15000}).encode("utf-8")
+            for ep in self._service_candidate_urls(base + "/v1"):
+                try:
+                    t0 = time.monotonic()
+                    req = urllib.request.Request(ep, data=req_body, headers={"Content-Type": "application/json"}, method="POST")
+                    with urllib.request.urlopen(req, timeout=20) as resp:
+                        data = json.loads(resp.read().decode("utf-8"))
+                        ms = round((time.monotonic() - t0) * 1000, 1)
+                        sol = data.get("solution") if isinstance(data, dict) else {}
+                        self.json_response({
+                            "success": data.get("status") == "ok",
+                            "status": data.get("status"),
+                            "message": data.get("message", ""),
+                            "httpStatus": sol.get("status") if isinstance(sol, dict) else None,
+                            "elapsedMs": ms,
+                        })
+                        return
+                except Exception:
+                    continue
+            self.json_response({"success": False, "error": "Bypassarr probe failed or timed out."}, 502)
+        except ValueError as e:
+            self.json_response({"success": False, "error": str(e)}, 400)
+        except Exception:
+            self.json_response({"success": False, "error": "Internal server error occurred while probing Bypassarr."}, 500)
 
     def handle_api_lumiere_search(self):
         try:

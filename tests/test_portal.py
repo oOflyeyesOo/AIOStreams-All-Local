@@ -2209,7 +2209,10 @@ class PortalTests(unittest.TestCase):
             "X-Frame-Options": "DENY",
             "Content-Security-Policy": "frame-ancestors 'none'; default-src 'self'",
         }
-        mock_resp.read.return_value = b"<html><head><title>Prowlarr</title></head><body>Hello</body></html>"
+        mock_resp.read.return_value = (
+            b'<html><head><title>Prowlarr</title><link href="/ui/app.css" rel="stylesheet"></head>'
+            b'<body><script src="/ui/app.js"></script><a href="/service-proxy/prowlarr/known">k</a>'
+            b'<a href="https://example.com/x">e</a><img src="//cdn.example.com/x.png"></body></html>')
         mock_resp.__enter__.return_value = mock_resp
 
         with patch.object(portal._PROXY_OPENER, "open", return_value=mock_resp):
@@ -2218,6 +2221,26 @@ class PortalTests(unittest.TestCase):
             self.assertIn(b'<base href="/service-proxy/prowlarr/">', body)
             self.assertEqual(headers.get("X-Frame-Options"), "SAMEORIGIN")
             self.assertIn("frame-ancestors 'self';", headers.get("Content-Security-Policy", ""))
+            # Root-absolute service assets are rewritten under the proxy prefix.
+            self.assertIn(b'href="/service-proxy/prowlarr/ui/app.css"', body)
+            self.assertIn(b'src="/service-proxy/prowlarr/ui/app.js"', body)
+            # Already-proxied, external, and protocol-relative URLs stay untouched.
+            self.assertIn(b'href="/service-proxy/prowlarr/known"', body)
+            self.assertNotIn(b'/service-proxy/prowlarr/service-proxy', body)
+            self.assertIn(b'href="https://example.com/x"', body)
+            self.assertIn(b'src="//cdn.example.com/x.png"', body)
+
+        # Root-absolute URLs inside proxied CSS (fonts, images) are rewritten too.
+        mock_css = MagicMock()
+        mock_css.status = 200
+        mock_css.headers = {"Content-Type": "text/css; charset=utf-8"}
+        mock_css.read.return_value = b'body{background:url(/ui/bg.png)} @import "/ui/base.css";'
+        mock_css.__enter__.return_value = mock_css
+        with patch.object(portal._PROXY_OPENER, "open", return_value=mock_css):
+            status, body, _ = self.request("/service-proxy/bttrsubs/ui/app.css", auth=True)
+            self.assertEqual(status, 200)
+            self.assertIn(b"url(/service-proxy/bttrsubs/ui/bg.png)", body)
+            self.assertIn(b'@import "/service-proxy/bttrsubs/ui/base.css"', body)
 
         # 5. Direct alias /jellyfin routes to aiostreams
         mock_jelly = MagicMock()

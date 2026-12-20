@@ -30,7 +30,7 @@
     <span class="host-badge"><span class="status-dot" id="topbar-status-dot"></span> <span id="topbar-health-text">LOCAL</span></span>
     <span class="host-badge latency-badge" id="topbar-latency-badge" title="Live fleet ping latency"><span class="latency-dot"></span> <span id="topbar-latency-text">-- ms</span></span>
     <button type="button" id="btn-shortcuts-help" class="icon-button topbar-shortcut-btn" title="Keyboard Shortcuts (?)" aria-label="Keyboard Shortcuts (?)"><span aria-hidden="true">⌨</span></button>
-    <select id="theme-select" class="theme-select" title="Theme (saved in this browser only)" aria-label="Theme"><option value="system">System</option><option value="dark">Dark</option><option value="light">Light</option><option value="ocean">Ocean</option><option value="ember">Ember</option></select>
+    <select id="theme-select" class="theme-select" title="Theme (saved in this browser only)" aria-label="Theme"><option value="dark">Dark</option><option value="light">Light</option><option value="ocean">Ocean</option><option value="ember">Ember</option></select>
   </div>
 </header>
 <section id="startup-readiness" class="startup-readiness waiting status-bar" aria-labelledby="startup-title">
@@ -372,8 +372,6 @@
     </div>
   </div>
 
-  <input type="hidden" id="aio-anime-replicas" name="AIO_ANIME_REPLICAS" value="0">
-
   <div id="remote-access-guide" class="remote-access-guide-card" style="display:none;">
     <div class="remote-settings-heading">
       <h4>Remote access</h4>
@@ -429,7 +427,7 @@
             <span>Type: <code>CNAME</code></span>
             <span>Name: <code id="cf-cname-subdomain">watch</code></span>
             <span>Target: <code id="cf-cname-target">&lt;tunnel_id&gt;.cfargotunnel.com</code></span>
-            <span>Proxy: <code style="color:#fbbf24;">Proxied (Orange Cloud)</code></span>
+            <span>Proxy: <code class="u-text-amber">Proxied (Orange Cloud)</code></span>
             <button type="button" id="btn-copy-cf-cname" class="mini-action-btn u-ml-auto">Copy target</button>
           </div>
         </div>
@@ -701,6 +699,8 @@
       <label for="bttrsubs-public-url"><span class="field-label">BttrSubs public URL <span>BTTRSUBS_PUBLIC_URL</span></span><input id="bttrsubs-public-url" type="url" placeholder="http://bttrsubs:7000"></label>
       <label for="pictorium-quality-source"><span class="field-label">Pictorium quality source <span>PICTORIUM_QUALITY_SOURCE</span></span><input id="pictorium-quality-source" type="text" placeholder="justwatch"></label>
       <label for="flaresolverr-log-level"><span class="field-label">Bypassarr log level <span>FLARESOLVERR_LOG_LEVEL</span></span><select id="flaresolverr-log-level"><option value="error">error</option><option value="warn" selected>warn</option><option value="info">info</option><option value="debug">debug</option></select></label>
+      <label class="optional-service" for="bypassarr-http-probe-first"><input id="bypassarr-http-probe-first" type="checkbox"> Bypassarr HTTP probe before browser (<code>BYPASSARR_HTTP_PROBE_FIRST</code>)</label>
+      <label for="port-flaresolverr"><span class="field-label">Bypassarr host port <span>PORT_FLARESOLVERR</span></span><input id="port-flaresolverr" type="number" min="1" max="65535" placeholder="8191"></label>
       <label class="optional-service" for="lumiere-suggest-enabled"><input id="lumiere-suggest-enabled" type="checkbox"> Lumiere search suggestions (<code>LUMIERE_SUGGEST_ENABLED</code>)</label>
       <label for="prowlarr-extra-indexers"><span class="field-label">Extra Prowlarr indexers <span>PROWLARR_EXTRA_INDEXERS</span></span><input id="prowlarr-extra-indexers" type="text" placeholder="comma-separated slugs"></label>
       <label for="yomi-base"><span class="field-label">Yomi API source <span>JIKAN_API_BASE</span></span><select id="yomi-base"><option value="https://api.tenrai.org/v4">Tenrai public mirror</option><option value="http://yomi:8080/v4">Yomi (one process)</option></select></label>
@@ -714,8 +714,9 @@
         <div class="eyebrow">ANIME · OPTIONAL MODULE</div>
         <h3>Anime Support &amp; Local Metadata</h3>
       </div>
-      <span id="anime-status-pill" class="quick-status-pill" data-state="off">Off · Saves ~800 MiB RAM</span>
+      <span id="anime-status-pill" class="quick-status-pill" data-state="off">Off · Saves ~256 MiB RAM</span>
     </div>
+    <input type="hidden" id="aio-anime-replicas" name="AIO_ANIME_REPLICAS" value="0">
     <p class="anime-section-desc">Enable or disable the full self-hosted anime pipeline with one switch — managing the local Yomi anime Docker containers, AIOMetadata anime catalogs, and native anime torrent sources together.</p>
     <div class="anime-master-bar">
       <label class="optional-service anime-master-toggle" for="enable-anime-support">
@@ -740,6 +741,21 @@
         </label>
       </div>
     </div>
+    <div class="yomi-tuning-box aniskip-box" id="yomi-tuning-box">
+      <div class="aniskip-header">
+        <label class="field-label" style="margin:0;font-weight:600;">Yomi Tuning &amp; Live Telemetry <span>YOMI</span></label>
+        <span id="yomi-telemetry-pill" class="quick-status-pill" data-state="off">Checking Yomi…</span>
+      </div>
+      <p id="yomi-telemetry-summary" class="field-help">Crosswalk, cache, and metadata provider status appear here when Yomi is running.</p>
+      <div class="field-grid u-mt-10">
+        <label class="optional-service" for="yomi-indexer-enabled"><input id="yomi-indexer-enabled" type="checkbox"> Enable Yomi Torznab indexer (<code>YOMI_INDEXER_ENABLED</code>)</label>
+        <label for="yomi-public-url"><span class="field-label">Yomi public URL <span>YOMI_PUBLIC_URL</span></span><input id="yomi-public-url" type="url" placeholder="https://yomi.yourdomain.com"></label>
+        <label for="YOMI_TMDB_TOKEN"><span class="field-label">Yomi TMDB v4 Read Access Token (optional) <span>YOMI_TMDB_TOKEN</span></span><input id="YOMI_TMDB_TOKEN" type="password" autocomplete="new-password" placeholder="Optional TMDB v4 Read Access Token (Bearer JWT, distinct from v3 TMDB_API_KEY)"></label>
+        <label for="YOMI_ADMIN_TOKEN"><span class="field-label">Yomi admin token (optional) <span>YOMI_ADMIN_TOKEN</span></span><input id="YOMI_ADMIN_TOKEN" type="password" autocomplete="new-password" placeholder="Optional bearer token for Yomi admin routes"></label>
+        <label for="port-yomi"><span class="field-label">Yomi API host port <span>PORT_YOMI</span></span><input id="port-yomi" type="number" min="1" max="65535" placeholder="8001"></label>
+        <label for="port-anime-meta"><span class="field-label">Yomi Stremio addon port <span>PORT_ANIME_META</span></span><input id="port-anime-meta" type="number" min="1" max="65535" placeholder="7006"></label>
+      </div>
+    </div>
     <div class="aniskip-box">
       <div class="aniskip-header">
         <label class="field-label" style="margin:0;font-weight:600;">AniSkip Opening / Ending Auto-Skip <span>ANIME API</span></label>
@@ -758,7 +774,7 @@
   <div class="optional-setup" id="public-databases-panel"><h3>Public &amp; Community Databases — optional</h3>
       <label class="optional-service" for="enable-torrentio"><input id="enable-torrentio" type="checkbox" checked> Enable Torrentio (Public Index Database)</label>
       <div class="credential-sharing-notice notice-callout notice-callout-warning">
-        <strong class="u-text-gold">Credential Sharing Notice:</strong> Torrentio operates as an external hosted index. When enabled in Debrid mode, your provider API key is passed to Torrentio so it can resolve and unrestrict cached cloud streams. If you prefer your debrid keys never leave your server, uncheck Torrentio to route search queries exclusively through your local scrapers (MediaFusion, Jackett, Prowlarr, TorBox/Real-Debrid direct).
+        <strong class="u-text-gold">Credential Sharing Notice:</strong> Torrentio operates as an external hosted index. When enabled in Debrid mode, your provider API key is passed to Torrentio so it can resolve and unrestrict cached cloud streams. If you prefer your debrid keys never leave your server, uncheck Torrentio to route search queries exclusively through your local scrapers (Zilean, Prowlarr, TorBox/Real-Debrid direct).
       </div>
       <div id="overlap-warning-banner" class="overlap-warning-banner notice-callout notice-callout-info">
         <strong class="u-text-cyan">💡 Scraper Overlap &amp; Deduplication:</strong> Both Torrentio and local indexers (Prowlarr) query public torrent indexers (1337x, EZTV, YTS). AIOStreams automatically deduplicates identical info-hashes so you will not see duplicated stream rows in Stremio. However, enabling both issues concurrent queries across the web.
