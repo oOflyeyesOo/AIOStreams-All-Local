@@ -5860,6 +5860,13 @@ lxc_ensure_locale() {
       return 1
     fi
   fi
+  if [[ -f /etc/locale.gen ]]; then
+    if grep -qE "^[[:space:]]*#[[:space:]]*${want}[[:space:]]" /etc/locale.gen 2>/dev/null; then
+      sed -i -E "s|^[[:space:]]*#[[:space:]]*(${want}[[:space:]].*)|\1|" /etc/locale.gen || true
+    elif ! grep -qE "^[[:space:]]*${want}[[:space:]]" /etc/locale.gen 2>/dev/null; then
+      printf '%s UTF-8\n' "${want%% *}" >> /etc/locale.gen || true
+    fi
+  fi
   if ! lxc_run_cmd locale-gen "$want"; then
     lxc_log_warn "locale-gen '${want}' failed; locale stays ungenerated (cosmetic warnings may continue)."
     return 1
@@ -6038,15 +6045,16 @@ EOF
     fi
 
     if command -v systemctl >/dev/null 2>&1; then
+      mkdir -p /run/sshd 2>/dev/null || true
       if systemctl is-enabled ssh.socket >/dev/null 2>&1 || systemctl is-active ssh.socket >/dev/null 2>&1; then
-        systemctl restart ssh.socket || true
-        systemctl try-reload-or-restart ssh || true
+        systemctl restart ssh.socket >/dev/null 2>&1 || true
+        systemctl try-reload-or-restart ssh >/dev/null 2>&1 || true
       elif systemctl list-unit-files ssh.service 2>/dev/null | grep -q 'ssh\.service'; then
-        systemctl enable --now ssh || true
-        systemctl reload ssh || systemctl restart ssh || true
+        systemctl enable --now ssh >/dev/null 2>&1 || true
+        systemctl reload-or-restart ssh >/dev/null 2>&1 || true
       elif systemctl list-unit-files sshd.service 2>/dev/null | grep -q 'sshd\.service'; then
-        systemctl enable --now sshd || true
-        systemctl reload sshd || systemctl restart sshd || true
+        systemctl enable --now sshd >/dev/null 2>&1 || true
+        systemctl reload-or-restart sshd >/dev/null 2>&1 || true
       fi
     fi
   fi
