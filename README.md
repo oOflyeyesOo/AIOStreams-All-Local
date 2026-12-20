@@ -8,19 +8,36 @@ Instead of configuring a dozen containers and addon manifests by hand, run one D
 
 > **"All-Local" describes where you run the stack** — not where every stream or metadata source comes from. This is not a content provider: bring your own Debrid, Usenet, and metadata API keys.
 
-**Jump to:** [What you get](#what-you-get) · [Screenshots](#setup-portal-screenshots) · [Quick start](#quick-start) · [Documentation](#documentation--deep-dives)
+**Jump to:** [Features](#features) · [Screenshots](#setup-portal-screenshots) · [Quick start](#quick-start) · [Documentation](#documentation--deep-dives)
 
 ---
 
-## What you get
+## Features
 
-- **Unified stream search (Debrid, Usenet, Hybrid).** AIOStreams queries your enabled providers, Prowlarr indexers, and local Zilean cache, then filters, deduplicates, and ranks results.
-- **Guided Setup Portal (`:8088`).** Four themes (**Dark, Light, Ocean, Ember**), live readiness checks, container logs, benchmarks, backups, and an embedded **Service Viewer** that auto-logs into AIOStreams, AIOMetadata, BttrSubs, and Prowlarr.
-- **Built-in Web Player & People profiles.** Launch `/watch/` straight from the portal or create separate shareable player links with optional PINs for family and guests — without exposing portal admin access.
-- **Rich metadata & artwork.** AIOMetadata, Pictorium, and LumiereDB deliver catalogs, ratings, ClearLogos, and fast local title search.
-- **Auto-wired subtitles & Cloudflare bypass.** BttrSubs auto-configures from your portal subtitle keys, and **Bypassarr** (drop-in `nodriver` + Chrome FlareSolverr API) keeps Cloudflare-gated indexers reachable.
-- **Optional Yomi anime stack.** Toggle **Anime Support** in **Extras** to run one lightweight container (`~256 MiB`) serving both a Jikan v4-compatible API and `anime-meta` Stremio catalogs.
-- **Optional remote access.** Publish only your player and metadata endpoints through Cloudflare Tunnel or a reverse proxy while keeping the Setup Portal on your LAN.
+### Stream search & playback
+- **Debrid, Usenet, and Hybrid modes.** Connect Real-Debrid, TorBox, Premiumize, AllDebrid, Debrid-Link, EasyDebrid, Offcloud, Seedr, EasyNews, and direct Usenet/Newznab servers—or combine them in Hybrid mode.
+- **Filtering, ranking & deduplication.** AIOStreams merges results from your providers, Prowlarr indexers, and Zilean's local DMM cache, removes duplicate info-hashes, and ranks streams by your preferred resolution and rules.
+- **Built-in Web Player (`/watch/`) & Jellyfin bridge.** Stream straight from your browser with optional root-URL redirect, episode pre-caching, auto-play next episode, "Are you still there?" prompts, and on-playback `ffprobe` media-info probing.
+- **Shareable People profiles.** Create separate player links (`/alex`, `/u/alex/manifest.json`) with optional PINs and `Locked` vs. `Customizer` roles for family or guests—without exposing portal admin access.
+
+### Catalogs, artwork & subtitles
+- **One-click metadata presets.** Switch between Tamtaro Complete (with Anime), Tamtaro Standard, or Grabberhawk presets in AIOMetadata, or customize every catalog directly inside the portal.
+- **Pictorium overlays & LumiereDB search.** Add rating/quality badges to posters with Pictorium and power fast local title search and suggestions with LumiereDB.
+- **Auto-wired subtitles (BttrSubs).** Save your OpenSubtitles, SubDL, SubSource, or Wyzie keys once in the portal and BttrSubs is automatically configured and wired into AIOStreams.
+
+### Optional anime stack (Yomi)
+- **Single-switch local anime pipeline.** Toggle **Anime Support** on the **Extras** page to run one lightweight Yomi container (`~256 MiB`) serving both a Jikan v4-compatible API and `anime-meta` Stremio catalogs.
+- **Cross-ID matching & rich metadata.** Links titles across MAL, Kitsu, AniList, AniDB, TVDB, and IMDb using Fribb crosswalks, Otaku-Mappings, and AniBridge episode mappings, with live crosswalk/cache telemetry in the portal.
+- **AniSkip intro & outro timestamps.** Includes a built-in `/api/aniskip` endpoint with an interactive episode tester for MPV and compatible players.
+
+### Indexers & Cloudflare bypass
+- **Prowlarr + Bypassarr (`nodriver` + real Chrome).** Drop-in FlareSolverr `/v1` replacement with `cf_clearance`/Turnstile caching, optional `HTTP_PROBE_FIRST` fast path, live `/stats` telemetry, and one-click **Quick Probe ⚡** testing.
+- **Zilean DMM cache.** Local Debrid Media Manager hash index with configurable scrape schedules, Lucene search, and CPU/memory controls.
+
+### Portal, operations & remote access
+- **4 themes & auto-login Service Viewer.** Switch between **Dark, Light, Ocean, and Ember** and open AIOStreams, AIOMetadata, BttrSubs, Prowlarr, and Pictorium inside the portal without re-entering credentials.
+- **Fleet health, logs & benchmarks.** Monitor live container CPU/RAM/latency, inspect redacted logs, run end-to-end playback & benchmark checks, and tune per-service memory limits.
+- **Backups, portability & remote access.** Export/import config JSONs or encrypted bundles, manage `.env` + database backups, and optionally publish only your player/metadata endpoints through Cloudflare Tunnel while keeping `:8088` on your LAN.
 
 ---
 

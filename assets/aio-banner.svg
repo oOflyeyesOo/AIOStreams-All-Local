@@ -76,17 +76,17 @@
     <circle cx="112" cy="104" r="4" fill="#46F5A6"/>
     <text x="130" y="108" fill="#8FA598" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5">aio@local — portal :8088</text>
 
-    <rect x="82" y="136" width="114" height="28" rx="6" fill="#0d131d" stroke="#2E4638"/>
-    <text x="94" y="154" fill="#46F5A6" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600">Debrid / Usenet</text>
+    <rect x="82" y="136" width="114" height="28" rx="6" fill="#0d131d" stroke="#283848"/>
+    <text x="94" y="154" fill="#DCE9E0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Debrid / Usenet</text>
 
     <rect x="206" y="136" width="118" height="28" rx="6" fill="#0d131d" stroke="#283848"/>
-    <text x="218" y="154" fill="#5fbef3" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600">TMDB / TVDB</text>
+    <text x="218" y="154" fill="#DCE9E0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">TMDB / TVDB</text>
 
     <rect x="82" y="176" width="114" height="28" rx="6" fill="#0d131d" stroke="#283848"/>
     <text x="94" y="194" fill="#DCE9E0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">BttrSubs Keys</text>
 
     <rect x="206" y="176" width="118" height="28" rx="6" fill="#0d131d" stroke="#283848"/>
-    <text x="218" y="194" fill="#F2C14E" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Yomi (Anime)</text>
+    <text x="218" y="194" fill="#DCE9E0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Yomi (Anime)</text>
 
     <rect x="82" y="218" width="242" height="36" rx="8" fill="#0c261c" stroke="#46F5A6" stroke-width="1.2"/>
     <circle class="aio-led" cx="101" cy="236" r="4.5" fill="#46F5A6"/>
@@ -117,22 +117,22 @@
       <text x="694" y="153" fill="#DCE9E0" font-weight="700">AIOMetadata :4005</text>
 
       <rect x="476" y="176" width="116" height="32" rx="7" fill="#0b1018" stroke="#283848"/>
-      <text x="488" y="196" fill="#A8BCAE">Prowlarr :9696</text>
+      <text x="488" y="196" fill="#DCE9E0">Prowlarr :9696</text>
 
       <rect x="602" y="176" width="122" height="32" rx="7" fill="#0b1018" stroke="#283848"/>
-      <text x="614" y="196" fill="#F2C14E">Bypassarr :8191</text>
+      <text x="614" y="196" fill="#DCE9E0">Bypassarr :8191</text>
 
       <rect x="734" y="176" width="110" height="32" rx="7" fill="#0b1018" stroke="#283848"/>
-      <text x="746" y="196" fill="#A8BCAE">Zilean :8181</text>
+      <text x="746" y="196" fill="#DCE9E0">Zilean :8181</text>
 
       <rect x="476" y="218" width="116" height="32" rx="7" fill="#0b1018" stroke="#283848"/>
-      <text x="488" y="238" fill="#A8BCAE">BttrSubs :7000</text>
+      <text x="488" y="238" fill="#DCE9E0">BttrSubs :7000</text>
 
       <rect x="602" y="218" width="122" height="32" rx="7" fill="#0b1018" stroke="#283848"/>
-      <text x="614" y="238" fill="#A8BCAE">Pictorium :8090</text>
+      <text x="614" y="238" fill="#DCE9E0">Pictorium :8090</text>
 
       <rect x="734" y="218" width="110" height="32" rx="7" fill="#0b1018" stroke="#283848"/>
-      <text x="745" y="238" fill="#A8BCAE">LumiereDB</text>
+      <text x="745" y="238" fill="#DCE9E0">LumiereDB</text>
 
       <rect x="476" y="260" width="368" height="30" rx="7" fill="#0b1018" stroke="#1E2D24"/>
       <text x="490" y="279" fill="#8FA598">Optional: Yomi (:8001 / :7006) · Cloudflare Tunnel · Postgres &amp; Redis</text>
