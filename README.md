@@ -15,29 +15,32 @@ Instead of configuring a dozen containers and addon manifests by hand, run one D
 ## Features
 
 ### Stream search & playback
-- **Debrid, Usenet, and Hybrid modes.** Connect Real-Debrid, TorBox, Premiumize, AllDebrid, Debrid-Link, EasyDebrid, Offcloud, Seedr, EasyNews, and direct Usenet/Newznab servers—or combine them in Hybrid mode.
-- **Filtering, ranking & deduplication.** AIOStreams merges results from your providers, Prowlarr indexers, and Zilean's local DMM cache, removes duplicate info-hashes, and ranks streams by your preferred resolution and rules.
-- **Built-in Web Player (`/watch/`) & Jellyfin bridge.** Stream straight from your browser with optional root-URL redirect, episode pre-caching, auto-play next episode, "Are you still there?" prompts, and on-playback `ffprobe` media-info probing.
+- **Debrid, Usenet, and Hybrid modes.** Connect Real-Debrid, TorBox, Premiumize, AllDebrid, Debrid-Link, EasyDebrid, Offcloud, Seedr, EasyNews, and direct Usenet/Newznab servers—with optional PAR2 rebuild and configurable connections/SSL—or combine Debrid and Usenet in Hybrid mode.
+- **Filtering, ranking & deduplication.** AIOStreams merges results from your providers, Prowlarr indexers, and Zilean's local DMM cache, removes duplicate info-hashes, and ranks streams by preferred resolution, result limits, and scraper timeouts.
+- **Built-in Web Player (`/watch/`) & Jellyfin bridge.** Stream straight from your browser or compatible Jellyfin clients with optional root-URL redirect, episode pre-caching, auto-play next episode, failover pre-cache, "Are you still there?" prompts, and on-playback `ffprobe` media-info probing.
+- **Optional Live TV (IPTV).** Enable M3U playlists, XMLTV EPG guides, or Xtream server connections directly in your AIOStreams configuration.
 - **Shareable People profiles.** Create separate player links (`/alex`, `/u/alex/manifest.json`) with optional PINs and `Locked` vs. `Customizer` roles for family or guests—without exposing portal admin access.
 
-### Catalogs, artwork & subtitles
-- **One-click metadata presets.** Switch between Tamtaro Complete (with Anime), Tamtaro Standard, or Grabberhawk presets in AIOMetadata, or customize every catalog directly inside the portal.
-- **Pictorium overlays & LumiereDB search.** Add rating/quality badges to posters with Pictorium and power fast local title search and suggestions with LumiereDB.
+### Catalogs, artwork & tracking
+- **One-click metadata presets.** Switch between Tamtaro Complete (with Anime), Tamtaro Standard, or Grabberhawk presets in AIOMetadata, or customize every catalog, TMDB/TVDB/Fanart/MDBList/RPDB/Gemini AI key, and cache warmup directly inside the portal.
+- **Pictorium overlays & LumiereDB search.** Add rating/quality badges to posters with Pictorium and power fast local title search and autocomplete suggestions with LumiereDB.
+- **Watch tracking & scrobbling.** Connect **Trakt**, **Simkl**, and **AniList** accounts so playback progress and watch history stay synced across devices.
 - **Auto-wired subtitles (BttrSubs).** Save your OpenSubtitles, SubDL, SubSource, or Wyzie keys once in the portal and BttrSubs is automatically configured and wired into AIOStreams.
 
 ### Optional anime stack (Yomi)
-- **Single-switch local anime pipeline.** Toggle **Anime Support** on the **Extras** page to run one lightweight Yomi container (`~256 MiB`) serving both a Jikan v4-compatible API and `anime-meta` Stremio catalogs.
+- **Single-switch local anime pipeline.** Toggle **Anime Support** on the **Extras** page to run one lightweight Yomi container (`~256 MiB`) serving both a Jikan v4-compatible API and `anime-meta` Stremio catalogs, plus optional native anime torrent sources (Anime Tosho, nekoBT, TsukiHime).
 - **Cross-ID matching & rich metadata.** Links titles across MAL, Kitsu, AniList, AniDB, TVDB, and IMDb using Fribb crosswalks, Otaku-Mappings, and AniBridge episode mappings, with live crosswalk/cache telemetry in the portal.
 - **AniSkip intro & outro timestamps.** Includes a built-in `/api/aniskip` endpoint with an interactive episode tester for MPV and compatible players.
 
 ### Indexers & Cloudflare bypass
 - **Prowlarr + Bypassarr (`nodriver` + real Chrome).** Drop-in FlareSolverr `/v1` replacement with `cf_clearance`/Turnstile caching, optional `HTTP_PROBE_FIRST` fast path, live `/stats` telemetry, and one-click **Quick Probe ⚡** testing.
-- **Zilean DMM cache.** Local Debrid Media Manager hash index with configurable scrape schedules, Lucene search, and CPU/memory controls.
+- **Zilean DMM cache.** Local Debrid Media Manager hash index with configurable scrape schedules, Lucene search, batch tuning, and CPU/memory controls.
 
 ### Portal, operations & remote access
-- **4 themes & auto-login Service Viewer.** Switch between **Dark, Light, Ocean, and Ember** and open AIOStreams, AIOMetadata, BttrSubs, Prowlarr, and Pictorium inside the portal without re-entering credentials.
-- **Fleet health, logs & benchmarks.** Monitor live container CPU/RAM/latency, inspect redacted logs, run end-to-end playback & benchmark checks, and tune per-service memory limits.
-- **Backups, portability & remote access.** Export/import config JSONs or encrypted bundles, manage `.env` + database backups, and optionally publish only your player/metadata endpoints through Cloudflare Tunnel while keeping `:8088` on your LAN.
+- **4 themes & auto-login Service Viewer.** Switch between **Dark, Light, Ocean, and Ember** and open AIOStreams, AIOMetadata, BttrSubs, Prowlarr, and Pictorium inside the portal without re-entering credentials, with full keyboard shortcut navigation (`?`).
+- **Fleet health, logs & benchmarks.** Monitor live container CPU/RAM/latency, inspect redacted logs, run end-to-end playback, reachability & benchmark checks, export diagnostics reports, and tune per-service memory limits.
+- **Backups, portability & remote access.** Export/import redacted config JSONs or encrypted bundles, schedule/prune `.env` + PostgreSQL/SQLite backups, and optionally publish only your player/metadata endpoints through Cloudflare Tunnel (with DNS/CNAME helpers) or an existing reverse proxy while keeping `:8088` on your LAN.
+- **Proxmox LXC appliance features.** Guided installer supports unprivileged containers, GPU passthrough, automatic self-healing watchdog, and hourly disk-usage alerts (with optional Discord webhook notifications).
 
 ---
 
