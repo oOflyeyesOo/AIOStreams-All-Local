@@ -593,8 +593,12 @@ def resolve_jikan_api_base(configured_url="", probe_services=True):
     if explicit and explicit not in (DEFAULT_JIKAN_URL, LOCAL_JIKAN_URL):
         return explicit
     if probe_services:
-        if is_url_reachable(LOCAL_YOMI_HEALTH_URL, timeout=1.0):  # /health only: never /v4 routes that scrape upstream MAL
-            return LOCAL_JIKAN_URL
+        attempts = 5 if (os.environ.get("AIO_ANIME_REPLICAS", "0").strip() not in ("", "0", "false", "no") or explicit == LOCAL_JIKAN_URL) else 1
+        for attempt in range(attempts):
+            if is_url_reachable(LOCAL_YOMI_HEALTH_URL, timeout=1.0):  # /health only: never /v4 routes that scrape upstream MAL
+                return LOCAL_JIKAN_URL
+            if attempt + 1 < attempts:
+                time.sleep(2.0)
         if explicit == LOCAL_JIKAN_URL:
             return DEFAULT_JIKAN_URL
     return explicit or DEFAULT_JIKAN_URL
@@ -807,7 +811,8 @@ def _tag_existing_prowlarr_indexer(existing_indexers, target_lower, target_looku
         if not isinstance(existing, dict) or not existing.get("id"):
             continue
         names = {str(existing.get(k, "")).lower() for k in ("definitionName", "name")}
-        if not names.intersection({target_lower, target_lookup}) or proxy_tag in (existing.get("tags") or []):
+        matched = any(target_lower in n or target_lookup in n for n in names if n)
+        if not matched or proxy_tag in (existing.get("tags") or []):
             continue
         # Keep disabled indexers disabled and preserve custom settings.
         updated = dict(existing, tags=[*(existing.get("tags") or []), proxy_tag])
@@ -2540,7 +2545,11 @@ def build_default_config(aiometadata_manifest=None, *, probe_services=True, base
                 opts["manifestUrl"] = subtitle_url
                 opts["resources"] = ["subtitles"]
                 opts["timeout"] = 11000
-                if subtitle_url and reachable(subtitle_url, timeout=2.0):
+                bttr_ok = bool(subtitle_url and (
+                    reachable(subtitle_url, timeout=2.0)
+                    or reachable(f"{BTTRSUBS_URL}/", timeout=2.0)
+                ))
+                if bttr_ok:
                     p["enabled"] = True
                     print(f"[AIOStreams Setup] ✓ BttrSubs (Local) is online and active.", flush=True)
                     validated_presets.append(p)
@@ -3272,7 +3281,21 @@ def auto_configure_bttrsubs(uuid, profile_password):
         return existing
     if not uuid or not profile_password:
         return None
-    if not is_url_reachable(f"{BTTRSUBS_URL}/", timeout=2.0):
+    bttr_base = None
+    bttr_candidates = [BTTRSUBS_URL]
+    fb_bttr = get_service_fallback_url(BTTRSUBS_URL)
+    if fb_bttr and fb_bttr not in bttr_candidates:
+        bttr_candidates.append(fb_bttr)
+    for attempt in range(4):
+        for cand in bttr_candidates:
+            if is_url_reachable(f"{cand}/", timeout=2.0):
+                bttr_base = cand.rstrip("/")
+                break
+        if bttr_base:
+            break
+        if attempt < 3:
+            time.sleep(2.0)
+    if not bttr_base:
         return None
     try:
         jar = http.cookiejar.CookieJar()
@@ -3281,7 +3304,7 @@ def auto_configure_bttrsubs(uuid, profile_password):
         if addon_password:
             login_body = urllib.parse.urlencode({"password": addon_password, "next": "/configure"}).encode("utf-8")
             login_req = urllib.request.Request(
-                f"{BTTRSUBS_URL}/login",
+                f"{bttr_base}/login",
                 data=login_body,
                 headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
                 method="POST",
@@ -3291,7 +3314,7 @@ def auto_configure_bttrsubs(uuid, profile_password):
                     return None
         def _create(payload):
             cfg_req = urllib.request.Request(
-                f"{BTTRSUBS_URL}/configure",
+                f"{bttr_base}/configure",
                 data=json.dumps(payload).encode("utf-8"),
                 headers={"Content-Type": "application/json", "Accept": "application/json"},
                 method="POST",
@@ -3514,17 +3537,22 @@ def _wire_bttrsubs_into_aiostreams(uuid, profile_password, aiometadata_manifest)
     bttr_manifest = auto_configure_bttrsubs(uuid, profile_password)
     if not bttr_manifest:
         return
-    os.environ["BTTRSUBS_MANIFEST_URL"] = bttr_manifest
-    update_env_file("BTTRSUBS_MANIFEST_URL", bttr_manifest)
     try:
         u_headers = aiostreams_profile_headers(uuid, profile_password)
         saved_user_data = fetch_aiostreams_user_data(u_headers)
         effective_manifest = aiometadata_manifest or resolve_existing_aiometadata_manifest(saved_user_data)
+        prev_manifest = os.environ.get("BTTRSUBS_MANIFEST_URL", "")
+        os.environ["BTTRSUBS_MANIFEST_URL"] = bttr_manifest
         config = build_default_config(aiometadata_manifest=effective_manifest)
         config = preserve_player_users(config, u_headers, saved=saved_user_data)
         u_res = make_request(f"{AIOSTREAMS_URL}/api/v1/user", method="PUT", data={"config": config}, headers=u_headers)
         if isinstance(u_res, dict) and u_res.get("success"):
+            update_env_file("BTTRSUBS_MANIFEST_URL", bttr_manifest)
             print("[AIOStreams Setup] ✓ Auto-configured BttrSubs and wired manifest into AIOStreams.", flush=True)
+        else:
+            os.environ["BTTRSUBS_MANIFEST_URL"] = prev_manifest
+            err_msg = u_res.get("error") if isinstance(u_res, dict) else u_res
+            print(f"[AIOStreams Setup] ℹ️ BttrSubs manifest generated ({bttr_manifest}) but AIOStreams update failed: {err_msg}", flush=True)
     except Exception as e:
         print(f"[AIOStreams Setup] ℹ️ BttrSubs manifest generated ({bttr_manifest}) but AIOStreams update failed: {e}", flush=True)
 
@@ -3725,7 +3753,8 @@ def main(argv=None):
 
     # 2. Native AIOStreams Usenet Provider Sync
     try:
-        sync_aiostreams_native_usenet()
+        if sync_aiostreams_native_usenet() is False:
+            section_failures.append("Usenet sync")
     except Exception as e:
         section_failures.append("Usenet sync")
         print(f"[Usenet Setup] Note: {e}", flush=True)
@@ -3763,7 +3792,8 @@ def main(argv=None):
 
     # 7. Verification Diagnostics
     try:
-        run_stream_diagnostics(config_info, aiometadata_manifest=aiometadata_manifest)
+        if run_stream_diagnostics(config_info, aiometadata_manifest=aiometadata_manifest) is False:
+            section_failures.append("Verification diagnostics")
     except Exception as e:
         section_failures.append("Verification diagnostics")
         print(f"[Diagnostics] Note: {e}", flush=True)

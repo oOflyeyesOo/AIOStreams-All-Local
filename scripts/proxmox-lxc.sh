@@ -8082,12 +8082,20 @@ stamp="\$(date +%Y%m%d-%H%M%S)"
 mkdir -p -m 0700 "\$BACKUP_DIR"
 tmp_archive="\$(mktemp "\${BACKUP_DIR}/.aiostreams-\${stamp}.XXXXXX")"
 trap 'rm -f "\$tmp_archive"' EXIT
-tar -czf "\$tmp_archive" -C "\$AIO_DIR" --exclude='./backups' .
-archive="\${BACKUP_DIR}/aiostreams-\${stamp}.tar.gz"
-mv -f "\$tmp_archive" "\$archive"
-trap - EXIT
-find "\$BACKUP_DIR" -maxdepth 1 -name 'aiostreams-*.tar.gz' -mtime +7 -delete
-printf 'AIOStreams backup written to %s\n' "\$archive"
+if [[ -f "${AIO_DIR}/tools/backup.py" ]] && command -v python3 >/dev/null 2>&1; then
+  python3 "${AIO_DIR}/tools/backup.py" --project-dir "\$AIO_DIR" --output-dir "\$BACKUP_DIR" --keep-last 7
+else
+  tar_rc=0
+  tar --warning=no-file-changed -czf "\$tmp_archive" -C "\$AIO_DIR" --exclude='./backups' . || tar_rc=\$?
+  if (( tar_rc > 1 )); then
+    exit "\$tar_rc"
+  fi
+  archive="\${BACKUP_DIR}/aiostreams-\${stamp}.tar.gz"
+  mv -f "\$tmp_archive" "\$archive"
+  trap - EXIT
+  find "\$BACKUP_DIR" -maxdepth 1 -name 'aiostreams-*.tar.gz' -mtime +7 -delete
+  printf 'AIOStreams backup written to %s\n' "\$archive"
+fi
 EOF
 
   lxc_write_file "/etc/systemd/system/aio-backup.service" 0644 <<'EOF'
@@ -8866,7 +8874,7 @@ CONFIG
 
 COMMANDS - run inside the booted clone
   ${aio_dir}/check-readiness.sh
-  curl -fsS http://127.0.0.1:8088/
+  curl -fsS http://127.0.0.1:8088/healthz
   docker ps
 EOF
 )"
@@ -8894,7 +8902,7 @@ CONFIG
 
 COMMANDS - run on the Proxmox host
   pct exec ${CTID} -- ${aio_dir}/check-readiness.sh
-  pct exec ${CTID} -- curl -fsS http://127.0.0.1:8088/
+  pct exec ${CTID} -- curl -fsS http://127.0.0.1:8088/healthz
   pct exec ${CTID} -- docker ps
 EOF
 )"
@@ -8930,7 +8938,7 @@ run_post_provision_smoke_test() {
     fi
   fi
   local portal_url="http://${lxc_ip}:8088/"
-  local portal_cmd="curl -fsS -o /dev/null --max-time 5 ${portal_url}"
+  local portal_cmd="curl -fsS -o /dev/null --max-time 5 ${portal_url%/}/healthz"
   if [[ "${DRY_RUN}" == "1" ]]; then
     log_info "[DRY-RUN] Post-provision smoke test (warn-only) would run:"
     log_info "[DRY-RUN]   ${docker_cmd}"

@@ -75,7 +75,9 @@ if [[ ! "$expected" =~ ^[[:xdigit:]]{64}$ ]]; then
   echo "ERROR: no checksum entry for 'proxmox-lxc.sh' in proxmox-lxc.sh.sha256 — refusing to run it." >&2
   exit 1
 fi
+expected="${expected,,}"
 actual="$($sums_tool "$script_path" | awk '{print $1}')"
+actual="${actual,,}"
 if [[ "$actual" != "$expected" ]]; then
   echo "ERROR: checksum MISMATCH for proxmox-lxc.sh ${TAG} (expected ${expected}, got ${actual}) — refusing to run it." >&2
   exit 1

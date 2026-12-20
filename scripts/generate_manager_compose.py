@@ -93,6 +93,14 @@ def generate(source):
         'POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-}',
         'PICTORIUM_ADMIN_TOKEN=${PICTORIUM_ADMIN_TOKEN:-}',
         'BTTRSUBS_CONFIG_SECRET=${BTTRSUBS_CONFIG_SECRET:-}',
+        'YOMI_INDEXER_ENABLED=${YOMI_INDEXER_ENABLED:-false}',
+        'YOMI_PUBLIC_URL=${YOMI_PUBLIC_URL:-}',
+        'YOMI_ADMIN_TOKEN=${YOMI_ADMIN_TOKEN:-}',
+        'BYPASSARR_HTTP_PROBE_FIRST=${BYPASSARR_HTTP_PROBE_FIRST:-false}',
+        'FLARESOLVERR_LOG_LEVEL=${FLARESOLVERR_LOG_LEVEL:-warn}',
+        'BTTRSUBS_PUBLIC_URL=${BTTRSUBS_PUBLIC_URL:-}',
+        'BTTRSUBS_MANIFEST_URL=${BTTRSUBS_MANIFEST_URL:-}',
+        'JIKAN_API_BASE=${JIKAN_API_BASE:-https://api.tenrai.org/v4}',
     ]
     for name, service in source['services'].items():
         if service.get('ports') and name != 'portal':
@@ -111,6 +119,15 @@ def generate(source):
             existing_keys.add(key)
     controller = source['services']['controller']
     controller['environment'].append('AIO_COMPOSE_FILE=compose.manager.yml')
+    existing = {entry.split('=', 1)[0] for entry in controller['environment']}
+    for entry in (
+        'AIO_IMAGE_TAG=${AIO_IMAGE_TAG:-latest}',
+        'AIO_IMAGE_PREFIX=${AIO_IMAGE_PREFIX:-ghcr.io/ooflyeyesoo/aio-local}',
+    ):
+        key = entry.split('=', 1)[0]
+        if key not in existing:
+            controller['environment'].append(entry)
+            existing.add(key)
     source_text = (ROOT / 'docker-compose.yml').read_text(encoding='utf-8')
     existing = {entry.split('=', 1)[0] for entry in controller['environment']}
     for variable in sorted(set(re.findall(r'\$\{([A-Za-z_][A-Za-z0-9_]*)', source_text))):
