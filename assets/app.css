@@ -209,6 +209,24 @@
   box-shadow: var(--focus-ring);
 }
 
+.skip-link {
+  position: absolute;
+  left: 12px;
+  top: -100px;
+  z-index: 2000;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--panel-elevated);
+  color: var(--text-main);
+  border: 2px solid var(--accent-cyan);
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: var(--focus-ring);
+}
+.skip-link:focus-visible {
+  top: 12px;
+}
+
 /* Base Reset & Global Styles */
 *, *::before, *::after {
   box-sizing: border-box;
@@ -3442,6 +3460,9 @@ footer {
 .service-frame-help { padding:8px 16px; margin:0; font-size:14px; line-height:1.45; color:#b8c5c9; }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
@@ -5526,7 +5547,8 @@ body { padding-bottom: 46px; }
 
 /* Form fields: sunken mono inputs */
 .field input, .field select, .setup-step-card input, .setup-step-card select, .maint-subcard input, .maint-subcard select, #playback-test-kind, #playback-test-id { background: var(--panel-sunken); border: 1px solid var(--panel-border-hover); border-radius: 9px; color: var(--text-main); font-family: var(--font-mono); font-size: 13px; }
-.field input:focus, .field select:focus, .setup-step-card input:focus, .setup-step-card select:focus { outline: 2px solid var(--accent-cyan); outline-offset: 1px; border-color: var(--accent-cyan); }
+.field input:focus, .field select:focus, .setup-step-card input:focus, .setup-step-card select:focus { border-color: var(--accent-cyan); }
+.field input:focus-visible, .field select:focus-visible, .setup-step-card input:focus-visible, .setup-step-card select:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 1px; border-color: var(--accent-cyan); }
 
 /* Home guide rail: square nodes, solid-mint done state */
 .home-guide-node { border-radius: 8px; }

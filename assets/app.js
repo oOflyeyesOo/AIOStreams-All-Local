@@ -1626,63 +1626,50 @@ function openServiceViewer(title, url, directUrl) {
 }
 window.openServiceViewer = openServiceViewer;
 
-let activeElementBeforeDialog = null;
-
-function closeLogDialog() {
-  const dialog = document.getElementById('service-log-dialog');
+function closeAnimatedDialog(dialogId, getActiveEl, clearActiveEl) {
+  const dialog = document.getElementById(dialogId);
   if (!dialog || !dialog.open || dialog.classList?.contains?.('closing')) return;
   dialog.classList?.add?.('closing');
-  const restoreFocus = () => {
-    if (typeof activeElementBeforeDialog !== 'undefined' && activeElementBeforeDialog && typeof activeElementBeforeDialog.focus === 'function') {
-      try { activeElementBeforeDialog.focus(); } catch (_) {}
-      activeElementBeforeDialog = null;
-    }
-  };
-  const onAnimationEnd = () => {
+  const finish = () => {
     dialog.removeEventListener?.('animationend', onAnimationEnd);
     dialog.classList?.remove?.('closing');
     if (dialog.open) dialog.close();
-    restoreFocus();
+    const prev = getActiveEl();
+    if (prev && prev.isConnected !== false && typeof prev.focus === 'function') {
+      try { prev.focus({ preventScroll: true }); } catch (_) {}
+    }
+    clearActiveEl();
   };
-  dialog.addEventListener?.('animationend', onAnimationEnd, { once: true });
+  const onAnimationEnd = (event) => {
+    if (!event || event.target === dialog) finish();
+  };
+  dialog.addEventListener?.('animationend', onAnimationEnd);
   if (typeof setTimeout === 'function') {
     setTimeout(() => {
-      if (dialog.classList?.contains?.('closing')) {
-        dialog.classList?.remove?.('closing');
-        if (dialog.open) dialog.close();
-        restoreFocus();
-      }
+      if (dialog.classList?.contains?.('closing')) finish();
     }, 250);
   }
+}
+
+let activeElementBeforeDialog = null;
+
+function closeLogDialog() {
+  closeAnimatedDialog(
+    'service-log-dialog',
+    () => activeElementBeforeDialog,
+    () => { activeElementBeforeDialog = null; }
+  );
 }
 window.closeLogDialog = closeLogDialog;
 
 let activeElementBeforeLumiereDialog = null;
 
 function closeLumiereStatsDialog() {
-  const dialog = document.getElementById('lumiere-stats-dialog');
-  if (!dialog || !dialog.open || dialog.classList?.contains?.('closing')) return;
-  dialog.classList?.add?.('closing');
-  const restoreFocus = () => {
-    if (activeElementBeforeLumiereDialog && typeof activeElementBeforeLumiereDialog.focus === 'function') {
-      try { activeElementBeforeLumiereDialog.focus(); } catch (_) {}
-      activeElementBeforeLumiereDialog = null;
-    }
-  };
-  const onAnimationEnd = () => {
-    dialog.removeEventListener?.('animationend', onAnimationEnd);
-    dialog.classList?.remove?.('closing');
-    if (dialog.open) dialog.close();
-    restoreFocus();
-  };
-  dialog.addEventListener?.('animationend', onAnimationEnd, { once: true });
-  setTimeout(() => {
-    if (dialog.classList?.contains?.('closing')) {
-      dialog.classList?.remove?.('closing');
-      if (dialog.open) dialog.close();
-      restoreFocus();
-    }
-  }, 250);
+  closeAnimatedDialog(
+    'lumiere-stats-dialog',
+    () => activeElementBeforeLumiereDialog,
+    () => { activeElementBeforeLumiereDialog = null; }
+  );
 }
 window.closeLumiereStatsDialog = closeLumiereStatsDialog;
 
@@ -3339,7 +3326,7 @@ function updateTemplateDisplay() {
   const isUsenetOnly = val === 'usenet-only.json';
   const href = isUsenetOnly
     ? '/templates/aiometadata-configs/tamtaro-aiometadata-with-anime.json'
-    : `/templates/aiometadata-configs/${val}`;
+    : `/templates/aiometadata-configs/${encodeURIComponent(val)}`;
   const downloadLink = document.getElementById('download-template-json');
   if (downloadLink) {
     downloadLink.href = href;
@@ -7391,6 +7378,7 @@ function initShortcutsAndHUD() {
   function setHudVisible(visible) {
     if (!statsHud) return;
     statsHud.style.display = visible ? 'block' : 'none';
+    toggleHudBtn?.setAttribute?.('aria-expanded', visible ? 'true' : 'false');
     if (visible) {
       paintHud();
       if (!hudTimer && typeof setInterval === 'function') hudTimer = setInterval(paintHud, 1000);
@@ -7480,6 +7468,9 @@ function initShortcutsAndHUD() {
       const tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : '';
       const isInput = tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable);
       if (isInput) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const scrollBehavior = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 'auto' : 'smooth';
 
       if (e.key === '?' || (e.shiftKey && e.key === '/')) {
         e.preventDefault();
@@ -7517,8 +7508,8 @@ function initShortcutsAndHUD() {
         e.preventDefault();
         const bundleCard = document.getElementById('card-encrypted-bundle');
         if (bundleCard) {
-          window.portalNavigation?.showTarget(bundleCard);
-          bundleCard.scrollIntoView({ behavior: 'smooth' });
+          window.portalNavigation?.showTarget(bundleCard, true);
+          bundleCard.scrollIntoView({ behavior: scrollBehavior });
           const pass = document.getElementById('bundle-passphrase');
           if (pass) pass.focus();
         }
@@ -7526,8 +7517,8 @@ function initShortcutsAndHUD() {
         e.preventDefault();
         const target = document.querySelector(navMap[e.key]);
         if (target) {
-          window.portalNavigation?.showTarget(target);
-          target.scrollIntoView({ behavior: 'smooth' });
+          window.portalNavigation?.showTarget(target, true);
+          target.scrollIntoView({ behavior: scrollBehavior });
           history.pushState(null, '', navMap[e.key]);
         }
       }

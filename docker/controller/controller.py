@@ -244,7 +244,8 @@ def _validate_docker_args(args):
     if args[1] == 'inspect' and len(args) == 5:
         flag_at = next((i for i, flag in enumerate(args[2:4], start=2)
                         if flag in ('--format', '-f')), None)
-        if flag_at is not None and args[flag_at + 1] in INSPECT_FORMATS:
+        target = args[4] if flag_at == 2 else args[2]
+        if flag_at is not None and args[flag_at + 1] in INSPECT_FORMATS and target and not target.startswith('-'):
             return True, None
         return False, 'Unsupported docker inspect invocation.'
     if args[1] == 'ps':
@@ -466,10 +467,8 @@ def read_env_values():
     return values
 
 
-def redact(line):
-    # Parsed (unquoted) values are what programs actually log, so a quoted
-    # secret in .env is now redacted where the old raw-value scan missed
-    # it. Every line is considered, including duplicate keys.
+def _private_env_values():
+    """Collect secret values from .env once for log redaction."""
     try:
         lines = (ROOT / '.env').read_text().splitlines()
     except OSError:
@@ -490,7 +489,14 @@ def redact(line):
                     decoded = ''
                 if len(decoded) >= 4:
                     private.add(decoded)
-    for value in sorted(private, key=len, reverse=True):
+    return sorted(private, key=len, reverse=True)
+
+
+def redact(line):
+    # Parsed (unquoted) values are what programs actually log, so a quoted
+    # secret in .env is now redacted where the old raw-value scan missed
+    # it. Every line is considered, including duplicate keys.
+    for value in _private_env_values():
         line = line.replace(value, '[REDACTED]').replace(urllib.parse.quote(value, safe=''), '[REDACTED]')
     line = re.sub(r'(/stremio/)[^/\s]+/[^/\s]+', r'\1[REDACTED]', line)
     line = re.sub(r'(/jellyfin/)[^/\s]+/[^/\s]+', r'\1[REDACTED]', line)

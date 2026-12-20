@@ -580,3 +580,24 @@
     flex: 1 1 calc(50% - 4px);
   }
 }
+
+.player-user-btn:focus-visible,
+.player-users-submit-btn:focus-visible,
+.player-users-form-field input:focus-visible,
+#player-users-search:focus-visible,
+.player-user-access summary:focus-visible,
+.source-summary-actions button:focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 2px;
+  box-shadow: var(--focus-ring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .player-user-row,
+  .player-user-btn {
+    transition: none;
+  }
+  .player-user-btn:hover:not(:disabled) {
+    transform: none;
+  }
+}

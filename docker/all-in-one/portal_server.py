@@ -59,7 +59,7 @@ from init.service_inventory import (
     migrate_compose_profiles,
     validate_legacy_profiles,
 )
-from tools.usenet_config import EXTRA_SOURCES, extra_sources, form_updates, public_settings, credential, _public_nzb_url
+from tools.usenet_config import EXTRA_SOURCES, extra_sources, form_updates, public_settings, credential, _public_nzb_url, validate_external_host
 from tools.metadata_config import prepare_metadata_template, request_metadata, MetadataRequestError
 ENV_LOCK = threading.RLock()
 SETUP_LOCK = threading.Lock()
@@ -2140,6 +2140,7 @@ def is_safe_webhook_url(url_str):
         for info in infos:
             raw_ip = info[4][0].split("%", 1)[0]
             ip_obj = ipaddress.ip_address(raw_ip)
+            ip_obj = getattr(ip_obj, "ipv4_mapped", None) or ip_obj
             if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_unspecified or ip_obj.is_multicast or ip_obj.is_reserved:
                 return False, "Discord webhook hostname resolved to a disallowed IP address"
     except ValueError:
@@ -3859,7 +3860,8 @@ button:hover {{ background: #0369a1; }}
 
     def handle_api_profile_recommendation(self):
         try:
-            memory_kb = int(next(line.split()[1] for line in open("/proc/meminfo", encoding="ascii") if line.startswith("MemTotal:")))
+            with open("/proc/meminfo", encoding="ascii") as meminfo:
+                memory_kb = int(next(line.split()[1] for line in meminfo if line.startswith("MemTotal:")))
         except (OSError, StopIteration, ValueError):
             memory_kb = 0
         memory_gb = memory_kb / 1024 / 1024
@@ -5490,17 +5492,38 @@ button:hover {{ background: #0369a1; }}
         except Exception:
             self.json_response({"success": False, "error": "Internal server error occurred while retrieving Bypassarr statistics."}, 500)
 
+    @staticmethod
+    def _validate_public_probe_url(raw_url):
+        if not isinstance(raw_url, str) or not raw_url.strip():
+            raise ValueError("Provide a valid public http(s) URL to probe.")
+        candidate = raw_url.strip()
+        if any(ord(c) <= 32 or ord(c) == 127 for c in candidate):
+            raise ValueError("Provide a valid public http(s) URL to probe.")
+        parsed = urllib.parse.urlsplit(candidate)
+        host = (parsed.hostname or "").strip()
+        try:
+            port = parsed.port
+        except ValueError as exc:
+            raise ValueError("Provide a valid public http(s) URL to probe.") from exc
+        if parsed.scheme not in ("http", "https") or not host or parsed.username is not None or parsed.password is not None:
+            raise ValueError("Provide a valid public http(s) URL to probe.")
+        if port is not None and not (1 <= port <= 65535):
+            raise ValueError("Provide a valid public http(s) URL to probe.")
+        try:
+            validate_external_host(host, port or (443 if parsed.scheme == "https" else 80), require_fqdn=True, allow_private=False)
+        except ValueError as exc:
+            raise ValueError("Provide a valid public http(s) URL to probe.") from exc
+        return candidate
+
     def handle_api_bypassarr_probe(self):
         try:
             payload = self.read_json_body()
-            raw_url = str(payload.get("url") or "https://www.scrapingcourse.com/cloudflare-challenge").strip()
-            parsed = urllib.parse.urlsplit(raw_url)
-            host = (parsed.hostname or "").lower()
-            if parsed.scheme not in ("http", "https") or not host or host in ("localhost", "127.0.0.1", "::1") or host.startswith(("10.", "192.168.", "169.254.")):
-                self.json_response({"success": False, "error": "Provide a valid public http(s) URL to probe."}, 400)
-                return
+            raw_url = payload.get("url")
+            if raw_url is None or raw_url == "":
+                raw_url = "https://www.scrapingcourse.com/cloudflare-challenge"
+            probe_url = self._validate_public_probe_url(raw_url)
             base = os.environ.get("FLARESOLVERR_URL", "http://flaresolverr:8191").rstrip("/")
-            req_body = json.dumps({"cmd": "request.get", "url": raw_url, "maxTimeout": 15000}).encode("utf-8")
+            req_body = json.dumps({"cmd": "request.get", "url": probe_url, "maxTimeout": 15000}).encode("utf-8")
             for ep in self._service_candidate_urls(base + "/v1"):
                 try:
                     t0 = time.monotonic()

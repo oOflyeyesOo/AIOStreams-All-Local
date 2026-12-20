@@ -10,7 +10,8 @@
 <script src="/assets/theme.js?v=1.6.9"></script><link rel="stylesheet" href="/assets/app.css?v=1.6.9"><link rel="stylesheet" href="/assets/accounts.css?v=1.6.9"><script src="/assets/portal-navigation.js?v=1.6.9" defer></script><script src="/assets/app.js?v=1.6.9" defer></script><script src="/assets/address-setup.js?v=1.6.9" defer></script><script src="/assets/player-users.js?v=1.6.9" defer></script>
 </head>
 <body>
-<main>
+<a class="skip-link" href="#main-content">Skip to main content</a>
+<main id="main-content" tabindex="-1">
 <header class="topbar">
   <a class="brand" href="/" aria-label="AIO Local home"><span class="brand-text">aio@local — portal</span></a>
   <span id="topbar-session" class="topbar-session">session: home</span>
@@ -27,8 +28,8 @@
   <div class="topbar-actions">
     <a id="topbar-open-player" class="btn-primary topbar-action-btn u-hidden" href="#" target="_blank" rel="noopener noreferrer">Open Player ↗</a>
     <button type="button" id="topbar-copy-manifest" class="btn-secondary topbar-action-btn u-hidden" title="Copy primary manifest URL">Copy Manifest ⧉</button>
-    <span class="host-badge"><span class="status-dot" id="topbar-status-dot"></span> <span id="topbar-health-text">LOCAL</span></span>
-    <span class="host-badge latency-badge" id="topbar-latency-badge" title="Live fleet ping latency"><span class="latency-dot"></span> <span id="topbar-latency-text">-- ms</span></span>
+    <span class="host-badge"><span class="status-dot" id="topbar-status-dot" aria-hidden="true"></span> <span id="topbar-health-text">LOCAL</span></span>
+    <span class="host-badge latency-badge" id="topbar-latency-badge" title="Live fleet ping latency"><span class="latency-dot" aria-hidden="true"></span> <span id="topbar-latency-text">-- ms</span></span>
     <button type="button" id="btn-shortcuts-help" class="icon-button topbar-shortcut-btn" title="Keyboard Shortcuts (?)" aria-label="Keyboard Shortcuts (?)"><span aria-hidden="true">⌨</span></button>
     <select id="theme-select" class="theme-select" title="Theme (saved in this browser only)" aria-label="Theme"><option value="dark">Dark</option><option value="light">Light</option><option value="ocean">Ocean</option><option value="ember">Ember</option></select>
   </div>
@@ -1753,7 +1754,7 @@
       <h2 id="service-frame-title">Service Viewer</h2>
     </div>
     <div class="service-frame-actions">
-      <button type="button" id="btn-toggle-stats-hud" class="text-button" title="Toggle Stats for Geeks (G)" aria-label="Toggle Stats for Geeks">📊 Stats HUD</button>
+      <button type="button" id="btn-toggle-stats-hud" class="text-button" title="Toggle Stats for Geeks (G)" aria-label="Toggle Stats for Geeks" aria-expanded="false">📊 Stats HUD</button>
       <button type="button" id="service-frame-reload" class="text-button" title="Reload frame" aria-label="Reload frame">↻ Reload</button>
       <a id="service-frame-direct" class="text-button" href="#" target="_blank" rel="noopener noreferrer" title="Open directly on host port (full WebSocket support)" aria-label="Open directly on host port" style="display:none;">↗ Direct Port</a>
       <a id="service-frame-external" class="text-button" href="#" target="_blank" rel="noopener noreferrer" title="Open in new tab" aria-label="Open in new tab">↗ Pop Out</a>
@@ -1767,7 +1768,7 @@
     <span class="player-helper-cred">Use your applied profile password. The portal username “admin” is not a player ID.</span>
   </div>
   <div class="service-frame-body">
-    <div id="player-stats-hud" class="player-stats-hud" style="display:none;">
+    <div id="player-stats-hud" class="player-stats-hud" role="region" aria-label="Playback diagnostics" style="display:none;">
       <div class="stats-hud-header"><span>📊 Playback Diagnostics (Stats for Geeks)</span><button type="button" id="btn-close-stats-hud" class="stats-hud-close" aria-label="Close Stats HUD">✕</button></div>
       <div class="stats-hud-grid">
         <div>Resolution: <strong id="hud-stat-resolution">—</strong></div>
@@ -1802,7 +1803,7 @@
       <input type="text" id="lumiere-test-input" aria-label="Test title search" placeholder="Test title search (e.g. Inception, Breaking Bad)…" class="field-input" style="flex:1;padding:0.4rem 0.6rem;font-size:0.82rem;" />
       <button type="submit" id="btn-lumiere-test-search" class="btn btn-secondary u-btn-compact">Search ⚡</button>
     </form>
-    <div id="lumiere-test-results" class="lumiere-test-results"></div>
+    <div id="lumiere-test-results" class="lumiere-test-results" aria-live="polite"></div>
   </div>
 </dialog>
 <dialog id="shortcuts-modal" class="service-log-dialog" role="dialog" aria-labelledby="shortcuts-modal-title" aria-modal="true">

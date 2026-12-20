@@ -913,3 +913,12 @@ class ControllerTests(unittest.TestCase):
         handler.do_POST()
         self.assertEqual(len(responses), 1)
         self.assertEqual(responses[0][0], 413)
+
+    def test_validate_docker_args_rejects_leading_dash_inspect_target(self):
+        fmt = '{{.State.Status}} {{.State.Running}}'
+        ok, _ = controller._validate_docker_args(['docker', 'inspect', '-f', fmt, '--type=image'])
+        self.assertFalse(ok)
+        ok, _ = controller._validate_docker_args(['docker', 'inspect', '--type=image', '-f', fmt])
+        self.assertFalse(ok)
+        ok, _ = controller._validate_docker_args(['docker', 'inspect', '-f', fmt, 'own1'])
+        self.assertTrue(ok)

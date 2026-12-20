@@ -4536,6 +4536,53 @@ class PortalTests(unittest.TestCase):
             self.assertEqual(telem["watchdog"]["error"], "Watchdog telemetry unavailable")
             self.assertNotIn("raw-secret-path", telem["watchdog"]["error"])
 
+    def test_bypassarr_probe_rejects_ssrf_targets_and_allows_public_urls(self):
+        import socket
+        bad_urls = (
+            "http://172.17.0.1:8088/",
+            "http://0.0.0.0:8088/",
+            "http://[::ffff:127.0.0.1]/",
+            "http://shared-postgres:5432/",
+            "http://flaresolverr:8191/v1",
+            "http://user:pass@example.com/",
+            "ftp://example.com/file",
+            "https://example.com\r\nX-Injected: 1",
+            12345,
+        )
+        for bad in bad_urls:
+            with self.subTest(bad=bad):
+                status, body, _ = self.request("/api/bypassarr/probe", "POST", {"url": bad}, auth=True)
+                self.assertEqual(status, 400)
+                self.assertFalse(json.loads(body.decode("utf-8"))["success"])
+
+        # DNS resolution to private/loopback IP must also be rejected
+        real_getaddrinfo = socket.getaddrinfo
+        def fake_getaddrinfo(host, port, *args, **kwargs):
+            if host == "rebind.example.com":
+                return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))]
+            if host == "example.com":
+                return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+            return real_getaddrinfo(host, port, *args, **kwargs)
+
+        with patch("socket.getaddrinfo", side_effect=fake_getaddrinfo):
+            status, body, _ = self.request("/api/bypassarr/probe", "POST", {"url": "https://rebind.example.com/"}, auth=True)
+            self.assertEqual(status, 400)
+            self.assertFalse(json.loads(body.decode("utf-8"))["success"])
+
+        # Public IP resolution succeeds through validation and reaches FlareSolverr
+        fake_resp = MagicMock()
+        fake_resp.read.return_value = json.dumps({"status": "ok", "message": "Challenge solved", "solution": {"status": 200}}).encode("utf-8")
+        fake_resp.__enter__ = lambda s: s
+        fake_resp.__exit__ = lambda s, *a: False
+        with patch("socket.getaddrinfo", side_effect=fake_getaddrinfo), \
+             patch("urllib.request.urlopen", return_value=fake_resp) as mock_open:
+            status, body, _ = self.request("/api/bypassarr/probe", "POST", {"url": "https://example.com/challenge"}, auth=True)
+        self.assertEqual(status, 200)
+        data = json.loads(body.decode("utf-8"))
+        self.assertTrue(data["success"])
+        self.assertEqual(data["httpStatus"], 200)
+        mock_open.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()
