@@ -492,7 +492,7 @@ services:
         condition: service_healthy
     volumes: []
   init-configs:
-    image: alpine:3.25.0
+    image: alpine:3.25.1
     restart: 'no'
     logging:
       driver: json-file
