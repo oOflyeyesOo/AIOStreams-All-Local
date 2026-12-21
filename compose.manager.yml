@@ -738,7 +738,7 @@ services:
         - aio-tunnel
     volumes: []
   aiometadata:
-    image: ghcr.io/jigsawfr/aiometadata-docker:4.3.1
+    image: ghcr.io/jigsawfr/aiometadata-docker:4.3.2
     restart: unless-stopped
     logging:
       driver: json-file
