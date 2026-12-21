@@ -7,9 +7,9 @@ Creates clean, lightweight, compressed archives (.tar.gz) of:
   • Essential service configurations (Prowlarr, Stremio Web)
   • Environment settings (.env)
 
-Excludes ephemeral cache directories (stremthru hashlists, redis dumps, stremthru.db cache)
+Excludes ephemeral cache directories (redis dumps, legacy proxy scrape caches)
 by default so backups complete in ~2-3 seconds and remain small and easily portable (~10-20 MB).
-Pass --include-cache to include heavy proxy scrape caches (e.g. stremthru.db).
+Pass --include-cache to include heavy scrape caches.
 """
 
 import argparse
@@ -700,7 +700,7 @@ def main():
     group.add_argument("--prune", type=int, nargs="?", const=-1, metavar="KEEP_N", help="Prune older backups keeping last N (default: BACKUP_KEEP_LAST or 7)")
     group.add_argument("--status", action="store_true", help="Show backup telemetry and retention status")
     parser.add_argument("--keep-last", type=int, default=None, help="Number of backups to keep during auto-prune (default: BACKUP_KEEP_LAST or 7, 0 to disable)")
-    parser.add_argument("--include-cache", action="store_true", help="Include heavy proxy scrape caches (e.g. stremthru.db)")
+    parser.add_argument("--include-cache", action="store_true", help="Include heavy scrape caches in backup archives")
     parser.add_argument("--project-dir", type=str, default=None, help="Project root directory (defaults to auto-detected root)")
     parser.add_argument("--output-dir", type=str, default=None, help="Directory to save the backup")
 

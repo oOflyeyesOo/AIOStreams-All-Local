@@ -160,6 +160,10 @@ def print(*values, **kwargs):
     builtins.print(message, **kwargs)
 
 def update_env_file(key, value, candidates=None):
+    str_value = "" if value is None else str(value)
+    if any(ch in str_value for ch in ("\r", "\n", "\x00")):
+        raise ValueError(f"Unsafe control character in env value for {key}")
+    value = str_value
     candidates = candidates or [
         "/app/.env",
         os.path.join(os.getcwd(), ".env"),
@@ -271,15 +275,15 @@ def get_service_fallback_url(url):
         pass
     return None
 
-PROWLARR_URL = os.environ.get("PROWLARR_URL", "http://prowlarr:9696").rstrip("/")
-ZILEAN_URL = os.environ.get("ZILEAN_URL", "http://zilean:8181").rstrip("/")
+PROWLARR_URL = (os.environ.get("PROWLARR_URL") or "http://prowlarr:9696").rstrip("/")
+ZILEAN_URL = (os.environ.get("ZILEAN_URL") or "http://zilean:8181").rstrip("/")
 PROWLARR_API_KEY = os.environ.get("PROWLARR_API_KEY", "")
-FLARESOLVERR_URL = os.environ.get("FLARESOLVERR_URL", "http://flaresolverr:8191").rstrip("/")
-AIOSTREAMS_URL = os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/")
-AIOMETADATA_URL = os.environ.get("AIOMETADATA_URL", "http://aiometadata:4005").rstrip("/")
-PICTORIUM_URL = os.environ.get("PICTORIUM_URL", "http://pictorium:8080").rstrip("/")
-BTTRSUBS_URL = os.environ.get("BTTRSUBS_URL", "http://bttrsubs:7000").rstrip("/")
-BASE_URL = os.environ.get("BASE_URL", "http://localhost:3001").rstrip("/")
+FLARESOLVERR_URL = (os.environ.get("FLARESOLVERR_URL") or "http://flaresolverr:8191").rstrip("/")
+AIOSTREAMS_URL = (os.environ.get("AIOSTREAMS_URL") or "http://aiostreams:3000").rstrip("/")
+AIOMETADATA_URL = (os.environ.get("AIOMETADATA_URL") or "http://aiometadata:4005").rstrip("/")
+PICTORIUM_URL = (os.environ.get("PICTORIUM_URL") or "http://pictorium:8080").rstrip("/")
+BTTRSUBS_URL = (os.environ.get("BTTRSUBS_URL") or "http://bttrsubs:7000").rstrip("/")
+BASE_URL = (os.environ.get("BASE_URL") or "http://localhost:3001").rstrip("/")
 
 AIOMETADATA_HOST = os.environ.get("AIOMETADATA_HOST", "").rstrip("/")
 
@@ -412,7 +416,10 @@ def _bounded_timeout(deadline, cap):
         return 0.0
     return max(1.0, min(float(cap), remaining))
 
-SCRAPER_TIMEOUT_MS = int(os.environ.get("SCRAPER_TIMEOUT_MS", "3000"))
+try:
+    SCRAPER_TIMEOUT_MS = int(os.environ.get("SCRAPER_TIMEOUT_MS") or "3000")
+except (TypeError, ValueError):
+    SCRAPER_TIMEOUT_MS = 3000
 
 _CROSS_ORIGIN_SENSITIVE_HEADERS = frozenset({"authorization", "x-api-key", "x-admin-key", "cookie"})
 
@@ -544,10 +551,21 @@ def _make_request_once(url, method="GET", data=None, headers=None, timeout=12, m
 def is_url_reachable(url, timeout=2.0, allow_fallback=True):
     if not url or not isinstance(url, str):
         return False
+    target = url.strip()
     try:
-        req = urllib.request.Request(url.strip(), headers={"User-Agent": "AIOStreams-Probe/1.0", "Accept": "*/*"})
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        parsed = urllib.parse.urlsplit(target)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            return False
+        req = urllib.request.Request(target, headers={"User-Agent": "AIOStreams-Probe/1.0", "Accept": "*/*"})
+        with _NO_REDIRECT_OPENER.open(req, timeout=timeout) as resp:
             return resp.status in (200, 301, 302)
+    except urllib.error.HTTPError as e:
+        if e.code in (301, 302):
+            return True
+        fallback_url = _fallback_url_for_error(url, e, allow_fallback)
+        if fallback_url:
+            return is_url_reachable(fallback_url, timeout=timeout, allow_fallback=False)
+        return False
     except Exception as e:
         fallback_url = _fallback_url_for_error(url, e, allow_fallback)
         if fallback_url:
@@ -1171,13 +1189,13 @@ def sync_aiostreams_native_usenet():
     if not aio_url:
         return False
 
-    active = (os.environ.get('USENET_ENABLED', 'true') != 'false' and os.environ.get('USENET_HOST')
+    active = (os.environ.get('USENET_ENABLED', 'false').lower() == 'true' and os.environ.get('USENET_HOST')
               and (os.environ.get('USENET_USER') or os.environ.get('USENET_USER_B64'))
               and (os.environ.get('USENET_PASS') or os.environ.get('USENET_PASS_B64')))
     if not active:
         auth_headers = get_aiostreams_auth_headers(aio_url)
         make_request(f"{aio_url}/api/v1/dashboard/usenet/providers", method="PUT", headers=auth_headers, data={"providers": []}, timeout=5)
-        return False
+        return None
 
     host = os.environ.get('USENET_HOST', '').strip()
     user = credential(os.environ, 'USENET_USER') or os.environ.get('USENET_USER', '')
@@ -1185,7 +1203,7 @@ def sync_aiostreams_native_usenet():
     if not host or not user or not password:
         auth_headers = get_aiostreams_auth_headers(aio_url)
         make_request(f"{aio_url}/api/v1/dashboard/usenet/providers", method="PUT", headers=auth_headers, data={"providers": []}, timeout=5)
-        return False
+        return None
 
     try:
         port = int(os.environ.get('USENET_PORT') or 563)
@@ -1700,7 +1718,7 @@ def _prowlarr_fallback_threshold():
 def build_default_config(aiometadata_manifest=None, *, probe_services=True, base_config=None):
     """Builds our comprehensive Tamtaro All-Local Self-Hosted configuration dictionary."""
     reachable = is_url_reachable if probe_services else lambda *args, **kwargs: True
-    usenet_active = (os.environ.get('USENET_ENABLED', 'true') != 'false' and os.environ.get('USENET_HOST')
+    usenet_active = (os.environ.get('USENET_ENABLED', 'false').lower() == 'true' and os.environ.get('USENET_HOST')
                      and (os.environ.get('USENET_USER') or os.environ.get('USENET_USER_B64'))
                      and (os.environ.get('USENET_PASS') or os.environ.get('USENET_PASS_B64')))
     has_debrid = any(k for k in (REALDEBRID_API_KEY, PREMIUMIZE_API_KEY, TORBOX_API_KEY, ALLDEBRID_API_KEY, DEBRIDLINK_API_KEY, EASYDEBRID_API_KEY, OFFCLOUD_API_KEY, SEEDR_API_KEY))
@@ -3612,7 +3630,7 @@ def run_stream_diagnostics(config_info, aiometadata_manifest=None):
     # 2. Test Pictorium Server
     print(f"[Test 1/4] Testing Pictorium server ({PICTORIUM_URL})...", flush=True)
     p_res = make_request(f"{PICTORIUM_URL}/api/health?probe=1", timeout=2)
-    if isinstance(p_res, dict) and not p_res.get("error") and p_res.get("status") in ("ok", "healthy", 200):
+    if _pictorium_response_is_healthy(p_res):
         print(f"[Test 1/4] ✓ Pictorium server is reachable and active!", flush=True)
     elif isinstance(p_res, dict) and p_res.get("error") == -1:
         print(f"[Test 1/4] ℹ️ Pictorium server is starting up or unreachable (optional metadata badge provider).", flush=True)

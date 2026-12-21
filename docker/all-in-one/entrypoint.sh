@@ -282,7 +282,7 @@ if [ "$daemon_ready" = "true" ]; then
     echo " • Appliance Web Portal:   http://localhost:8088"
     echo " • AIOStreams Portal:     http://localhost:3001"
     echo " • AIOMetadata:           http://localhost:4005"
-    echo " • Posters+:              http://localhost:9039"
+    echo " • Pictorium:             http://localhost:8090"
     echo " • BttrSubs Subtitles:    http://localhost:7000"
     echo " • Yomi Anime Meta:       http://localhost:7006"
     echo " • Prowlarr Indexers:     http://localhost:9696"

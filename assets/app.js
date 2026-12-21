@@ -1120,6 +1120,7 @@ async function loadSettings(options) {
   // /api/templates so new templates appear without an HTML edit.
   try {
     const tplData = await api('/api/templates');
+    if (expectedEditRevision !== settingsEditRevision || sequence !== settingsLoadSequence) return false;
     const tplSelect = document.getElementById('aiometadata-template');
     if (tplSelect && Array.isArray(tplData?.templates) && tplData.templates.length) {
       const currentTpl = tplSelect.value;
@@ -2780,8 +2781,10 @@ async function restartServiceCard(service, serviceKey, button, card, statusEl) {
   } finally {
     restartingServices.delete(serviceKey);
     // A status refresh may have replaced the original card during the request.
-    const currentCards = Array.from(document.getElementById('service-grid')?.children || [])
-      .filter(item => item.dataset?.serviceKey === serviceKey);
+    const currentCards = [
+      ...Array.from(document.getElementById('service-grid')?.children || []),
+      ...Array.from(document.getElementById('service-infra-grid')?.children || []),
+    ].filter(item => item.dataset?.serviceKey === serviceKey);
     for (const currentCard of new Set([card, ...currentCards])) {
       if (!currentCard) continue;
       const currentButton = currentCard.querySelector('.service-restart-btn');
@@ -3275,17 +3278,21 @@ if (setupFormEl) {
 // The pages host is created at runtime, so dirty tracking is delegated at
 // the document level for anything inside a portal page (or the status card);
 // no static id lookup for the runtime-created host is needed.
+const isSetupDirtyTarget = target => {
+  if (!target || target.id === 'playback-test-id' || target.id === 'playback-test-kind') return false;
+  if (target.getAttribute?.('form') === 'setup-form') return true;
+  const pageEl = target.closest?.('[data-portal-page]');
+  if (!pageEl) return false;
+  const pageId = pageEl.getAttribute?.('data-portal-page') || pageEl.dataset?.portalPage || '';
+  return ['streaming', 'catalog-playback', 'extras', 'remote-access'].includes(pageId);
+};
 document.addEventListener('input', event => {
-  const target = event.target;
-  if (target && (target.id === 'playback-test-id' || target.id === 'playback-test-kind')) return;
-  if (target && target.closest && target.closest('[data-portal-page]')) {
+  if (isSetupDirtyTarget(event.target)) {
     if (typeof setFormDirty === 'function') setFormDirty(true);
   }
 });
 document.addEventListener('change', event => {
-  const target = event.target;
-  if (target && (target.id === 'playback-test-id' || target.id === 'playback-test-kind')) return;
-  if (target && target.closest && target.closest('[data-portal-page]')) {
+  if (isSetupDirtyTarget(event.target)) {
     if (typeof setFormDirty === 'function') setFormDirty(true);
     if (typeof renderZileanScrapingStatus === 'function') renderZileanScrapingStatus();
   }
@@ -6606,7 +6613,7 @@ async function refreshHealthTelemetry() {
     const data = await api('/api/health-stats');
     if (!data || !data.success) {
       updateHealthLastUpdated(null, 'error');
-      return;
+      return false;
     }
 
     applyTelemetrySnapshot(data, { stream: false });
@@ -6617,9 +6624,11 @@ async function refreshHealthTelemetry() {
     if (tbody && Array.isArray(data.resources?.containers)) {
       renderTelemetryFleetRows(tbody, data.resources.containers);
     }
+    return true;
   } catch (err) {
     updateHealthLastUpdated(err?.message, 'error');
     console.error('Failed to refresh health telemetry:', err);
+    return false;
   }
 }
 
@@ -6634,8 +6643,12 @@ function initHealthTelemetry() {
     }
     if (typeof updateHealthLastUpdated === 'function') updateHealthLastUpdated(null, 'loading');
     try {
-      await refreshHealthTelemetry();
-      notify('Stack health updated ↻');
+      const ok = await refreshHealthTelemetry();
+      if (ok) {
+        notify('Stack health updated ↻');
+      } else {
+        notify('Stack health refresh failed', true);
+      }
     } catch (err) {
       notify(`Stack health refresh failed: ${err.message}`, true);
     } finally {
@@ -7021,7 +7034,7 @@ function filterImportedBundleEnv(rawEnv) {
     if (key === 'AIO_PORTAL_MANAGED_PASSWORD' || key === 'AIOMETADATA_APPLIED_TEMPLATE' || key === 'AIO_PASSWORD_PREVIOUS') continue;
     if (!BUNDLE_IMPORT_ALLOWED_KEYS.has(key)) continue;
     if (val === undefined || val === null) continue;
-    if (key === 'ADDON_PASSWORD' && (typeof val !== 'string' || !/^[A-Za-z0-9_.!@%+~=-]{8,64}$/.test(val))) continue;
+    if (key === 'ADDON_PASSWORD' && (typeof val !== 'string' || !/^[A-Za-z0-9_.!@%+~=-]{12,64}$/.test(val))) continue;
     filtered[key] = val;
   }
   return filtered;

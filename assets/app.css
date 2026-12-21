@@ -1501,9 +1501,9 @@ input[data-saved="true"]::placeholder {
 }
 
 .light-button:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 255, 255, 0.22);
-  color: #fff;
+  background: var(--panel-elevated);
+  border-color: var(--panel-border-hover);
+  color: var(--text-main);
   transform: translateY(-1px);
 }
 
@@ -2287,8 +2287,8 @@ input[data-saved="true"]::placeholder {
 }
 
 .test-saved-key:hover:not(:disabled) {
-  background: rgba(56, 189, 248, 0.2);
-  color: #fff;
+  background: var(--accent-cyan-bg);
+  color: var(--text-main);
   border-color: var(--accent-cyan);
 }
 
@@ -2523,8 +2523,8 @@ details.op-card summary.op-card-header {
 }
 
 .op-console {
-  background: #070a0e;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: var(--panel-sunken);
+  border: 1px solid var(--panel-border);
   border-radius: var(--radius-sm);
   overflow: hidden;
   margin-top: 4px;
@@ -2535,10 +2535,10 @@ details.op-card summary.op-card-header {
   justify-content: space-between;
   align-items: center;
   padding: 6px 12px;
-  background: rgba(255, 255, 255, 0.02);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  background: var(--panel-elevated);
+  border-bottom: 1px solid var(--panel-border);
   font: 11px var(--font-mono);
-  color: #64748b;
+  color: var(--text-sub);
   user-select: none;
 }
 
@@ -2546,7 +2546,7 @@ details.op-card summary.op-card-header {
   margin: 0;
   padding: 10px 12px;
   font: 12.5px/1.6 var(--font-mono);
-  color: #cbd5e1;
+  color: var(--text-main);
   max-height: 160px;
   overflow-y: auto;
   white-space: pre-wrap;
@@ -3138,9 +3138,9 @@ details.op-card summary.op-card-header {
 }
 
 .service-embed-btn:hover {
-  background: rgba(56, 189, 248, 0.16);
-  border-color: rgba(56, 189, 248, 0.4);
-  color: #fff;
+  background: var(--accent-cyan-bg);
+  border-color: var(--accent-cyan);
+  color: var(--text-main);
 }
 
 .service-card-interactive {
@@ -3347,22 +3347,22 @@ footer {
   background: rgba(245, 158, 11, 0.08);
   border: 1px solid rgba(245, 158, 11, 0.25);
   border-left: 3px solid var(--accent-gold);
-  color: #fef3c7;
+  color: var(--text-main);
 }
 
 .notice-callout-info {
   background: rgba(56, 189, 248, 0.08);
   border: 1px solid rgba(56, 189, 248, 0.25);
   border-left: 3px solid var(--accent-cyan);
-  color: #e0f2fe;
+  color: var(--text-main);
 }
 
 .fleet-details {
   margin-top: 20px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--panel-border);
   border-radius: var(--radius-md);
   padding: 14px 16px;
-  background: #0b0f14;
+  background: var(--panel-sunken);
 }
 
 .fleet-details summary {
@@ -4653,8 +4653,8 @@ a.disabled, button.disabled {
   font-size: 13px;
   min-height: 36px;
   border-radius: var(--radius-sm);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: #0b1118;
+  border: 1px solid var(--panel-border);
+  background: var(--panel-sunken);
   color: var(--text-main);
   min-width: 110px;
 }
@@ -6178,8 +6178,11 @@ summary:focus-visible,
   .service-picker { max-width:420px; }
 }
 .portal-page .integrations-section { padding-top:16px; }
-.service-grid { align-items:start; }
-.service-card { justify-content:flex-start; }
+.service-grid { align-items:stretch; }
+.service-card { height:100%; justify-content:flex-start; }
+.service-card > .service-actions,
+.service-card > .service-card-actions { margin-top:auto; }
+:root[data-theme="light"] input[data-saved="true"]::placeholder { color:#0f766e; opacity:1; }
 
 /* Layout, grid balance, and overflow polish */
 .portal-task-panel { align-items:start; }
