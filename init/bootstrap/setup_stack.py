@@ -3673,7 +3673,22 @@ def run_stream_diagnostics(config_info, aiometadata_manifest=None):
     else:
         print(f"[Test 3/4] Note on alias manifest (active after AIOStreams reload): {manifest}", flush=True)
 
-    # 5. Test movie and episode stream resolution with the configured provider.
+    # 5. Test movie and episode stream resolution when a provider is configured.
+    has_debrid = any(k for k in (
+        REALDEBRID_API_KEY, PREMIUMIZE_API_KEY, TORBOX_API_KEY, ALLDEBRID_API_KEY,
+        DEBRIDLINK_API_KEY, EASYDEBRID_API_KEY, OFFCLOUD_API_KEY, SEEDR_API_KEY,
+    ))
+    usenet_active = (
+        os.environ.get("USENET_ENABLED", "false").lower() == "true"
+        and bool(os.environ.get("USENET_HOST"))
+        and bool(os.environ.get("USENET_USER") or os.environ.get("USENET_USER_B64"))
+        and bool(os.environ.get("USENET_PASS") or os.environ.get("USENET_PASS_B64"))
+    )
+    has_easynews = bool(EASYNEWS_USER and EASYNEWS_PASSWORD)
+    if not (has_debrid or usenet_active or has_easynews):
+        print("[Test 5/6] ℹ️ No Debrid, Usenet, or Easynews provider configured; skipping playable stream requirement.", flush=True)
+        return True
+
     for kind, content_id, label in CORE_SMOKE_CASES:
         print(f"[Test 5/6] Testing stream resolution for {label} '{content_id}'...", flush=True)
         stream_res = make_request(
