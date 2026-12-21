@@ -41,7 +41,7 @@ COPY tools/env_secrets.py /tools/env_secrets.py
 COPY init/service_inventory.py /init/service_inventory.py
 ENTRYPOINT ["python3", "-u", "/controller.py"]
 
-FROM ghcr.io/viren070/aiostreams:v2.39.1 AS aiostreams
+FROM ghcr.io/viren070/aiostreams:v2.39.2 AS aiostreams
 WORKDIR /
 COPY docker/aiostreams/entrypoint.sh /entrypoint.sh
 COPY docker/aiostreams/wait-for-prowlarr.js /wait-for-prowlarr.js
