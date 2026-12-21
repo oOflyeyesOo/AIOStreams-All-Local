@@ -709,7 +709,7 @@ services:
         - flaresolverr
     volumes: []
   cloudflared:
-    image: cloudflare/cloudflared:2026.12.0
+    image: cloudflare/cloudflared:2026.12.2
     deploy:
       replicas: ${AIO_TUNNEL_REPLICAS:-0}
     restart: unless-stopped
