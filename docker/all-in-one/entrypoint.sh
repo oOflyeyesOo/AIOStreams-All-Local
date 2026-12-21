@@ -293,7 +293,7 @@ if [ "$daemon_ready" = "true" ]; then
     cleanup() {
         echo ""
         echo "[!] Stopping all stack services cleanly..."
-        docker compose --profile test down -t 60
+        docker compose --profile test down -t 60 || true
         stop_pid "$PORTAL_PID" 10
         PORTAL_PID=""
         stop_pid "$DOCKERD_PID" 20

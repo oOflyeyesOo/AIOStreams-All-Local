@@ -109,6 +109,7 @@ def secrets_to_preserve(data_root, values, include_addon_password=False):
     if not has_saved_stack_data(data_root):
         return set()
     defaults = dict(INTERNAL_SECRET_DEFAULTS)
+    defaults.pop('AIO_CONTROL_TOKEN', None)
     if include_addon_password:
         defaults['ADDON_PASSWORD'] = ADDON_PASSWORD_DEFAULTS
     preserved = set()

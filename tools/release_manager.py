@@ -221,8 +221,16 @@ def rollback(args):
     stop=[name for name in current['services'] if name not in keep]
     command(compose(args,state['target'])+['stop']+stop)
     command(['docker','cp',state['archive'],portal+':/app/backups/'+state['archiveName']])
+    inspect_raw=command(['docker','inspect',portal]).strip()
+    portal_info=json.loads(inspect_raw)[0] if inspect_raw.startswith('[') else {}
+    portal_env={k:v for item in portal_info.get('Config',{}).get('Env',[]) if '=' in item for k,v in [item.split('=',1)]}
+    networks=list(portal_info.get('NetworkSettings',{}).get('Networks',{}).keys())
+    run_cmd=['docker','run','--rm','--user','0:0','--volumes-from',portal,'-e','AIO_PROJECT_NAME='+args.project]
+    for env_key in ('COMPOSE_CONTROL_SOCKET','AIO_CONTROL_TOKEN'):
+        if portal_env.get(env_key):run_cmd+=['-e',env_key+'='+portal_env[env_key]]
+    if networks:run_cmd+=['--network',networks[0]]
     code="import sys;from pathlib import Path;sys.path.insert(0,'/opt/aio');from tools.backup import restore_backup;sys.exit(0 if restore_backup(Path('/app/backups')/sys.argv[1],Path('/app')) else 1)"
-    command(['docker','run','--rm','--volumes-from',portal,'-e','AIO_PROJECT_NAME='+args.project,'--entrypoint','python3',state['restoreImage'],'-c',code,state['archiveName']])
+    command(run_cmd+['--entrypoint','python3',state['restoreImage'],'-c',code,state['archiveName']])
     command(compose(args,state['previous'])+['up','-d','--remove-orphans','--wait','--wait-timeout','600'])
     controller(args,state['previous'])
     state['status']='rolled-back';save_private(args.state,state)

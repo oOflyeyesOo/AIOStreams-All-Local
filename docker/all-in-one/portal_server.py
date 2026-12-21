@@ -1350,11 +1350,26 @@ def run_playback_test(mode=None, content_id=None, kind=None):
         client_stream_url = resolved_candidate["url"]
         target_url = client_stream_url
         parsed = urllib.parse.urlsplit(target_url)
-        ports = {None: ("aiostreams", 3000), 3000: ("aiostreams", 3000), 3001: ("aiostreams", 3000)}
-        base_host = urllib.parse.urlsplit(env_vars.get("BASE_URL", "")).hostname
-        if (parsed.hostname in ("localhost", "127.0.0.1", "aio.yourdomain.com", base_host) or parsed.port in (3000, 3001)) and parsed.port in ports:
-            h, pt = ports[parsed.port]
-            target_url = urllib.parse.urlunsplit(("http", f"{h}:{pt}", parsed.path, parsed.query, ""))
+        aiostreams_base = os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/")
+        aiostreams_parsed = urllib.parse.urlsplit(aiostreams_base)
+        base_parsed = urllib.parse.urlsplit(env_vars.get("BASE_URL", ""))
+        local_hosts = {"localhost", "127.0.0.1", "aio.yourdomain.com", "aiostreams"}
+        if base_parsed.hostname:
+            local_hosts.add(base_parsed.hostname)
+        local_ports = {None, 3000, 3001}
+        if base_parsed.port:
+            local_ports.add(base_parsed.port)
+        env_aio_port = env_vars.get("PORT_AIOSTREAMS", "").strip()
+        if env_aio_port.isdigit():
+            local_ports.add(int(env_aio_port))
+        if parsed.hostname in local_hosts and parsed.port in local_ports:
+            target_url = urllib.parse.urlunsplit((
+                aiostreams_parsed.scheme or "http",
+                aiostreams_parsed.netloc or "aiostreams:3000",
+                parsed.path,
+                parsed.query,
+                "",
+            ))
 
         t0 = time.monotonic()
         try:

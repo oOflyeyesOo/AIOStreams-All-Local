@@ -25,7 +25,7 @@ This guide explains how the containers in **AIOStreams All-Local** work together
 | Bypassarr (`flaresolverr`) | `8191` | Real Chrome (`nodriver`) Cloudflare solver compatible with the FlareSolverr `/v1` API | Always |
 | Zilean | `8181` | Local Debrid Media Manager cache for fast hash lookups | Always |
 | BttrSubs | `7000` | Subtitle addon auto-wired with your portal keys (OpenSubtitles, SubDL, SubSource, Wyzie) | Always |
-| LumiereDB | `8000` | Local title-search database powering fast metadata lookups | Always |
+| LumiereDB | internal | Local title-search database powering fast metadata lookups | Always |
 | PostgreSQL + Redis (shared) | internal | Shared database and cache backend for core services | Always |
 | Yomi API (`yomi`) | `8001` | Self-hosted Jikan v4-compatible anime API (SQLite + daily crosswalk refresh) | Optional (`AIO_ANIME_REPLICAS=1`) |
 | Yomi Anime Meta | `7006` | Anime catalogs and rich title pages served from the same `yomi` container (`anime-meta:8080`) | Optional (`AIO_ANIME_REPLICAS=1`) |
@@ -65,4 +65,4 @@ When you save subtitle API keys (`OPENSUBTITLES_API_KEY`, `SUBDL_API_KEY`, `SUBS
 | **`3001`** | AIOStreams | Expose via Cloudflare Tunnel or reverse proxy (`BASE_URL`) for remote Stremio / Nuvio playback. |
 | **`4005`** | AIOMetadata | Expose via Cloudflare Tunnel or reverse proxy (`AIOMETADATA_HOST`) for remote catalog browsing. |
 | **`7006` / `8001`** | Yomi Anime Meta / Yomi API | Off unless anime is enabled; expose only if you want remote anime catalogs. |
-| `9696`, `8181`, `8191`, `7000`, `8000`, `8090`, `5432`, `6379` | Supporting services | Bound to `127.0.0.1` (`INTERNAL_BIND_IP`) by default; manage safely inside the Portal's **Service Viewer**. |
+| `9696`, `8181`, `8191`, `7000`, `8090` | Supporting services | Bound to `127.0.0.1` (`INTERNAL_BIND_IP`) by default; manage safely inside the Portal's **Service Viewer**. |

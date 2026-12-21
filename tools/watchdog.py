@@ -20,6 +20,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -218,6 +219,7 @@ def get_service_endpoints() -> list:
 
 
 # State tracking across checks
+_STATE_LOCK = threading.RLock()
 FAILURE_COUNTS = {}
 LAST_RESTART = {}
 PROBE_HISTORY = []
@@ -683,7 +685,10 @@ def probe_all_services(auto_restart: bool = False, max_failures: int = 3, cooldo
 
         if probe["status"] == "healthy":
             total_healthy += 1
-            if FAILURE_COUNTS.get(svc, 0) >= max_failures:
+            with _STATE_LOCK:
+                prev_failures = FAILURE_COUNTS.get(svc, 0)
+                FAILURE_COUNTS[svc] = 0
+            if prev_failures >= max_failures:
                 # Was previously marked failing, now recovered!
                 recovered.append(svc)
                 send_discord_alert(
@@ -695,16 +700,19 @@ def probe_all_services(auto_restart: bool = False, max_failures: int = 3, cooldo
                         {"name": "Latency", "value": f"{probe['latency_ms']} ms", "inline": True}
                     ]
                 )
-            FAILURE_COUNTS[svc] = 0
         else:
-            failures = FAILURE_COUNTS.get(svc, 0) + 1
-            FAILURE_COUNTS[svc] = failures
+            with _STATE_LOCK:
+                failures = FAILURE_COUNTS.get(svc, 0) + 1
+                FAILURE_COUNTS[svc] = failures
             probe["failures"] = failures
 
             if auto_restart and failures >= max_failures:
-                last_r = LAST_RESTART.get(cnt)
-                if last_r is None or now - last_r >= cooldown_sec:
-                    LAST_RESTART[cnt] = now
+                with _STATE_LOCK:
+                    last_r = LAST_RESTART.get(cnt)
+                    can_restart = last_r is None or now - last_r >= cooldown_sec
+                    if can_restart:
+                        LAST_RESTART[cnt] = now
+                if can_restart:
                     if not _container_is_managed(cnt):
                         probe["restart_skipped_unmanaged"] = True
                         print(
@@ -795,19 +803,20 @@ def probe_all_services(auto_restart: bool = False, max_failures: int = 3, cooldo
         "zilean_stats": zilean_stats
     }
 
-    PROBE_HISTORY.append({
-        "timestamp": timestamp,
-        "healthy_count": total_healthy,
-        "total_services": len(endpoints),
-        "restarts_triggered": len(restarts_triggered),
-        "restarts_failed": len(restarts_failed),
-        "services": [{"service": p["service"], "status": p["status"]} for p in results],
-        "unknown_services": [u["service"] for u in unknown_services],
-        "indexer_health": prowlarr_idx,
-        "zilean_stats": zilean_stats,
-    })
-    if len(PROBE_HISTORY) > MAX_HISTORY:
-        PROBE_HISTORY.pop(0)
+    with _STATE_LOCK:
+        PROBE_HISTORY.append({
+            "timestamp": timestamp,
+            "healthy_count": total_healthy,
+            "total_services": len(endpoints),
+            "restarts_triggered": len(restarts_triggered),
+            "restarts_failed": len(restarts_failed),
+            "services": [{"service": p["service"], "status": p["status"]} for p in results],
+            "unknown_services": [u["service"] for u in unknown_services],
+            "indexer_health": prowlarr_idx,
+            "zilean_stats": zilean_stats,
+        })
+        if len(PROBE_HISTORY) > MAX_HISTORY:
+            PROBE_HISTORY.pop(0)
 
     return summary
 
@@ -822,7 +831,10 @@ def get_watchdog_telemetry() -> dict:
     With no probe history at all the overall reading is "unknown", not
     "degraded" — 0/0 healthy is an absence of data, not a failure.
     """
-    latest = PROBE_HISTORY[-1] if PROBE_HISTORY else None
+    with _STATE_LOCK:
+        history_snapshot = list(PROBE_HISTORY)
+        failure_snapshot = dict(FAILURE_COUNTS)
+    latest = history_snapshot[-1] if history_snapshot else None
     if latest is not None:
         probed = {s["service"]: s["status"] for s in latest.get("services", [])}
         services = [
@@ -853,10 +865,10 @@ def get_watchdog_telemetry() -> dict:
         "total_services": latest["total_services"] if latest else 0,
         "overall": overall,
         "services": services,
-        "failure_counts": dict(FAILURE_COUNTS),
+        "failure_counts": failure_snapshot,
         "indexer_health": indexer_health,
         "zilean_stats": zilean_stats,
-        "history": list(PROBE_HISTORY)
+        "history": history_snapshot
     }
 
 
@@ -875,7 +887,7 @@ def default_watchdog_interval(env_file: Path = None) -> int:
     return 60
 
 
-def run_daemon(interval: int = None, max_failures: int = 3, auto_restart: bool = True):
+def run_daemon(interval: int = None, max_failures: int = 3, auto_restart: bool = True, mem_threshold: float = 95.0):
     """Run watchdog loop indefinitely."""
     if interval is None:
         interval = default_watchdog_interval()
@@ -893,7 +905,7 @@ def run_daemon(interval: int = None, max_failures: int = 3, auto_restart: bool =
 
     try:
         while True:
-            summary = probe_all_services(auto_restart=auto_restart, max_failures=max_failures)
+            summary = probe_all_services(auto_restart=auto_restart, max_failures=max_failures, mem_threshold=mem_threshold)
             status_sym = "✓" if summary["overall_status"] == "healthy" else "!"
             print(f"[{datetime.now().strftime('%H:%M:%S')}] [{status_sym}] Checked {summary['total_services']} services: {summary['healthy_count']} healthy, {summary['unhealthy_count']} degraded.")
             if summary["restarts_triggered"]:
@@ -916,9 +928,9 @@ def main():
     args = parser.parse_args()
 
     if args.daemon:
-        run_daemon(interval=args.interval, max_failures=args.max_failures, auto_restart=not args.no_restart)
+        run_daemon(interval=args.interval, max_failures=args.max_failures, auto_restart=not args.no_restart, mem_threshold=args.mem_threshold)
     else:
-        summary = probe_all_services(auto_restart=not args.no_restart, max_failures=args.max_failures)
+        summary = probe_all_services(auto_restart=not args.no_restart, max_failures=args.max_failures, mem_threshold=args.mem_threshold)
         if args.json:
             print(json.dumps(summary, indent=2))
         else:

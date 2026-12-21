@@ -609,9 +609,23 @@ def restore_backup(archive_path: Path, root: Path = None) -> bool:
 
         # 1. Restore .env
         env_backup = tmp_path / ".env"
-        env_target = destination / ".env"
+        root_env = root / ".env"
+        data_link = root / "data"
+        # In the All-in-One container, /app/.env -> /data/.env and /app/data -> /data.
+        if (
+            root_env.is_symlink()
+            and root_env.resolve() == Path("/data/.env")
+            and Path("/data").is_dir()
+            and not Path("/data").is_symlink()
+        ):
+            env_target = Path("/data/.env")
+        elif env_backup.is_symlink() or (destination / ".env").is_symlink() or root_env.is_symlink():
+            print("[!] Error: Refusing to restore .env across a symbolic link.", file=sys.stderr)
+            return False
+        else:
+            env_target = destination / ".env"
         if env_backup.is_file():
-            if env_backup.is_symlink() or env_target.is_symlink() or (root / ".env").is_symlink():
+            if env_backup.is_symlink() or env_target.is_symlink():
                 print("[!] Error: Refusing to restore .env across a symbolic link.", file=sys.stderr)
                 return False
             shutil.copy2(env_backup, env_target)
@@ -621,7 +635,15 @@ def restore_backup(archive_path: Path, root: Path = None) -> bool:
         # 2. Restore data directory
         data_backup = tmp_path / "data"
         if data_backup.is_dir():
-            target_data = root / "data"
+            if (
+                data_link.is_symlink()
+                and data_link.resolve() == Path("/data")
+                and Path("/data").is_dir()
+                and not Path("/data").is_symlink()
+            ):
+                target_data = Path("/data")
+            else:
+                target_data = root / "data"
             target_data.mkdir(parents=True, exist_ok=True)
             shutil.copytree(data_backup, target_data, dirs_exist_ok=True, copy_function=restore_file)
             print("  [✓] Restored data/ directory contents (SQLite DBs & configs)")
@@ -679,10 +701,11 @@ def main():
     group.add_argument("--status", action="store_true", help="Show backup telemetry and retention status")
     parser.add_argument("--keep-last", type=int, default=None, help="Number of backups to keep during auto-prune (default: BACKUP_KEEP_LAST or 7, 0 to disable)")
     parser.add_argument("--include-cache", action="store_true", help="Include heavy proxy scrape caches (e.g. stremthru.db)")
+    parser.add_argument("--project-dir", type=str, default=None, help="Project root directory (defaults to auto-detected root)")
     parser.add_argument("--output-dir", type=str, default=None, help="Directory to save the backup")
 
     args = parser.parse_args()
-    root = get_project_root()
+    root = Path(args.project_dir).resolve() if args.project_dir else get_project_root()
     out_dir = Path(args.output_dir) if args.output_dir else root / "backups"
 
     if args.backup:

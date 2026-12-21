@@ -71,7 +71,7 @@ sources only? Findings, each tested against the live service:
   with myanimelist→kitsu and anilist→kitsu/myanimelist lookups).
 - Direct AniDB API use needs a registered client; not used.
 
-### Provider matrix in the internal addon (`docker/anime-meta`)
+### Provider matrix in the internal anime addon (superseded by `yomi`)
 
 | Provider | Role | Verified |
 |---|---|---|

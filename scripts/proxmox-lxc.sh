@@ -8025,7 +8025,7 @@ ConditionPathExists=${AIO_DIR}/tools/watchdog.py
 [Service]
 Type=simple
 WorkingDirectory=${AIO_DIR}
-ExecStart=/usr/bin/python3 "${AIO_DIR}/tools/watchdog.py" --daemon --interval 60
+ExecStart=/usr/bin/python3 "${AIO_DIR}/tools/watchdog.py" --daemon
 Restart=on-failure
 RestartSec=30s
 
@@ -8083,7 +8083,7 @@ mkdir -p -m 0700 "\$BACKUP_DIR"
 tmp_archive="\$(mktemp "\${BACKUP_DIR}/.aiostreams-\${stamp}.XXXXXX")"
 trap 'rm -f "\$tmp_archive"' EXIT
 if [[ -f "${AIO_DIR}/tools/backup.py" ]] && command -v python3 >/dev/null 2>&1; then
-  python3 "${AIO_DIR}/tools/backup.py" --project-dir "\$AIO_DIR" --output-dir "\$BACKUP_DIR" --keep-last 7
+  python3 "${AIO_DIR}/tools/backup.py" --backup --project-dir "\$AIO_DIR" --output-dir "\$BACKUP_DIR" --keep-last 7
 else
   tar_rc=0
   tar --warning=no-file-changed -czf "\$tmp_archive" -C "\$AIO_DIR" --exclude='./backups' . || tar_rc=\$?

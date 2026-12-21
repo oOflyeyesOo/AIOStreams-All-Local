@@ -26,6 +26,7 @@ import urllib.request
 
 from init.service_inventory import (
     HEALTH_PROBES,
+    INFRA_SERVICES,
     INTEGRATIONS,
     SERVICE_PORT_MAP,
     is_service_active,
@@ -54,7 +55,15 @@ SERVICE_REACHABILITY_SPECS = {
         "critical": HEALTH_PROBES[host]["critical"],
     }
     for display, host, _port, _category in INTEGRATIONS
+    if host in HEALTH_PROBES
 }
+for display, host, _port, _category in INFRA_SERVICES:
+    if host in HEALTH_PROBES and host not in SERVICE_REACHABILITY_SPECS:
+        SERVICE_REACHABILITY_SPECS[host] = {
+            "name": display,
+            "path": HEALTH_PROBES[host]["path"],
+            "critical": HEALTH_PROBES[host]["critical"],
+        }
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

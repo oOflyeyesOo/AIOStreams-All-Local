@@ -1,4 +1,4 @@
-# Updating an existing LXC install to `redesign/portal-shell`
+# Updating an existing LXC install to `main`
 
 For a stack already installed in a Proxmox LXC from the older branches.
 For fresh installs, use [LXC guided setup](LXC-GUIDED-SETUP.md) instead.
@@ -35,11 +35,12 @@ deploy `.env` is gitignored and is **not** touched by stashing):
 git stash push -m pre-redesign-update
 ```
 
-## 2. Switch to the redesign branch
+## 2. Switch to `main`
 
 ```sh
 git fetch origin
-git checkout redesign/portal-shell
+git checkout main
+git pull --ff-only origin main
 git stash pop                 # resolve any README.md conflict in favour of your edits
 git diff                      # review what came back
 ```
@@ -98,7 +99,7 @@ credentials. Do not start a second stack in the new directory.
 From a trusted LAN client, check `http://<lxc-ip>:8088/` (Setup Portal)
 and `http://<lxc-ip>:3001/api/v1/status` (AIOStreams). Keep companion
 services on loopback. For local diagnostics, run
-`./setup.sh status` in the project directory (or use the portal's Diagnostics page).
+`./setup.sh status` in the project directory (or use the portal's **Services & Health** page).
 
 ## 6. Re-apply and verify
 
@@ -115,11 +116,11 @@ services on loopback. For local diagnostics, run
 ## 7. Roll back
 
 ```sh
-git checkout docs/portal-redesign   # previous branch
+git checkout <previous-commit-or-tag>
 docker compose up -d --build
 docker compose stop bttrsubs pictorium   # optional
 ```
 
 Then re-apply in the portal. Note that applying under the old code
 will strip the BttrSubs preset again, so re-apply once more after any
-future return to `redesign/portal-shell`.
+future return to `main`.

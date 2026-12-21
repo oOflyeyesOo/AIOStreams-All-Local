@@ -3260,8 +3260,16 @@ document.getElementById('test-saved-nzb-btn')?.addEventListener('click', async (
 
 const setupFormEl = document.getElementById('setup-form');
 if (setupFormEl) {
-  setupFormEl.addEventListener('input', () => { if (typeof setFormDirty === 'function') setFormDirty(true); });
-  setupFormEl.addEventListener('change', () => { if (typeof setFormDirty === 'function') setFormDirty(true); });
+  setupFormEl.addEventListener('input', event => {
+    const target = event.target;
+    if (target && (target.id === 'playback-test-id' || target.id === 'playback-test-kind')) return;
+    if (typeof setFormDirty === 'function') setFormDirty(true);
+  });
+  setupFormEl.addEventListener('change', event => {
+    const target = event.target;
+    if (target && (target.id === 'playback-test-id' || target.id === 'playback-test-kind')) return;
+    if (typeof setFormDirty === 'function') setFormDirty(true);
+  });
 }
 // Setup controls live on their own pages now, outside the form shell.
 // The pages host is created at runtime, so dirty tracking is delegated at
@@ -3269,12 +3277,14 @@ if (setupFormEl) {
 // no static id lookup for the runtime-created host is needed.
 document.addEventListener('input', event => {
   const target = event.target;
+  if (target && (target.id === 'playback-test-id' || target.id === 'playback-test-kind')) return;
   if (target && target.closest && target.closest('[data-portal-page]')) {
     if (typeof setFormDirty === 'function') setFormDirty(true);
   }
 });
 document.addEventListener('change', event => {
   const target = event.target;
+  if (target && (target.id === 'playback-test-id' || target.id === 'playback-test-kind')) return;
   if (target && target.closest && target.closest('[data-portal-page]')) {
     if (typeof setFormDirty === 'function') setFormDirty(true);
     if (typeof renderZileanScrapingStatus === 'function') renderZileanScrapingStatus();
