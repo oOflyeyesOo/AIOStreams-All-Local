@@ -897,7 +897,7 @@ services:
         aliases:
         - anime-meta
   pictorium:
-    image: ghcr.io/eful97/pictorium@sha256:423177a227a5081f990cc090cff37cefae7aa93bec15eb45d0b382a6435b2584
+    image: ghcr.io/eful97/pictorium@sha256:2996755ddaca149f741441469ed69d41caa2ee27ec3554627968fec0dbe786d9
     restart: unless-stopped
     logging:
       driver: json-file
