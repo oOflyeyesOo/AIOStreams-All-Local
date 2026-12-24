@@ -314,7 +314,7 @@ services:
   # ============================================================================
   # One-shot bootstrap container to seed Prowlarr API keys from .env before it boots
   init-configs:
-    image: alpine:3.25.0
+    image: alpine:3.25.1
     container_name: init-configs
     restart: "no"
     logging: *default-logging
