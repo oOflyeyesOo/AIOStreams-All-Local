@@ -627,6 +627,13 @@ test('openServiceViewer upgrades unauthenticated web player URLs using cachedMan
   vm.runInContext("openServiceViewer('Prowlarr', '/service-proxy/prowlarr/', 'http://server:9696')", env.context);
   assert.equal(dialog.classList.contains('closing'), false);
   assert.equal(env.nodes.get('service-frame-iframe').src, '/service-proxy/prowlarr/');
+
+  // When cachedManifestInfo.proxyOrigin is set, relative proxy paths load on the isolated proxy origin.
+  dialog.open = false;
+  vm.runInContext("cachedManifestInfo = { proxyOrigin: 'http://proxy.server:8089' };", env.context);
+  vm.runInContext("openServiceViewer('Prowlarr', '/service-proxy/prowlarr/', 'http://server:9696')", env.context);
+  assert.equal(env.nodes.get('service-frame-iframe').src, 'http://proxy.server:8089/service-proxy/prowlarr/');
+  assert.equal(env.nodes.get('service-frame-direct').href, 'http://server:9696');
 });
 
 test('Stats HUD paints live values from the embedded player video element', () => {

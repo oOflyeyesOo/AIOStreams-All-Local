@@ -4891,6 +4891,53 @@ class PortalTests(unittest.TestCase):
         finally:
             portal.AUTH_FAILURES.clear()
 
+    def test_proxied_service_referer_blocked_from_admin_post(self):
+        with patch.object(portal, "save_env_updates") as save:
+            status, _, _ = self.request(
+                "/api/save-env", "POST", {"STREAMING_MODE": "debrid"},
+                auth=True,
+                headers={"Referer": "http://localhost:8088/service-proxy/prowlarr/"},
+            )
+        self.assertEqual(status, 403)
+        save.assert_not_called()
+
+    def test_proxy_only_listener_blocks_portal_ui_and_admin_api_and_serves_hud_bridge(self):
+        proxy_srv = portal.ThreadingHTTPServer(("127.0.0.1", 0), portal.ProxyOnlyPortalHandler)
+        t = threading.Thread(target=proxy_srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            def proxy_req(path, method="GET", headers=None):
+                conn = http.client.HTTPConnection("127.0.0.1", proxy_srv.server_port, timeout=5)
+                try:
+                    conn.request(method, path, headers=headers or {})
+                    resp = conn.getresponse()
+                    return resp.status, resp.read(), dict(resp.getheaders())
+                finally:
+                    conn.close()
+
+            status, body, _ = proxy_req("/healthz")
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body).get("mode"), "proxy-only")
+
+            status, body, headers = proxy_req("/__aio_hud.js")
+            self.assertEqual(status, 200)
+            self.assertIn(b"aio-hud-stats", body)
+            self.assertIn("javascript", headers.get("Content-Type", ""))
+
+            for blocked in ("/", "/index.html", "/assets/app.js", "/api/env", "/api/manifest-info"):
+                with self.subTest(blocked=blocked):
+                    self.assertEqual(proxy_req(blocked)[0], 404)
+            self.assertEqual(proxy_req("/api/save-env", method="POST")[0], 404)
+        finally:
+            proxy_srv.shutdown()
+            proxy_srv.server_close()
+
+    def test_manifest_info_includes_proxy_origin_when_configured(self):
+        with patch.dict(os.environ, {"PORTAL_PROXY_PORT": "8089"}, clear=False):
+            status, body, _ = self.request("/api/manifest-info", auth=True)
+        self.assertEqual(status, 200)
+        self.assertTrue(json.loads(body).get("proxyOrigin", "").endswith(":8089"))
+
 
 if __name__ == "__main__":
     unittest.main()

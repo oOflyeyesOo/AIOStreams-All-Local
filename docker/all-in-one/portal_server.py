@@ -43,6 +43,65 @@ if hasattr(sys.stderr, 'reconfigure'):
     sys.stderr.reconfigure(line_buffering=True)
 
 PORT = int(os.environ.get("PORTAL_PORT", "8088"))
+def _parse_proxy_port(raw_value):
+    text = str(raw_value or "").strip()
+    if not text:
+        return None
+    try:
+        port = int(text)
+    except (ValueError, TypeError):
+        return None
+    if 1 <= port <= 65535 and port != PORT:
+        return port
+    return None
+PROXY_PORT = _parse_proxy_port(os.environ.get("PORTAL_PROXY_PORT", ""))
+_HUD_BRIDGE_JS = b"""(function(){
+  if (window.parent === window) return;
+  var prev = null;
+  function bufAhead(v){
+    try {
+      var t = v.currentTime, b = v.buffered;
+      for (var i = 0; i < b.length; i++) {
+        if (t >= b.start(i) && t <= b.end(i)) return b.end(i) - t;
+      }
+    } catch (_) {}
+    return null;
+  }
+  setInterval(function(){
+    var v = document.querySelector('video');
+    if (!v) {
+      prev = null;
+      window.parent.postMessage({type:'aio-hud-stats', active:false}, '*');
+      return;
+    }
+    var fps = '', dropped = null;
+    try {
+      var q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null;
+      if (q) {
+        dropped = Number(q.droppedVideoFrames || 0);
+        var now = Date.now();
+        if (prev && q.totalVideoFrames > prev.frames && !v.paused) {
+          var dt = (now - prev.at) / 1000;
+          if (dt >= 0.5) fps = Math.round((q.totalVideoFrames - prev.frames) / dt) + ' fps';
+        }
+        prev = {frames: q.totalVideoFrames, at: now};
+      }
+    } catch (_) {}
+    var ahead = bufAhead(v);
+    var src = String(v.currentSrc || v.src || '');
+    window.parent.postMessage({
+      type: 'aio-hud-stats',
+      active: true,
+      width: Number(v.videoWidth || 0),
+      height: Number(v.videoHeight || 0),
+      fps: fps,
+      dropped: dropped,
+      bufferAhead: ahead,
+      delivery: src.indexOf('blob:') === 0 ? 'MSE / Adaptive' : (src.indexOf('.m3u8') !== -1 ? 'HLS adaptive' : (src ? 'Direct file' : ''))
+    }, '*');
+  }, 1000);
+})();
+"""
 repo_root_cand = str(Path(__file__).resolve().parents[2])
 WEB_ROOT = os.environ.get("WEB_ROOT") or (repo_root_cand if os.path.isfile(os.path.join(repo_root_cand, "docker-compose.yml")) else "/app")
 ENV_PATH = os.path.realpath(os.path.join(WEB_ROOT, ".env"))
@@ -2809,6 +2868,31 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=WEB_ROOT, **kwargs)
 
+    def _resolve_proxy_origin(self, env_vars=None):
+        """Return configured separate proxy origin (PORTAL_PROXY_ORIGIN or derived from PORTAL_PROXY_PORT)."""
+        env = env_vars if isinstance(env_vars, dict) else {}
+        explicit = (env.get("PORTAL_PROXY_ORIGIN") or os.environ.get("PORTAL_PROXY_ORIGIN") or "").strip()
+        if explicit:
+            try:
+                return normalize_base_url(explicit)
+            except ValueError:
+                return None
+        proxy_port = _parse_proxy_port(env.get("PORTAL_PROXY_PORT") or os.environ.get("PORTAL_PROXY_PORT") or PROXY_PORT)
+        if not proxy_port:
+            return None
+        scheme = "https" if (self._is_trusted_proxy() and (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower() == "https") else "http"
+        host = self._safe_request_host()
+        return f"{scheme}://{host}:{proxy_port}"
+
+    def _allowed_frame_ancestors(self):
+        """Return CSP frame-ancestors value for proxied views."""
+        if getattr(self, "_proxy_only_listener", False):
+            # Allow framing by the main portal origin on the same host (or BASE_URL).
+            scheme = "https" if (self._is_trusted_proxy() and (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower() == "https") else "http"
+            host = self._safe_request_host()
+            return f"'self' {scheme}://{host}:{PORT}"
+        return "'self'"
+
     def end_headers(self):
         if getattr(self, "_is_proxy_response", False):
             super().end_headers()
@@ -2825,7 +2909,7 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "SAMEORIGIN" if allow_frame else "DENY")
         self.send_header("Referrer-Policy", "same-origin")
-        frame_ancestors = "'self'" if allow_frame else "'none'"
+        frame_ancestors = self._allowed_frame_ancestors() if allow_frame else "'none'"
         self.send_header("Content-Security-Policy", f"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: http: https:; connect-src 'self'; frame-src 'self' http: https: about:; worker-src 'none'; manifest-src 'self'; form-action 'self'; frame-ancestors {frame_ancestors}; object-src 'none'; base-uri 'self'")
         super().end_headers()
 
@@ -3220,10 +3304,12 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
                 if k_lower in ("transfer-encoding", "content-length", "connection", "accept-ranges"):
                     continue
                 if k_lower == "x-frame-options":
-                    self.send_header("X-Frame-Options", "SAMEORIGIN")
+                    if not getattr(self, "_proxy_only_listener", False):
+                        self.send_header("X-Frame-Options", "SAMEORIGIN")
                     continue
                 if k_lower == "content-security-policy":
-                    v = re.sub(r"frame-ancestors\s+[^;]+;?", "frame-ancestors 'self';", v, flags=re.I)
+                    ancestors = self._allowed_frame_ancestors()
+                    v = re.sub(r"frame-ancestors\s+[^;]+;?", f"frame-ancestors {ancestors};", v, flags=re.I)
                     self.send_header(k, v)
                     continue
                 if k_lower == "referrer-policy":
@@ -3506,6 +3592,8 @@ button:hover {{ background: #0369a1; }}
                         flags=re.I,
                     )
 
+                if is_alias and getattr(self, "_proxy_only_listener", False) and "</body" in html_text.lower():
+                    html_text = re.sub(r"(</body>)", r'<script src="/__aio_hud.js" defer></script>\1', html_text, count=1, flags=re.I)
                 if "<base" not in html_text.lower():
                     base_tag = f'<base href="{base_href}">'
                     if "<head" in html_text.lower():
@@ -3965,7 +4053,11 @@ button:hover {{ background: #0369a1; }}
             for item in integrations:
                 if item.get("host") == "bttrsubs":
                     item["configured"] = bool(env.get("BTTRSUBS_MANIFEST_URL"))
-            self.json_response({"integrations": integrations + infra})
+            payload_out = {"integrations": integrations + infra}
+            proxy_origin = self._resolve_proxy_origin(env)
+            if proxy_origin:
+                payload_out["proxyOrigin"] = proxy_origin
+            self.json_response(payload_out)
         except Exception:
             self.json_response({"error": "Internal server error occurred while checking integrations."}, 500)
 
@@ -4494,6 +4586,18 @@ button:hover {{ background: #0369a1; }}
             return
         if not self.authorize():
             return
+        # Defense-in-depth: block admin /api/* mutations whose Referer points
+        # inside a proxied third-party UI even in single-port mode.
+        if path in PORTAL_API_POST_PATHS:
+            ref_hdr = self.headers.get("Referer", "")
+            if ref_hdr:
+                try:
+                    ref_path = _normalize_request_path(urllib.parse.urlsplit(ref_hdr).path)
+                except ValueError:
+                    ref_path = ""
+                if ref_path.startswith("/service-proxy/"):
+                    self.send_error(403, "Proxied service frames cannot modify portal settings")
+                    return
         if not self.request_origin_is_local():
             try:
                 cl = int(self.headers.get("Content-Length", 0) or 0)
@@ -5101,6 +5205,9 @@ button:hover {{ background: #0369a1; }}
                 "aiometadataTemplate": env_vars.get("AIOMETADATA_TEMPLATE") or os.environ.get("AIOMETADATA_TEMPLATE") or "tamtaro-aiometadata-with-anime.json",
                 "aiometadataAppliedTemplate": env_vars.get("AIOMETADATA_APPLIED_TEMPLATE") or os.environ.get("AIOMETADATA_APPLIED_TEMPLATE") or "",
             }
+            proxy_origin = self._resolve_proxy_origin(env_vars)
+            if proxy_origin:
+                resp["proxyOrigin"] = proxy_origin
             self.json_response(resp)
         except Exception:
             self.json_response({"error": "Internal server error occurred while retrieving manifest info."}, 500)
@@ -6284,6 +6391,63 @@ button:hover {{ background: #0369a1; }}
         except Exception:
             self.json_response({"success": False, "error": "Internal server error occurred while managing Cloudflare tunnel."}, 500)
 
+class ProxyOnlyPortalHandler(AppliancePortalHandler):
+    """Dedicated proxy-only listener for separate-origin iframe isolation.
+
+    Serves ONLY /healthz, /__aio_hud.js, and proxied service routes
+    (/service-proxy/*, /jellyfin*, /stremio/*, /u/*, plus Referer-based
+    subresource XHRs). Strictly rejects all portal UI and /api/* admin routes.
+    """
+    _proxy_only_listener = True
+
+    def _serve_hud_bridge(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/javascript; charset=utf-8")
+        self.send_header("Content-Length", str(len(_HUD_BRIDGE_JS)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(_HUD_BRIDGE_JS)
+
+    def _dispatch_proxy_only(self):
+        url_parts = urllib.parse.urlsplit(self.path)
+        path = _normalize_request_path(url_parts.path)
+        if path == "/healthz" and self.command == "GET":
+            self.json_response({"status": "ok", "mode": "proxy-only"})
+            return
+        if path == "/__aio_hud.js" and self.command == "GET":
+            self._serve_hud_bridge()
+            return
+        if self._is_proxy_path(path):
+            if not self.authorize():
+                return
+            self.handle_proxy_route(path, url_parts.query)
+            return
+        if self.check_proxy_referer_fallback(path, url_parts.query):
+            return
+        self.send_error(404, "Not available on proxy-only listener")
+
+    def do_GET(self):
+        self._dispatch_proxy_only()
+
+    def do_HEAD(self):
+        self._dispatch_proxy_only()
+
+    def do_POST(self):
+        self._dispatch_proxy_only()
+
+    def do_PUT(self):
+        self._dispatch_proxy_only()
+
+    def do_DELETE(self):
+        self._dispatch_proxy_only()
+
+    def do_PATCH(self):
+        self._dispatch_proxy_only()
+
+    def do_OPTIONS(self):
+        self._dispatch_proxy_only()
+
+
 class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
     allow_reuse_address = True
@@ -6292,10 +6456,18 @@ def run():
     server_address = ("0.0.0.0", PORT)
     httpd = ThreadingHTTPServer(server_address, AppliancePortalHandler)
     print(f"[PORTAL] Serving AIOStreams Appliance Portal on 0.0.0.0:{PORT} from {WEB_ROOT}...", flush=True)
+    servers = [httpd]
+    proxy_httpd = None
+    if PROXY_PORT:
+        proxy_httpd = ThreadingHTTPServer(("0.0.0.0", PROXY_PORT), ProxyOnlyPortalHandler)
+        servers.append(proxy_httpd)
+        threading.Thread(target=proxy_httpd.serve_forever, daemon=True).start()
+        print(f"[PORTAL] Serving proxy-only iframe origin on 0.0.0.0:{PROXY_PORT}...", flush=True)
 
     def shutdown_handler(signum, frame):
         print(f"[PORTAL] Caught signal {signum}, initiating graceful shutdown...", flush=True)
-        threading.Thread(target=httpd.shutdown, daemon=True).start()
+        for srv in servers:
+            threading.Thread(target=srv.shutdown, daemon=True).start()
 
     try:
         import signal
@@ -6309,7 +6481,8 @@ def run():
     except KeyboardInterrupt:
         pass
     finally:
-        httpd.server_close()
+        for srv in servers:
+            srv.server_close()
 
 if __name__ == "__main__":
     run()

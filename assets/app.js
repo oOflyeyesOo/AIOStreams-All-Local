@@ -1518,6 +1518,7 @@ let activeElementBeforeFrameDialog = null;
 let serviceViewerScroll = null;
 let serviceViewerCloseTimer = null;
 let serviceViewerCloseHandler = null;
+let activeFrameOrigin = null;
 
 function closeServiceViewer() {
   const dialog = document.getElementById('service-frame-modal');
@@ -1545,6 +1546,7 @@ function closeServiceViewer() {
     if (serviceViewerScroll) window.scrollTo(serviceViewerScroll);
     activeElementBeforeFrameDialog = null;
     serviceViewerScroll = null;
+    activeFrameOrigin = null;
   };
   const onAnimationEnd = event => {
     if (event.target === dialog) finishClosing();
@@ -1608,6 +1610,12 @@ function openServiceViewer(title, url, directUrl) {
       if (upgradedDirect) effectiveDirectUrl = appendSuffix(upgradedDirect, effectiveDirectUrl || effectiveUrl);
     }
   }
+  const manifestProxyOrigin = (typeof cachedManifestInfo !== 'undefined' && cachedManifestInfo?.proxyOrigin)
+    ? resolveSafeUrl(cachedManifestInfo.proxyOrigin)
+    : null;
+  if (manifestProxyOrigin && effectiveUrl.startsWith('/') && !effectiveUrl.startsWith('//') && /^\/(?:service-proxy|jellyfin|stremio|u)(?:\/|$)/.test(effectiveUrl)) {
+    effectiveUrl = `${manifestProxyOrigin.replace(/\/+$/, '')}${effectiveUrl}`;
+  }
   const dialog = document.getElementById('service-frame-modal');
   const titleEl = document.getElementById('service-frame-title');
   const iframe = document.getElementById('service-frame-iframe');
@@ -1641,6 +1649,12 @@ function openServiceViewer(title, url, directUrl) {
     }
   }
   iframe.title = title || 'Embedded service';
+  try {
+    const base = typeof location !== 'undefined' && /^https?:\/\//i.test(location.origin || '') ? location.origin : 'http://localhost';
+    activeFrameOrigin = new URL(effectiveUrl, base).origin;
+  } catch (_) {
+    activeFrameOrigin = null;
+  }
   iframe.src = effectiveUrl;
 
   const playerHelper = document.getElementById('service-frame-player-helper');
@@ -2140,7 +2154,11 @@ async function refreshServices() {
     const body = makeEl('div', 'service-card-body');
     const actions = makeEl('div', 'service-card-actions');
 
-    const rawEmbedUrl = service.proxyUrl || service.uiUrl;
+    const serviceProxyOrigin = safeServiceUrl(result?.proxyOrigin || (typeof cachedManifestInfo !== 'undefined' ? cachedManifestInfo?.proxyOrigin : null));
+    const rawProxyPath = (service.proxyUrl && typeof service.proxyUrl === 'string' && service.proxyUrl.startsWith('/') && !service.proxyUrl.startsWith('//') && serviceProxyOrigin)
+      ? `${serviceProxyOrigin.replace(/\/+$/, '')}${service.proxyUrl}`
+      : service.proxyUrl;
+    const rawEmbedUrl = rawProxyPath || service.uiUrl;
     const embedUrl = safeServiceUrl(rawEmbedUrl);
     if (embedUrl && service.enabled !== false) {
       if (serviceKey === 'flaresolverr') {
@@ -7464,6 +7482,35 @@ function initShortcutsAndHUD() {
       hudSet('hud-stat-codec', `${vcodec || '—'}${fpsText}`);
       hudSet('hud-stat-audio', acodec || '—');
     }).catch(() => {});
+  }
+
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('message', (event) => {
+      if (!statsHud || statsHud.style.display === 'none') return;
+      const frame = document.getElementById('service-frame-iframe');
+      if (!frame || !event || event.source !== frame.contentWindow) return;
+      if (!activeFrameOrigin || event.origin !== activeFrameOrigin) return;
+      const data = event.data;
+      if (!data || typeof data !== 'object' || data.type !== 'aio-hud-stats') return;
+      if (!data.active) {
+        hudSet('hud-stat-resolution', '—');
+        hudSet('hud-stat-codec', '—');
+        hudSet('hud-stat-audio', '—');
+        hudSet('hud-stat-latency', '—');
+        hudSet('hud-stat-buffer', '—');
+        hudSet('hud-stat-delivery', '—');
+        return;
+      }
+      const w = Number(data.width || 0), h = Number(data.height || 0);
+      hudSet('hud-stat-resolution', (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0) ? `${Math.round(w)}×${Math.round(h)}` : '—');
+      const fps = typeof data.fps === 'string' && /^[0-9]+ fps$/.test(data.fps) ? ` · ${data.fps}` : '';
+      hudSet('hud-stat-codec', `—${fps}`);
+      hudSet('hud-stat-latency', Number.isFinite(Number(data.dropped)) ? String(Math.max(0, Math.round(Number(data.dropped)))) : '—');
+      const buf = data.bufferAhead === null ? null : Number(data.bufferAhead);
+      hudSet('hud-stat-buffer', (buf !== null && Number.isFinite(buf) && buf >= 0) ? `${buf.toFixed(1)} s ahead` : '—');
+      const allowedDelivery = new Set(['MSE / Adaptive', 'HLS adaptive', 'Direct file']);
+      hudSet('hud-stat-delivery', allowedDelivery.has(data.delivery) ? data.delivery : '—');
+    });
   }
 
   function setHudVisible(visible) {
