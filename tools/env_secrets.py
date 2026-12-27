@@ -1,4 +1,5 @@
 """Shared generation rules for private deployment secrets."""
+import os
 from pathlib import Path
 import re
 import secrets
@@ -97,12 +98,28 @@ def parse_env_text(lines):
 
 def has_saved_stack_data(data_root):
     root = Path(data_root)
-    if not root.is_dir():
+    try:
+        if not root.is_dir():
+            return False
+    except OSError:
         return False
-    return any(
-        path.is_file() and path.name != '.env' and not path.name.startswith('.env-')
-        for path in root.rglob('*')
-    )
+    stack = [root]
+    while stack:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as entries:
+                for entry in entries:
+                    try:
+                        if entry.is_file(follow_symlinks=True):
+                            if entry.name != '.env' and not entry.name.startswith('.env-'):
+                                return True
+                        elif entry.is_dir(follow_symlinks=False):
+                            stack.append(Path(entry.path))
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return False
 
 
 def secrets_to_preserve(data_root, values, include_addon_password=False):

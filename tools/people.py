@@ -38,6 +38,8 @@ except ImportError:  # pragma: no cover - direct tools/ on sys.path
     import player_users as _pu
 
 _LOCK = threading.Lock()
+_ALIAS_CACHE = {'key': None, 'aliases': None}
+_RESERVED_SLUGS = frozenset(('main', 'local', 'healthz', 'ready', 'version', 'manifest-ready'))
 
 PERSON_FIELDS = ('preferredLanguages', 'preferredResolutions',
                  'preferredVisualTags', 'excludedVisualTags')
@@ -80,7 +82,7 @@ def slugify(name):
     slug = re.sub(r'[^a-z0-9]+', '-', text.lower()).strip('-')[:32].strip('-')
     if not slug:
         raise PeopleError('Enter a name with letters or numbers for this person.')
-    if slug in ('main', 'local'):
+    if slug in _RESERVED_SLUGS:
         slug += '-2'
     return slug
 
@@ -151,11 +153,14 @@ def _save_registry(path, data):
         with os.fdopen(fd, 'w', encoding='utf-8') as handle:
             json.dump(data, handle, indent=2, sort_keys=True)
             handle.write('\n')
+            handle.flush()
+            os.fsync(handle.fileno())
         try:
             os.chmod(pending, 0o600)
         except OSError:
             pass
         os.replace(pending, path)
+        _ALIAS_CACHE['key'] = None
     except BaseException:
         try:
             os.unlink(pending)
@@ -197,8 +202,16 @@ def list_people(base_url, registry_path=None):
 def known_aliases(registry_path=None):
     """Usernames the portal may answer at bare /{username} and /u/{username}."""
     aliases = {'local'}
+    path = _registry_path(registry_path)
     try:
-        registry = _load_registry(_registry_path(registry_path))
+        mtime_ns = os.stat(path).st_mtime_ns if os.path.isfile(path) else None
+    except OSError:
+        mtime_ns = None
+    cache_key = (path, mtime_ns)
+    if _ALIAS_CACHE['key'] == cache_key and _ALIAS_CACHE['aliases'] is not None:
+        return set(_ALIAS_CACHE['aliases'])
+    try:
+        registry = _load_registry(path)
     except PeopleError:
         return aliases
     for entry in registry.get('people', []):
@@ -206,6 +219,8 @@ def known_aliases(registry_path=None):
             alias = entry.get('alias') or entry.get('id')
             if alias:
                 aliases.add(str(alias))
+    _ALIAS_CACHE['key'] = cache_key
+    _ALIAS_CACHE['aliases'] = frozenset(aliases)
     return aliases
 
 
@@ -227,7 +242,7 @@ def _admin_headers(password):
             _origin() + '/api/v1/auth/login',
             data=json.dumps({'username': 'admin', 'password': password}).encode(),
             headers={'Content-Type': 'application/json'})
-        with urllib.request.urlopen(login, timeout=5) as resp:
+        with _pu._OPENER.open(login, timeout=5) as resp:
             cookies = resp.headers.get_all('Set-Cookie') or [resp.headers.get('Set-Cookie')]
             parts = [c.split(';')[0] for c in cookies if c]
             if parts:
@@ -244,7 +259,7 @@ def _create_child(config, password):
         data=json.dumps({'config': config, 'password': password}).encode(),
         headers=_admin_headers(password), method='POST')
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with _pu._OPENER.open(req, timeout=30) as resp:
             result = json.load(resp)
     except urllib.error.HTTPError as error:
         if error.code == 429:
@@ -279,7 +294,7 @@ def _create_alias(child_uuid, name, slug, password):
             _origin() + '/api/v1/profiles',
             data=json.dumps({'uuid': child_uuid, 'password': password, 'label': name}).encode(),
             headers=headers, method='POST')
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with _pu._OPENER.open(req, timeout=30) as resp:
             result = json.load(resp)
         data = result.get('data') if isinstance(result, dict) else None
         profile = data.get('profile') if isinstance(data, dict) else None
@@ -287,11 +302,12 @@ def _create_alias(child_uuid, name, slug, password):
         if not profile_id:
             return None, None
         _pace()
+        quoted_id = urllib.parse.quote(str(profile_id), safe='')
         req = urllib.request.Request(
-            _origin() + f'/api/v1/profiles/{profile_id}',
+            _origin() + f'/api/v1/profiles/{quoted_id}',
             data=json.dumps({'alias': slug}).encode(),
             headers=headers, method='PATCH')
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with _pu._OPENER.open(req, timeout=30) as resp:
             patched = json.load(resp)
         data = patched.get('data') if isinstance(patched, dict) else None
         profile = data.get('profile') if isinstance(data, dict) else None
@@ -308,10 +324,11 @@ def _delete_alias(profile_id, password):
         return
     try:
         _pace()
+        quoted_id = urllib.parse.quote(str(profile_id), safe='')
         req = urllib.request.Request(
-            _origin() + f'/api/v1/profiles/{profile_id}',
+            _origin() + f'/api/v1/profiles/{quoted_id}',
             headers=_admin_headers(password), method='DELETE')
-        with urllib.request.urlopen(req, timeout=30):
+        with _pu._OPENER.open(req, timeout=30):
             pass
     except Exception:
         pass
@@ -324,7 +341,7 @@ def _delete_child(uuid, password):
         _origin() + '/api/v1/user',
         headers={'Authorization': 'Basic ' + auth}, method='DELETE')
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with _pu._OPENER.open(req, timeout=15) as resp:
             resp.read()
             return resp.status or 200
     except urllib.error.HTTPError as error:
@@ -338,7 +355,7 @@ def _manifest_ok(uuid, encrypted):
         return False
     try:
         req = urllib.request.Request(f'{_origin()}/stremio/{uuid}/{encrypted}/manifest.json')
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with _pu._OPENER.open(req, timeout=10) as resp:
             data = json.load(resp)
         return isinstance(data, dict) and bool(data.get('id'))
     except Exception:
@@ -376,7 +393,7 @@ def _clone_aiometadata_profile(password, shared_uuid=None):
             f'{base}/api/config/load/{shared_uuid}',
             data=json.dumps(credentials).encode(),
             headers={'Content-Type': 'application/json'}, method='POST')
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with _pu._OPENER.open(req, timeout=30) as resp:
             loaded = json.load(resp)
         config = loaded.get('config') if isinstance(loaded, dict) else None
         if not isinstance(config, dict):
@@ -386,7 +403,7 @@ def _clone_aiometadata_profile(password, shared_uuid=None):
             f'{base}/api/config/save',
             data=json.dumps({'config': config, **credentials}).encode(),
             headers={'Content-Type': 'application/json'}, method='POST')
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with _pu._OPENER.open(req, timeout=30) as resp:
             saved = json.load(resp)
     except Exception:
         return None, None
@@ -495,7 +512,7 @@ def delete_person(main_uuid, password, base_url, person_id, registry_path=None):
             raise PeopleError(
                 'AIOStreams still serves this person, so their entry was kept. '
                 'If you rotated the stack password, re-apply setup first.', 409)
-        if status not in (200, 400, 404):
+        if status not in (200, 404):
             raise PeopleError('AIOStreams did not confirm removal. The entry was kept; refresh and try again.', 502)
         # Only drop the AIOStreams alias once removal is confirmed, so a
         # kept entry never strands a still-live profile (BUG-2).

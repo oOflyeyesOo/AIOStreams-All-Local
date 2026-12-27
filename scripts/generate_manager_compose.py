@@ -52,7 +52,12 @@ def generate(source):
                 named = re.findall(r'\$\{(PORT_[A-Z0-9_]+):-([0-9]+)\}', original)
                 variable = next((var for var, num in named if num == default),
                                 'PORT_' + name.upper().replace('-', '_'))
-                binding = '' if name in ('aiostreams', 'portal') else '${INTERNAL_BIND_IP:-127.0.0.1}:'
+                if name == 'aiostreams':
+                    binding = '${AIOSTREAMS_BIND_IP:-${INTERNAL_BIND_IP:-127.0.0.1}}:'
+                elif name == 'portal':
+                    binding = ''
+                else:
+                    binding = '${INTERNAL_BIND_IP:-127.0.0.1}:'
                 ports.append(binding + '${' + variable + ':-' + default + '}:' + target)
             service['ports'] = ports
         mounts = []
@@ -129,8 +134,11 @@ def generate(source):
             controller['environment'].append(entry)
             existing.add(key)
     source_text = (ROOT / 'docker-compose.yml').read_text(encoding='utf-8')
+    active_source_lines = '\n'.join(
+        line for line in source_text.splitlines() if not line.lstrip().startswith('#')
+    )
     existing = {entry.split('=', 1)[0] for entry in controller['environment']}
-    for variable in sorted(set(re.findall(r'\$\{([A-Za-z_][A-Za-z0-9_]*)', source_text))):
+    for variable in sorted(set(re.findall(r'\$\{([A-Za-z_][A-Za-z0-9_]*)', active_source_lines))):
         if variable not in existing:
             controller['environment'].append(variable + '=${' + variable + ':-}')
             existing.add(variable)

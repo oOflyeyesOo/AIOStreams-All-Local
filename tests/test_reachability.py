@@ -791,3 +791,16 @@ class ReachabilitySSRFHardeningTests(unittest.TestCase):
         for allowed in ("http://127.0.0.1:3001", "http://host.docker.internal:3001", "http://aiostreams:3000"):
             with self.subTest(allowed=allowed):
                 self.assertEqual(reachability._validate_origin_url(allowed), allowed)
+
+    def test_validate_origin_url_fails_closed_on_external_dns_error_but_allows_local_hosts(self):
+        with patch("tools.reachability.socket.getaddrinfo", side_effect=socket.gaierror("NXDOMAIN")):
+            with self.assertRaises(ValueError):
+                reachability._validate_origin_url("http://unresolvable.example.com:3001")
+            for local_origin in (
+                "http://localhost:3001",
+                "http://aiostreams:3000",
+                "http://aiometadata:3232",
+                "http://host.docker.internal:3001",
+            ):
+                with self.subTest(local_origin=local_origin):
+                    self.assertEqual(reachability._validate_origin_url(local_origin), local_origin)

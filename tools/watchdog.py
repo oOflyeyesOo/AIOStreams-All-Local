@@ -15,10 +15,12 @@ Can be executed as:
 
 import argparse
 from datetime import datetime, timezone
+import ipaddress
 import json
 import os
 from pathlib import Path
 import re
+import socket
 import sys
 import threading
 import time
@@ -108,8 +110,14 @@ def _env_file_value(env_file, key):
             parsed = parse_env_line(line)
             if parsed is not None and parsed[0] == key:
                 return parsed[1]
-        elif line.strip().startswith(f"{key}="):
-            return line.split("=", 1)[1].strip().strip('"').strip("'")
+        else:
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#") or "=" not in stripped:
+                continue
+            raw_key, raw_value = stripped.split("=", 1)
+            raw_key = re.sub(r"^export(?:\s+|$)", "", raw_key.strip())
+            if raw_key == key:
+                return raw_value.strip().strip("\"'")
     return ""
 
 
@@ -240,15 +248,31 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
 _NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirectHandler())
 
 
+def _is_forbidden_webhook_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    mapped = getattr(ip_obj, "ipv4_mapped", None)
+    if mapped is not None and _is_forbidden_webhook_ip(mapped):
+        return True
+    return (
+        ip_obj.is_private
+        or ip_obj.is_loopback
+        or ip_obj.is_link_local
+        or ip_obj.is_reserved
+        or ip_obj.is_multicast
+        or ip_obj.is_unspecified
+        or not ip_obj.is_global
+    )
+
+
 def is_safe_webhook_url(url_str: str) -> tuple[bool, str]:
     """Accept only HTTPS Discord webhook endpoints, never arbitrary outbound targets."""
     if not isinstance(url_str, str) or not url_str or any(ord(c) <= 32 for c in url_str):
         return False, "Invalid Discord webhook URL"
     try:
         parsed = urllib.parse.urlsplit(url_str)
+        host = (parsed.hostname or "").lower()
         if (
             parsed.scheme != "https"
-            or (parsed.hostname or "").lower() not in ("discord.com", "discordapp.com")
+            or host not in ("discord.com", "discordapp.com")
             or parsed.port not in (None, 443)
             or parsed.username is not None
             or parsed.password is not None
@@ -259,6 +283,21 @@ def is_safe_webhook_url(url_str: str) -> tuple[bool, str]:
             return False, "Invalid Discord webhook endpoint"
     except ValueError:
         return False, "Invalid Discord webhook URL"
+    try:
+        infos = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    except OSError:
+        infos = []
+    for info in infos:
+        sockaddr = info[4]
+        if not sockaddr:
+            continue
+        addr = str(sockaddr[0]).split("%", 1)[0]
+        try:
+            resolved_ip = ipaddress.ip_address(addr)
+        except ValueError:
+            continue
+        if _is_forbidden_webhook_ip(resolved_ip):
+            return False, "Discord webhook host resolved to a forbidden IP address"
     return True, ""
 
 

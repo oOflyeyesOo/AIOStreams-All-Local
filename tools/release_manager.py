@@ -92,7 +92,7 @@ def load_compose(path):
         current_service = None
         for line in Path(path).read_text(encoding='utf-8').splitlines():
             line_str = line.rstrip()
-            if not line_str or line_str.startswith('#'):
+            if not line_str.strip() or line_str.lstrip().startswith('#'):
                 continue
             m_svc = re.match(r'^(?:  |\t)([a-zA-Z0-9_-]+):\s*$', line_str)
             if m_svc:
@@ -103,6 +103,9 @@ def load_compose(path):
                 m_img = re.match(r'^\s+image:\s*([^\s#]+)', line_str)
                 if m_img:
                     services[current_service]['image'] = m_img.group(1).strip('"\'')
+                    continue
+                if re.match(r'^\s+build\s*:', line_str):
+                    services[current_service]['build'] = True
         return {'services': services}
 
 def make_bundle(compose_path,release,output,resolver=resolve_image):
@@ -134,12 +137,21 @@ def verify_backup(path):
     import tarfile
     try:
         with tarfile.open(path,'r:gz') as archive:
-            manifest=json.load(archive.extractfile('backup-manifest.json'))
-            if not manifest.get('postgresIncluded'):
+            manifest_member=archive.getmember('backup-manifest.json')
+            if manifest_member is None or not manifest_member.isfile():
+                raise RuntimeError('Refusing upgrade: backup manifest is not a regular file')
+            manifest_file=archive.extractfile(manifest_member)
+            if manifest_file is None:
+                raise RuntimeError('Refusing upgrade: backup manifest is unreadable')
+            with manifest_file:
+                manifest=json.load(manifest_file)
+            if not isinstance(manifest,dict) or not manifest.get('postgresIncluded'):
                 raise RuntimeError('Refusing upgrade: backup lacks PostgreSQL')
             for name in ('postgres_cluster.sql','.env','data/aiostreams/db.sqlite','data/aiostreams/aiostreams_install.json'):
-                if archive.getmember(name).size<=0:raise RuntimeError('Refusing upgrade: backup is incomplete')
-    except (KeyError,tarfile.TarError,ValueError) as error:
+                member=archive.getmember(name)
+                if member is None or not member.isfile() or member.size<=0:
+                    raise RuntimeError('Refusing upgrade: backup is incomplete')
+    except (KeyError,tarfile.TarError,ValueError,TypeError,AttributeError) as error:
         raise RuntimeError('Refusing upgrade: backup is incomplete or invalid') from error
     digest=hashlib.sha256()
     with open(path,'rb') as source:
@@ -157,9 +169,21 @@ def portal_id(args,path):
     return ids[0]
 
 def save_private(path,data):
-    path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
-    descriptor=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600)
-    with os.fdopen(descriptor,'w',encoding='utf-8') as output:json.dump(data,output,indent=2)
+    path=Path(path);path.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+    tmp_path=path.with_name(f'.{path.name}.{os.getpid()}.{time.monotonic_ns()}.tmp')
+    descriptor=os.open(tmp_path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+    try:
+        with os.fdopen(descriptor,'w',encoding='utf-8') as output:
+            json.dump(data,output,indent=2)
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(tmp_path,path)
+    except Exception:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 def controller(args,path):
     portal=portal_id(args,path)
@@ -184,15 +208,27 @@ def check_pinned(path,local=False):
 def upgrade(args):
     check_pinned(args.current,args.allow_local);check_pinned(args.target,args.allow_local)
     portal=portal_id(args,args.current)
-    directory=Path(args.backup_dir).resolve();directory.mkdir(parents=True,exist_ok=True)
+    directory=Path(args.backup_dir).resolve();directory.mkdir(parents=True,exist_ok=True,mode=0o700)
+    try:
+        os.chmod(directory,0o700)
+    except OSError:
+        pass
     code="import sys;sys.path.insert(0,'/app');from tools.backup import create_backup;print(create_backup(label='pre-update').name)"
     name=command(['docker','exec',portal,'python3','-c',code]).strip().splitlines()[-1]
     if Path(name).name!=name or not re.fullmatch(r'aio-backup-[A-Za-z0-9.-]+\.tar\.gz',name):raise RuntimeError('Unexpected backup filename')
     archive=directory/name
-    command(['docker','cp',portal+':/app/backups/'+name,str(archive)])
-    os.chmod(archive,0o600)
-    checksum=verify_backup(archive)
-    previous=directory/'previous.compose.yml';previous.write_bytes(Path(args.current).read_bytes());os.chmod(previous,0o600)
+    old_umask=os.umask(0o077)
+    try:
+        command(['docker','cp',portal+':/app/backups/'+name,str(archive)])
+        os.chmod(archive,0o600)
+        checksum=verify_backup(archive)
+        previous=directory/'previous.compose.yml'
+        prev_fd=os.open(previous,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600)
+        with os.fdopen(prev_fd,'wb') as prev_out:
+            prev_out.write(Path(args.current).read_bytes())
+        os.chmod(previous,0o600)
+    finally:
+        os.umask(old_umask)
     restorer=command(['docker','inspect',portal,'--format','{{.Image}}']).strip()
     state={'format':'aio-upgrade-v1','project':args.project,'previous':str(previous),'target':str(Path(args.target).resolve()),
            'archive':str(archive),'archiveName':name,'backupSha256':checksum,'restoreImage':restorer,'status':'backup-verified'}
@@ -213,24 +249,42 @@ def upgrade(args):
 def rollback(args):
     state=json.loads(Path(args.state).read_text())
     if state.get('format')!='aio-upgrade-v1' or state['project']!=args.project:raise ValueError('Recovery state project mismatch')
-    if verify_backup(state['archive'])!=state['backupSha256']:raise ValueError('Backup changed after upgrade; refusing restore')
+    raw_archive=Path(state['archive'])
+    archive_path=raw_archive.resolve()
+    if raw_archive.is_symlink() or not archive_path.is_file():
+        raise ValueError('Backup archive must be a regular file')
+    if verify_backup(archive_path)!=state['backupSha256']:raise ValueError('Backup changed after upgrade; refusing restore')
+    archive_name=state.get('archiveName','')
+    if not isinstance(archive_name,str) or Path(archive_name).name!=archive_name or not re.fullmatch(r'aio-backup-[A-Za-z0-9.-]+\.tar\.gz',archive_name):
+        raise ValueError('Invalid backup archive filename')
+    restore_image=state.get('restoreImage','')
+    if not isinstance(restore_image,str) or not (PIN.fullmatch(restore_image) or LOCAL.fullmatch(restore_image)):
+        raise ValueError('Recovery restoreImage must be an immutable digest')
     config=check_pinned(state['previous'],args.allow_local)
     portal=portal_id(args,state['target'])
     keep={'portal','controller','shared-postgres','shared-redis'}
     current=load_compose(state['target'])
     stop=[name for name in current['services'] if name not in keep]
-    command(compose(args,state['target'])+['stop']+stop)
-    command(['docker','cp',state['archive'],portal+':/app/backups/'+state['archiveName']])
+    if stop:
+        command(compose(args,state['target'])+['stop']+stop)
+    command(['docker','cp',str(archive_path),portal+':/app/backups/'+archive_name])
     inspect_raw=command(['docker','inspect',portal]).strip()
     portal_info=json.loads(inspect_raw)[0] if inspect_raw.startswith('[') else {}
     portal_env={k:v for item in portal_info.get('Config',{}).get('Env',[]) if '=' in item for k,v in [item.split('=',1)]}
     networks=list(portal_info.get('NetworkSettings',{}).get('Networks',{}).keys())
     run_cmd=['docker','run','--rm','--user','0:0','--volumes-from',portal,'-e','AIO_PROJECT_NAME='+args.project]
+    run_env=None
     for env_key in ('COMPOSE_CONTROL_SOCKET','AIO_CONTROL_TOKEN'):
-        if portal_env.get(env_key):run_cmd+=['-e',env_key+'='+portal_env[env_key]]
+        val=portal_env.get(env_key)
+        if val:
+            if env_key=='AIO_CONTROL_TOKEN':
+                run_cmd+=['-e',env_key]
+                run_env=dict(os.environ,AIO_CONTROL_TOKEN=val)
+            else:
+                run_cmd+=['-e',env_key+'='+val]
     if networks:run_cmd+=['--network',networks[0]]
     code="import sys;from pathlib import Path;sys.path.insert(0,'/opt/aio');from tools.backup import restore_backup;sys.exit(0 if restore_backup(Path('/app/backups')/sys.argv[1],Path('/app')) else 1)"
-    command(run_cmd+['--entrypoint','python3',state['restoreImage'],'-c',code,state['archiveName']])
+    command(run_cmd+['--entrypoint','python3',restore_image,'-c',code,archive_name],env=run_env)
     command(compose(args,state['previous'])+['up','-d','--remove-orphans','--wait','--wait-timeout','600'])
     controller(args,state['previous'])
     state['status']='rolled-back';save_private(args.state,state)

@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 import subprocess
 
-from tools.resources import parse_bytes, get_stack_resources
+from tools.resources import parse_bytes, get_stack_resources, resolve_compose_project
 
 
 class TestResources(unittest.TestCase):
@@ -63,6 +63,26 @@ class TestResources(unittest.TestCase):
         # Unfiltered
         res_all = get_stack_resources(filter_aio=False)
         self.assertEqual(res_all["container_count"], 3)
+
+    def test_resolve_compose_project_rejects_invalid_env_names(self):
+        for bad in ("bad;name", "proj space", "proj/slash", "proj=x"):
+            with self.subTest(bad=bad), patch.dict("os.environ", {"AIO_PROJECT_NAME": bad, "COMPOSE_PROJECT_NAME": ""}, clear=False):
+                self.assertEqual(resolve_compose_project(), "")
+
+    @patch("subprocess.run")
+    def test_unresolved_project_matches_compose_v2_names(self, mock_run):
+        mock_output = (
+            "mystack-aiostreams-1\t0.5%\t120MiB / 15GiB\t0.8%\t1MB / 1MB\t5\n"
+            "my.proj-shared-postgres-2\t0.2%\t80MiB / 15GiB\t0.5%\t1MB / 1MB\t3\n"
+            "mystack-web-1\t0.1%\t50MiB / 15GiB\t0.3%\t1MB / 1MB\t2\n"
+            "mystack-aiostreams-abc\t0.1%\t40MiB / 15GiB\t0.2%\t1MB / 1MB\t1\n"
+        )
+        mock_proc = MagicMock(returncode=0, stdout=mock_output)
+        mock_run.return_value = mock_proc
+        with patch("tools.resources.resolve_compose_project", return_value=""):
+            res = get_stack_resources(filter_aio=True)
+        names = [c["name"] for c in res["containers"]]
+        self.assertEqual(names, ["mystack-aiostreams-1", "my.proj-shared-postgres-2"])
 
 
 if __name__ == "__main__":

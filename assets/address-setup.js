@@ -5,8 +5,10 @@
     return host === 'localhost' || host === '::1' || /^127\./.test(host);
   }
   function lanHost(host) {
-    return localHost(host) || /^10\.|^192\.168\.|^172\.(1[6-9]|2[0-9]|3[01])\./.test(host) ||
-      /^\[?(fc|fd|fe80):/i.test(host) || host.includes(':') || !host.includes('.') || /\.(local|lan|home\.arpa)$/.test(host);
+    const h = host.replace(/^\[|\]$/g, '').toLowerCase();
+    return localHost(h) || /^10\.|^192\.168\.|^172\.(1[6-9]|2[0-9]|3[01])\./.test(h) ||
+      /^(?:f[cd][0-9a-f]{2}|fe[89ab][0-9a-f]):/i.test(h) || (!h.includes(':') && !h.includes('.')) ||
+      /\.(local|lan|home\.arpa)$/.test(h);
   }
   function inspectAddress(value, origin, port = 3001) {
     const browser = new URL(origin);
@@ -19,10 +21,14 @@
     } catch (_) { issue = 'Enter your server’s LAN address or public domain.'; }
     // A public portal domain does not imply that the streaming port has TLS or is exposed.
     if (lanHost(browser.hostname) && !localHost(browser.hostname)) {
-      const detected = new URL(browser.origin);
-      detected.protocol = 'http:';
-      detected.port = String(port);
-      suggestion = detected.origin;
+      const portStr = String(port).trim();
+      const portNum = /^\d+$/.test(portStr) ? Number(portStr) : NaN;
+      if (Number.isInteger(portNum) && portNum >= 1 && portNum <= 65535) {
+        const detected = new URL(browser.origin);
+        detected.protocol = 'http:';
+        detected.port = String(portNum);
+        suggestion = detected.origin;
+      }
     }
     return {issue, suggestion};
   }

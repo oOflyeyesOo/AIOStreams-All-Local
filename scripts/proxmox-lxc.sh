@@ -7172,7 +7172,7 @@ lxc_merge_aio_env_file() {
       continue
     fi
     case "$key" in
-      ADDON_PASSWORD|SECRET_KEY|POSTGRES_PASSWORD|PROWLARR_API_KEY|PICTORIUM_ADMIN_TOKEN|BTTRSUBS_CONFIG_SECRET)
+      ADDON_PASSWORD|SECRET_KEY|POSTGRES_PASSWORD|PROWLARR_API_KEY|PICTORIUM_ADMIN_TOKEN|BTTRSUBS_CONFIG_SECRET|AIO_CONTROL_TOKEN)
         lxc_log_info "Keeping generated secret '${key}' (the ${source_label} value for a generated secret is ignored)."
         continue
         ;;
@@ -8080,11 +8080,11 @@ AIO_DIR=${q_aio_dir}
 BACKUP_DIR="\${AIO_DIR}/backups"
 stamp="\$(date +%Y%m%d-%H%M%S)"
 mkdir -p -m 0700 "\$BACKUP_DIR"
-tmp_archive="\$(mktemp "\${BACKUP_DIR}/.aiostreams-\${stamp}.XXXXXX")"
-trap 'rm -f "\$tmp_archive"' EXIT
-if [[ -f "${AIO_DIR}/tools/backup.py" ]] && command -v python3 >/dev/null 2>&1; then
-  python3 "${AIO_DIR}/tools/backup.py" --backup --project-dir "\$AIO_DIR" --output-dir "\$BACKUP_DIR" --keep-last 7
+if [[ -f "\${AIO_DIR}/tools/backup.py" ]] && command -v python3 >/dev/null 2>&1; then
+  python3 "\${AIO_DIR}/tools/backup.py" --backup --project-dir "\$AIO_DIR" --output-dir "\$BACKUP_DIR" --keep-last 7
 else
+  tmp_archive="\$(mktemp "\${BACKUP_DIR}/.aiostreams-\${stamp}.XXXXXX")"
+  trap 'rm -f "\$tmp_archive"' EXIT
   tar_rc=0
   tar --warning=no-file-changed -czf "\$tmp_archive" -C "\$AIO_DIR" --exclude='./backups' . || tar_rc=\$?
   if (( tar_rc > 1 )); then
@@ -8357,7 +8357,7 @@ _lxc_filter_bootstrap_env() {
     key="${key%"${key##*[![:space:]]}"}"
     [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
     case "$key" in
-      ADDON_PASSWORD|SECRET_KEY|POSTGRES_PASSWORD|PROWLARR_API_KEY|PICTORIUM_ADMIN_TOKEN|BTTRSUBS_CONFIG_SECRET)
+      ADDON_PASSWORD|SECRET_KEY|POSTGRES_PASSWORD|PROWLARR_API_KEY|PICTORIUM_ADMIN_TOKEN|BTTRSUBS_CONFIG_SECRET|AIO_CONTROL_TOKEN)
         continue
         ;;
     esac
@@ -9646,6 +9646,7 @@ run_self_update_mode() {
   fi
   expected="${expected,,}"
   actual="$("${sums_cmd[@]}" "${tmp_dir}/proxmox-lxc.sh" | awk '{print $1}')"
+  actual="${actual,,}"
   if [[ "$actual" != "$expected" ]]; then
     rm -rf -- "$tmp_dir"
     die "--self-update: checksum MISMATCH for ${latest} (expected ${expected}, got ${actual}); refusing to replace the script."
@@ -9677,6 +9678,7 @@ run_verify_checksum_mode() {
   fi
   expected="${expected,,}"
   actual="$("${sums_cmd[@]}" "$VERIFY_SCRIPT" | awk '{print $1}')"
+  actual="${actual,,}"
   if [[ "$actual" == "$expected" ]]; then
     log_success "Checksum OK: ${VERIFY_SCRIPT} matches ${VERIFY_SUMS} (sha256 ${actual})."
     return 0

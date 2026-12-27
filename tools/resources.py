@@ -44,11 +44,24 @@ AIO_CONTAINERS = {
 }
 
 
+_PROJECT_NAME_RE = re.compile(r"[a-zA-Z0-9._-]+")
+_COMPOSE_V2_NAME_RE = re.compile(
+    r"^[a-zA-Z0-9._-]+-(?:"
+    + "|".join(re.escape(name) for name in sorted(AIO_CONTAINERS, key=len, reverse=True))
+    + r")-\d+$"
+)
+
+
+def _is_aio_container_name(name: str) -> bool:
+    return name in AIO_CONTAINERS or name.startswith("aio-") or bool(_COMPOSE_V2_NAME_RE.fullmatch(name))
+
+
 def resolve_compose_project() -> str:
     """Resolve the active Compose project name from env or docker container label."""
-    proj = os.environ.get("AIO_PROJECT_NAME") or os.environ.get("COMPOSE_PROJECT_NAME")
-    if proj:
-        return proj.strip()
+    for key in ("AIO_PROJECT_NAME", "COMPOSE_PROJECT_NAME"):
+        proj = (os.environ.get(key) or "").strip()
+        if proj:
+            return proj if _PROJECT_NAME_RE.fullmatch(proj) else ""
     hostname = os.environ.get("HOSTNAME")
     if hostname:
         try:
@@ -58,7 +71,7 @@ def resolve_compose_project() -> str:
             )
             if inspect_res.returncode == 0:
                 found = inspect_res.stdout.strip()
-                if found and found != "<no value>" and re.fullmatch(r"[a-zA-Z0-9._-]+", found):
+                if found and found != "<no value>" and _PROJECT_NAME_RE.fullmatch(found):
                     return found
         except Exception:
             pass
@@ -96,6 +109,8 @@ def get_stack_resources(filter_aio: bool = True) -> dict:
         "--format", "{{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.NetIO}}\t{{.PIDs}}"
     ]
     project = resolve_compose_project() if filter_aio else None
+    if project and not _PROJECT_NAME_RE.fullmatch(project):
+        project = ""
     try:
         if project:
             listing = _docker_run(["docker", "ps", "-q", "--filter",
@@ -138,7 +153,7 @@ def get_stack_resources(filter_aio: bool = True) -> dict:
         if len(parts) < 5:
             continue
         c_name = parts[0].strip()
-        if filter_aio and not project and c_name not in AIO_CONTAINERS and not c_name.startswith("aio-"):
+        if filter_aio and not project and not _is_aio_container_name(c_name):
             continue
 
         cpu_raw = parts[1].strip()

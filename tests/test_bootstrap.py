@@ -430,7 +430,7 @@ class BootstrapTests(unittest.TestCase):
              patch.object(bootstrap, "make_request", side_effect=replies) as request:
             self.assertEqual(bootstrap.unlock_aiostreams_profile("saved-profile", "old-link-token"),
                              ("after-password", "new-link-token"))
-        clear_env.assert_called_once_with("AIO_PASSWORD_PREVIOUS", "")
+        clear_env.assert_not_called()
         self.assertTrue(request.call_args.args[0].endswith("/user/password"))
         self.assertEqual(request.call_args.kwargs["data"], {"newPassword": "after-password"})
 
@@ -1852,3 +1852,302 @@ class BootstrapSecurityHardeningTests(unittest.TestCase):
         minimal_body = json.loads(opener.requests[2][1].decode("utf-8"))
         self.assertEqual(minimal_body["languages"], ["English"])
         self.assertNotIn("subsource", minimal_body)
+
+    def test_make_request_refuses_cross_origin_redirect_with_body_or_non_get_method(self):
+        import http.server
+        import threading
+
+        dest_hits = []
+
+        class DestHandler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                dest_hits.append("POST")
+                self.send_response(200)
+                self.end_headers()
+
+            def do_PUT(self):
+                dest_hits.append("PUT")
+                self.send_response(200)
+                self.end_headers()
+
+            def do_GET(self):
+                dest_hits.append("GET")
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        dest_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), DestHandler)
+
+        class SourceHandler(http.server.BaseHTTPRequestHandler):
+            def _drain(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                if length:
+                    self.rfile.read(length)
+
+            def do_POST(self):
+                self._drain()
+                self.send_response(307)
+                self.send_header("Location", f"http://127.0.0.1:{dest_srv.server_port}/collect")
+                self.end_headers()
+
+            def do_DELETE(self):
+                self._drain()
+                self.send_response(302)
+                self.send_header("Location", f"http://127.0.0.1:{dest_srv.server_port}/collect")
+                self.end_headers()
+
+            def do_GET(self):
+                self._drain()
+                self.send_response(302)
+                self.send_header("Location", f"http://127.0.0.1:{dest_srv.server_port}/collect")
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        src_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), SourceHandler)
+        t1 = threading.Thread(target=dest_srv.serve_forever, daemon=True)
+        t2 = threading.Thread(target=src_srv.serve_forever, daemon=True)
+        t1.start()
+        t2.start()
+        try:
+            res_post = bootstrap.make_request(
+                f"http://127.0.0.1:{src_srv.server_port}/login",
+                method="POST",
+                data={"password": "secret"},
+                allow_fallback=False,
+            )
+            self.assertEqual(res_post.get("error"), 307)
+            self.assertIn("Blocked cross-origin redirect", res_post.get("message", ""))
+
+            res_del = bootstrap.make_request(
+                f"http://127.0.0.1:{src_srv.server_port}/item",
+                method="DELETE",
+                allow_fallback=False,
+            )
+            self.assertEqual(res_del.get("error"), 302)
+            self.assertIn("Blocked cross-origin redirect", res_del.get("message", ""))
+
+            # Also verify a GET with an explicit body is refused cross-origin.
+            res_get_body = bootstrap.make_request(
+                f"http://127.0.0.1:{src_srv.server_port}/search",
+                method="GET",
+                data={"apiKey": "secret"},
+                allow_fallback=False,
+            )
+            self.assertEqual(res_get_body.get("error"), 302)
+            self.assertIn("Blocked cross-origin redirect", res_get_body.get("message", ""))
+            self.assertEqual(dest_hits, [])
+        finally:
+            src_srv.shutdown()
+            src_srv.server_close()
+            dest_srv.shutdown()
+            dest_srv.server_close()
+            t1.join()
+            t2.join()
+
+    def test_get_aiostreams_auth_headers_uses_no_redirect_opener(self):
+        class FakeResp:
+            def __init__(self):
+                self.headers = self
+
+            def get_all(self, name):
+                return ["sid=abc; HttpOnly"] if name == "Set-Cookie" else []
+
+            def get(self, name):
+                return "sid=abc; HttpOnly" if name == "Set-Cookie" else None
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        with patch.object(bootstrap._NO_REDIRECT_OPENER, "open", return_value=FakeResp()) as no_redir, \
+             patch("urllib.request.urlopen", side_effect=AssertionError("must not call urlopen")):
+            headers = bootstrap.get_aiostreams_auth_headers("http://aiostreams:3000")
+        no_redir.assert_called_once()
+        self.assertEqual(headers.get("Cookie"), "sid=abc")
+
+    def test_auto_configure_bttrsubs_rejects_non_http_scheme_and_disables_redirects(self):
+        with patch.dict(os.environ, {"BTTRSUBS_MANIFEST_URL": ""}), \
+             patch.object(bootstrap, "BTTRSUBS_URL", "file:///etc/passwd"), \
+             patch.object(bootstrap, "get_service_fallback_url", return_value=None), \
+             patch.object(bootstrap, "is_url_reachable", return_value=True), \
+             patch("urllib.request.build_opener") as build_opener:
+            self.assertIsNone(bootstrap.auto_configure_bttrsubs("user-uuid-1", "secret-pw"))
+            build_opener.assert_not_called()
+
+        built_handlers = []
+
+        class FakeResp:
+            status = 200
+
+            def read(self):
+                return b'{"manifestUrl":"http://bttrsubs:7000/tok/manifest.json"}'
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        class FakeOpener:
+            def open(self, req, timeout=None):
+                if req.full_url.endswith("/login"):
+                    import urllib.error as urlerror
+                    raise urlerror.HTTPError(req.full_url, 302, "Found", {"Location": "/configure"}, None)
+                return FakeResp()
+
+        def capture_opener(*handlers):
+            built_handlers.extend(handlers)
+            return FakeOpener()
+
+        with patch.dict(os.environ, {"BTTRSUBS_MANIFEST_URL": "", "ADDON_PASSWORD": "test-addon-pw"}), \
+             patch.object(bootstrap, "BTTRSUBS_URL", "http://bttrsubs:7000"), \
+             patch.object(bootstrap, "is_url_reachable", return_value=True), \
+             patch("urllib.request.build_opener", side_effect=capture_opener):
+            url = bootstrap.auto_configure_bttrsubs("user-uuid-1", "secret-pw")
+        self.assertEqual(url, "http://bttrsubs:7000/tok/manifest.json")
+        self.assertTrue(any(isinstance(h, bootstrap._NoRedirectHandler) for h in built_handlers))
+
+    def test_repair_people_persists_rotated_token_when_put_fails_and_checks_aiom_reset(self):
+        registry = {"people": [{"id": "alex", "uuid": "child-1", "encryptedPassword": "old-enc",
+                                "aiometadataProfileUuid": "aiom/1?x=2"}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "people_registry.json"
+            path.write_text(json.dumps(registry), encoding="utf-8")
+
+            def fail_put(url, **kwargs):
+                if url.endswith("/api/v1/user?raw=true"):
+                    return {"success": True, "data": {"userData": {"parentConfig": {"password": "old"}, "presets": []}}}
+                if url.endswith("/api/v1/user/password"):
+                    return {"success": True, "data": {"encryptedPassword": "new-enc"}}
+                if url.endswith("/api/v1/user") and kwargs.get("method") == "PUT":
+                    return {"error": 500, "message": "boom"}
+                return {"error": 404}
+
+            with patch.object(bootstrap, "_people_registry_path", return_value=str(path)), \
+                 patch.object(bootstrap, "ADDON_PASSWORD", "after-password"), \
+                 patch.dict(bootstrap.os.environ, {"DEFAULT_AIO_UUID": ""}), \
+                 patch.object(bootstrap, "make_request", side_effect=fail_put), \
+                 patch.object(bootstrap.time, "sleep", lambda *_: None):
+                bootstrap._repair_people_after_rotation("before-password")
+
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(saved["people"][0]["encryptedPassword"], "new-enc")
+
+            reset_urls = []
+
+            def fail_aiom_reset(url, **kwargs):
+                if url.endswith("/api/v1/user?raw=true"):
+                    return {"success": True, "data": {"userData": {"parentConfig": {"password": "old"}, "presets": []}}}
+                if url.endswith("/api/v1/user/password"):
+                    return {"success": True, "data": {"encryptedPassword": "new-enc-2"}}
+                if url.endswith("/api/v1/user") and kwargs.get("method") == "PUT":
+                    return {"success": True}
+                if "reset-password" in url:
+                    reset_urls.append(url)
+                    return {"error": 500}
+                return {"error": 404}
+
+            captured = io.StringIO()
+            with patch.object(bootstrap, "_people_registry_path", return_value=str(path)), \
+                 patch.object(bootstrap, "ADDON_PASSWORD", "after-password"), \
+                 patch.dict(bootstrap.os.environ, {"DEFAULT_AIO_UUID": ""}), \
+                 patch.object(bootstrap, "make_request", side_effect=fail_aiom_reset), \
+                 patch.object(bootstrap.time, "sleep", lambda *_: None), \
+                 contextlib.redirect_stdout(captured):
+                bootstrap._repair_people_after_rotation("before-password")
+
+            self.assertEqual(len(reset_urls), 1)
+            self.assertIn("aiom%2F1%3Fx%3D2/reset-password", reset_urls[0])
+            self.assertIn("could not reset AIOMetadata password", captured.getvalue())
+            self.assertNotIn("Repaired person alex", captured.getvalue())
+
+    def test_make_install_record_readable_uses_0640(self):
+        with patch.object(bootstrap.os, "chmod") as chmod_mock:
+            bootstrap._make_install_record_readable("/tmp/aiostreams_install.json")
+        chmod_mock.assert_called_once_with("/tmp/aiostreams_install.json", 0o640)
+
+    def test_tune_prowlarr_indexers_skips_state_mutation_on_put_failure(self):
+        indexers = [
+            {"id": 1, "name": "YTS", "implementation": "Cardigann", "enable": True, "priority": 25, "tags": [2]},
+        ]
+        tags = [{"id": 2, "label": "aio-bypassarr"}, {"id": 3, "label": "aio-main"}, {"id": 4, "label": "aio-fallback"}]
+
+        def fail_put(url, **kwargs):
+            if url.endswith("/api/v1/indexer"):
+                return json.loads(json.dumps(indexers))
+            if url.endswith("/api/v1/tag"):
+                return json.loads(json.dumps(tags))
+            if "/api/v1/indexer/" in url:
+                return {"error": 500, "message": "failed"}
+            return {"error": 404}
+
+        with patch.object(bootstrap, "make_request", side_effect=fail_put), \
+             patch.object(bootstrap, "update_env_file", return_value=True) as env_file:
+            bootstrap.tune_prowlarr_indexers()
+        env_file.assert_not_called()
+
+        # And when update_env_file returns False, a warning is logged instead of success.
+        def ok_put(url, **kwargs):
+            if url.endswith("/api/v1/indexer"):
+                return json.loads(json.dumps(indexers))
+            if url.endswith("/api/v1/tag"):
+                return json.loads(json.dumps(tags))
+            if "/api/v1/indexer/" in url:
+                return {"success": True}
+            return {"error": 404}
+
+        captured = io.StringIO()
+        with patch.object(bootstrap, "make_request", side_effect=ok_put), \
+             patch.object(bootstrap, "update_env_file", return_value=False), \
+             contextlib.redirect_stdout(captured):
+            bootstrap.tune_prowlarr_indexers()
+        self.assertIn("could not persist PROWLARR_TIER_TAGS_STATE", captured.getvalue())
+        self.assertNotIn("Indexer tier tags updated", captured.getvalue())
+
+    def test_redact_secrets_covers_new_key_parts_and_query_params(self):
+        env = {
+            "SVC_CREDENTIAL": "cred-secret-val",
+            "ALERT_WEBHOOK": "https://hooks.example.test/abc123",
+            "CUSTOM_APIKEY": "custom-apikey-val",
+        }
+        with patch.dict(os.environ, env):
+            rendered = bootstrap.redact_secrets(
+                "c=cred-secret-val w=https://hooks.example.test/abc123 k=custom-apikey-val "
+                "http://svc/?pass=p1&pwd=p2&key=k1&auth=a1&webhook=w1"
+            )
+        for leaked in (
+            "cred-secret-val",
+            "https://hooks.example.test/abc123",
+            "custom-apikey-val",
+            "pass=p1",
+            "pwd=p2",
+            "key=k1",
+            "auth=a1",
+            "webhook=w1",
+        ):
+            self.assertNotIn(leaked, rendered)
+
+    def test_resolve_saved_aiometadata_manifest_url_quotes_path_segments(self):
+        url_both = bootstrap._resolve_saved_aiometadata_manifest_url({"uuid": "u/1", "compressedConfig": "a b/c"})
+        self.assertEqual(url_both, f"{bootstrap.AIOMETADATA_URL}/stremio/u%2F1/a%20b%2Fc/manifest.json")
+        url_only = bootstrap._resolve_saved_aiometadata_manifest_url({"uuid": "u?1#2"})
+        self.assertEqual(url_only, f"{bootstrap.AIOMETADATA_URL}/stremio/u%3F1%232/manifest.json")
+
+    def test_sync_aiostreams_native_usenet_uses_service_fallback_url(self):
+        probed = []
+
+        def fake_reach(url, timeout=1.0):
+            probed.append(url)
+            return False
+
+        with patch.object(bootstrap, "AIOSTREAMS_URL", "http://aiostreams:3000"), \
+             patch.object(bootstrap, "get_service_fallback_url", return_value="http://127.0.0.1:4321"), \
+             patch.object(bootstrap, "is_url_reachable", side_effect=fake_reach):
+            self.assertFalse(bootstrap.sync_aiostreams_native_usenet())
+        self.assertEqual(probed, ["http://aiostreams:3000", "http://127.0.0.1:4321"])

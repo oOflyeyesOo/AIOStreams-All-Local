@@ -1001,6 +1001,37 @@ class WatchdogSecurityAndTelemetryTests(unittest.TestCase):
         self.assertTrue(entered)
         self.assertEqual(watchdog.MEMORY_FAILURES["aio-aiostreams"], 1)
 
+    def test_is_safe_webhook_url_blocks_forbidden_resolved_ips_and_allows_offline(self):
+        valid_url = "https://discord.com/api/webhooks/123456/token_abc-1"
+        for bad_ip in ("127.0.0.1", "169.254.169.254", "10.0.0.1", "0.0.0.0", "224.0.0.1", "::1", "::ffff:127.0.0.1"):
+            family = socket.AF_INET6 if ":" in bad_ip else socket.AF_INET
+            infos = [(family, socket.SOCK_STREAM, 0, "", (bad_ip, 443))]
+            with self.subTest(bad_ip=bad_ip), mock.patch.object(watchdog.socket, "getaddrinfo", return_value=infos):
+                safe, _reason = watchdog.is_safe_webhook_url(valid_url)
+                self.assertFalse(safe)
+
+        pub_infos = [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("162.159.136.232", 443))]
+        with mock.patch.object(watchdog.socket, "getaddrinfo", return_value=pub_infos):
+            self.assertTrue(watchdog.is_safe_webhook_url(valid_url)[0])
+
+        with mock.patch.object(watchdog.socket, "getaddrinfo", side_effect=socket.gaierror("offline")):
+            self.assertTrue(watchdog.is_safe_webhook_url(valid_url)[0])
+
+    def test_env_file_value_fallback_matches_parse_env_line(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            env_file = Path(tmp) / ".env"
+            env_file.write_text(
+                "export FOO = \"bar#baz # keep\"\n"
+                "exportBAR=ignored\n"
+                "  SPACED  =  'val#1'  \n",
+                encoding="utf-8",
+            )
+            with mock.patch.object(watchdog, "parse_env_line", None):
+                self.assertEqual(watchdog._env_file_value(env_file, "FOO"), "bar#baz # keep")
+                self.assertEqual(watchdog._env_file_value(env_file, "BAR"), "")
+                self.assertEqual(watchdog._env_file_value(env_file, "SPACED"), "val#1")
+
 
 if __name__ == "__main__":
     unittest.main()

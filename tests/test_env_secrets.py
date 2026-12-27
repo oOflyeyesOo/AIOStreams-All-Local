@@ -4,6 +4,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from tools import env_secrets
 
@@ -46,6 +47,29 @@ class TestEnvSecrets(unittest.TestCase):
             nested.parent.mkdir(parents=True)
             nested.write_text("data", encoding="utf-8")
             self.assertTrue(env_secrets.has_saved_stack_data(root))
+
+    def test_has_saved_stack_data_handles_permission_errors_gracefully(self):
+        import os
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            restricted = root / "restricted"
+            restricted.mkdir()
+            readable = root / "readable"
+            readable.mkdir()
+            (readable / "state.db").write_text("ok", encoding="utf-8")
+
+            real_scandir = os.scandir
+
+            def flaky_scandir(path):
+                if Path(path) == restricted:
+                    raise PermissionError("access denied")
+                return real_scandir(path)
+
+            with patch.object(env_secrets.os, "scandir", side_effect=flaky_scandir):
+                self.assertTrue(env_secrets.has_saved_stack_data(root))
+
+            with patch.object(env_secrets.os, "scandir", side_effect=PermissionError("denied")):
+                self.assertFalse(env_secrets.has_saved_stack_data(root))
 
     def test_secrets_to_preserve_and_missing_secrets(self):
         with tempfile.TemporaryDirectory() as tmp:

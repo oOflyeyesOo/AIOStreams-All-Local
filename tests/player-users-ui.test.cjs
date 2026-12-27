@@ -3,6 +3,7 @@ function harness(reply, opts={}){
  class Node{constructor(){this.children=[];this.handlers={};this.value='';this.open=false;this.disabled=false;this.hidden=false;this.textContent='';this.dataset={};this.attributes={};}append(...items){this.children.push(...items)}replaceChildren(...items){this.children=items;this.textContent=''}setAttribute(k,v){this.attributes[k]=v}focus(){}querySelectorAll(){return this.children.flatMap(c=>typeof c==='object'?[c,...c.querySelectorAll()]:[])}addEventListener(k,h){this.handlers[k]=h}}
  const ids=['player-users','player-users-list','player-users-status','player-users-form','player-user-name','player-users-refresh','open-player-users'];
  if(opts.withExtras){ids.push('player-users-count-badge','player-users-toolbar','player-users-search','player-users-search-clear','player-users-filter-count','player-users-copy-owner-uuid');}
+ if(opts.withPeople){ids.push('people-list','people-status','people-form','people-name','people-tier','people-refresh');}
  const nodes=new Map(ids.map(id=>[id,new Node()]));
  nodes.get('player-users').children=[nodes.get('player-users-form'),nodes.get('player-users-list'),nodes.get('player-users-status'),nodes.get('player-users-refresh')];
  const calls=[],copied=[];
@@ -159,4 +160,59 @@ test('index.html renders player-users as a normal section without details and re
  assert.match(block,/UUID or alias/);
  assert.match(block,/manifest\.json/);
  assert.equal(block.includes('<details'),false,'#player-users must not use or nest <details> in index.html');
+});
+
+test('copyValue catches thrown clipboard errors without showing copied feedback',async()=>{
+ const h=harness(async()=>({
+  ...response,
+  users:[{id:'guest-111',name:'Alex',isolated:true,hasPin:true,history:'own',inviteUrl:'https://watch.example/jellyfin/p/abc/web/'}]
+ }),{withExtras:true,copyFn:()=>{throw new Error('clipboard denied');}});
+ await h.load();
+ const row=h.nodes.get('player-users-list').children[0];
+ const feedback=row.children.find(x=>x.className==='player-user-copy-feedback');
+ const copyId=row.children.find(x=>x.className==='player-user-actions').children.find(x=>x.textContent==='Copy profile ID');
+ const res=await copyId.handlers.click({currentTarget:copyId});
+ assert.equal(res,false);
+ assert.equal(feedback.textContent,'');
+ assert.equal(copyId.dataset.copied,undefined);
+});
+
+test('peopleMutate checks success flag and falls back when aliasWebPlayerUrl is invalid',async()=>{
+ const h=harness(async(path,opts)=>{
+  if(path==='/api/people'&&opts)return {success:false,error:'Alias conflict'};
+  if(path==='/api/people')return {
+   success:true,
+   people:[{
+    id:'alex',name:'Alex',tier:'locked',alias:'alex',
+    aliasWebPlayerUrl:'javascript:alert(1)',
+    webPlayerUrl:'https://watch.example/jellyfin/u/enc/web/',
+    aliasManifestUrl:'javascript:alert(2)',
+    manifestUrl:'https://watch.example/stremio/u/enc/manifest.json'
+   }]
+  };
+  return response;
+ },{withPeople:true});
+ await h.load();
+ await new Promise(resolve=>setImmediate(resolve));
+ const row=h.nodes.get('people-list').children[0];
+ const actions=row.children.find(x=>x.className==='player-user-actions');
+ const openLink=actions.children.find(x=>x.textContent==='Open Web Player ↗');
+ assert.equal(openLink.href,'https://watch.example/jellyfin/u/enc/web/');
+
+ const nameInput=h.nodes.get('people-name');
+ nameInput.value='Sam';
+ await h.nodes.get('people-form').handlers.submit({preventDefault(){}});
+ assert.equal(nameInput.value,'Sam');
+ assert.equal(h.nodes.get('people-status').dataset.state,'error');
+ assert.equal(h.nodes.get('people-status').textContent,'Alias conflict');
+});
+
+test('address-setup does not treat public IPv6 literals as LAN and validates ports',()=>{
+ const {inspectAddress}=require('../assets/address-setup.js');
+ assert.equal(inspectAddress('http://localhost:3001','https://[2001:db8::1]:8088',3001).suggestion,'');
+ assert.equal(inspectAddress('http://localhost:3001','https://[fd00::1]:8088',3001).suggestion,'http://[fd00::1]:3001');
+ assert.equal(inspectAddress('http://localhost:3001','https://192.168.1.10:8088',0).suggestion,'');
+ assert.equal(inspectAddress('http://localhost:3001','https://192.168.1.10:8088',70000).suggestion,'');
+ assert.equal(inspectAddress('http://localhost:3001','https://192.168.1.10:8088','abc').suggestion,'');
+ assert.equal(inspectAddress('http://localhost:3001','https://192.168.1.10:8088',3001).suggestion,'http://192.168.1.10:3001');
 });

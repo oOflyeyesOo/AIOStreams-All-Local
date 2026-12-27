@@ -101,11 +101,15 @@
 
   async function copyValue(value, toastMessage, inlineLabel, event, feedbackEl) {
     const btn = event?.currentTarget || null;
-    const result = await Promise.resolve(copyToClipboard(value, toastMessage, btn));
-    if (result !== false) {
-      showInlineCopyFeedback(btn, feedbackEl, inlineLabel);
+    try {
+      const result = await Promise.resolve(copyToClipboard(value, toastMessage, btn));
+      if (result !== false) {
+        showInlineCopyFeedback(btn, feedbackEl, inlineLabel);
+      }
+      return result;
+    } catch {
+      return false;
     }
-    return result;
   }
 
   function updateSummaryBadge(users) {
@@ -373,8 +377,8 @@
       feedback.setAttribute('role', 'status');
       feedback.setAttribute('aria-live', 'polite');
       const actions = node('div', undefined, 'player-user-actions');
-      const web = safeInvite(person.aliasWebPlayerUrl || person.webPlayerUrl);
-      const install = safeInvite(person.aliasManifestUrl || person.manifestUrl);
+      const web = safeInvite(person.aliasWebPlayerUrl) || safeInvite(person.webPlayerUrl);
+      const install = safeInvite(person.aliasManifestUrl) || safeInvite(person.manifestUrl);
       const configure = safeInvite(person.aliasConfigureUrl);
       if (web) {
         const openPlayer = node('a', 'Open Web Player ↗', 'player-user-btn player-user-btn--link');
@@ -426,7 +430,10 @@
       const res = await api('/api/people', {
         method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
       });
-      if (res && Array.isArray(res.people)) renderPeople(res.people);
+      if (res?.success !== true) {
+        throw new Error(res?.error || 'Could not update person profile.');
+      }
+      if (Array.isArray(res.people)) renderPeople(res.people);
       if (payload.action === 'create' && peopleNameInput) peopleNameInput.value = '';
       setPeopleStatus(payload.action === 'delete' ? 'Person removed.' : 'Person profile ready — copy their install link.', 'success');
     } catch (error) {

@@ -242,8 +242,10 @@ def _validate_origin_url(raw_origin: str) -> str:
     local_origin_hosts = {"localhost", "aiostreams", "aiometadata", "host.docker.internal"}
     try:
         infos = socket.getaddrinfo(host, parsed.port, type=socket.SOCK_STREAM)
-    except OSError:
-        return normalized
+    except OSError as exc:
+        if host in local_origin_hosts:
+            return normalized
+        raise ValueError("Origin service URL hostname could not be resolved safely.") from exc
     for info in infos:
         sockaddr = info[4]
         if not sockaddr:

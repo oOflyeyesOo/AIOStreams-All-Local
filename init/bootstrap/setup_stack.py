@@ -85,6 +85,9 @@ _SECRET_KEY_PARTS = (
     "MANIFEST_URL",
     "USENET_PASS",
     "USENET_USER",
+    "CREDENTIAL",
+    "WEBHOOK",
+    "APIKEY",
 )
 
 
@@ -140,7 +143,7 @@ def redact_secrets(message):
                 text = text.replace(encoded, "[REDACTED]")
     text = re.sub(r"(/stremio/)[^/\s]+/[^/\s]+", r"\1[REDACTED]", text)
     text = re.sub(
-        r"([?&](?:api[_-]?key|access[_-]?key|apikey|token|password|secret)=)[^&\s]+",
+        r"([?&](?:api[_-]?key|access[_-]?key|apikey|token|password|pass|pwd|secret|key|auth|webhook)=)[^&\s]+",
         r"\1[REDACTED]",
         text,
         flags=re.IGNORECASE,
@@ -466,11 +469,17 @@ def _follow_redirect(url, exc, method, data, headers, timeout, max_redirects, al
     if urllib.parse.urlsplit(redirect_url).scheme.lower() not in ("http", "https"):
         return {"error": exc.code, "message": "Blocked redirect to unsupported scheme"}
     next_headers = dict(headers) if headers else None
-    if next_headers and _origin_key(url) != _origin_key(redirect_url):
-        next_headers = {
-            k: v for k, v in next_headers.items()
-            if k.lower() not in _CROSS_ORIGIN_SENSITIVE_HEADERS
-        }
+    if _origin_key(url) != _origin_key(redirect_url):
+        if data is not None or (method or "GET").upper() not in ("GET", "HEAD"):
+            return {
+                "error": exc.code,
+                "message": "Blocked cross-origin redirect for non-GET/HEAD or request with body",
+            }
+        if next_headers:
+            next_headers = {
+                k: v for k, v in next_headers.items()
+                if k.lower() not in _CROSS_ORIGIN_SENSITIVE_HEADERS
+            }
     next_method = "GET" if exc.code == 303 else method
     next_data = None if exc.code == 303 else data
     return make_request(
@@ -1016,26 +1025,28 @@ def tune_prowlarr_indexers():
         # match against both so nobody falls through to the default.
         combined_lower = f"{name_lower} {idx.get('definitionName', '').lower()}"
         impl_lower = idx.get("implementation", "").lower()
+        payload = dict(idx)
         updated = False
+        idx_tags_changed = False
         # Keep Prowlarr 100% dedicated to torrents: disable local scrapers and Newznab Usenet indexers
         if any(d in combined_lower for d in disabled_names) or impl_lower == "newznab" or "aio local usenet" in combined_lower or "althub" in combined_lower:
-            if idx.get("enable"):
-                idx["enable"] = False
+            if payload.get("enable"):
+                payload["enable"] = False
                 updated = True
-        elif not idx.get("enable") and any(essential in combined_lower for essential in ["limetorrents", "tokyo tosho", "nyaa", "1337x", "pirate bay", "yts", "eztv", "animetosho", "subsplease", "anibt", "mikan", "anirena", "bakabt"]):
-            idx["enable"] = True
+        elif not payload.get("enable") and any(essential in combined_lower for essential in ["limetorrents", "tokyo tosho", "nyaa", "1337x", "pirate bay", "yts", "eztv", "animetosho", "subsplease", "anibt", "mikan", "anirena", "bakabt"]):
+            payload["enable"] = True
             updated = True
         new_pri = 25
         for k, p in priority_map.items():
             if k in combined_lower:
                 new_pri = p
                 break
-        if idx.get("priority") != new_pri:
-            idx["priority"] = new_pri
+        if payload.get("priority") != new_pri:
+            payload["priority"] = new_pri
             updated = True
         if tier_tag_ids:
-            preserved_tags = [t for t in (idx.get("tags") or []) if t not in tier_tag_ids]
-            is_active_torrent = bool(idx.get("enable")) and impl_lower != "newznab" \
+            preserved_tags = [t for t in (payload.get("tags") or []) if t not in tier_tag_ids]
+            is_active_torrent = bool(payload.get("enable")) and impl_lower != "newznab" \
                 and not any(d in combined_lower for d in disabled_names) \
                 and "aio local usenet" not in combined_lower and "althub" not in combined_lower
             if is_active_torrent and main_tag_id and fallback_tag_id:
@@ -1043,17 +1054,21 @@ def tune_prowlarr_indexers():
                 new_tags = list(dict.fromkeys([*preserved_tags, chosen_tag]))
             else:
                 new_tags = preserved_tags
-            if (idx.get("tags") or []) != new_tags:
-                idx["tags"] = new_tags
+            if (payload.get("tags") or []) != new_tags:
+                payload["tags"] = new_tags
                 updated = True
-                tags_changed = True
-        if updated and "id" in idx:
+                idx_tags_changed = True
+        if updated and "id" in payload:
             try:
-                res = make_request(f"{PROWLARR_URL}/api/v1/indexer/{idx['id']}", method="PUT", data=idx, headers=headers, timeout=call_timeout)
+                res = make_request(f"{PROWLARR_URL}/api/v1/indexer/{payload['id']}", method="PUT", data=payload, headers=headers, timeout=call_timeout)
                 if isinstance(res, dict) and res.get("error"):
-                    print(f"[Prowlarr Setup] WARNING: could not tune indexer '{idx.get('name')}' (id {idx['id']}): {res}", flush=True)
+                    print(f"[Prowlarr Setup] WARNING: could not tune indexer '{payload.get('name')}' (id {payload['id']}): {res}", flush=True)
+                else:
+                    idx.update(payload)
+                    if idx_tags_changed:
+                        tags_changed = True
             except Exception as e:
-                print(f"[Prowlarr Setup] WARNING: could not tune indexer '{idx.get('name')}' (id {idx['id']}): {e}", flush=True)
+                print(f"[Prowlarr Setup] WARNING: could not tune indexer '{payload.get('name')}' (id {payload['id']}): {e}", flush=True)
     if tags_changed:
         # AIOStreams caches Prowlarr's indexer list (tags included) at
         # startup; the controller watches this marker and restarts
@@ -1063,8 +1078,10 @@ def tune_prowlarr_indexers():
             for idx in active_indexers if isinstance(idx, dict) and "id" in idx
         )
         digest = hashlib.sha256(json.dumps(assignments).encode()).hexdigest()[:32]
-        update_env_file("PROWLARR_TIER_TAGS_STATE", digest)
-        print(f"[Prowlarr Setup] ✓ Indexer tier tags updated (aio-main/aio-fallback); AIOStreams will restart to pick them up.", flush=True)
+        if update_env_file("PROWLARR_TIER_TAGS_STATE", digest):
+            print(f"[Prowlarr Setup] ✓ Indexer tier tags updated (aio-main/aio-fallback); AIOStreams will restart to pick them up.", flush=True)
+        else:
+            print("[Prowlarr Setup] WARNING: could not persist PROWLARR_TIER_TAGS_STATE; AIOStreams may not restart automatically to pick up tier tag changes.", flush=True)
 
 def _indexer_field(item, name):
     if not isinstance(item, dict):
@@ -1172,11 +1189,10 @@ def setup_usenet_indexer():
 # ==============================================================================
 def sync_aiostreams_native_usenet():
     """Synchronizes Usenet NNTP provider credentials directly into AIOStreams native usenet engine."""
-    candidates = [
-        AIOSTREAMS_URL,
-        "http://127.0.0.1:3001",
-        "http://localhost:3001",
-    ]
+    candidates = [AIOSTREAMS_URL]
+    fallback_url = get_service_fallback_url(AIOSTREAMS_URL)
+    if fallback_url:
+        candidates.append(fallback_url)
     seen = set()
     unique_candidates = [c for c in candidates if not (c in seen or seen.add(c))]
 
@@ -1531,10 +1547,13 @@ def _resolve_saved_aiometadata_manifest_url(res):
         manifest_url = f"{AIOMETADATA_URL}{install_path}"
         print("[AIOMetadata Setup] Personalized metadata manifest generated.", flush=True)
     elif uuid and comp:
-        manifest_url = f"{AIOMETADATA_URL}/stremio/{uuid}/{comp}/manifest.json"
+        quoted_uuid = urllib.parse.quote(str(uuid), safe="")
+        quoted_comp = urllib.parse.quote(str(comp), safe="")
+        manifest_url = f"{AIOMETADATA_URL}/stremio/{quoted_uuid}/{quoted_comp}/manifest.json"
         print(f"[AIOMetadata Setup] ✓ Tamtaro + Pictorium manifest generated: {manifest_url}", flush=True)
     elif uuid:
-        manifest_url = f"{AIOMETADATA_URL}/stremio/{uuid}/manifest.json"
+        quoted_uuid = urllib.parse.quote(str(uuid), safe="")
+        manifest_url = f"{AIOMETADATA_URL}/stremio/{quoted_uuid}/manifest.json"
         print(f"[AIOMetadata Setup] ✓ Tamtaro + Pictorium manifest generated: {manifest_url}", flush=True)
     elif "manifestUrl" in res:
         manifest_url = res["manifestUrl"]
@@ -3041,7 +3060,7 @@ def get_aiostreams_auth_headers(base_url=None):
         login_url = f"{target}/api/v1/auth/login"
         login_payload = json.dumps({"username": "admin", "password": ADDON_PASSWORD}).encode("utf-8")
         req = urllib.request.Request(login_url, data=login_payload, headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        with _NO_REDIRECT_OPENER.open(req, timeout=5) as resp:
             set_cookies = resp.headers.get_all("Set-Cookie") or [resp.headers.get("Set-Cookie")]
             cookie_parts = [c.split(";")[0] for c in set_cookies if c]
             if cookie_parts:
@@ -3113,7 +3132,23 @@ def _repair_people_after_rotation(previous_password):
                 print("[AIOStreams Setup] WARNING: could not load main profile for child password repair; continuing.", flush=True)
         except Exception as exc:
             print(f"[AIOStreams Setup] WARNING: main profile accessKey refresh failed: {exc}; continuing.", flush=True)
-    changed = False
+    def _save_people_registry():
+        try:
+            directory = os.path.dirname(path) or "."
+            fd, pending = tempfile.mkstemp(prefix=".people-registry-", dir=directory)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(registry, handle, indent=2, sort_keys=True)
+                handle.write("\n")
+            try:
+                os.chmod(pending, 0o600)
+            except OSError:
+                pass
+            os.replace(pending, path)
+            return True
+        except Exception as exc:
+            print(f"[AIOStreams Setup] WARNING: could not persist repaired people registry: {exc}", flush=True)
+            return False
+
     for entry in people:
         child_uuid = entry["uuid"]
         try:
@@ -3133,6 +3168,10 @@ def _repair_people_after_rotation(previous_password):
             if not isinstance(rotated, dict) or not rotated.get("success") or not token:
                 print(f"[AIOStreams Setup] WARNING: could not rotate person {entry.get('id')}; skipping.", flush=True)
                 continue
+            # Persist the rotated token immediately so a failed PUT below
+            # cannot leave a stale encryptedPassword on disk (401 lockout).
+            entry["encryptedPassword"] = token
+            _save_people_registry()
             parent = config.get("parentConfig")
             if isinstance(parent, dict):
                 parent["password"] = ADDON_PASSWORD
@@ -3171,31 +3210,20 @@ def _repair_people_after_rotation(previous_password):
                     detail = f" error={updated.get('error')} message={message}"
                 print(f"[AIOStreams Setup] WARNING: could not update person {entry.get('id')} parent password; skipping.{detail}", flush=True)
                 continue
-            entry["encryptedPassword"] = token
-            changed = True
             aiometadata_uuid = entry.get("aiometadataProfileUuid")
             if aiometadata_uuid:
-                make_request(f"{AIOMETADATA_URL}/api/admin/users/{aiometadata_uuid}/reset-password",
-                             method="POST", headers={"X-Admin-Key": SECRET_KEY},
-                             data={"newPassword": ADDON_PASSWORD})
+                quoted_aiom_uuid = urllib.parse.quote(str(aiometadata_uuid), safe="")
+                reset_res = make_request(
+                    f"{AIOMETADATA_URL}/api/admin/users/{quoted_aiom_uuid}/reset-password",
+                    method="POST", headers={"X-Admin-Key": SECRET_KEY},
+                    data={"newPassword": ADDON_PASSWORD})
+                if not isinstance(reset_res, dict) or not reset_res.get("success"):
+                    err_detail = reset_res.get("error") if isinstance(reset_res, dict) else reset_res
+                    print(f"[AIOStreams Setup] WARNING: could not reset AIOMetadata password for person {entry.get('id')}: {err_detail}", flush=True)
+                    continue
             print(f"[AIOStreams Setup] ✓ Repaired person {entry.get('id')} after password rotation.", flush=True)
         except Exception as exc:
             print(f"[AIOStreams Setup] WARNING: person {entry.get('id')} password repair failed: {exc}", flush=True)
-    if not changed:
-        return
-    try:
-        directory = os.path.dirname(path) or "."
-        fd, pending = tempfile.mkstemp(prefix=".people-registry-", dir=directory)
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(registry, handle, indent=2, sort_keys=True)
-            handle.write("\n")
-        try:
-            os.chmod(pending, 0o600)
-        except OSError:
-            pass
-        os.replace(pending, path)
-    except Exception as exc:
-        print(f"[AIOStreams Setup] WARNING: could not persist repaired people registry: {exc}", flush=True)
 
 
 def unlock_aiostreams_profile(uuid, encrypted_password):
@@ -3221,11 +3249,6 @@ def unlock_aiostreams_profile(uuid, encrypted_password):
             raise RuntimeError("AIOStreams did not return an updated profile link")
         if rotated_here:
             _repair_people_after_rotation(password)
-            # The AIOMetadata section already consumed the previous
-            # password earlier in this run; clear the stamp now so a
-            # later failure cannot leave it sticky for the next save.
-            if not update_env_file("AIO_PASSWORD_PREVIOUS", ""):
-                print("[Setup] WARNING: could not clear AIO_PASSWORD_PREVIOUS after password rotation.", flush=True)
         return ADDON_PASSWORD, token
     raise RuntimeError("AIOStreams could not unlock the saved profile")
 
@@ -3315,9 +3338,12 @@ def auto_configure_bttrsubs(uuid, profile_password):
             time.sleep(2.0)
     if not bttr_base:
         return None
+    parsed_bttr = urllib.parse.urlsplit(bttr_base)
+    if parsed_bttr.scheme.lower() not in ("http", "https") or not parsed_bttr.hostname:
+        return None
     try:
         jar = http.cookiejar.CookieJar()
-        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), _NoRedirectHandler())
         addon_password = os.environ.get("ADDON_PASSWORD") or ADDON_PASSWORD
         if addon_password:
             login_body = urllib.parse.urlencode({"password": addon_password, "next": "/configure"}).encode("utf-8")
@@ -3327,9 +3353,17 @@ def auto_configure_bttrsubs(uuid, profile_password):
                 headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
                 method="POST",
             )
-            with opener.open(login_req, timeout=5) as resp:
-                if resp.status >= 400:
+            try:
+                with opener.open(login_req, timeout=5) as resp:
+                    if resp.status >= 400:
+                        return None
+            except urllib.error.HTTPError as e:
+                if e.code not in (302, 303):
                     return None
+                try:
+                    e.close()
+                except Exception:
+                    pass
         def _create(payload):
             cfg_req = urllib.request.Request(
                 f"{bttr_base}/configure",
@@ -3503,7 +3537,7 @@ def _ensure_local_profile_alias(uuid, profile_password, auth_headers):
 def _make_install_record_readable(path):
     """Make the shared profile record readable by the unprivileged portal."""
     try:
-        os.chmod(path, 0o644)
+        os.chmod(path, 0o640)
     except OSError:
         pass
 
@@ -3601,12 +3635,14 @@ def setup_aiostreams_default_user(aiometadata_manifest=None):
         if not (os.environ.get("BTTRSUBS_MANIFEST_URL") or "").strip():
             _wire_bttrsubs_into_aiostreams(uuid, profile_password, aiometadata_manifest)
 
-    canonical_direct_manifest = f"{BASE_URL}/stremio/{uuid}/{encrypted_password}/manifest.json" if uuid and encrypted_password else None
+    quoted_uuid = urllib.parse.quote(str(uuid), safe="") if uuid else None
+    quoted_enc = urllib.parse.quote(str(encrypted_password), safe="") if encrypted_password else None
+    canonical_direct_manifest = f"{BASE_URL}/stremio/{quoted_uuid}/{quoted_enc}/manifest.json" if quoted_uuid and quoted_enc else None
     alias_manifest = f"{BASE_URL}/stremio/u/local/manifest.json"
 
     manifest_urls = []
-    if uuid and encrypted_password:
-        manifest_urls.append(f"{AIOSTREAMS_URL}/stremio/{uuid}/{encrypted_password}/manifest.json")
+    if quoted_uuid and quoted_enc:
+        manifest_urls.append(f"{AIOSTREAMS_URL}/stremio/{quoted_uuid}/{quoted_enc}/manifest.json")
         manifest_urls.append(canonical_direct_manifest)
     manifest_urls.append(f"{AIOSTREAMS_URL}/stremio/u/local/manifest.json")
     manifest_urls.append(alias_manifest)
@@ -3655,10 +3691,12 @@ def run_stream_diagnostics(config_info, aiometadata_manifest=None):
     # 4. Test AIOStreams Manifest Availability (Both Direct & Alias)
     uuid = config_info.get("uuid")
     enc = config_info.get("encrypted_password")
+    quoted_uuid = urllib.parse.quote(str(uuid), safe="") if uuid else None
+    quoted_enc = urllib.parse.quote(str(enc), safe="") if enc else None
 
-    if uuid and enc:
+    if quoted_uuid and quoted_enc:
         print(f"[Test 3/4] Testing Direct Canonical Manifest (/stremio/{uuid}/{enc[:8]}.../manifest.json)...", flush=True)
-        direct_manifest = make_request(f"{AIOSTREAMS_URL}/stremio/{uuid}/{enc}/manifest.json")
+        direct_manifest = make_request(f"{AIOSTREAMS_URL}/stremio/{quoted_uuid}/{quoted_enc}/manifest.json")
         if isinstance(direct_manifest, dict) and "name" in direct_manifest:
             print(f"[Test 3/4] ✓ Direct UUID Manifest verified: '{direct_manifest.get('name')}' (v{direct_manifest.get('version')})", flush=True)
         else:
@@ -3695,9 +3733,9 @@ def run_stream_diagnostics(config_info, aiometadata_manifest=None):
             f"{AIOSTREAMS_URL}/stremio/u/local/stream/{kind}/{content_id}.json",
             timeout=25,
         )
-        if (not isinstance(stream_res, dict) or "streams" not in stream_res) and uuid and enc:
+        if (not isinstance(stream_res, dict) or "streams" not in stream_res) and quoted_uuid and quoted_enc:
             stream_res = make_request(
-                f"{AIOSTREAMS_URL}/stremio/{uuid}/{enc}/stream/{kind}/{content_id}.json",
+                f"{AIOSTREAMS_URL}/stremio/{quoted_uuid}/{quoted_enc}/stream/{kind}/{content_id}.json",
                 timeout=25,
             )
         streams = playable_streams(stream_res)

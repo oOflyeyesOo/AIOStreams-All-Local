@@ -231,7 +231,7 @@ class PeopleTests(unittest.TestCase):
 
         with patch.dict(people.os.environ, {"AIOMETADATA_PROFILE_UUID": "env-uuid"}), \
                 patch.object(people, "_pace", lambda: None), \
-                patch.object(people.urllib.request, "urlopen", side_effect=fake_urlopen):
+                patch.object(people._pu._OPENER, "open", side_effect=fake_urlopen):
             uuid, url = people._clone_aiometadata_profile("pw", "explicit-uuid")
             self.assertEqual(uuid, "new-uuid")
             self.assertIn("/load/explicit-uuid", calls[0])
@@ -264,6 +264,75 @@ class PeopleTests(unittest.TestCase):
             people.slugify(None)
         with self.assertRaises(people.PeopleError):
             people._validate_name("Alice\x7f")
+
+    def test_slugify_avoids_reserved_portal_routes(self):
+        for name in ("healthz", "ready", "version", "manifest-ready", "main", "local"):
+            self.assertEqual(people.slugify(name), f"{name}-2")
+
+    def test_alias_endpoints_quote_profile_id_and_use_no_redirect_opener(self):
+        seen_urls = []
+
+        class _Resp:
+            def __init__(self, payload):
+                self._body = json.dumps(payload).encode()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self, *args):
+                return self._body
+
+        def fake_open(req, timeout=None):
+            seen_urls.append(req.full_url)
+            if req.get_method() == "POST":
+                return _Resp({"data": {"profile": {"id": "a/b?c d"}}})
+            if req.get_method() == "PATCH":
+                return _Resp({"data": {"profile": {"alias": "alex"}}})
+            return _Resp({})
+
+        with patch.object(people, "_admin_headers", return_value={}), \
+                patch.object(people._pu._OPENER, "open", side_effect=fake_open):
+            pid, alias = people._create_alias("child-uuid", "Alex", "alex", MAIN_PW)
+            self.assertEqual((pid, alias), ("a/b?c d", "alex"))
+            people._delete_alias("a/b?c d", MAIN_PW)
+
+        self.assertTrue(seen_urls[1].endswith("/api/v1/profiles/a%2Fb%3Fc%20d"))
+        self.assertTrue(seen_urls[2].endswith("/api/v1/profiles/a%2Fb%3Fc%20d"))
+
+    def test_delete_person_rejects_400_even_when_manifest_check_fails(self):
+        self._create("Alex")
+        with patch.object(people, "_delete_child", return_value=400), \
+                patch.object(people, "_manifest_ok", return_value=False), \
+                patch.object(people, "_delete_alias") as delete_alias:
+            with self.assertRaises(people.PeopleError) as ctx:
+                people.delete_person(MAIN_UUID, MAIN_PW, BASE, "alex",
+                                     registry_path=self.registry)
+        self.assertEqual(ctx.exception.status, 502)
+        delete_alias.assert_not_called()
+        self.assertEqual(len(people.list_people(BASE, registry_path=self.registry)), 1)
+
+    def test_save_registry_fsyncs_before_replace(self):
+        with patch.object(people.os, "fsync") as mock_fsync:
+            people._save_registry(str(self.registry), {"version": 1, "people": []})
+        mock_fsync.assert_called_once()
+
+    def test_known_aliases_caches_by_path_and_mtime_ns(self):
+        people._ALIAS_CACHE["key"] = None
+        people._save_registry(str(self.registry), {
+            "version": 1, "people": [{"id": "alex", "alias": "alex", "uuid": "u1"}],
+        })
+        with patch.object(people, "_load_registry", wraps=people._load_registry) as load_spy:
+            self.assertEqual(people.known_aliases(str(self.registry)), {"local", "alex"})
+            self.assertEqual(people.known_aliases(str(self.registry)), {"local", "alex"})
+            self.assertEqual(load_spy.call_count, 1)
+            people._save_registry(str(self.registry), {
+                "version": 1, "people": [{"id": "sam", "alias": "sam", "uuid": "u2"}],
+            })
+            self.assertEqual(people.known_aliases(str(self.registry)), {"local", "sam"})
+            self.assertEqual(load_spy.call_count, 2)
 
 
 if __name__ == "__main__":

@@ -222,35 +222,60 @@ def redact_log_text(output):
     """Mask configured secrets, credentials, and stremio/query tokens in log output."""
     if not isinstance(output, str):
         output = str(output)
-    values = {**os.environ, **read_saved_env()}
-    private = {value for key, value in values.items() if value and re.search(r'KEY|PASS|TOKEN|SECRET|ENCRYPTED|MANIFEST_URL|WEBHOOK', key)}
-    try:
-        private.add(credential(values, 'USENET_USER'))
-        private.add(credential(values, 'USENET_PASS'))
-        private.add(credential(values, 'AIO_LIVE_TV_M3U_URL'))
-        private.add(credential(values, 'AIO_LIVE_TV_XMLTV_URL'))
-        private.add(credential(values, 'AIO_LIVE_TV_XTREAM_USERNAME'))
-        private.add(credential(values, 'DISCORD_WEBHOOK_URL'))
-        private.add(credential(values, 'TORRENTIO_URL'))
-        private.add(credential(values, 'AIO_LIVE_TV_XTREAM_PASSWORD'))
-        private.add(credential(values, 'AIO_LIVE_TV_XTREAM_URL'))
-        private.add(credential(values, 'NZB_INDEXER_URL'))
-        # Decoded *_B64 payloads (e.g. usenet passwords) also leak raw.
-        for _key, _value in values.items():
+    env_values = dict(os.environ)
+    saved_values = read_saved_env()
+    private = {
+        value
+        for source in (env_values, saved_values)
+        for key, value in source.items()
+        if value and re.search(r'KEY|PASS|TOKEN|SECRET|ENCRYPTED|MANIFEST_URL|WEBHOOK', key)
+    }
+    for cred_key in (
+        'USENET_USER',
+        'USENET_PASS',
+        'AIO_LIVE_TV_M3U_URL',
+        'AIO_LIVE_TV_XMLTV_URL',
+        'AIO_LIVE_TV_XTREAM_USERNAME',
+        'DISCORD_WEBHOOK_URL',
+        'TORRENTIO_URL',
+        'AIO_LIVE_TV_XTREAM_PASSWORD',
+        'AIO_LIVE_TV_XTREAM_URL',
+        'NZB_INDEXER_URL',
+    ):
+        for source in (env_values, saved_values):
+            try:
+                private.add(credential(source, cred_key))
+            except ValueError:
+                pass
+    # Decoded *_B64 payloads (e.g. usenet passwords) also leak raw.
+    for source in (env_values, saved_values):
+        for _key, _value in source.items():
             if _value and _key.endswith('_B64'):
                 try:
                     private.add(base64.b64decode(_value).decode('utf-8', 'replace'))
                 except Exception:
                     pass
-        for field, secret in EXTRA_SOURCES.items():
-            private.update(row.get(secret, '') for row in extra_sources(values, field))
-    except ValueError:
-        pass
+    for field, secret in EXTRA_SOURCES.items():
+        for source in (env_values, saved_values):
+            try:
+                rows = extra_sources(source, field)
+            except ValueError:
+                continue
+            for row in rows:
+                if isinstance(row, dict):
+                    private.add(row.get(secret, ''))
+    # Run structured redaction before raw secret replacement so short secrets
+    # (e.g. a value equal to "token") cannot mangle parameter names before
+    # their values are masked.
+    output = re.sub(r'(/(?:stremio|jellyfin)/)[^/\s"\'?#)]+/[^/\s"\'?#)]+', r'\1[REDACTED]', output)
+    output = re.sub(r'([?&](?:api[_-]?key|apikey|access[_-]?key|access[_-]?token|secret|auth|token|password|passwd|pwd|pass|key|sig|signature)=)[^&\s"\'#)]+', r'\1[REDACTED]', output, flags=re.I)
+    output = re.sub(r'(Authorization\s*:\s*(?:Bearer|Basic)\s+)[^\s"\',;)]+', r'\1[REDACTED]', output, flags=re.I)
+    output = re.sub(r'(X-Api-Key\s*:\s*)[^\s"\',;)]+', r'\1[REDACTED]', output, flags=re.I)
+    output = re.sub(r'(Cookie\s*:\s*)[^\r\n"\')]+', r'\1[REDACTED]', output, flags=re.I)
     for value in sorted(filter(None, private), key=len, reverse=True):
         if len(value) >= 4:
             output = output.replace(value, '[REDACTED]').replace(urllib.parse.quote(value, safe=''), '[REDACTED]')
-    output = re.sub(r'(/(?:stremio|jellyfin)/)[^/\s]+/[^/\s]+', r'\1[REDACTED]', output)
-    return re.sub(r'([?&](?:api[_-]?key|apikey|access[_-]?key|secret|auth|token|password|key)=)[^&\s]+', r'\1[REDACTED]', output, flags=re.I)
+    return output
 
 
 def redact_setup_snapshot(snapshot):
@@ -336,6 +361,7 @@ _LIVE_TV_URL_KEYS = ("AIO_LIVE_TV_M3U_URL", "AIO_LIVE_TV_XMLTV_URL", "AIO_LIVE_T
 _POSITIVE_INT_ENV_KEYS = (
     "AIO_AYST_EPISODES", "AIO_AYST_COOLDOWN_MINUTES",
     "AIO_RESULT_LIMIT_GLOBAL", "AIO_RESULT_LIMIT_RESOLUTION",
+    "AIO_PROWLARR_FALLBACK_THRESHOLD",
     "STREAM_CACHE_TTL", "PIPELINE_CACHE_TTL",
     "SCRAPER_TIMEOUT_MS", "LUMIERE_SEARCH_RESULT_LIMIT",
     "LUMIERE_SEARCH_TIMEOUT_MS", "LUMIERE_SEARCH_TTL_SECONDS", "LUMIERE_SUGGEST_TIMEOUT_MS",
@@ -363,6 +389,10 @@ def validate_env_field_updates(updates, require_http_nzb=False):
     for ukey in _LIVE_TV_URL_KEYS:
         if updates.get(ukey):
             url_parts = urllib.parse.urlsplit(updates[ukey])
+            try:
+                _ = url_parts.port
+            except ValueError as exc:
+                raise ValueError(f"Enter a valid HTTP(S) URL for {ukey}") from exc
             if url_parts.scheme not in ("http", "https") or not url_parts.hostname or url_parts.username or url_parts.password:
                 raise ValueError(f"Enter a valid HTTP(S) URL for {ukey}")
     if updates.get("AIO_AUTOPLAY_METHOD") and updates["AIO_AUTOPLAY_METHOD"] not in ("off", "matchingFile", "matchingIndex", "firstFile"):
@@ -370,7 +400,7 @@ def validate_env_field_updates(updates, require_http_nzb=False):
     if updates.get("AIO_PREFERRED_RESOLUTION") and updates["AIO_PREFERRED_RESOLUTION"] not in ("2160p", "1440p", "1080p", "720p"):
         raise ValueError("Invalid preferred resolution")
     for nkey in _POSITIVE_INT_ENV_KEYS:
-        if updates.get(nkey):
+        if nkey in updates and updates[nkey] not in (None, ""):
             try:
                 if int(updates[nkey]) < 1:
                     raise ValueError
@@ -390,6 +420,10 @@ def validate_env_field_updates(updates, require_http_nzb=False):
                 raise ValueError(f"{pkey} must be a valid port number between 1 and 65535")
     if updates.get("TORRENTIO_URL"):
         t_url = urllib.parse.urlsplit(updates["TORRENTIO_URL"])
+        try:
+            _ = t_url.port
+        except ValueError as exc:
+            raise ValueError("Enter a valid HTTP(S) URL for Torrentio endpoint") from exc
         if t_url.scheme not in ("http", "https") or not t_url.hostname or t_url.username or t_url.password:
             raise ValueError("Enter a valid HTTP(S) URL for Torrentio endpoint")
         _validate_resolved_origin_ip(t_url.hostname)
@@ -401,6 +435,10 @@ def validate_env_field_updates(updates, require_http_nzb=False):
         updates["AIOMETADATA_HOST"] = normalize_base_url(updates["AIOMETADATA_HOST"], 4005)
     if updates.get("NZB_INDEXER_URL"):
         nzb_url = urllib.parse.urlsplit(updates["NZB_INDEXER_URL"])
+        try:
+            _ = nzb_url.port
+        except ValueError as exc:
+            raise ValueError("Invalid NZB indexer URL") from exc
         if require_http_nzb and (nzb_url.scheme not in ("http", "https") or not nzb_url.hostname or nzb_url.username or nzb_url.password):
             raise ValueError("Invalid NZB indexer URL")
         _validate_resolved_origin_ip(nzb_url.hostname or "")
@@ -412,12 +450,28 @@ def validate_env_field_updates(updates, require_http_nzb=False):
         raise ValueError("Invalid FLARESOLVERR_LOG_LEVEL")
     if updates.get("JIKAN_API_BASE"):
         jikan_parts = urllib.parse.urlsplit(updates["JIKAN_API_BASE"])
+        try:
+            _ = jikan_parts.port
+        except ValueError as exc:
+            raise ValueError("Enter a valid HTTP(S) URL for Jikan API base") from exc
         if jikan_parts.scheme not in ("http", "https") or not jikan_parts.hostname or jikan_parts.username or jikan_parts.password:
             raise ValueError("Enter a valid HTTP(S) URL for Jikan API base")
     if updates.get("BTTRSUBS_PUBLIC_URL"):
         bttr_parts = urllib.parse.urlsplit(updates["BTTRSUBS_PUBLIC_URL"])
+        try:
+            _ = bttr_parts.port
+        except ValueError as exc:
+            raise ValueError("Enter a valid HTTP(S) URL for BttrSubs public URL") from exc
         if bttr_parts.scheme not in ("http", "https") or not bttr_parts.hostname or bttr_parts.username or bttr_parts.password:
             raise ValueError("Enter a valid HTTP(S) URL for BttrSubs public URL")
+    if updates.get("YOMI_PUBLIC_URL"):
+        yomi_parts = urllib.parse.urlsplit(updates["YOMI_PUBLIC_URL"])
+        try:
+            _ = yomi_parts.port
+        except ValueError as exc:
+            raise ValueError("Enter a valid HTTP(S) URL for YOMI_PUBLIC_URL") from exc
+        if yomi_parts.scheme not in ("http", "https") or not yomi_parts.hostname or yomi_parts.username or yomi_parts.password:
+            raise ValueError("Enter a valid HTTP(S) URL for YOMI_PUBLIC_URL")
     if updates.get("AIOMETADATA_TEMPLATE"):
         tmpl = updates["AIOMETADATA_TEMPLATE"]
         if not tmpl or tmpl.startswith(".") or ".." in tmpl or not re.fullmatch(r"[A-Za-z0-9_.-]+", tmpl):
@@ -1821,7 +1875,7 @@ def normalize_base_url(url_str, default_port=3001):
         if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
             raise ValueError("Use an HTTP or HTTPS server address without login details, queries or fragments")
         parsed.port  # Validate the port range.
-        return value
+        return f"{parsed.scheme}://{parsed.netloc.lower()}{parsed.path}"
     parsed = urllib.parse.urlsplit("//" + value)
     host = parsed.hostname or ""
     if not host or parsed.username or parsed.password or parsed.query or parsed.fragment:
@@ -2694,7 +2748,7 @@ PEOPLE_BARE_RE = re.compile(r"^/([a-z0-9][a-z0-9-]{0,31})$")
 PORTAL_RESERVED_SEGMENTS = frozenset({
     "api", "assets", "templates", "jellyfin", "stremio", "service-proxy",
     "watch", "u", "dashboard", "admin", "index.html", "favicon.ico",
-    "app.webmanifest",
+    "app.webmanifest", "healthz", "ready", "version", "manifest-ready",
 })
 STREMIO_SHORT_LEAVES = frozenset({
     "manifest.json", "configure", "catalog", "stream", "meta", "subtitles",
@@ -2974,8 +3028,12 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
              self.send_error(401, "No authentication password configured.")
              return False
         client = self._auth_client_key()
-        now = time.monotonic()
+        expected = "Basic " + base64.b64encode(
+            ("admin:" + password).encode()
+        ).decode()
+        auth_header = self.headers.get("Authorization", "")
         with AUTH_LOCK:
+            now = time.monotonic()
             if len(AUTH_FAILURES) > 100:
                 for ip in list(AUTH_FAILURES.keys()):
                     stamps = [s for s in AUTH_FAILURES[ip] if now - s < AUTH_FAILURE_WINDOW]
@@ -2986,22 +3044,25 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
             recent = [stamp for stamp in AUTH_FAILURES.get(client, []) if now - stamp < AUTH_FAILURE_WINDOW]
             if len(recent) >= AUTH_FAILURE_LIMIT:
                 rate_limited = True
+                authorized = False
             else:
                 rate_limited = False
+                authorized = hmac.compare_digest(auth_header.encode(), expected.encode())
+                if authorized:
+                    AUTH_FAILURES.pop(client, None)
+                else:
+                    recent.append(now)
+                    AUTH_FAILURES[client] = recent
+                    if len(AUTH_FAILURES) > 1024:
+                        overflow = len(AUTH_FAILURES) - 1024
+                        oldest = sorted(AUTH_FAILURES.items(), key=lambda kv: kv[1][-1] if kv[1] else 0.0)[:overflow]
+                        for old_ip, _ in oldest:
+                            AUTH_FAILURES.pop(old_ip, None)
         if rate_limited:
             self.send_error(429, "Too many authentication attempts")
             return False
-        expected = "Basic " + base64.b64encode(
-            ("admin:" + password).encode()
-        ).decode()
-        if hmac.compare_digest(self.headers.get("Authorization", "").encode(), expected.encode()):
-            with AUTH_LOCK:
-                AUTH_FAILURES.pop(client, None)
+        if authorized:
             return True
-        with AUTH_LOCK:
-            recent = [stamp for stamp in AUTH_FAILURES.get(client, []) if now - stamp < AUTH_FAILURE_WINDOW]
-            recent.append(now)
-            AUTH_FAILURES[client] = recent
         if self.command == "POST":
             try:
                 length = int(self.headers.get("Content-Length", 0) or 0)
@@ -4380,7 +4441,7 @@ button:hover {{ background: #0369a1; }}
                 self.json_response({"error": "Configuration values must be single-line strings without quotes or interpolation."}, 400)
                 return
             if "BASE_URL" in supplied:
-                normalize_base_url(supplied["BASE_URL"])
+                supplied["BASE_URL"] = normalize_base_url(supplied["BASE_URL"])
             validate_env_field_updates(supplied, require_http_nzb=True)
             saved_env = read_saved_env()
             supplied = _normalize_replica_updates(supplied, saved=saved_env)
@@ -4388,7 +4449,9 @@ button:hover {{ background: #0369a1; }}
             validate_env_field_updates(updates, require_http_nzb=True)
             save_env_updates(updates)
             self.json_response({"success": True, "updated": sorted(updates)})
-        except (json.JSONDecodeError, TypeError, OSError, ValueError):
+        except OSError:
+            self.json_response({"error": "Failed to save imported configuration."}, 500)
+        except (json.JSONDecodeError, TypeError, ValueError):
             self.json_response({"error": "Configuration import failed validation."}, 400)
 
     def handle_api_lumiere_rebuild(self):
@@ -5260,7 +5323,10 @@ button:hover {{ background: #0369a1; }}
                         or any(c in str(value) for c in "\r\n\x00$'\"")):
                     raise ValueError("Values must be single-line scalars without quotes or dollar interpolation")
 
-            keys_to_update = {str(k): str(v).strip() for k, v in data.items() if v is not None}
+            keys_to_update = {
+                str(k): ("true" if v else "false") if isinstance(v, bool) else str(v).strip()
+                for k, v in data.items() if v is not None
+            }
             keys_to_update = _normalize_replica_updates(keys_to_update, saved=saved_env)
             validate_env_field_updates(keys_to_update, require_http_nzb=True)
             if "BASE_URL" in keys_to_update:
@@ -5483,6 +5549,7 @@ button:hover {{ background: #0369a1; }}
         bundle_exclude = {
             "SECRET_KEY", "POSTGRES_PASSWORD", "PROWLARR_API_KEY",
             "PICTORIUM_ADMIN_TOKEN", "BTTRSUBS_CONFIG_SECRET",
+            "AIO_CONTROL_TOKEN", "AIO_PASSWORD_PREVIOUS",
         }
         env_vars = {k: v for k, v in read_saved_env().items() if k not in bundle_exclude}
         prefs = get_player_preferences()

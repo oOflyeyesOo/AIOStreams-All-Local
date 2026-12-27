@@ -109,7 +109,7 @@ class ReleaseTests(unittest.TestCase):
         import argparse
         with tempfile.TemporaryDirectory() as folder:
             state_file = Path(folder) / "upgrade-state.json"
-            archive = Path(folder) / "backup.tar.gz"
+            archive = Path(folder) / "aio-backup-fixture.tar.gz"
             archive.write_bytes(b"dummy")
             target_compose = Path(folder) / "target.yml"
             target_compose.write_text("services:\n  portal:\n    image: " + NEXT + "\n  aiostreams:\n    image: " + NEXT + "\n")
@@ -121,19 +121,152 @@ class ReleaseTests(unittest.TestCase):
                 'previous': str(prev_compose),
                 'target': str(target_compose),
                 'archive': str(archive),
-                'archiveName': 'backup.tar.gz',
+                'archiveName': 'aio-backup-fixture.tar.gz',
                 'backupSha256': 'valid-sha',
-                'restoreImage': 'ghcr.io/example/portal:latest',
+                'restoreImage': PIN,
                 'status': 'complete'
             }
             state_file.write_text(json.dumps(state))
             args = argparse.Namespace(project='my-proj', state=str(state_file), allow_local=True, env_file=None)
-            commands = []
+            calls = []
+            inspect_payload = json.dumps([{
+                'Config': {'Env': ['AIO_CONTROL_TOKEN=fixture-ctrl-secret', 'COMPOSE_CONTROL_SOCKET=/run/ctl.sock']},
+                'NetworkSettings': {'Networks': {'stremio-net': {}}},
+            }])
+
+            def fake_cmd(cmd, **kw):
+                calls.append((cmd, kw))
+                if cmd[:2] == ['docker', 'inspect']:
+                    return inspect_payload
+                return ""
+
             with patch.object(releases, 'verify_backup', return_value='valid-sha'), \
                  patch.object(releases, 'portal_id', return_value='portal-123'), \
-                 patch.object(releases, 'command', side_effect=lambda cmd, **kw: commands.append(cmd) or "") as cmd_mock, \
+                 patch.object(releases, 'command', side_effect=fake_cmd), \
                  patch.object(releases, 'controller') as ctrl_mock:
                 releases.rollback(args)
                 self.assertTrue(ctrl_mock.called)
-                stop_cmds = [c for c in commands if 'stop' in c]
+                stop_cmds = [c for c, _ in calls if 'stop' in c]
                 self.assertTrue(any('aiostreams' in c for c in stop_cmds))
+                run_calls = [(c, kw) for c, kw in calls if c[:2] == ['docker', 'run']]
+                self.assertEqual(len(run_calls), 1)
+                run_cmd, run_kw = run_calls[0]
+                self.assertIn('AIO_CONTROL_TOKEN', run_cmd)
+                self.assertFalse(any(arg.startswith('AIO_CONTROL_TOKEN=') for arg in run_cmd))
+                self.assertNotIn('fixture-ctrl-secret', ' '.join(run_cmd))
+                self.assertEqual(run_kw['env']['AIO_CONTROL_TOKEN'], 'fixture-ctrl-secret')
+
+    def test_rollback_guards_empty_stop_and_validates_archive_and_image(self):
+        import argparse
+        with tempfile.TemporaryDirectory() as folder:
+            state_file = Path(folder) / "upgrade-state.json"
+            archive = Path(folder) / "aio-backup-fixture.tar.gz"
+            archive.write_bytes(b"dummy")
+            target_compose = Path(folder) / "target.yml"
+            target_compose.write_text("services:\n  portal:\n    image: " + NEXT + "\n")
+            prev_compose = Path(folder) / "prev.yml"
+            prev_compose.write_text("services:\n  portal:\n    image: " + PIN + "\n")
+            base_state = {
+                'format': 'aio-upgrade-v1',
+                'project': 'my-proj',
+                'previous': str(prev_compose),
+                'target': str(target_compose),
+                'archive': str(archive),
+                'archiveName': 'aio-backup-fixture.tar.gz',
+                'backupSha256': 'valid-sha',
+                'restoreImage': 'sha256:' + 'a' * 64,
+                'status': 'complete'
+            }
+            args = argparse.Namespace(project='my-proj', state=str(state_file), allow_local=False, env_file=None)
+
+            # Empty stop list (only keep services) must never invoke compose stop
+            state_file.write_text(json.dumps(base_state))
+            commands = []
+            with patch.object(releases, 'verify_backup', return_value='valid-sha'), \
+                 patch.object(releases, 'portal_id', return_value='portal-123'), \
+                 patch.object(releases, 'command', side_effect=lambda cmd, **kw: commands.append(cmd) or ""), \
+                 patch.object(releases, 'controller'):
+                releases.rollback(args)
+            self.assertFalse(any('stop' in c for c in commands))
+
+            # Invalid archiveName rejected
+            bad_name = dict(base_state, archiveName='../evil.tar.gz')
+            state_file.write_text(json.dumps(bad_name))
+            with patch.object(releases, 'verify_backup', return_value='valid-sha'):
+                with self.assertRaises(ValueError):
+                    releases.rollback(args)
+
+            # Non-digest restoreImage rejected
+            bad_img = dict(base_state, restoreImage='ghcr.io/example/portal:latest')
+            state_file.write_text(json.dumps(bad_img))
+            with patch.object(releases, 'verify_backup', return_value='valid-sha'):
+                with self.assertRaises(ValueError):
+                    releases.rollback(args)
+
+            # Symlinked archive rejected
+            link = Path(folder) / "link-backup.tar.gz"
+            try:
+                link.symlink_to(archive)
+            except OSError:
+                return
+            bad_link = dict(base_state, archive=str(link))
+            state_file.write_text(json.dumps(bad_link))
+            with self.assertRaises(ValueError):
+                releases.rollback(args)
+
+    def test_verify_backup_rejects_non_dict_manifest_and_non_file_member(self):
+        import io
+        with tempfile.TemporaryDirectory() as folder:
+            bad_manifest = Path(folder) / "aio-backup-list.tar.gz"
+            with tarfile.open(bad_manifest, 'w:gz') as archive:
+                payload = b'["not-a-dict"]'
+                info = tarfile.TarInfo('backup-manifest.json')
+                info.size = len(payload)
+                archive.addfile(info, io.BytesIO(payload))
+            with self.assertRaises(RuntimeError):
+                releases.verify_backup(bad_manifest)
+
+            bad_member = Path(folder) / "aio-backup-sym.tar.gz"
+            with tarfile.open(bad_member, 'w:gz') as archive:
+                payload = json.dumps({'postgresIncluded': True}).encode()
+                info = tarfile.TarInfo('backup-manifest.json')
+                info.size = len(payload)
+                archive.addfile(info, io.BytesIO(payload))
+                sym = tarfile.TarInfo('postgres_cluster.sql')
+                sym.type = tarfile.SYMTYPE
+                sym.linkname = '/etc/passwd'
+                archive.addfile(sym)
+            with self.assertRaises(RuntimeError):
+                releases.verify_backup(bad_member)
+
+    def test_fallback_compose_parser_detects_build_directive(self):
+        import builtins
+        real_import = builtins.__import__
+
+        def block_yaml(name, *args, **kwargs):
+            if name == 'yaml':
+                raise ImportError('no yaml')
+            return real_import(name, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as folder:
+            compose_path = Path(folder) / "compose.yml"
+            compose_path.write_text(
+                "services:\n"
+                "  portal:\n"
+                "    image: " + PIN + "\n"
+                "    build: .\n"
+            )
+            with patch.object(builtins, '__import__', side_effect=block_yaml):
+                with self.assertRaises(ValueError):
+                    releases.check_pinned(compose_path)
+
+    def test_save_private_writes_atomically_without_temp_leftover(self):
+        import os
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "secure" / "upgrade-state.json"
+            releases.save_private(target, {'ok': True})
+            self.assertEqual(json.loads(target.read_text(encoding='utf-8')), {'ok': True})
+            self.assertEqual(list(target.parent.iterdir()), [target])
+            if os.name != 'nt':
+                self.assertEqual(target.parent.stat().st_mode & 0o777, 0o700)
+                self.assertEqual(target.stat().st_mode & 0o777, 0o600)

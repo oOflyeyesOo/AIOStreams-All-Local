@@ -4764,6 +4764,133 @@ class PortalTests(unittest.TestCase):
         finally:
             portal._PLAYER_PREFS_MEMORY_CACHE = original_cache
 
+    def test_config_bundle_raw_excludes_control_token_and_previous_password(self):
+        with patch.object(portal, "read_saved_env", return_value={
+            "BASE_URL": "https://watch.example.test",
+            "AIO_CONTROL_TOKEN": "ctrl-secret",
+            "AIO_PASSWORD_PREVIOUS": "old-pw-secret",
+            "SECRET_KEY": "sk-secret",
+        }):
+            status, body, _ = self.request("/api/config-bundle-raw", "POST", {}, auth=True)
+        self.assertEqual(status, 200)
+        payload = json.loads(body)
+        self.assertNotIn("AIO_CONTROL_TOKEN", payload["env"])
+        self.assertNotIn("AIO_PASSWORD_PREVIOUS", payload["env"])
+        self.assertNotIn("SECRET_KEY", payload["env"])
+        self.assertEqual(payload["env"]["BASE_URL"], "https://watch.example.test")
+
+    def test_redact_log_text_isolates_credential_errors_env_secrets_and_headers(self):
+        def fake_credential(source, key):
+            if key == "USENET_USER":
+                raise ValueError("bad b64")
+            return source.get(key, "")
+
+        with patch.dict(os.environ, {"TMDB_API_KEY": "old-rotated-env-key"}), \
+             patch.object(portal, "read_saved_env", return_value={
+                 "TMDB_API_KEY": "new-saved-key",
+                 "USENET_PASS_B64": "!!!not-base64!!!",
+                 "EXTRA_SECRET_B64": "c3VwZXItYjY0LXNlY3JldA==",
+                 "AIO_LIVE_TV_M3U_URL": "https://iptv.example/list.m3u?token=m3u-tok",
+             }), \
+             patch.object(portal, "credential", side_effect=fake_credential):
+            text = (
+                "old=old-rotated-env-key new=new-saved-key raw=super-b64-secret "
+                "url=https://iptv.example/list.m3u?token=m3u-tok "
+                "stremio='https://aio.example/stremio/u1/p1?x=1' "
+                "jf=(https://aio.example/jellyfin/u2/p2#frag) "
+                "qs=https://h.example/a?access_token=at1&passwd=pw1&pwd=pw2&pass=pw3&sig=s1&signature=s2#end "
+                "Authorization: Bearer bearer-tok-123\n"
+                "Authorization: Basic dXNlcjpwYXNz\n"
+                "X-Api-Key: xapi-secret-456\n"
+                "Cookie: sid=abc123; theme=dark\n"
+            )
+            redacted = portal.redact_log_text(text)
+
+        for secret in (
+            "old-rotated-env-key", "new-saved-key", "super-b64-secret", "m3u-tok",
+            "u1/p1", "u2/p2", "at1", "pw1", "pw2", "pw3", "s1", "s2",
+            "bearer-tok-123", "dXNlcjpwYXNz", "xapi-secret-456", "sid=abc123",
+        ):
+            self.assertNotIn(secret, redacted)
+        self.assertIn("?x=1", redacted)
+        self.assertIn("#frag)", redacted)
+        self.assertIn("#end", redacted)
+
+    def test_portal_reserved_segments_include_health_and_version_paths(self):
+        for seg in ("healthz", "ready", "version", "manifest-ready"):
+            self.assertIn(seg, portal.PORTAL_RESERVED_SEGMENTS)
+
+    def test_validate_env_field_updates_prowlarr_threshold_zero_and_url_ports(self):
+        for bad in (
+            {"AIO_PROWLARR_FALLBACK_THRESHOLD": 0},
+            {"AIO_PROWLARR_FALLBACK_THRESHOLD": "0"},
+            {"AIO_RESULT_LIMIT_GLOBAL": 0},
+            {"YOMI_PUBLIC_URL": "ftp://yomi.example"},
+            {"YOMI_PUBLIC_URL": "https://user:pass@yomi.example"},
+            {"YOMI_PUBLIC_URL": "https://yomi.example:99999"},
+            {"AIO_LIVE_TV_M3U_URL": "https://iptv.example:99999/list.m3u"},
+            {"JIKAN_API_BASE": "https://jikan.example:99999/v4"},
+            {"BTTRSUBS_PUBLIC_URL": "https://bttr.example:99999"},
+            {"TORRENTIO_URL": "https://torrentio.example:99999"},
+            {"NZB_INDEXER_URL": "https://nzb.example:99999"},
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                portal.validate_env_field_updates(dict(bad), require_http_nzb=True)
+
+        portal.validate_env_field_updates({
+            "AIO_PROWLARR_FALLBACK_THRESHOLD": "3",
+            "YOMI_PUBLIC_URL": "https://yomi.example:8443",
+        })
+
+    def test_save_env_normalizes_json_booleans_to_lowercase(self):
+        with patch.object(portal, "read_saved_env", return_value={}), \
+             patch.object(portal, "save_env_updates") as save:
+            status, _, _ = self.request(
+                "/api/save-env", "POST",
+                {"JELLYFIN_ENABLED": True, "ENABLE_DMM": False},
+                auth=True,
+            )
+        self.assertEqual(status, 200)
+        saved = save.call_args.args[0]
+        self.assertEqual(saved["JELLYFIN_ENABLED"], "true")
+        self.assertEqual(saved["ENABLE_DMM"], "false")
+
+    def test_config_import_normalizes_base_url_and_returns_500_on_oserror(self):
+        with patch.object(portal, "read_saved_env", return_value={}), \
+             patch.object(portal, "save_env_updates") as save:
+            status, _, _ = self.request(
+                "/api/config-import", "POST",
+                {"format": "aio-local-config-v1", "values": {"BASE_URL": "https://Watch.Example.Test/"}},
+                auth=True,
+            )
+        self.assertEqual(status, 200)
+        self.assertEqual(save.call_args.args[0]["BASE_URL"], "https://watch.example.test")
+
+        with patch.object(portal, "read_saved_env", return_value={}), \
+             patch.object(portal, "save_env_updates", side_effect=OSError("disk full")):
+            status, _, _ = self.request(
+                "/api/config-import", "POST",
+                {"format": "aio-local-config-v1", "values": {"STREAMING_MODE": "debrid"}},
+                auth=True,
+            )
+        self.assertEqual(status, 500)
+
+    def test_auth_failures_cap_at_1024_keys(self):
+        portal.AUTH_FAILURES.clear()
+        try:
+            now = portal.time.monotonic()
+            for i in range(1024):
+                portal.AUTH_FAILURES[f"10.0.0.{i}"] = [now - 30 + (i * 0.001)]
+            with patch.dict(os.environ, {"PORTAL_AUTH_REQUIRED": "true", "ADDON_PASSWORD": "test-password"}), \
+                 patch.object(portal.AppliancePortalHandler, "_auth_client_key", return_value="10.9.9.9"):
+                status, _, _ = self.request("/api/env", auth=False, headers={"Authorization": "Basic d3Jvbmc="})
+            self.assertEqual(status, 401)
+            self.assertLessEqual(len(portal.AUTH_FAILURES), 1024)
+            self.assertIn("10.9.9.9", portal.AUTH_FAILURES)
+            self.assertNotIn("10.0.0.0", portal.AUTH_FAILURES)
+        finally:
+            portal.AUTH_FAILURES.clear()
+
 
 if __name__ == "__main__":
     unittest.main()
