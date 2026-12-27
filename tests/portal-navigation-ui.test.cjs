@@ -645,6 +645,9 @@ test('setup steps live on their own pages and cross-navigate', () => {
   const quickSettings = env.document.getElementById('service-quick-settings');
   assert.equal(quickSettings.closest('.portal-task-panel')?.id, 'portal-task-catalogs',
     '#service-quick-settings must live inside the Catalogs & metadata tab panel');
+  const publicDatabases = env.document.getElementById('public-databases-panel');
+  assert.equal(publicDatabases.closest('.portal-task-panel')?.id, 'portal-task-catalogs',
+    '#public-databases-panel must live inside the Catalogs & metadata tab panel');
   assert.equal(env.document.getElementById('subtitles-extras-panel').closest('.portal-task-panel')?.id, 'portal-task-subtitles-tracking',
     '#subtitles-extras-panel must live inside the Subtitles & tracking tab panel');
   assert.equal(env.document.getElementById('player-prefs-card').closest('.portal-task-panel')?.id, 'portal-task-playback-jellyfin',

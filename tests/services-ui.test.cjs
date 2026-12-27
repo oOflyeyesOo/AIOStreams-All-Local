@@ -581,6 +581,48 @@ test('openServiceViewer hides Stats HUD for admin dashboards and reveals it for 
   assert.equal(env.nodes.get('btn-toggle-stats-hud').style.display, '');
 });
 
+test('openServiceViewer upgrades unauthenticated web player URLs using cachedManifestInfo', () => {
+  const env = createServicesEnv({ trackViewer: false });
+  const dialog = env.document.getElementById('service-frame-modal');
+  dialog.showModal = () => { dialog.open = true; };
+  vm.runInContext(`cachedManifestInfo = {
+    jellyfinWebPlayerProxy: '/jellyfin/fixture-uuid/fixture-enc/web/',
+    jellyfinWebPlayer: 'http://server:3001/jellyfin/fixture-uuid/fixture-enc/web/'
+  };`, env.context);
+
+  vm.runInContext("openServiceViewer('AIOStreams Web Player', '/jellyfin/web/', 'http://server:3001/jellyfin/web/')", env.context);
+  assert.equal(env.nodes.get('service-frame-iframe').src, '/jellyfin/fixture-uuid/fixture-enc/web/');
+  assert.equal(env.nodes.get('service-frame-external').href, '/jellyfin/fixture-uuid/fixture-enc/web/');
+  assert.equal(env.nodes.get('service-frame-direct').href, 'http://server:3001/jellyfin/fixture-uuid/fixture-enc/web/');
+  assert.equal(env.nodes.get('service-frame-direct').style.display, '');
+  assert.ok(!env.nodes.get('service-frame-direct').title.includes('fixture-enc'), 'direct link tooltip must not expose mount token');
+  assert.equal(env.nodes.get('btn-toggle-stats-hud').style.display, '');
+
+  // Already-authenticated custom player URLs are preserved untouched.
+  dialog.open = false;
+  vm.runInContext("openServiceViewer('AIOStreams Web Player', '/jellyfin/custom-u/custom-e/web/', 'http://server:3001/jellyfin/custom-u/custom-e/web/')", env.context);
+  assert.equal(env.nodes.get('service-frame-iframe').src, '/jellyfin/custom-u/custom-e/web/');
+  assert.equal(env.nodes.get('service-frame-direct').href, 'http://server:3001/jellyfin/custom-u/custom-e/web/');
+
+  // Bare /jellyfin/ upgrades and preserves query/hash suffixes.
+  dialog.open = false;
+  vm.runInContext("openServiceViewer('AIOStreams Web Player', '/jellyfin/?tab=home#top', 'http://server:3001/jellyfin/?tab=home#top')", env.context);
+  assert.equal(env.nodes.get('service-frame-iframe').src, '/jellyfin/fixture-uuid/fixture-enc/web/?tab=home#top');
+  assert.equal(env.nodes.get('service-frame-direct').href, 'http://server:3001/jellyfin/fixture-uuid/fixture-enc/web/?tab=home#top');
+
+  // Non-player dashboards never switch to the Jellyfin web player URL.
+  dialog.open = false;
+  vm.runInContext("openServiceViewer('AIOStreams', '/stremio/u/e/configure', 'http://server:3001/stremio/u/e/configure')", env.context);
+  assert.equal(env.nodes.get('service-frame-iframe').src, '/stremio/u/e/configure');
+  assert.equal(env.nodes.get('service-frame-direct').href, 'http://server:3001/stremio/u/e/configure');
+  assert.equal(env.nodes.get('btn-toggle-stats-hud').style.display, 'none');
+
+  // Non-player URLs with query strings do not leak raw query values into direct tooltip.
+  dialog.open = false;
+  vm.runInContext("openServiceViewer('Prowlarr', '/service-proxy/prowlarr/', 'http://server:9696/?apikey=secret-token')", env.context);
+  assert.ok(!env.nodes.get('service-frame-direct').title.includes('secret-token'), 'direct link tooltip must not expose query params');
+});
+
 test('Stats HUD paints live values from the embedded player video element', () => {
   const env = createServicesEnv({ trackViewer: false });
   const dialog = env.document.getElementById('service-frame-modal');
@@ -642,6 +684,12 @@ test('refreshServices renders AIOStreams player/quick actions and LumiereDB stat
   jellyfinBtn.click();
   assert.equal(env.copied.length, 1);
   assert.equal(env.copied[0].text, 'http://server:8088/jellyfin');
+
+  // When cachedManifestInfo provides an authenticated jellyfinServer URL, copy uses it.
+  vm.runInContext("cachedManifestInfo = { baseUrl: 'http://server:8088', jellyfinServer: 'http://server:8088/jellyfin/u1/e1' };", env.context);
+  jellyfinBtn.click();
+  assert.equal(env.copied.length, 2);
+  assert.equal(env.copied[1].text, 'http://server:8088/jellyfin/u1/e1');
 
   // Quick settings links use the per-service anchor
   assert.equal(byText(metaCard, 'Quick settings ↗').href, '#step-addon-catalogs');

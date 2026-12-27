@@ -1561,7 +1561,7 @@ function openServiceViewer(title, url, directUrl) {
     if (typeof safeHttpUrl === 'function') return safeHttpUrl(value);
     if (typeof value !== 'string') return null;
     const trimmed = value.trim();
-    if (!trimmed || trimmed.startsWith('//')) return null;
+    if (!trimmed || trimmed.startsWith('//') || trimmed.startsWith('\\\\') || trimmed.startsWith('/\\')) return null;
     if (!/^https?:\/\//i.test(trimmed) && /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) return null;
     try {
       const base = typeof location !== 'undefined' && /^https?:\/\//i.test(location.origin || '') ? location.origin : 'http://localhost';
@@ -1574,38 +1574,63 @@ function openServiceViewer(title, url, directUrl) {
     if (typeof notify === 'function') notify('Blocked unsafe service URL.', true);
     return;
   }
-  const safeDirectUrl = resolveSafeUrl(directUrl);
+  let effectiveUrl = safeUrl;
+  let effectiveDirectUrl = resolveSafeUrl(directUrl);
+  const isUnauthJellyfinWeb = (value) => typeof value === 'string' && /\/jellyfin(?:\/web)?\/?(?:[?#].*)?$/i.test(value);
+  const appendSuffix = (baseUrl, sourceUrl) => {
+    if (!baseUrl || !sourceUrl) return baseUrl;
+    const match = sourceUrl.match(/([?#][\s\S]*)$/);
+    if (!match || /[?#]/.test(baseUrl)) return baseUrl;
+    return `${baseUrl}${match[1]}`;
+  };
+  const isWebPlayer = (title && title.toLowerCase().includes('player')) || /\/jellyfin(?:\/|$)/i.test(safeUrl);
+  if (isWebPlayer && typeof cachedManifestInfo !== 'undefined' && cachedManifestInfo) {
+    const authProxyUrl = resolveSafeUrl(cachedManifestInfo.jellyfinWebPlayerProxy);
+    const authDirectUrl = resolveSafeUrl(cachedManifestInfo.jellyfinWebPlayer);
+    const hasAuthProxy = authProxyUrl && !isUnauthJellyfinWeb(authProxyUrl);
+    const hasAuthDirect = authDirectUrl && !isUnauthJellyfinWeb(authDirectUrl);
+    if (isUnauthJellyfinWeb(effectiveUrl)) {
+      const upgraded = hasAuthProxy ? authProxyUrl : (hasAuthDirect ? authDirectUrl : null);
+      if (upgraded) effectiveUrl = appendSuffix(upgraded, effectiveUrl);
+    }
+    if (!effectiveDirectUrl || isUnauthJellyfinWeb(effectiveDirectUrl)) {
+      const upgradedDirect = hasAuthDirect ? authDirectUrl : (hasAuthProxy ? authProxyUrl : null);
+      if (upgradedDirect) effectiveDirectUrl = appendSuffix(upgradedDirect, effectiveDirectUrl || effectiveUrl);
+    }
+  }
   const dialog = document.getElementById('service-frame-modal');
   const titleEl = document.getElementById('service-frame-title');
   const iframe = document.getElementById('service-frame-iframe');
   const external = document.getElementById('service-frame-external');
   const direct = document.getElementById('service-frame-direct');
   if (!dialog || !iframe) {
-    window.open(safeUrl, '_blank', 'noopener,noreferrer');
+    window.open(effectiveUrl, '_blank', 'noopener,noreferrer');
     return;
   }
   activeElementBeforeFrameDialog = document.activeElement;
   serviceViewerScroll = {left: window.scrollX, top: window.scrollY, behavior: 'instant'};
   if (titleEl) titleEl.textContent = title || 'Service Viewer';
   if (external) {
-    external.href = safeUrl;
+    external.href = effectiveUrl;
     external.rel = 'noopener noreferrer';
   }
   if (direct) {
-    if (safeDirectUrl) {
-      direct.href = safeDirectUrl;
+    if (effectiveDirectUrl) {
+      direct.href = effectiveDirectUrl;
       direct.rel = 'noopener noreferrer';
       direct.style.display = '';
-      direct.title = `Open ${title || 'service'} directly on native host port (${safeDirectUrl})`;
+      const hasSensitiveUrl = /\/(?:jellyfin|stremio)\/[^/?#]+/i.test(effectiveDirectUrl) || /[?#]/.test(effectiveDirectUrl);
+      direct.title = hasSensitiveUrl
+        ? `Open ${title || 'service'} directly on native host port`
+        : `Open ${title || 'service'} directly on native host port (${effectiveDirectUrl})`;
     } else {
       direct.style.display = 'none';
     }
   }
   iframe.title = title || 'Embedded service';
-  iframe.src = safeUrl;
+  iframe.src = effectiveUrl;
 
   const playerHelper = document.getElementById('service-frame-player-helper');
-  const isWebPlayer = (title && title.toLowerCase().includes('player')) || safeUrl.includes('/jellyfin');
   const toggleHudBtn = document.getElementById('btn-toggle-stats-hud');
   if (toggleHudBtn) toggleHudBtn.style.display = isWebPlayer ? '' : 'none';
   if (playerHelper) {
@@ -2185,7 +2210,13 @@ async function refreshServices() {
 
     if (serviceKey === 'aiostreams' || service.host === 'aiostreams' || service.name === 'AIOStreams') {
       const aioPort = (typeof cachedEnv !== 'undefined' && cachedEnv && cachedEnv.ports && cachedEnv.ports.aiostreams) || (typeof cachedEnv !== 'undefined' && cachedEnv && cachedEnv.PORT_AIOSTREAMS) || 3001;
-      const aioOrigin = service.uiUrl ? new URL(service.uiUrl, location.origin).origin : `http://${location.hostname}:${aioPort}`;
+      let aioOrigin = `${(typeof location !== 'undefined' && location.protocol === 'https:') ? 'https:' : 'http:'}//${location.hostname}:${aioPort}`;
+      const safeUiUrl = safeServiceUrl(service.uiUrl);
+      if (safeUiUrl) {
+        try {
+          aioOrigin = new URL(safeUiUrl, location.origin).origin;
+        } catch (_) {}
+      }
       const infoObj = typeof cachedManifestInfo !== 'undefined' ? cachedManifestInfo : null;
       const playerUrl = safeServiceUrl(infoObj?.jellyfinWebPlayer) || `${aioOrigin}/jellyfin/web/`;
 
@@ -2228,7 +2259,10 @@ async function refreshServices() {
       actions.append(makeAction('button', 'service-log-link', 'Jellyfin URL ⧉', {
         title: 'Copy Jellyfin server URL for Infuse, Swiftfin, Findroid, Kodi, or AIOStreams app',
         ariaLabel: 'Copy Jellyfin server address',
-        onClick: (e, btn) => copyToClipboard(`${infoObj?.baseUrl || aioOrigin}/jellyfin`, 'Jellyfin server URL copied. Use in Infuse, Swiftfin, Findroid, Kodi, or AIOStreams app.', btn),
+        onClick: (e, btn) => {
+          const latestInfo = typeof cachedManifestInfo !== 'undefined' ? cachedManifestInfo : infoObj;
+          copyToClipboard(safeServiceUrl(latestInfo?.jellyfinServer) || `${latestInfo?.baseUrl || aioOrigin}/jellyfin`, 'Jellyfin server URL copied. Use in Infuse, Swiftfin, Findroid, Kodi, or AIOStreams app.', btn);
+        },
       }));
       actions.append(makeAction('button', 'service-log-link', 'Re-push config ↻', {
         title: 'Rebuild the AIOStreams configuration from the saved settings and push it again, without rerunning full setup',
