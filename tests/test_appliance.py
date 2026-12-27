@@ -391,6 +391,7 @@ class ApplianceTests(unittest.TestCase):
         cap_drop_services = (
             'stack-check', 'controller', 'portal', 'stack-bootstrap', 'cloudflared',
             'yomi', 'lumiere-db', 'pictorium', 'bttrsubs',
+            'aiostreams', 'zilean', 'aiometadata', 'shared-redis',
         )
         read_only_services = ('stack-check', 'controller', 'cloudflared')
         secret_default_re = re.compile(

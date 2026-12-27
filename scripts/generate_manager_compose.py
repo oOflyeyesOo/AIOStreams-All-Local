@@ -80,8 +80,10 @@ def generate(source):
     portal.pop('command', None)
     portal['ports'] = ['${PORTAL_BIND_IP:-127.0.0.1}:${PORT_PORTAL:-8088}:8088']
     # Maintenance operates on this project's named volumes, never host paths.
+    # postgres-data and redis-data are intentionally excluded: backups run
+    # via `docker exec pg_dump` and ephemeral Redis state is never archived.
     for volume in volumes:
-        if volume.endswith('-data'):
+        if volume.endswith('-data') and volume not in ('postgres-data', 'redis-data'):
             directory = volume.removesuffix('-data')
             portal['volumes'].append(f'{volume}:/app/data/{directory}')
     existing_keys = {entry.split('=', 1)[0] for entry in portal['environment'] if '=' in entry}

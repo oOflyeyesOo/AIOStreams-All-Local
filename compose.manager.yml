@@ -269,8 +269,6 @@ services:
     - lumiere-db-data:/app/data/lumiere-db
     - bttrsubs-data:/app/data/bttrsubs
     - yomi-data:/app/data/yomi
-    - redis-data:/app/data/redis
-    - postgres-data:/app/data/postgres
     working_dir: /app
     environment:
     - AIO_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-}
@@ -365,6 +363,8 @@ services:
         compress: 'true'
     mem_limit: ${AIOSTREAMS_MEM_LIMIT:-1024m}
     pids_limit: 256
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
     dns:
@@ -459,6 +459,8 @@ services:
     cpus: ${ZILEAN_CPU_LIMIT:-1.0}
     mem_limit: ${ZILEAN_MEM_LIMIT:-3072m}
     pids_limit: 256
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
     deploy:
@@ -757,6 +759,8 @@ services:
         compress: 'true'
     mem_limit: ${AIOMETADATA_MEM_LIMIT:-512m}
     pids_limit: 200
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
     ports:
@@ -1001,6 +1005,8 @@ services:
         compress: 'true'
     mem_limit: ${REDIS_MEM_LIMIT:-256m}
     pids_limit: 100
+    cap_drop:
+    - ALL
     security_opt:
     - no-new-privileges:true
     environment:

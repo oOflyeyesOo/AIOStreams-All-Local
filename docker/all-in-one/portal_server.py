@@ -2279,7 +2279,7 @@ _AIOSTREAMS_VERSION_CACHE = {"version": "", "timestamp": float("-inf")}
 _AIOSTREAMS_LATEST_CACHE = {"version": "", "timestamp": float("-inf")}
 
 
-def get_aiostreams_version(max_age=60.0):
+def get_aiostreams_version(max_age=60.0, cache_only=False):
     """Return the AIOStreams version from its unauthenticated /api/v1/status.
 
     Cached for max_age seconds (a version only changes when the image is
@@ -2288,6 +2288,8 @@ def get_aiostreams_version(max_age=60.0):
     """
     now = time.monotonic()
     if (now - _AIOSTREAMS_VERSION_CACHE["timestamp"]) < max_age:
+        return _AIOSTREAMS_VERSION_CACHE["version"]
+    if cache_only:
         return _AIOSTREAMS_VERSION_CACHE["version"]
     version = ""
     aio_url = os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/")
@@ -2424,7 +2426,7 @@ def _version_tuple(version):
     return tuple(parts)
 
 
-def get_aiostreams_latest_version():
+def get_aiostreams_latest_version(cache_only=False):
     """Return the latest upstream AIOStreams release version, if known.
 
     Cached for 24 hours after a successful GitHub lookup and 1 hour after a
@@ -2440,6 +2442,8 @@ def get_aiostreams_latest_version():
         return cached
     if not cached and age < 3600:
         return ""
+    if cache_only:
+        return cached
     latest = ""
     try:
         request = urllib.request.Request(
@@ -4709,8 +4713,8 @@ button:hover {{ background: #0369a1; }}
                 except Exception:
                     cf_meta = {}
 
-            aiostreams_version = get_aiostreams_version()
-            aiostreams_latest = get_aiostreams_latest_version()
+            aiostreams_version = get_aiostreams_version(cache_only=env_only)
+            aiostreams_latest = get_aiostreams_latest_version(cache_only=env_only)
             aiostreams_update = bool(
                 aiostreams_latest
                 and _version_tuple(aiostreams_latest) > _version_tuple(aiostreams_version)

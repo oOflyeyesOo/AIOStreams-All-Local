@@ -375,6 +375,15 @@ class PackagedPortalTests(unittest.TestCase):
         self.assertIsNotNone(d2)
         self.assertEqual(d1.group(1), d2.group(1), 'bttrsubs Dockerfile digests must stay in sync')
 
+    def test_manager_portal_excludes_postgres_and_redis_volumes(self):
+        manager = yaml.safe_load((ROOT / 'compose.manager.yml').read_text(encoding='utf-8'))
+        portal_volumes = [str(v) for v in manager['services']['portal'].get('volumes') or []]
+        for forbidden in ('postgres-data:', 'redis-data:'):
+            self.assertFalse(
+                any(v.startswith(forbidden) for v in portal_volumes),
+                f'portal must not mount {forbidden.rstrip(":")}',
+            )
+
     def test_packaged_portal_runs_as_uid_1000(self):
         dockerfile = (ROOT / 'docker/packaged/Dockerfile').read_text(encoding='utf-8')
         self.assertRegex(dockerfile, r'(?m)^USER aioportal:aioportal\s*$')
