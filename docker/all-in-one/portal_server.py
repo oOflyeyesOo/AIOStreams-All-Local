@@ -2869,7 +2869,7 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
         super().__init__(*args, directory=WEB_ROOT, **kwargs)
 
     def _resolve_proxy_origin(self, env_vars=None):
-        """Return configured separate proxy origin (PORTAL_PROXY_ORIGIN or derived from PORTAL_PROXY_PORT)."""
+        """Return configured separate proxy origin (PORTAL_PROXY_ORIGIN or derived from PORT_PORTAL_PROXY / PORTAL_PROXY_PORT)."""
         env = env_vars if isinstance(env_vars, dict) else {}
         explicit = (env.get("PORTAL_PROXY_ORIGIN") or os.environ.get("PORTAL_PROXY_ORIGIN") or "").strip()
         if explicit:
@@ -2877,20 +2877,30 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
                 return normalize_base_url(explicit)
             except ValueError:
                 return None
-        proxy_port = _parse_proxy_port(env.get("PORTAL_PROXY_PORT") or os.environ.get("PORTAL_PROXY_PORT") or PROXY_PORT)
-        if not proxy_port:
+        internal_proxy_port = _parse_proxy_port(env.get("PORTAL_PROXY_PORT") or os.environ.get("PORTAL_PROXY_PORT") or PROXY_PORT)
+        if not internal_proxy_port:
             return None
+        public_proxy_port = _parse_proxy_port(env.get("PORT_PORTAL_PROXY") or os.environ.get("PORT_PORTAL_PROXY") or internal_proxy_port)
         scheme = "https" if (self._is_trusted_proxy() and (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower() == "https") else "http"
         host = self._safe_request_host()
-        return f"{scheme}://{host}:{proxy_port}"
+        return f"{scheme}://{host}:{public_proxy_port}"
 
     def _allowed_frame_ancestors(self):
         """Return CSP frame-ancestors value for proxied views."""
         if getattr(self, "_proxy_only_listener", False):
-            # Allow framing by the main portal origin on the same host (or BASE_URL).
+            # Allow framing by the main portal origin on the same host (honoring PORT_PORTAL host mapping).
             scheme = "https" if (self._is_trusted_proxy() and (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower() == "https") else "http"
             host = self._safe_request_host()
-            return f"'self' {scheme}://{host}:{PORT}"
+            raw_host_port = (os.environ.get("PORT_PORTAL") or "").strip()
+            ports = [str(PORT)]
+            try:
+                hp = int(raw_host_port)
+                if 1 <= hp <= 65535 and str(hp) not in ports:
+                    ports.insert(0, str(hp))
+            except (ValueError, TypeError):
+                pass
+            origins = " ".join(f"{scheme}://{host}:{p}" for p in ports)
+            return f"'self' {origins}"
         return "'self'"
 
     def end_headers(self):
@@ -3299,6 +3309,7 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
         def _emit_proxy_headers(code, headers_obj, location_val=None, cookies=(), content_len=None, close_conn=False):
             self.send_response(code)
             scope_path = "/" if (is_alias or self.path.startswith("/stremio/")) else f"/service-proxy/{service}/"
+            has_csp_frame_ancestors = False
             for k, v in headers_obj.items():
                 k_lower = k.lower()
                 if k_lower in ("transfer-encoding", "content-length", "connection", "accept-ranges"):
@@ -3309,7 +3320,11 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
                     continue
                 if k_lower == "content-security-policy":
                     ancestors = self._allowed_frame_ancestors()
-                    v = re.sub(r"frame-ancestors\s+[^;]+;?", f"frame-ancestors {ancestors};", v, flags=re.I)
+                    if re.search(r"frame-ancestors\s+", v, flags=re.I):
+                        v = re.sub(r"frame-ancestors\s+[^;]+;?", f"frame-ancestors {ancestors};", v, flags=re.I)
+                    else:
+                        v = f"{v.rstrip('; ')}; frame-ancestors {ancestors};"
+                    has_csp_frame_ancestors = True
                     self.send_header(k, v)
                     continue
                 if k_lower == "referrer-policy":
@@ -3363,7 +3378,10 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
 
             self.send_header("Set-Cookie", f"active_service_proxy={service}; Path=/; HttpOnly; SameSite=Lax{self._cookie_secure_suffix()}")
 
-            if "x-frame-options" not in [k.lower() for k in headers_obj.keys()]:
+            if getattr(self, "_proxy_only_listener", False):
+                if not has_csp_frame_ancestors:
+                    self.send_header("Content-Security-Policy", f"frame-ancestors {self._allowed_frame_ancestors()};")
+            elif "x-frame-options" not in [k.lower() for k in headers_obj.keys()]:
                 self.send_header("X-Frame-Options", "SAMEORIGIN")
 
             if content_len is not None:

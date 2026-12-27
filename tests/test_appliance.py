@@ -340,7 +340,10 @@ class ApplianceTests(unittest.TestCase):
             doc = yaml.safe_load((ROOT / filename).read_text(encoding='utf-8'))
             services = doc['services']
             portal = services['portal']
-            self.assertEqual(portal['ports'], ['${PORTAL_BIND_IP:-127.0.0.1}:${PORT_PORTAL:-8088}:8088'])
+            self.assertEqual(portal['ports'], [
+                '${PORTAL_BIND_IP:-127.0.0.1}:${PORT_PORTAL:-8088}:8088',
+                '${PORTAL_BIND_IP:-127.0.0.1}:${PORT_PORTAL_PROXY:-8089}:8089',
+            ])
             self.assertIn('PORTAL_AUTH_REQUIRED=${PORTAL_AUTH_REQUIRED:-true}', portal['environment'])
             self.assertIn('DISCORD_WEBHOOK_URL=${DISCORD_WEBHOOK_URL:-}', portal['environment'])
             self.assertIn('ENABLE_ANIME_SOURCES=${ENABLE_ANIME_SOURCES:-}', portal['environment'])

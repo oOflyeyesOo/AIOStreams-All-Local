@@ -4928,15 +4928,30 @@ class PortalTests(unittest.TestCase):
                 with self.subTest(blocked=blocked):
                     self.assertEqual(proxy_req(blocked)[0], 404)
             self.assertEqual(proxy_req("/api/save-env", method="POST")[0], 404)
+
+            # Proxied responses on the proxy-only listener omit X-Frame-Options: SAMEORIGIN
+            # and explicitly restrict frame-ancestors to the portal origin.
+            mock_upstream = MagicMock()
+            mock_upstream.status = 200
+            mock_upstream.headers = {"Content-Type": "text/html; charset=utf-8"}
+            mock_upstream.read.return_value = b"<html><head></head><body>ok</body></html>"
+            mock_upstream.__enter__.return_value = mock_upstream
+            with patch.dict(os.environ, {"PORTAL_AUTH_REQUIRED": "false", "PORT_PORTAL": "18088"}), \
+                 patch.object(portal._PROXY_OPENER, "open", return_value=mock_upstream):
+                status, _, headers = proxy_req("/service-proxy/prowlarr/")
+            self.assertEqual(status, 200)
+            lower_hdrs = {k.lower(): v for k, v in headers.items()}
+            self.assertNotIn("x-frame-options", lower_hdrs)
+            self.assertIn("frame-ancestors 'self' http://127.0.0.1:18088", lower_hdrs.get("content-security-policy", ""))
         finally:
             proxy_srv.shutdown()
             proxy_srv.server_close()
 
     def test_manifest_info_includes_proxy_origin_when_configured(self):
-        with patch.dict(os.environ, {"PORTAL_PROXY_PORT": "8089"}, clear=False):
+        with patch.dict(os.environ, {"PORTAL_PROXY_PORT": "8089", "PORT_PORTAL_PROXY": "18089"}, clear=False):
             status, body, _ = self.request("/api/manifest-info", auth=True)
         self.assertEqual(status, 200)
-        self.assertTrue(json.loads(body).get("proxyOrigin", "").endswith(":8089"))
+        self.assertTrue(json.loads(body).get("proxyOrigin", "").endswith(":18089"))
 
 
 if __name__ == "__main__":

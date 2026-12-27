@@ -78,7 +78,10 @@ def generate(source):
     portal = source['services']['portal']
     portal.pop('depends_on', None)
     portal.pop('command', None)
-    portal['ports'] = ['${PORTAL_BIND_IP:-127.0.0.1}:${PORT_PORTAL:-8088}:8088']
+    portal['ports'] = [
+        '${PORTAL_BIND_IP:-127.0.0.1}:${PORT_PORTAL:-8088}:8088',
+        '${PORTAL_BIND_IP:-127.0.0.1}:${PORT_PORTAL_PROXY:-8089}:8089',
+    ]
     # Maintenance operates on this project's named volumes, never host paths.
     # postgres-data and redis-data are intentionally excluded: backups run
     # via `docker exec pg_dump` and ephemeral Redis state is never archived.
@@ -93,6 +96,8 @@ def generate(source):
         'AIO_IMAGE_TAG=${AIO_IMAGE_TAG:-latest}',
         'AIO_IMAGE_PREFIX=${AIO_IMAGE_PREFIX:-ghcr.io/ooflyeyesoo/aio-local}',
         'PORT_PORTAL=${PORT_PORTAL:-8088}',
+        'PORT_PORTAL_PROXY=${PORT_PORTAL_PROXY:-8089}',
+        'PORTAL_PROXY_PORT=${PORTAL_PROXY_PORT:-8089}',
         'PORTAL_BIND_IP=${PORTAL_BIND_IP:-127.0.0.1}',
         'INTERNAL_BIND_IP=${INTERNAL_BIND_IP:-127.0.0.1}',
         'DOCKER_SOCKET=${DOCKER_SOCKET:-/var/run/docker.sock}',
