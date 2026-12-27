@@ -290,7 +290,10 @@ class PackagedPortalTests(unittest.TestCase):
             config = yaml.safe_load(contents)
             self.assertNotIn('jikan-api', config['services'], filename)
             yomi = config['services']['yomi']
-            self.assertEqual(yomi['image'], 'ghcr.io/ooflyeyesoo/yomi:latest', filename)
+            self.assertTrue(
+                yomi['image'].startswith('ghcr.io/ooflyeyesoo/yomi@sha256:'),
+                f"{filename}: expected digest-pinned yomi image, got {yomi['image']}",
+            )
             self.assertNotIn('build', yomi, filename)
             self.assertIn('anime-meta', yomi['networks']['stremio-net']['aliases'], filename)
             self.assertNotIn('anime-meta', config['services'], filename)
@@ -350,6 +353,27 @@ class PackagedPortalTests(unittest.TestCase):
         self.assertFalse((ROOT / 'docker/anime-meta').exists())
         self.assertFalse((ROOT / 'docker/jikan/Dockerfile').exists())
         self.assertFalse((ROOT / 'docker/jikan/RepositoryQuery.php').exists())
+
+    def test_flaresolverr_isolated_and_yomi_pinned_in_both_compose_files(self):
+        for filename in ('docker-compose.yml', 'compose.manager.yml'):
+            config = yaml.safe_load((ROOT / filename).read_text(encoding='utf-8'))
+            self.assertIn('solver-net', config['networks'], filename)
+            solver_nets = set(config['services']['flaresolverr'].get('networks') or {})
+            self.assertEqual(solver_nets, {'solver-net'}, f'{filename}: flaresolverr must only join solver-net')
+            for caller in ('portal', 'prowlarr', 'stack-bootstrap'):
+                caller_nets = set(config['services'][caller].get('networks') or {})
+                self.assertIn('solver-net', caller_nets, f'{filename}: {caller} must reach solver-net')
+            yomi_image = config['services']['yomi']['image']
+            self.assertIn('@sha256:', yomi_image, f'{filename}: yomi image must be digest-pinned')
+
+    def test_bttrsubs_upstream_digest_matches_across_dockerfiles(self):
+        import re
+        pat = re.compile(r'ghcr\.io/jager-gg/bttrsubs@sha256:([0-9a-f]{64})')
+        d1 = pat.search((ROOT / 'docker/bttrsubs/Dockerfile').read_text(encoding='utf-8'))
+        d2 = pat.search((ROOT / 'docker/packaged/Dockerfile').read_text(encoding='utf-8'))
+        self.assertIsNotNone(d1)
+        self.assertIsNotNone(d2)
+        self.assertEqual(d1.group(1), d2.group(1), 'bttrsubs Dockerfile digests must stay in sync')
 
     def test_packaged_portal_runs_as_uid_1000(self):
         dockerfile = (ROOT / 'docker/packaged/Dockerfile').read_text(encoding='utf-8')

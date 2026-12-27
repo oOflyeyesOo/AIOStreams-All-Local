@@ -7194,8 +7194,9 @@ lxc_merge_aio_env_file() {
       }
       END { if (!replaced) print k "=" v }
     ' "$target" > "$tmp_merged"
-    cp "$tmp_merged" "$target"
-    rm -f "$tmp_merged"
+    chmod --reference="$target" "$tmp_merged" 2>/dev/null || chmod 0600 "$tmp_merged" 2>/dev/null || true
+    chown --reference="$target" "$tmp_merged" 2>/dev/null || true
+    mv -f "$tmp_merged" "$target"
     [[ " ${merged_keys[*]} " == *" ${key} "* ]] || merged_keys+=("$key")
   done < "$src"
   if (( ${#merged_keys[@]} > 0 )); then
@@ -8189,8 +8190,12 @@ webhook="${DISCORD_WEBHOOK_URL:-}"
 if [[ -z "$webhook" && -f "${AIO_DIR}/.env" ]]; then
   line=""
   while IFS= read -r line || [[ -n "$line" ]]; do
-    [[ "$line" == DISCORD_WEBHOOK_URL=* ]] || continue
-    webhook="${line#DISCORD_WEBHOOK_URL=}"
+    cleaned="$line"
+    cleaned="${cleaned#"${cleaned%%[![:space:]]*}"}"
+    [[ "$cleaned" == \#* ]] && continue
+    [[ "$cleaned" =~ ^export[[:space:]]+(.*)$ ]] && cleaned="${BASH_REMATCH[1]}"
+    [[ "$cleaned" == DISCORD_WEBHOOK_URL=* ]] || continue
+    webhook="${cleaned#DISCORD_WEBHOOK_URL=}"
     break
   done < "${AIO_DIR}/.env"
 fi
@@ -8249,8 +8254,9 @@ desc="Disk usage ${level} on ${host}: ${details}Thresholds: warn ${WARN_PCT}%, c
 title_json="$(json_escape "$title")"
 desc_json="$(json_escape "$desc")"
 payload="{\"embeds\":[{\"title\":${title_json},\"description\":${desc_json},\"color\":${color}}]}"
-curl -fsSL --proto '=https' --max-time 10 -X POST -H 'Content-Type: application/json' -d "$payload" -- "$webhook" >/dev/null 2>&1 || true
-printf '%s:%s\n' "$level" "$today" > "$STATE_FILE" 2>/dev/null || true
+if curl -fsSL --proto '=https' --max-time 10 -X POST -H 'Content-Type: application/json' -d "$payload" -- "$webhook" >/dev/null 2>&1; then
+  printf '%s:%s\n' "$level" "$today" > "$STATE_FILE" 2>/dev/null || true
+fi
 exit 0
 EOF
   } | lxc_write_file "/usr/local/bin/aio-disk-watch.sh" 0755
@@ -9561,7 +9567,27 @@ latest_proxmox_lxc_release_tag() {
   body="$(curl -fsSL --proto '=https' --max-time "$timeout_sec" "$api_url" 2>/dev/null || true)"
   [[ -n "$body" ]] || return 1
   local tag=""
-  tag="$(grep -o '"tag_name": *"proxmox-lxc-v[0-9][^"]*"' <<< "$body" 2>/dev/null | sed 's/.*"proxmox-lxc-v//; s/"//' | sort -V | tail -n1 || true)"
+  if command -v python3 >/dev/null 2>&1; then
+    tag="$(python3 -c '
+import json, re, sys
+try:
+    releases = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+if isinstance(releases, list):
+    tags = [
+        r.get("tag_name", "")
+        for r in releases
+        if isinstance(r, dict) and not r.get("prerelease") and not r.get("draft")
+        and re.fullmatch(r"proxmox-lxc-v[0-9][^\s]*", str(r.get("tag_name", "")))
+    ]
+    if tags:
+        print("\n".join(tags))
+' <<< "$body" 2>/dev/null | sed 's/^proxmox-lxc-v//' | sort -V | tail -n1 || true)"
+  fi
+  if [[ -z "$tag" ]]; then
+    tag="$(grep -o '"tag_name": *"proxmox-lxc-v[0-9][^"]*"' <<< "$body" 2>/dev/null | sed 's/.*"proxmox-lxc-v//; s/"//' | sort -V | tail -n1 || true)"
+  fi
   [[ -n "$tag" ]] || return 1
   printf 'proxmox-lxc-v%s\n' "$tag"
 }

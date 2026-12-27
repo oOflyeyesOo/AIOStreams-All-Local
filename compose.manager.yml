@@ -329,7 +329,7 @@ services:
     healthcheck:
       test:
       - CMD-SHELL
-      - python3 -c "import urllib.request; urllib.request.urlopen('http://localhost:8088/healthz')" || exit 1
+      - python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8088/healthz', timeout=3)" || exit 1
       interval: 10s
       timeout: 3s
       retries: 5
@@ -339,6 +339,7 @@ services:
         aliases:
         - portal
         - aio-portal
+      solver-net: {}
   aiostreams:
     image: ${AIO_IMAGE_PREFIX:-ghcr.io/ooflyeyesoo/aio-local}-aiostreams:${AIO_IMAGE_TAG:-latest}
     healthcheck:
@@ -466,7 +467,7 @@ services:
     healthcheck:
       test:
       - CMD-SHELL
-      - curl -fsSL 'http://localhost:8181/dmm/filtered?query=ping' > /dev/null || exit 1
+      - curl -fsSL 'http://127.0.0.1:8181/dmm/filtered?query=ping' > /dev/null || exit 1
       interval: 15s
       timeout: 5s
       retries: 5
@@ -534,16 +535,17 @@ services:
       \ = \"<\" tag \">\"\n      close_tag = \"</\" tag \">\"\n      s = index(line, open_tag)\n      e = index(line, close_tag)\n\
       \      if (s > 0 && e > s) {\n        return substr(line, 1, s + length(open_tag) - 1) val substr(line, e)\n      }\n\
       \      return line\n    }\n    BEGIN {\n      k = xml_escape(ENVIRON[\"PROWLARR_API_KEY\"])\n      has_auth_req = 0\n\
-      \      n = 0\n      while ((getline line < ARGV[1]) > 0) {\n        line = replace_tag(line, \"ApiKey\", k)\n      \
-      \  line = replace_tag(line, \"AuthenticationMethod\", \"External\")\n        if (index(line, \"<AuthenticationRequired>\"\
-      ) > 0) {\n          has_auth_req = 1\n        }\n        lines[++n] = line\n      }\n      close(ARGV[1])\n      for\
-      \ (i = 1; i <= n; i++) {\n        line = lines[i]\n        if (!has_auth_req) {\n          pos = index(line, \"<AuthenticationMethod>External</AuthenticationMethod>\"\
-      )\n          if (pos > 0) {\n            end_pos = pos + length(\"<AuthenticationMethod>External</AuthenticationMethod>\"\
-      ) - 1\n            line = substr(line, 1, end_pos) \"<AuthenticationRequired>DisabledForLocalAddresses</AuthenticationRequired>\"\
-      \ substr(line, end_pos + 1)\n            has_auth_req = 1\n          }\n        }\n        print line\n      }\n   \
-      \   exit 0\n    }\n  ' /prowlarr/config.xml > /prowlarr/config.xml.tmp\n  mv /prowlarr/config.xml.tmp /prowlarr/config.xml\n\
-      fi\nchown 1000:1000 /prowlarr /prowlarr/config.xml\nchown 1001:1001 /aiometadata\nchown 65532:65532 /lumiere-db\n# uid\
-      \ 1000 owns this dir so the packaged portal and manager\n# bootstrap (both uid 1000) can use the install record in it;\n\
+      \      n = 0\n      while ((getline line < ARGV[1]) > 0) {\n        if (length(k) > 0) {\n          line = replace_tag(line,\
+      \ \"ApiKey\", k)\n        }\n        line = replace_tag(line, \"AuthenticationMethod\", \"External\")\n        if (index(line,\
+      \ \"<AuthenticationRequired>\") > 0) {\n          has_auth_req = 1\n        }\n        lines[++n] = line\n      }\n\
+      \      close(ARGV[1])\n      for (i = 1; i <= n; i++) {\n        line = lines[i]\n        if (!has_auth_req) {\n   \
+      \       pos = index(line, \"<AuthenticationMethod>External</AuthenticationMethod>\")\n          if (pos > 0) {\n   \
+      \         end_pos = pos + length(\"<AuthenticationMethod>External</AuthenticationMethod>\") - 1\n            line =\
+      \ substr(line, 1, end_pos) \"<AuthenticationRequired>DisabledForLocalAddresses</AuthenticationRequired>\" substr(line,\
+      \ end_pos + 1)\n            has_auth_req = 1\n          }\n        }\n        print line\n      }\n      exit 0\n  \
+      \  }\n  ' /prowlarr/config.xml > /prowlarr/config.xml.tmp\n  mv /prowlarr/config.xml.tmp /prowlarr/config.xml\nfi\n\
+      chown 1000:1000 /prowlarr /prowlarr/config.xml\nchown 1001:1001 /aiometadata\nchown 65532:65532 /lumiere-db\n# uid 1000\
+      \ owns this dir so the packaged portal and manager\n# bootstrap (both uid 1000) can use the install record in it;\n\
       # group root keeps todays root-run writers working.\nchown 1000:0 /aiostreams\nchmod 0750 /prowlarr /aiometadata /lumiere-db\n\
       chmod 0770 /aiostreams\nchmod 0755 /pictorium\nchmod 0600 /prowlarr/config.xml\n"
   prowlarr:
@@ -567,7 +569,7 @@ services:
     healthcheck:
       test:
       - CMD-SHELL
-      - curl -fsSL http://localhost:9696/ping > /dev/null || exit 1
+      - curl -fsSL http://127.0.0.1:9696/ping > /dev/null || exit 1
       interval: 15s
       timeout: 5s
       retries: 5
@@ -582,6 +584,7 @@ services:
       stremio-net:
         aliases:
         - prowlarr
+      solver-net: {}
     depends_on:
       init-configs:
         condition: service_completed_successfully
@@ -671,6 +674,7 @@ services:
         aliases:
         - stack-bootstrap
         - bootstrap
+      solver-net: {}
     user: 1000:1000
   flaresolverr:
     image: ghcr.io/ooflyeyesoo/bypassarr@sha256:c25f6ea82452d099100e16b5674fcf7d4c091793e6b253373bbc130839d614b9
@@ -704,7 +708,7 @@ services:
     - TZ=Etc/UTC
     mem_limit: ${FLARESOLVERR_MEM_LIMIT:-2048m}
     networks:
-      stremio-net:
+      solver-net:
         aliases:
         - flaresolverr
     volumes: []
@@ -788,7 +792,7 @@ services:
     healthcheck:
       test:
       - CMD-SHELL
-      - wget -q --spider http://localhost:4005/health/live || exit 1
+      - wget -q --spider http://127.0.0.1:4005/health/live || exit 1
       interval: 30s
       timeout: 10s
       start_period: 40s
@@ -848,7 +852,7 @@ services:
       init-configs:
         condition: service_completed_successfully
   yomi:
-    image: ghcr.io/ooflyeyesoo/yomi:latest
+    image: ghcr.io/ooflyeyesoo/yomi@sha256:5ead0a178bf4aa19577c1c63a50ba51552e2f956a26ff91e3c841c3f6bde46dd
     depends_on:
       init-configs:
         condition: service_completed_successfully
@@ -1056,6 +1060,8 @@ services:
     - --
 networks:
   stremio-net:
+    driver: bridge
+  solver-net:
     driver: bridge
 volumes:
   aio-config: {}

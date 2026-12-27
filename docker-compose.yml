@@ -140,7 +140,7 @@ services:
       - ENABLE_ANIME_SOURCES=${ENABLE_ANIME_SOURCES:-}
       - JELLYFIN_ENABLED=${JELLYFIN_ENABLED:-true}
     healthcheck:
-      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:8088/healthz')\" || exit 1"]
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8088/healthz', timeout=3)\" || exit 1"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -150,6 +150,7 @@ services:
         aliases:
           - portal
           - aio-portal
+      solver-net: {}
 
   # ============================================================================
   # 1. CORE AGGREGATOR & SUPER-ADDON
@@ -284,7 +285,7 @@ services:
     ports:
       - "${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_ZILEAN:-8181}:8181"
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsSL 'http://localhost:8181/dmm/filtered?query=ping' > /dev/null || exit 1"]
+      test: ["CMD-SHELL", "curl -fsSL 'http://127.0.0.1:8181/dmm/filtered?query=ping' > /dev/null || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -395,7 +396,9 @@ services:
               has_auth_req = 0
               n = 0
               while ((getline line < ARGV[1]) > 0) {
-                line = replace_tag(line, "ApiKey", k)
+                if (length(k) > 0) {
+                  line = replace_tag(line, "ApiKey", k)
+                }
                 line = replace_tag(line, "AuthenticationMethod", "External")
                 if (index(line, "<AuthenticationRequired>") > 0) {
                   has_auth_req = 1
@@ -447,7 +450,7 @@ services:
     ports:
       - "${INTERNAL_BIND_IP:-127.0.0.1}:${PORT_PROWLARR:-9696}:9696"
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsSL http://localhost:9696/ping > /dev/null || exit 1"]
+      test: ["CMD-SHELL", "curl -fsSL http://127.0.0.1:9696/ping > /dev/null || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -462,6 +465,7 @@ services:
       stremio-net:
         aliases:
           - prowlarr
+      solver-net: {}
     depends_on:
       init-configs:
         condition: service_completed_successfully
@@ -552,6 +556,7 @@ services:
         aliases:
           - stack-bootstrap
           - bootstrap
+      solver-net: {}
 
   # Cloudflare solver (FlareSolverr-compatible API): Bypassarr
   # (ghcr.io/ooflyeyesoo/bypassarr, 3.9.1).
@@ -584,7 +589,7 @@ services:
       - TZ=Etc/UTC
     mem_limit: ${FLARESOLVERR_MEM_LIMIT:-2048m}
     networks:
-      stremio-net:
+      solver-net:
         aliases:
           - flaresolverr
 
@@ -662,7 +667,7 @@ services:
       - NODE_ENV=production
       - NODE_OPTIONS=--max-old-space-size=384
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://localhost:4005/health/live || exit 1"]
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:4005/health/live || exit 1"]
       interval: 30s
       timeout: 10s
       start_period: 40s
@@ -730,7 +735,7 @@ services:
   # http://anime-meta:8080/manifest.json. Addon datasets live next to the
   # SQLite cache under /app/data (dirname(DB_PATH)).
   yomi:
-    image: ghcr.io/ooflyeyesoo/yomi:latest
+    image: ghcr.io/ooflyeyesoo/yomi@sha256:5ead0a178bf4aa19577c1c63a50ba51552e2f956a26ff91e3c841c3f6bde46dd
     container_name: yomi
     depends_on:
       init-configs:
@@ -922,6 +927,8 @@ services:
 
 networks:
   stremio-net:
+    driver: bridge
+  solver-net:
     driver: bridge
 
 volumes:

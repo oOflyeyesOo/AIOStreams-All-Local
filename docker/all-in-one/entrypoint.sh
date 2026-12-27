@@ -28,8 +28,12 @@ mkdir -p /data/aiostreams \
 
 # Link /app/data to /data if external volume mounted to /data
 if [ -d "/data" ]; then
-    rm -rf /app/data 2>/dev/null || true
-    ln -s /data /app/data
+    if [ -L "/app/data" ] || [ ! -e "/app/data" ]; then
+        rm -f /app/data 2>/dev/null || true
+        ln -s /data /app/data
+    elif [ -d "/app/data" ] && [ -z "$(ls -A /app/data 2>/dev/null)" ]; then
+        rmdir /app/data 2>/dev/null && ln -s /data /app/data || true
+    fi
 fi
 
 # Prepare persistent configuration and unique internal secrets before exposing
