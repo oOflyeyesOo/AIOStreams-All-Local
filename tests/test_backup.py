@@ -419,6 +419,126 @@ class BackupTests(unittest.TestCase):
             bad_archive.write_bytes(b"not a gzip archive")
             self.assertFalse(backup.restore_backup(bad_archive, root=root))
 
+    def test_dump_postgres_and_restore_fallback_restrict_file_mode_0600(self):
+        import os
+        import sys
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            sql_file = root / "standalone.sql"
+            with (
+                patch.object(backup, "get_project_root", return_value=root),
+                patch.object(backup, "postgres_container", return_value="pg-cid"),
+                patch.object(
+                    backup,
+                    "_docker_run",
+                    side_effect=[
+                        unittest.mock.MagicMock(returncode=0, stdout=b"zilean\n"),
+                        unittest.mock.MagicMock(returncode=0, stdout=b"CREATE DATABASE zilean;\n"),
+                    ],
+                ),
+                patch.object(backup.os, "chmod", wraps=os.chmod) as chmod_mock,
+                patch.object(sys, "argv", ["backup.py", "--dump-postgres", str(sql_file)]),
+            ):
+                backup.main()
+            chmod_mock.assert_any_call(sql_file, 0o600)
+
+            dump = root / "postgres_cluster.sql"
+            dump.write_text("SELECT 1;\n", encoding="utf-8")
+            archive = root / "fixture.tar.gz"
+            with tarfile.open(archive, "w:gz") as tar:
+                tar.add(dump, arcname=dump.name)
+            restored = root / "restored"
+            with (
+                patch.object(backup, "restore_postgres", return_value=False),
+                patch.object(backup.os, "chmod", wraps=os.chmod) as chmod_mock,
+            ):
+                self.assertFalse(backup.restore_backup(archive, restored))
+            chmod_mock.assert_any_call(restored / "backups" / "postgres_restore.sql", 0o600)
+
+    def test_sorted_archives_skips_concurrently_deleted_files(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output = Path(temp_dir)
+            kept = output / "aio-backup-20260102-000000-bbbbbbbbbbbb.tar.gz"
+            vanished = output / "aio-backup-20260101-000000-aaaaaaaaaaaa.tar.gz"
+            kept.write_bytes(b"kept")
+            vanished.write_bytes(b"vanished")
+            orig_stat = Path.stat
+
+            def flaky_stat(self, *args, **kwargs):
+                if self == vanished:
+                    raise FileNotFoundError(str(self))
+                return orig_stat(self, *args, **kwargs)
+
+            with patch.object(Path, "stat", flaky_stat):
+                self.assertEqual(backup._sorted_archives_by_mtime(output), [kept])
+                telemetry = backup.get_backup_telemetry(output)
+                self.assertEqual(telemetry["count"], 1)
+                self.assertEqual(telemetry["archives"][0]["name"], kept.name)
+                status = backup.latest_backup_status(output)
+                self.assertEqual(status["archive"], kept.name)
+                pruned = backup.prune_backups(output, keep_last=2)
+                self.assertEqual(pruned["retained"], [kept.name])
+
+    def test_include_cache_controls_cache_directory_inclusion(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / "data" / "pictorium" / "cache").mkdir(parents=True)
+            (root / "data" / "pictorium" / "cache" / "cached.bin").write_bytes(b"cache")
+            (root / "data" / "pictorium" / "poster.png").write_bytes(b"png")
+            (root / "data" / "pictorium" / "state.db-wal").write_bytes(b"wal")
+            (root / "data" / "pictorium" / "state.db-shm").write_bytes(b"shm")
+
+            with patch.object(backup, "dump_postgres", return_value=False):
+                no_cache = backup.create_backup(root=root, include_cache=False, keep_last=0)
+                with_cache = backup.create_backup(root=root, include_cache=True, keep_last=0)
+
+            with tarfile.open(no_cache, "r:gz") as tar:
+                names_no = tar.getnames()
+            with tarfile.open(with_cache, "r:gz") as tar:
+                names_yes = tar.getnames()
+
+            self.assertIn("data/pictorium/poster.png", names_no)
+            self.assertNotIn("data/pictorium/cache/cached.bin", names_no)
+            self.assertIn("data/pictorium/cache/cached.bin", names_yes)
+            self.assertNotIn("data/pictorium/state.db-wal", names_yes)
+            self.assertNotIn("data/pictorium/state.db-shm", names_yes)
+
+    def test_copy_consistent_records_sqlite_fallback_warning_and_flags_manifest(self):
+        import io
+        import json
+        from contextlib import redirect_stderr
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / "data" / "aiostreams").mkdir(parents=True)
+            (root / ".env").write_text("ADDON_PASSWORD=test-only\n", encoding="utf-8")
+            (root / "data" / "aiostreams" / "aiostreams_install.json").write_text('{"uuid":"u"}', encoding="utf-8")
+            db_path = root / "data" / "aiostreams" / "db.sqlite"
+            conn = sqlite3.connect(db_path)
+            try:
+                conn.execute("CREATE TABLE t(x TEXT)")
+                conn.commit()
+            finally:
+                conn.close()
+
+            err_buf = io.StringIO()
+            with (
+                patch.object(backup, "dump_postgres", return_value=True),
+                patch.object(backup.sqlite3, "connect", side_effect=sqlite3.DatabaseError("locked")),
+                redirect_stderr(err_buf),
+            ):
+                archive = backup.create_backup(root=root, keep_last=0)
+
+            self.assertIn("db.sqlite", err_buf.getvalue())
+            with tarfile.open(archive, "r:gz") as tar:
+                manifest = json.loads(tar.extractfile("backup-manifest.json").read().decode("utf-8"))
+            sidecar = json.loads(archive.with_suffix(archive.suffix + ".json").read_text(encoding="utf-8"))
+            self.assertFalse(manifest["sqliteSnapshot"])
+            self.assertEqual(manifest["sqliteFallbackFiles"], ["db.sqlite"])
+            self.assertFalse(sidecar["sqliteSnapshot"])
+            self.assertFalse(sidecar["complete"])
+
 
 if __name__ == "__main__":
     unittest.main()

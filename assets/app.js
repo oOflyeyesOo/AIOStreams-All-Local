@@ -1516,6 +1516,8 @@ async function loadManifest() {
 
 let activeElementBeforeFrameDialog = null;
 let serviceViewerScroll = null;
+let serviceViewerCloseTimer = null;
+let serviceViewerCloseHandler = null;
 
 function closeServiceViewer() {
   const dialog = document.getElementById('service-frame-modal');
@@ -1523,8 +1525,15 @@ function closeServiceViewer() {
   if (!dialog || !dialog.open || dialog.classList?.contains?.('closing')) return;
   dialog.classList?.add?.('closing');
   const finishClosing = () => {
-    clearTimeout(closeFallback);
-    dialog.removeEventListener('animationend', onAnimationEnd);
+    if (serviceViewerCloseTimer) {
+      clearTimeout(serviceViewerCloseTimer);
+      serviceViewerCloseTimer = null;
+    }
+    if (serviceViewerCloseHandler) {
+      dialog.removeEventListener('animationend', serviceViewerCloseHandler);
+      serviceViewerCloseHandler = null;
+    }
+    if (!dialog.classList?.contains?.('closing')) return;
     dialog.classList?.remove?.('closing');
     if (dialog.open) dialog.close();
     if (iframe) iframe.src = 'about:blank';
@@ -1540,7 +1549,8 @@ function closeServiceViewer() {
   const onAnimationEnd = event => {
     if (event.target === dialog) finishClosing();
   };
-  const closeFallback = setTimeout(finishClosing, 250);
+  serviceViewerCloseHandler = onAnimationEnd;
+  serviceViewerCloseTimer = setTimeout(finishClosing, 250);
   dialog.addEventListener('animationend', onAnimationEnd);
 }
 window.closeServiceViewer = closeServiceViewer;
@@ -1603,7 +1613,10 @@ function openServiceViewer(title, url, directUrl) {
   const iframe = document.getElementById('service-frame-iframe');
   const external = document.getElementById('service-frame-external');
   const direct = document.getElementById('service-frame-direct');
-  if (!dialog || !iframe) {
+  if (!dialog || !iframe || (typeof canEmbedService === 'function' && !canEmbedService(effectiveUrl))) {
+    if (dialog && iframe && typeof notify === 'function') {
+      notify('Opened in a new tab because this URL cannot be embedded safely on this origin.', false);
+    }
     window.open(effectiveUrl, '_blank', 'noopener,noreferrer');
     return;
   }
@@ -1641,6 +1654,14 @@ function openServiceViewer(title, url, directUrl) {
     }
   }
 
+  if (typeof serviceViewerCloseTimer !== 'undefined' && serviceViewerCloseTimer) {
+    clearTimeout(serviceViewerCloseTimer);
+    serviceViewerCloseTimer = null;
+  }
+  if (typeof serviceViewerCloseHandler !== 'undefined' && serviceViewerCloseHandler) {
+    dialog.removeEventListener?.('animationend', serviceViewerCloseHandler);
+    serviceViewerCloseHandler = null;
+  }
   if (dialog.classList?.contains?.('closing')) {
     dialog.classList.remove('closing');
   }
@@ -2417,7 +2438,11 @@ async function refreshServices() {
 
   // Log alerts digest (Easy AIOStreams pattern): latest warning/error
   // lines across enabled services, one click away from the full log.
-  try { if (typeof refreshLogAlerts === 'function') refreshLogAlerts(flowEntries); } catch (_) {}
+  try {
+    if (typeof refreshLogAlerts === 'function') {
+      Promise.resolve(refreshLogAlerts(flowEntries)).catch(() => {});
+    }
+  } catch (_) {}
 
   const active = integrations.filter(item => item.enabled !== false);
   const reachableCount = active.filter(item => resolveServiceStatus(item, resolveServiceKey(item)).filterBucket === 'online').length;
@@ -2487,9 +2512,10 @@ async function refreshServices() {
   if (signInHelp) signInHelp.hidden = !enabled;
   const hosted = document.getElementById('install-aiostreams-web');
   if (hosted) {
-    hosted.hidden = !enabled || !info.baseUrl.startsWith('https://');
+    const baseUrlStr = String(info?.baseUrl || '');
+    hosted.hidden = !enabled || !baseUrlStr.startsWith('https://');
     if (!hosted.hidden) {
-      const serverUrl = info.baseUrl + '/jellyfin';
+      const serverUrl = baseUrlStr + '/jellyfin';
       hosted.href = `https://web.aiostreams.org/#/server/add?serverUrl=${encodeURIComponent(serverUrl)}`;
     }
   }
@@ -3421,7 +3447,7 @@ if (copyTemplateBtn) {
     try {
       const primaryHref = val === 'usenet-only.json'
         ? '/templates/aiometadata-configs/tamtaro-aiometadata-with-anime.json'
-        : `/templates/aiometadata-configs/${val}`;
+        : `/templates/aiometadata-configs/${encodeURIComponent(val)}`;
       let res = await fetch(primaryHref);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const text = await res.text();
@@ -6029,6 +6055,10 @@ async function runOperations() {
   ['service-frame-reload', 'click', () => {
     const iframe = document.getElementById('service-frame-iframe');
     if (iframe && iframe.src && iframe.src !== 'about:blank') {
+      try {
+        iframe.contentWindow.location.reload();
+        return;
+      } catch (_) {}
       iframe.src = iframe.src;
     }
   }],
@@ -7368,20 +7398,23 @@ function initShortcutsAndHUD() {
     return null;
   }
 
+  let hudPaintSeq = 0;
   async function hudManifestCodecs(src) {
     if (!src || src.startsWith('blob:') || !src.includes('.m3u8')) return {video: '', audio: ''};
     if (hudManifestCache.src === src) return hudManifestCache;
     try {
-      const text = await (await fetch(src, {credentials: 'same-origin'})).text();
+      const res = await fetch(src, {credentials: 'same-origin'});
+      if (!res.ok) return {src, video: '', audio: ''};
+      const text = await res.text();
       const m = text.match(/CODECS="([^"]+)"/i);
       const parts = m ? m[1].split(',').map((s) => s.trim()) : [];
       const vid = parts.find((p) => /^(avc1|hvc1|hev1|vp09|vp9|av01|mp4v)/i.test(p)) || '';
       const aud = parts.find((p) => /^(mp4a|ac-3|ec-3|opus|aac|eac3)/i.test(p)) || '';
       hudManifestCache = {src, video: vid, audio: aud};
+      return hudManifestCache;
     } catch (_) {
-      hudManifestCache = {src, video: '', audio: ''};
+      return {src, video: '', audio: ''};
     }
-    return hudManifestCache;
   }
 
   function paintHud() {
@@ -7425,8 +7458,9 @@ function initShortcutsAndHUD() {
     const src = video.currentSrc || video.src || '';
     hudSet('hud-stat-delivery', src.startsWith('blob:') ? 'MSE / Adaptive' : (src.includes('.m3u8') ? 'HLS adaptive' : (src ? 'Direct file' : '-')));
 
+    const paintSeq = ++hudPaintSeq;
     hudManifestCodecs(src).then(({video: vcodec, audio: acodec}) => {
-      if (statsHud.style.display === 'none') return;
+      if (statsHud.style.display === 'none' || paintSeq !== hudPaintSeq) return;
       hudSet('hud-stat-codec', `${vcodec || '—'}${fpsText}`);
       hudSet('hud-stat-audio', acodec || '—');
     }).catch(() => {});

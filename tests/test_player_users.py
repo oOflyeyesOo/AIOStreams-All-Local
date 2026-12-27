@@ -15,7 +15,7 @@ class PlayerUsersTests(unittest.TestCase):
             self.writes += 1
             self.config = copy.deepcopy(payload['config'])
             for p in users._people(self.config):
-                if str(p.get('lock', '')).isdigit(): p['lock'] = '$2b$fixture-hash'
+                if isinstance(p, dict) and str(p.get('lock', '')).isdigit(): p['lock'] = '$2b$fixture-hash'
         return {'userData': copy.deepcopy(self.config)}
     def mutate(self, **kwargs):
         return users.mutate_user('uuid', 'private', 'https://watch.example', {'expectedRevision': users._revision(self.config), **kwargs})
@@ -125,3 +125,10 @@ class PlayerUsersTests(unittest.TestCase):
         self.assertFalse(by_id[created['userId']]['serverUrl'].endswith('/web/'))
         self.assertFalse(by_id['household']['hasPin'])
         self.assertIsNone(by_id['household']['serverUrl'])
+
+    def test_non_dict_entries_in_people_are_ignored_safely(self):
+        self.config['jellyfin']['personas'] = ['bad-entry', None, 42]
+        with patch.object(users, '_request', side_effect=self.request):
+            created = self.mutate(action='create', name='Alex')
+        self.assertEqual(len(created['users']), 1)
+        self.assertEqual(created['users'][0]['name'], 'Alex')

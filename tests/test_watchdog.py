@@ -798,10 +798,11 @@ class WatchdogSecurityAndTelemetryTests(unittest.TestCase):
                 mock.patch.dict(os.environ, {"PROWLARR_API_KEY": ""}, clear=False),
                 mock.patch.object(watchdog, "is_running_in_docker", return_value=False),
                 mock.patch.object(watchdog, "_resolve_env_file", return_value=env_file),
-                mock.patch.object(watchdog.urllib.request, "urlopen", side_effect=fake_urlopen),
+                mock.patch.object(watchdog._NO_REDIRECT_OPENER, "open", side_effect=fake_urlopen),
             ):
                 os.environ.pop("PROWLARR_API_KEY", None)
                 stats = watchdog.check_prowlarr_indexers()
+        self.assertTrue(stats["reachable"])
         self.assertEqual(stats["total_indexers"], 1)
         self.assertEqual(stats["healthy_indexers"], 1)
         self.assertEqual(captured[0], ("http://127.0.0.1:19696/api/v1/indexer", "from-dotenv-secret"))
@@ -857,12 +858,33 @@ class WatchdogSecurityAndTelemetryTests(unittest.TestCase):
         with (
             mock.patch.object(watchdog, "is_running_in_docker", return_value=True),
             mock.patch.object(watchdog, "get_prowlarr_api_key", return_value="test-key"),
-            mock.patch.object(watchdog.urllib.request, "urlopen", side_effect=fake_urlopen),
+            mock.patch.object(watchdog._NO_REDIRECT_OPENER, "open", side_effect=fake_urlopen),
         ):
             res = watchdog.check_prowlarr_indexers()
+        self.assertTrue(res["reachable"])
         self.assertEqual(res["total_indexers"], 1)
         self.assertEqual(res["healthy_indexers"], 1)
         self.assertEqual(res["degraded_indexers"], [])
+
+    def test_check_prowlarr_indexers_failure_reports_unreachable_and_sanitized_error(self):
+        secret = "prow+secret/key=999"
+        err = watchdog.urllib.error.URLError(f"boom {secret}")
+        with (
+            mock.patch.object(watchdog, "is_running_in_docker", return_value=True),
+            mock.patch.object(watchdog, "get_prowlarr_api_key", return_value=secret),
+            mock.patch.object(watchdog, "get_webhook_url", return_value=""),
+            mock.patch.object(watchdog._NO_REDIRECT_OPENER, "open", side_effect=err) as open_mock,
+            mock.patch.object(watchdog.urllib.request, "urlopen") as urlopen_mock,
+        ):
+            res = watchdog.check_prowlarr_indexers()
+        open_mock.assert_called_once()
+        urlopen_mock.assert_not_called()
+        self.assertFalse(res["reachable"])
+        self.assertEqual(res["total_indexers"], 0)
+        self.assertEqual(res["healthy_indexers"], 0)
+        self.assertEqual(res["degraded_indexers"], [])
+        self.assertNotIn(secret, res["error"])
+        self.assertIn("[REDACTED]", res["error"])
 
     def test_expected_compose_project_inspects_container_label_fallback(self):
         res_mock = mock.Mock(returncode=0, stdout="custom-aio-stack\n")
@@ -892,14 +914,92 @@ class WatchdogSecurityAndTelemetryTests(unittest.TestCase):
 
     def test_sanitize_probe_error_redacts_secrets_and_raw_exceptions(self):
         secret_hook = "https://discord.com/api/webhooks/12345/secret-token-abc"
-        with mock.patch.dict(os.environ, {"DISCORD_WEBHOOK_URL": secret_hook, "PROWLARR_API_KEY": "prow-secret-999"}):
-            ue = watchdog.urllib.error.URLError(f"connect failed to {secret_hook}?api_key=prow-secret-999")
+        secret_key = "prow+secret/999="
+        quoted_hook = watchdog.urllib.parse.quote(secret_hook, safe="")
+        quoted_key = watchdog.urllib.parse.quote(secret_key, safe="")
+        with (
+            mock.patch.dict(os.environ, {"DISCORD_WEBHOOK_URL": "", "PROWLARR_API_KEY": ""}, clear=False),
+            mock.patch.object(watchdog, "get_webhook_url", return_value=secret_hook),
+            mock.patch.object(watchdog, "get_prowlarr_api_key", return_value=secret_key),
+        ):
+            ue = watchdog.urllib.error.URLError(
+                f"connect failed to {secret_hook} and {quoted_hook} key={secret_key} q={quoted_key}"
+            )
             sanitized = watchdog._sanitize_probe_error(ue)
             self.assertNotIn("secret-token-abc", sanitized)
-            self.assertNotIn("prow-secret-999", sanitized)
+            self.assertNotIn(secret_key, sanitized)
+            self.assertNotIn(quoted_hook, sanitized)
+            self.assertNotIn(quoted_key, sanitized)
             self.assertIn("[REDACTED]", sanitized)
             raw_exc = RuntimeError("/internal/secret/path leaked")
             self.assertEqual(watchdog._sanitize_probe_error(raw_exc), "Probe failed (RuntimeError)")
+
+    def test_send_discord_alert_restores_throttled_count_on_failure_and_is_thread_safe(self):
+        valid_url = "https://discord.com/api/webhooks/123456/token_abc-1"
+        watchdog.DISCORD_ALERT_HISTORY.clear()
+        watchdog.THROTTLED_ALERTS_COUNT = 2
+        with (
+            mock.patch.dict(os.environ, {"DISCORD_WEBHOOK_URL": valid_url}),
+            mock.patch.object(watchdog._NO_REDIRECT_OPENER, "open", side_effect=OSError("down")),
+        ):
+            self.assertFalse(watchdog.send_discord_alert("Title", "Body"))
+        self.assertEqual(watchdog.THROTTLED_ALERTS_COUNT, 2)
+
+        watchdog.THROTTLED_ALERTS_COUNT = 0
+        barrier = threading.Barrier(4)
+        results = []
+        res_lock = threading.Lock()
+        now_val = 1000.0
+
+        def fake_open(_req, timeout=5):
+            resp = mock.MagicMock()
+            resp.status = 204
+            resp.__enter__.return_value = resp
+            return resp
+
+        def worker():
+            barrier.wait()
+            ok = watchdog.send_discord_alert("T", "B")
+            with res_lock:
+                results.append(ok)
+
+        with (
+            mock.patch.dict(os.environ, {"DISCORD_WEBHOOK_URL": valid_url}),
+            mock.patch.object(watchdog.time, "monotonic", return_value=now_val),
+            mock.patch.object(watchdog._NO_REDIRECT_OPENER, "open", side_effect=fake_open),
+        ):
+            # Seed 2 alerts already sent; concurrent calls contend on the window & throttle count
+            watchdog.DISCORD_ALERT_HISTORY.extend([now_val, now_val])
+            threads = [threading.Thread(target=worker) for _ in range(4)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+        self.assertEqual(len(results), 4)
+        self.assertGreaterEqual(watchdog.THROTTLED_ALERTS_COUNT + sum(results), 4)
+
+    def test_check_memory_pressure_uses_state_lock(self):
+        watchdog.MEMORY_FAILURES.clear()
+        watchdog.LAST_MEMORY_RESTART.clear()
+        run = mock.Mock(return_value=mock.Mock(returncode=0, stdout="aio-aiostreams\t99.0\n", stderr=""))
+        orig_lock = watchdog._STATE_LOCK
+        entered = []
+
+        class TrackingLock:
+            def __enter__(self):
+                entered.append(True)
+                return orig_lock.__enter__()
+
+            def __exit__(self, *args):
+                return orig_lock.__exit__(*args)
+
+        with (
+            mock.patch.object(watchdog, "_STATE_LOCK", TrackingLock()),
+            mock.patch.object(watchdog, "_docker_run", run),
+        ):
+            watchdog.check_memory_pressure(threshold_percent=95.0, auto_restart=False)
+        self.assertTrue(entered)
+        self.assertEqual(watchdog.MEMORY_FAILURES["aio-aiostreams"], 1)
 
 
 if __name__ == "__main__":

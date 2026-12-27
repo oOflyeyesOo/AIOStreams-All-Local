@@ -722,6 +722,64 @@ class ReachabilitySSRFHardeningTests(unittest.TestCase):
             with self.subTest(target=target):
                 self.assertIsNone(handler.redirect_request(req, None, 302, "", {}, target))
 
+    def test_public_redirect_handler_resolves_relative_urls_before_check(self):
+        from urllib.request import Request
+
+        handler = reachability._PublicOnlyRedirect()
+        public_req = Request("https://watch.public.dev/api/v1/status")
+        pub_info = [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", 443))]
+        with patch("tools.reachability.socket.getaddrinfo", return_value=pub_info):
+            redirected = handler.redirect_request(public_req, None, 302, "", {}, "/health")
+        self.assertIsNotNone(redirected)
+        self.assertEqual(redirected.full_url, "https://watch.public.dev/health")
+
+        # Scheme-relative redirect to metadata IP must be blocked after urljoin.
+        self.assertIsNone(handler.redirect_request(public_req, None, 302, "", {}, "//169.254.169.254/latest/meta-data"))
+        # Relative redirect on a loopback origin resolves to loopback and must be blocked.
+        local_req = Request("http://127.0.0.1:8088/start")
+        self.assertIsNone(handler.redirect_request(local_req, None, 302, "", {}, "/admin"))
+
+    def test_probe_http_keepalive_caps_response_drain(self):
+        class OversizedResp:
+            def __init__(self, total):
+                self.status = 200
+                self.will_close = False
+                self._left = total
+                self.bytes_read = 0
+
+            def getheader(self, name):
+                return "keep-alive" if name.lower() == "connection" else None
+
+            def read(self, n=-1):
+                if n is None or n < 0:
+                    raise AssertionError("unbounded read() called in keep-alive probe")
+                if self._left <= 0:
+                    return b""
+                take = min(n, self._left)
+                self._left -= take
+                self.bytes_read += take
+                return b"x" * take
+
+        big_r1 = OversizedResp(reachability._MAX_KEEPALIVE_DRAIN_BYTES + 4096)
+        fake_conn = MagicMock()
+        fake_conn.getresponse.return_value = big_r1
+        with patch("tools.reachability.http.client.HTTPConnection", return_value=fake_conn):
+            ok, _ms, detail = reachability._probe_http_keepalive("http://127.0.0.1:3001")
+        self.assertFalse(ok)
+        self.assertIn("1 MiB", detail)
+        self.assertLessEqual(big_r1.bytes_read, reachability._MAX_KEEPALIVE_DRAIN_BYTES + 1)
+        fake_conn.close.assert_called_once()
+
+        ok_r1 = OversizedResp(64)
+        big_r2 = OversizedResp(reachability._MAX_KEEPALIVE_DRAIN_BYTES + 4096)
+        fake_conn2 = MagicMock()
+        fake_conn2.getresponse.side_effect = [ok_r1, big_r2]
+        with patch("tools.reachability.http.client.HTTPConnection", return_value=fake_conn2):
+            ok, _ms, detail = reachability._probe_http_keepalive("http://127.0.0.1:3001")
+        self.assertFalse(ok)
+        self.assertIn("1 MiB", detail)
+        self.assertLessEqual(big_r2.bytes_read, reachability._MAX_KEEPALIVE_DRAIN_BYTES + 1)
+
     def test_validate_origin_url_blocks_dns_ssrf_to_link_local_and_external_private_targets(self):
         for bad_ip in ("169.254.169.254", "fe80::1", "0.0.0.0", "127.0.0.1", "10.0.0.1", "fc00::1"):
             info = [(socket.AF_INET6 if ":" in bad_ip else socket.AF_INET, socket.SOCK_STREAM, 0, "", (bad_ip, 3001))]

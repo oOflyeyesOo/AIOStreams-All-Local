@@ -80,16 +80,22 @@ def service_logs(container, tail):
         own = command_json(['docker', 'inspect', os.environ['HOSTNAME']])[0]
         project, _ = project_identity(own)
         compose_service = SERVICE_ALIASES.get(container, container)
-        found = subprocess.run(['docker', 'ps', '-aq',
-                                '--filter', f'label=com.docker.compose.project={project}',
-                                '--filter', f'label=com.docker.compose.service={compose_service}'],
-                               capture_output=True, text=True, timeout=8)
-        ids = found.stdout.split()
-        if found.returncode != 0 or not ids or not re.fullmatch(r'[a-f0-9]{12,64}', ids[0]):
+        ids = []
+        for ps_flags in (['-q'], ['-aq']):
+            found = subprocess.run(['docker', 'ps', *ps_flags,
+                                    '--filter', f'label=com.docker.compose.project={project}',
+                                    '--filter', f'label=com.docker.compose.service={compose_service}'],
+                                   capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=8)
+            if found.returncode != 0:
+                return 404, {'container': container, 'error': f'No container found for {container} in this project.'}
+            ids = found.stdout.split()
+            if ids:
+                break
+        if not ids or not re.fullmatch(r'[a-f0-9]{12,64}', ids[0]):
             return 404, {'container': container, 'error': f'No container found for {container} in this project.'}
-        res = subprocess.run(['docker', 'logs', '--tail', str(min(max(tail, 1), 200)), ids[0]],
+        res = subprocess.run(['docker', 'logs', '--tail', str(min(max(tail, 1), 500)), ids[0]],
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                             errors='replace', timeout=8)
+                             encoding='utf-8', errors='replace', timeout=8)
         if res.returncode != 0:
             return 502, {'container': container, 'error': 'Could not read container logs.'}
         return 200, {'container': container, 'logs': res.stdout[-65536:].strip()}
@@ -162,10 +168,12 @@ def _own_project():
 
 def _label_line(name):
     """Return (project, service) labels for one container, or None."""
+    if not isinstance(name, str) or not name or name.startswith('-'):
+        return None
     res = subprocess.run(['docker', 'inspect', '--format',
                           '{{ index .Config.Labels "com.docker.compose.project" }}|'
                           '{{ index .Config.Labels "com.docker.compose.service" }}', name],
-                         capture_output=True, text=True, timeout=10)
+                         capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=10)
     if res.returncode != 0 or '|' not in res.stdout:
         return None
     project, service = (part.strip() for part in res.stdout.strip().split('|', 1))
@@ -216,6 +224,9 @@ def _exec_argv_ok(args):
     stdin = len(args) > 2 and args[2] == '-i'
     offset = 1 if stdin else 0
     if len(args) < 4 + offset:
+        return False
+    target = args[2 + offset]
+    if not isinstance(target, str) or not target or target.startswith('-'):
         return False
     rest = args[3 + offset:]
     if rest == ['pg_isready', '-U', 'postgres', '-d', 'postgres']:
@@ -268,7 +279,9 @@ def _validate_docker_args(args):
     if args == ['docker', 'info', '--format', '{{.MemTotal}}']:
         return True, None
     if args[1] == 'restart' and len(args) == 3:
-        return True, None
+        if isinstance(args[2], str) and args[2] and not args[2].startswith('-'):
+            return True, None
+        return False, 'Unsupported docker restart invocation.'
     if args[1] == 'logs' and len(args) == 5 and args[2] == '--tail':
         return True, None
     if args[1] == 'exec':
@@ -278,19 +291,45 @@ def _validate_docker_args(args):
     if args[1] == 'compose':
         if 'ps' not in args:
             return False, 'Only docker compose ps is transported.'
-        if '--project-directory' not in args:
-            return False, 'Unsupported docker compose invocation.'
-        root_at = args.index('--project-directory') + 1
-        directory = args[root_at] if root_at < len(args) else ''
-        if directory not in (str(ROOT), '/workspace'):
-            return False, 'Unsupported compose project directory.'
+        if len(args) < 6 or args[-1] not in LOG_CONTAINERS:
+            return False, 'Unsupported docker compose ps invocation.'
+        if args[-2] == 'ps':
+            end = len(args) - 2
+            seen_quiet = False
+        elif len(args) >= 7 and args[-3] == 'ps' and args[-2] == '-q':
+            end = len(args) - 3
+            seen_quiet = True
+        else:
+            return False, 'Unsupported docker compose ps invocation.'
         allowed_roots = (Path(ROOT).resolve(), Path('/workspace').resolve())
-        files = [args[i + 1] if i + 1 < len(args) else '' for i, a in enumerate(args) if a == '-f']
-        if not all(f and any(Path(f).resolve().is_relative_to(root) for root in allowed_roots) for f in files):
-            return False, 'Unsupported compose file.'
-        if args.count('ps') == 1 and '-q' in args and args[-2] == 'ps' and args[-1] in LOG_CONTAINERS:
-            return True, None
-        return False, 'Unsupported docker compose ps invocation.'
+        directory = None
+        i = 2
+        while i < end:
+            token = args[i]
+            if token == '--project-directory':
+                if directory is not None or i + 1 >= end:
+                    return False, 'Unsupported docker compose invocation.'
+                candidate = args[i + 1]
+                if candidate not in (str(ROOT), '/workspace'):
+                    return False, 'Unsupported compose project directory.'
+                directory = candidate
+                i += 2
+            elif token == '-f':
+                if i + 1 >= end:
+                    return False, 'Unsupported compose file.'
+                compose_file = args[i + 1]
+                if (not compose_file or compose_file.startswith('-')
+                        or not any(Path(compose_file).resolve().is_relative_to(root) for root in allowed_roots)):
+                    return False, 'Unsupported compose file.'
+                i += 2
+            elif token == '-q' and not seen_quiet:
+                seen_quiet = True
+                i += 1
+            else:
+                return False, 'Unsupported docker compose ps invocation.'
+        if directory is None or not seen_quiet:
+            return False, 'Unsupported docker compose invocation.'
+        return True, None
     return False, 'Unsupported docker command.'
 
 
@@ -312,7 +351,7 @@ def docker_run(args, input_bytes=None, timeout=30):
             if labels is None or labels[0] != _own_project():
                 return 404, {'error': 'Container is outside this Compose project.'}
         elif args[1] == 'logs':
-            if not args[3].isdigit() or int(args[3]) > 200:
+            if not isinstance(args[3], str) or not re.fullmatch(r'[0-9]+', args[3]) or not (1 <= int(args[3]) <= 200):
                 return 400, {'error': 'Unsupported log tail.'}
             if args[4] not in _project_container_ids():
                 return 404, {'error': 'Container is outside this Compose project.'}
@@ -342,6 +381,7 @@ def manage_tunnel(action, token=None):
     if action in ('start', 'restart') and not token:
         return 400, {'success': False, 'action': action,
                       'error': 'Cloudflare Tunnel Token is not configured. Enter your tunnel token first.'}
+    extras = (token,) if token else ()
     try:
         project = _own_project()
         run_env = dict(os.environ)
@@ -358,35 +398,36 @@ def manage_tunnel(action, token=None):
             cmd = compose + ['up', '-d', '--force-recreate', 'cloudflared']
         else:
             cmd = compose + ['ps', 'cloudflared', '--format', 'json']
-        res = subprocess.run(cmd, env=run_env, capture_output=True, text=True, timeout=60)
+        res = subprocess.run(cmd, env=run_env, capture_output=True, text=True,
+                             encoding='utf-8', errors='replace', timeout=60)
         output = (res.stdout or res.stderr or '').strip()
         if res.returncode != 0:
             return 502, {'success': False, 'action': action,
-                         'output': redact(output), 'error': redact(output) or 'docker compose failed.'}
+                         'output': redact(output, extras), 'error': redact(output, extras) or 'docker compose failed.'}
         if action in ('start', 'restart'):
             time.sleep(1.0)
             selected = subprocess.run(compose + ['ps', '--all', '-q', 'cloudflared'],
-                                      capture_output=True, text=True, timeout=15)
+                                      capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=15)
             ids = (selected.stdout or '').strip().splitlines()
             if selected.returncode != 0 or len(ids) != 1:
                 return 502, {'success': False, 'action': action, 'status': 'unknown',
                              'error': "Could not locate this stack's tunnel container. Check service status and retry."}
             insp = subprocess.run(['docker', 'inspect', '-f', '{{.State.Status}} {{.State.Running}}', ids[0]],
-                                  capture_output=True, text=True, timeout=10)
+                                  capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=10)
             if (insp.stdout or '').strip().lower() != 'running true':
                 logs_res = subprocess.run(['docker', 'logs', '--tail', '6', ids[0]],
-                                          capture_output=True, text=True, timeout=10)
+                                          capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=10)
                 err_log = (logs_res.stdout or logs_res.stderr or '').strip()
                 subprocess.run(compose + ['stop', 'cloudflared'], capture_output=True, timeout=15)
                 return 502, {'success': False, 'action': action, 'status': 'failed',
                              'error': redact(f'aio-tunnel container failed to run '
                                              f'({err_log or "container exited immediately"}). '
-                                             'Verify your Cloudflare Tunnel Token is valid.')}
+                                             'Verify your Cloudflare Tunnel Token is valid.', extras)}
             return 200, {'success': True, 'action': action, 'status': 'running',
                          'output': 'aio-tunnel container is running. Cloudflare connectivity has not been verified.'}
-        return 200, {'success': True, 'action': action, 'status': 'ok', 'output': redact(output)}
+        return 200, {'success': True, 'action': action, 'status': 'ok', 'output': redact(output, extras)}
     except Exception as tunnel_error:
-        return 502, {'success': False, 'action': action, 'error': redact(str(tunnel_error))}
+        return 502, {'success': False, 'action': action, 'error': redact(str(tunnel_error), extras)}
 
 
 def host_path(path, host_root):
@@ -424,9 +465,10 @@ def rewrite_mount_paths(config, host_root):
     return config
 
 
-def command_json(arguments):
+def command_json(arguments, env=None):
     try:
-        result = subprocess.run(arguments, check=True, capture_output=True, text=True, timeout=30)
+        result = subprocess.run(arguments, check=True, capture_output=True, text=True,
+                                encoding='utf-8', errors='replace', timeout=30, env=env)
     except subprocess.CalledProcessError as error:
         detail = (error.stderr or error.stdout or '').strip()
         raise RuntimeError(f"{' '.join(arguments)} failed (exit {error.returncode})" + (f": {detail[-2000:]}" if detail else '')) from error
@@ -456,7 +498,7 @@ def read_env_values():
     apply(). Commented and malformed lines are skipped.
     """
     try:
-        lines = (ROOT / '.env').read_text().splitlines()
+        lines = (ROOT / '.env').read_text(encoding='utf-8', errors='replace').splitlines()
     except OSError:
         return {}
     values = {}
@@ -470,7 +512,7 @@ def read_env_values():
 def _private_env_values():
     """Collect secret values from .env once for log redaction."""
     try:
-        lines = (ROOT / '.env').read_text().splitlines()
+        lines = (ROOT / '.env').read_text(encoding='utf-8', errors='replace').splitlines()
     except OSError:
         lines = []
     private = set()
@@ -492,11 +534,15 @@ def _private_env_values():
     return sorted(private, key=len, reverse=True)
 
 
-def redact(line):
+def redact(line, extra_secrets=()):
     # Parsed (unquoted) values are what programs actually log, so a quoted
     # secret in .env is now redacted where the old raw-value scan missed
     # it. Every line is considered, including duplicate keys.
-    for value in _private_env_values():
+    values = list(_private_env_values())
+    for secret in extra_secrets or ():
+        if isinstance(secret, str) and len(secret) >= 4:
+            values.append(secret)
+    for value in sorted(set(values), key=len, reverse=True):
         line = line.replace(value, '[REDACTED]').replace(urllib.parse.quote(value, safe=''), '[REDACTED]')
     line = re.sub(r'(/stremio/)[^/\s]+/[^/\s]+', r'\1[REDACTED]', line)
     line = re.sub(r'(/jellyfin/)[^/\s]+/[^/\s]+', r'\1[REDACTED]', line)
@@ -506,7 +552,7 @@ def redact(line):
 def log_command(arguments, step, timeout=900, allowed_codes=(0,)):
     with LOCK:
         JOB['step'] = step
-    with tempfile.TemporaryFile(mode='w+t') as output:
+    with tempfile.TemporaryFile(mode='w+t', encoding='utf-8', errors='replace') as output:
         process = subprocess.Popen(arguments, stdout=output, stderr=subprocess.STDOUT, text=True)
         try:
             code = process.wait(timeout=timeout)
@@ -541,39 +587,36 @@ def apply():
         protected = {'SECRET_KEY', 'POSTGRES_PASSWORD', 'PROWLARR_API_KEY',
                      'PICTORIUM_ADMIN_TOKEN', 'BTTRSUBS_CONFIG_SECRET',
                      'ADDON_PASSWORD', 'AIO_RELEASE_LOCK_B64', 'AIO_IMAGE_TAG'}
-        previous_env = {}
+        runtime_protected = {'AIO_CONTROL_TOKEN', 'AIO_COMPOSE_FILE', 'DOCKER_HOST',
+                             'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR'}
+        runtime_protected_prefixes = ('PYTHON', 'LD_')
+
+        def _is_runtime_protected(name):
+            upper = name.upper()
+            return upper in runtime_protected or upper.startswith(runtime_protected_prefixes)
+
+        render_env = dict(os.environ)
         # The shared env file's parser deliberately keeps inline comments in
         # values (e.g. PORT_PICTORIUM=8090 # host port). Process env takes
         # precedence over compose's own dotenv parsing at render, which strips
         # them — so strip here too, or the raw comment breaks the render
         # (invalid hostPort). Same splitter as tools/env_secrets.py.
         for key, value in env_values.items():
-            if value and key not in protected:
-                if key not in previous_env:
-                    previous_env[key] = os.environ.get(key)
-                os.environ[key] = re.split(r'\s+#', value, maxsplit=1)[0].rstrip()
+            if value and key not in protected and not _is_runtime_protected(key):
+                render_env[key] = re.split(r'\s+#', value, maxsplit=1)[0].rstrip()
         for key in protected:
             if key == 'ADDON_PASSWORD' and env_values.get('AIO_PORTAL_MANAGED_PASSWORD', '').strip().lower() == 'true' and env_values.get(key):
-                if key not in previous_env:
-                    previous_env[key] = os.environ.get(key)
-                os.environ[key] = re.split(r'\s+#', env_values[key], maxsplit=1)[0].rstrip()
+                render_env[key] = re.split(r'\s+#', env_values[key], maxsplit=1)[0].rstrip()
                 continue
-            if not os.environ.get(key) and env_values.get(key):
-                if key not in previous_env:
-                    previous_env[key] = os.environ.get(key)
-                os.environ[key] = re.split(r'\s+#', env_values[key], maxsplit=1)[0].rstrip()
+            if not render_env.get(key) and env_values.get(key):
+                render_env[key] = re.split(r'\s+#', env_values[key], maxsplit=1)[0].rstrip()
         for key, value in replica_flags.items():
-            if key not in previous_env:
-                previous_env[key] = os.environ.get(key)
-            os.environ[key] = value
-        try:
-            rendered = rewrite_mount_paths(command_json(compose + ['--profile', '*', 'config', '--format', 'json']), host_root)
-        finally:
-            for key, old in previous_env.items():
-                if old is None:
-                    os.environ.pop(key, None)
-                else:
-                    os.environ[key] = old
+            if not _is_runtime_protected(key):
+                render_env[key] = value
+        rendered = rewrite_mount_paths(
+            command_json(compose + ['--profile', '*', 'config', '--format', 'json'], env=render_env),
+            host_root,
+        )
         release_value = os.environ.get('AIO_RELEASE_LOCK_B64', '')
         if not release_value:
             release_value = env_values.get('AIO_RELEASE_LOCK_B64', '')
@@ -673,7 +716,7 @@ def apply():
             # AIOStreams reads aliases from its environment at startup.
             # Last occurrence wins, as the previous loop over the raw lines did.
             previous_alias = aio.get('ALIASED_CONFIGURATIONS', '')
-            for line in (ROOT / '.env').read_text().splitlines():
+            for line in (ROOT / '.env').read_text(encoding='utf-8', errors='replace').splitlines():
                 parsed = parse_env_line(line)
                 if parsed is not None and parsed[0] in ('ALIASED_CONFIGURATIONS', 'DEFAULT_AIO_UUID', 'DEFAULT_AIO_ENCRYPTED_PASSWORD'):
                     aio[parsed[0]] = parsed[1]
@@ -785,7 +828,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return
                 body = json.loads(self.rfile.read(length))
                 args = body.get('args')
-                input_bytes = base64.b64decode(body.get('input') or '') or None
+                raw_input = body.get('input')
+                if raw_input is None or raw_input == '':
+                    input_bytes = None
+                elif isinstance(raw_input, str):
+                    input_bytes = base64.b64decode(raw_input, validate=True) or None
+                else:
+                    raise ValueError('docker-run input must be base64 text')
                 timeout = min(max(int(body.get('timeout') or 30), 1), 600)
             except Exception:
                 self.respond(400, {'error': 'Invalid docker-run payload.'})

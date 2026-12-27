@@ -103,9 +103,10 @@ def _is_forbidden_origin_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Addres
 
 class _PublicOnlyRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if not _is_public_url(newurl):
+        resolved = urllib.parse.urljoin(req.full_url, newurl)
+        if not _is_public_url(resolved):
             return None
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        return super().redirect_request(req, fp, code, msg, headers, resolved)
 
 
 _PUBLIC_ONLY_REDIRECT_OPENER = urllib.request.build_opener(_PublicOnlyRedirect)
@@ -738,6 +739,20 @@ def _probe_http_details(url: str, headers: dict = None, timeout: float = 2.5) ->
         return False, None, ms, {}, b"", f"{type(exc).__name__}: {reason or exc}"
 
 
+_MAX_KEEPALIVE_DRAIN_BYTES = 1024 * 1024  # 1 MiB
+
+
+def _drain_response(resp, limit: int = _MAX_KEEPALIVE_DRAIN_BYTES) -> bool:
+    """Drain up to `limit` bytes from an HTTP response. Returns True if EOF was reached."""
+    remaining = limit
+    while remaining > 0:
+        chunk = resp.read(min(65536, remaining))
+        if not chunk:
+            return True
+        remaining -= len(chunk)
+    return not resp.read(1)
+
+
 def _probe_http_keepalive(target_origin: str, path: str = "/api/v1/health", timeout: float = 2.5) -> tuple[bool, float, str]:
     """Send two sequential HTTP/1.1 requests over one socket to confirm keep-alive connection reuse."""
     parsed = urllib.parse.urlsplit(target_origin)
@@ -753,20 +768,25 @@ def _probe_http_keepalive(target_origin: str, path: str = "/api/v1/health", time
         headers = {"Connection": "keep-alive", "User-Agent": "AIO-Reachability/1.0"}
         conn.request("GET", path, headers=headers)
         r1 = conn.getresponse()
-        r1.read()
         if r1.status >= 500:
             ms = round((time.monotonic() - t0) * 1000, 1)
             return False, ms, f"First request returned HTTP {r1.status}"
+        if not _drain_response(r1):
+            ms = round((time.monotonic() - t0) * 1000, 1)
+            return False, ms, "First keep-alive response exceeded 1 MiB drain limit"
         conn_tokens = [t.strip() for t in (r1.getheader("Connection") or "").lower().split(",") if t.strip()]
         if r1.will_close or "close" in conn_tokens:
             ms = round((time.monotonic() - t0) * 1000, 1)
             return False, ms, "Origin closed HTTP/1.1 connection instead of keeping alive"
         conn.request("GET", path, headers=headers)
         r2 = conn.getresponse()
-        r2.read()
-        ms = round((time.monotonic() - t0) * 1000, 1)
         if r2.status >= 500:
+            ms = round((time.monotonic() - t0) * 1000, 1)
             return False, ms, f"Reused keep-alive request returned HTTP {r2.status}"
+        drained_r2 = _drain_response(r2)
+        ms = round((time.monotonic() - t0) * 1000, 1)
+        if not drained_r2:
+            return False, ms, "Reused keep-alive response exceeded 1 MiB drain limit"
         return True, ms, f"HTTP/1.1 keep-alive reused cleanly ({r1.status}, {r2.status})"
     except Exception as exc:
         ms = round((time.monotonic() - t0) * 1000, 1)

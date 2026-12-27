@@ -302,11 +302,11 @@ class ControllerTests(unittest.TestCase):
         seen_env = {}
         started = []
 
-        def fake_cmd_json(args):
+        def fake_cmd_json(args, env=None):
             if 'inspect' in args:
                 return [own]
-            seen_env['AIO_ANIME_REPLICAS'] = controller.os.environ.get('AIO_ANIME_REPLICAS')
-            seen_env['AIO_TUNNEL_REPLICAS'] = controller.os.environ.get('AIO_TUNNEL_REPLICAS')
+            seen_env['AIO_ANIME_REPLICAS'] = (env or {}).get('AIO_ANIME_REPLICAS')
+            seen_env['AIO_TUNNEL_REPLICAS'] = (env or {}).get('AIO_TUNNEL_REPLICAS')
             return config
 
         def command(args, step, **kwargs):
@@ -365,11 +365,11 @@ class ControllerTests(unittest.TestCase):
         config = {'services': {'aiostreams': {}}}
         seen_env = {}
 
-        def fake_cmd_json(args):
+        def fake_cmd_json(args, env=None):
             if 'inspect' in args:
                 return [own]
-            seen_env['AIO_ANIME_REPLICAS'] = controller.os.environ.get('AIO_ANIME_REPLICAS')
-            seen_env['AIO_TUNNEL_REPLICAS'] = controller.os.environ.get('AIO_TUNNEL_REPLICAS')
+            seen_env['AIO_ANIME_REPLICAS'] = (env or {}).get('AIO_ANIME_REPLICAS')
+            seen_env['AIO_TUNNEL_REPLICAS'] = (env or {}).get('AIO_TUNNEL_REPLICAS')
             return config
 
         with tempfile.TemporaryDirectory() as directory:
@@ -476,10 +476,32 @@ class ControllerTests(unittest.TestCase):
                'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
         with patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
              patch.object(controller, 'command_json', return_value=[own]), \
-             patch.object(controller.subprocess, 'run', side_effect=Mock(returncode=0, stdout='\n')) as run:
+             patch.object(controller.subprocess, 'run', side_effect=[
+                 Mock(returncode=0, stdout='\n'),
+                 Mock(returncode=0, stdout='\n'),
+             ]) as run:
             status, payload = controller.service_logs('zilean', 60)
         self.assertEqual(status, 404)
-        self.assertEqual(run.call_count, 1)
+        self.assertEqual(run.call_count, 2)
+        self.assertIn('-q', run.call_args_list[0].args[0])
+        self.assertIn('-aq', run.call_args_list[1].args[0])
+
+    def test_logs_fall_back_to_stopped_container_and_align_tail_cap(self):
+        own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
+               'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
+        with patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
+             patch.object(controller, 'command_json', return_value=[own]), \
+             patch.object(controller.subprocess, 'run', side_effect=[
+                 Mock(returncode=0, stdout='\n'),
+                 Mock(returncode=0, stdout='abc123def456\n'),
+                 Mock(returncode=0, stdout='stopped line'),
+             ]) as run:
+            status, payload = controller.service_logs('zilean', 500)
+        self.assertEqual(status, 200)
+        self.assertEqual(payload['logs'], 'stopped line')
+        self.assertIn('-q', run.call_args_list[0].args[0])
+        self.assertIn('-aq', run.call_args_list[1].args[0])
+        self.assertEqual(run.call_args_list[2].args[0][-3:], ['--tail', '500', 'abc123def456'])
 
     def test_rebuild_lumiere_requires_exactly_one_target(self):
         own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
@@ -922,3 +944,162 @@ class ControllerTests(unittest.TestCase):
         self.assertFalse(ok)
         ok, _ = controller._validate_docker_args(['docker', 'inspect', '-f', fmt, 'own1'])
         self.assertTrue(ok)
+
+    def test_apply_isolates_render_env_and_blocks_protected_keys(self):
+        own = {'Config': {'Labels': {'com.docker.compose.project': 'aio-test'}},
+               'Mounts': [{'Destination': '/workspace', 'Source': '/srv/aio'}]}
+        config = {'services': {'aiostreams': {}}}
+        seen = {}
+
+        def fake_cmd_json(args, env=None):
+            if 'inspect' in args:
+                return [own]
+            seen['env'] = env
+            return config
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / '.env').write_text(
+                'CUSTOM_RENDER_VAR=from-env # inline comment\n'
+                'AIO_CONTROL_TOKEN=evil-token\n'
+                'AIO_COMPOSE_FILE=evil.yml\n'
+                'DOCKER_HOST=tcp://evil:2375\n'
+                'PATH=/evil/bin\n'
+                'HOME=/evil\n'
+                'USER=evil\n'
+                'LOGNAME=evil\n'
+                'SHELL=/evil/sh\n'
+                'TMPDIR=/evil/tmp\n'
+                'PYTHONPATH=/evil/py\n'
+                'LD_PRELOAD=/evil.so\n'
+                'SECRET_KEY=evil-secret\n',
+                encoding='utf-8',
+            )
+            base_env = {
+                'HOSTNAME': 'test',
+                'AIO_CONTROL_TOKEN': CONTROL_TOKEN,
+                'SECRET_KEY': 'deployment-secret',
+                'PATH': '/usr/bin',
+            }
+            with patch.object(controller, 'ROOT', root), \
+                 patch.dict(controller.os.environ, base_env, clear=True), \
+                 patch.object(controller, 'command_json', side_effect=fake_cmd_json), \
+                 patch.object(controller, 'log_command'):
+                controller.apply()
+                self.assertNotIn('CUSTOM_RENDER_VAR', controller.os.environ)
+                self.assertEqual(controller.os.environ['AIO_CONTROL_TOKEN'], CONTROL_TOKEN)
+                self.assertEqual(controller.os.environ['SECRET_KEY'], 'deployment-secret')
+                self.assertNotIn('DOCKER_HOST', controller.os.environ)
+                self.assertNotIn('LD_PRELOAD', controller.os.environ)
+                self.assertNotIn('PYTHONPATH', controller.os.environ)
+
+        render_env = seen['env']
+        self.assertIsNotNone(render_env)
+        self.assertEqual(render_env['CUSTOM_RENDER_VAR'], 'from-env')
+        self.assertEqual(render_env['AIO_CONTROL_TOKEN'], CONTROL_TOKEN)
+        self.assertEqual(render_env['SECRET_KEY'], 'deployment-secret')
+        self.assertEqual(render_env['PATH'], '/usr/bin')
+        for blocked in ('AIO_COMPOSE_FILE', 'DOCKER_HOST', 'HOME', 'USER',
+                        'LOGNAME', 'SHELL', 'TMPDIR', 'PYTHONPATH', 'LD_PRELOAD'):
+            self.assertNotIn(blocked, render_env)
+
+    def test_validate_docker_args_rejects_unexpected_compose_ps_flags(self):
+        for args in (
+            ['docker', 'compose', '-H', 'tcp://evil:2375', '--project-directory', '/workspace',
+             '-f', '/workspace/docker-compose.yml', '-q', 'ps', 'aiostreams'],
+            ['docker', 'compose', '--host', 'tcp://evil:2375', '--project-directory', '/workspace',
+             '-q', 'ps', 'aiostreams'],
+            ['docker', 'compose', '--context', 'evil', '--project-directory', '/workspace',
+             '-q', 'ps', 'aiostreams'],
+            ['docker', 'compose', '--env-file', '/etc/passwd', '--project-directory', '/workspace',
+             '-q', 'ps', 'aiostreams'],
+            ['docker', 'compose', '--env-file=/etc/passwd', '--project-directory', '/workspace',
+             '-q', 'ps', 'aiostreams'],
+            ['docker', 'compose', '--profile', '*', '--project-directory', '/workspace',
+             '-q', 'ps', 'aiostreams'],
+            ['docker', 'compose', '--project-directory', '/workspace', '-f', '-q', 'ps', 'aiostreams'],
+            ['docker', 'compose', '--project-directory', '/workspace',
+             '--project-directory', '/workspace', '-q', 'ps', 'aiostreams'],
+            ['docker', 'compose', '--project-directory', '/workspace',
+             '-q', 'ps', '-q', 'shared-postgres'],
+        ):
+            with self.subTest(args=args):
+                ok, _ = controller._validate_docker_args(args)
+                self.assertFalse(ok)
+        ok, error = controller._validate_docker_args([
+            'docker', 'compose', '--project-directory', '/workspace',
+            'ps', '-q', 'shared-postgres',
+        ])
+        self.assertTrue(ok, error)
+
+    def test_leading_dash_rejected_in_restart_exec_and_label_line(self):
+        for args in (
+            ['docker', 'restart', '--help'],
+            ['docker', 'restart', '-t'],
+            ['docker', 'exec', '-u=0', 'pg_isready', '-U', 'postgres', '-d', 'postgres'],
+            ['docker', 'exec', '-i', '--privileged', 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1'],
+        ):
+            with self.subTest(args=args):
+                ok, _ = controller._validate_docker_args(args)
+                self.assertFalse(ok)
+        with patch.object(controller.subprocess, 'run') as run:
+            self.assertIsNone(controller._label_line('--type=image'))
+            self.assertIsNone(controller._label_line('-f'))
+            self.assertIsNone(controller._label_line(''))
+        run.assert_not_called()
+
+    def test_docker_run_logs_rejects_unicode_digits_and_zero(self):
+        with patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
+             patch.object(controller, '_project_container_ids', return_value={'feedface1234'}), \
+             patch.object(controller.subprocess, 'run') as run:
+            for tail in ('²', '١٢', '0', '201', '-1'):
+                with self.subTest(tail=tail):
+                    status, _ = controller.docker_run(['docker', 'logs', '--tail', tail, 'feedface1234'])
+                    self.assertEqual(status, 400)
+        run.assert_not_called()
+
+    def test_docker_run_post_validates_base64_input(self):
+        import io
+        for bad_input in ('not!valid!base64', 'YQ==\n', 'abc'):
+            body = json.dumps({'args': ['docker', 'info', '--format', '{{.MemTotal}}'], 'input': bad_input}).encode('utf-8')
+            handler = controller.Handler.__new__(controller.Handler)
+            handler.path = '/docker-run'
+            handler.headers = {'Content-Length': str(len(body)), 'X-AIO-Control-Token': CONTROL_TOKEN}
+            handler.rfile = io.BytesIO(body)
+            responses = []
+            handler.respond = lambda status, payload: responses.append((status, payload))
+            with patch.object(controller, 'docker_run') as run:
+                handler.do_POST()
+                run.assert_not_called()
+            self.assertEqual(responses, [(400, {'error': 'Invalid docker-run payload.'})])
+
+        valid_body = json.dumps({'args': ['docker', 'info', '--format', '{{.MemTotal}}'], 'input': 'U0VMRUNUIDE='}).encode('utf-8')
+        handler = controller.Handler.__new__(controller.Handler)
+        handler.path = '/docker-run'
+        handler.headers = {'Content-Length': str(len(valid_body)), 'X-AIO-Control-Token': CONTROL_TOKEN}
+        handler.rfile = io.BytesIO(valid_body)
+        responses = []
+        handler.respond = lambda status, payload: responses.append((status, payload))
+        with patch.object(controller, 'docker_run', return_value=(200, {'returncode': 0})) as run:
+            handler.do_POST()
+            run.assert_called_once_with(['docker', 'info', '--format', '{{.MemTotal}}'], input_bytes=b'SELECT 1', timeout=30)
+        self.assertEqual(responses, [(200, {'returncode': 0})])
+
+    def test_manage_tunnel_redacts_fresh_unsaved_token(self):
+        unsaved_token = 'cf-unsaved-secret-token-98765'
+
+        def fake_run(args, **kwargs):
+            if args[1] == 'compose' and 'up' in args:
+                return Mock(returncode=1, stdout='', stderr=f'bad token {unsaved_token}')
+            return Mock(returncode=0, stdout='', stderr='')
+
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(controller, 'ROOT', Path(directory)), \
+             patch.dict(controller.os.environ, {'HOSTNAME': 'test'}), \
+             patch.object(controller, '_own_project', return_value='aio-test'), \
+             patch.object(controller.subprocess, 'run', side_effect=fake_run):
+            status, payload = controller.manage_tunnel('start', unsaved_token)
+        self.assertEqual(status, 502)
+        self.assertNotIn(unsaved_token, payload['output'])
+        self.assertNotIn(unsaved_token, payload['error'])
+        self.assertIn('[REDACTED]', payload['error'])

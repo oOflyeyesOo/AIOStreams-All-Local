@@ -8,6 +8,7 @@
 
   /* Color Palette */
   --bg: #070B09;
+  --outer-bg: #020403;
   --bg-gradient: radial-gradient(ellipse 80% 50% at 50% -20%, #0D1B12 0%, #070B09 100%);
   --panel: #0C130F;
   --panel-elevated: #111A15;
@@ -123,6 +124,7 @@
 :root[data-theme="light"] {
   color-scheme: light;
   --bg: #eef1f5;
+  --outer-bg: #c3cbc4;
   --bg-gradient: radial-gradient(ellipse 80% 50% at 50% -20%, #dbe7f5 0%, #eef1f5 100%);
   --panel: #ffffff;
   --panel-elevated: #f1f5f9;
@@ -159,6 +161,7 @@
 }
 :root[data-theme="ocean"] {
   --bg: #050e1a;
+  --outer-bg: #030811;
   --bg-gradient: radial-gradient(ellipse 80% 50% at 50% -20%, #0b2c4d 0%, #050e1a 100%);
   --panel: #081826;
   --panel-elevated: #0c2238;
@@ -174,6 +177,7 @@
 }
 :root[data-theme="ember"] {
   --bg: #120b06;
+  --outer-bg: #0a0603;
   --bg-gradient: radial-gradient(ellipse 80% 50% at 50% -20%, #3a1e08 0%, #120b06 100%);
   --panel: #1c1108;
   --panel-elevated: #281809;
@@ -5573,8 +5577,7 @@ body { padding-bottom: 46px; }
    terminal window on a black void: titlebar with window dots and
    aio@local, numbered tmux tabs, flat panels, full-width statusline.
    ========================================================================== */
-body { background: #020403; background-image: none; }
-:root[data-theme="light"] body { background: #c3cbc4; }
+body { background: var(--outer-bg, var(--bg)); background-image: none; }
 main { max-width: 1180px; padding: 0 34px 56px; background: var(--bg); border-left: 1px solid var(--panel-border-hover); border-right: 1px solid var(--panel-border-hover); border-bottom: 1px solid var(--panel-border-hover); border-radius: 0 0 12px 12px; }
 .topbar { margin: 16px -34px 22px; padding: 11px 18px 0; height: auto; flex-wrap: wrap; row-gap: 0; border: 1px solid var(--panel-border-hover); border-bottom: none; border-radius: 12px 12px 0 0; background: var(--panel-sunken); backdrop-filter: none; -webkit-backdrop-filter: none; }
 .topbar::before { content: "○ ○ ○"; position: absolute; left: 16px; top: 16px; font-size: 9px; letter-spacing: 5px; color: var(--text-faint); pointer-events: none; }
@@ -5637,9 +5640,7 @@ section[id],
    Multi-Theme Contrast, Hierarchy, Focus-Visible & Mobile Tap-Target Polish
    ========================================================================== */
 
-/* Theme-matched outer void & statusline */
-:root[data-theme="ocean"] body { background: #030811; background-image: none; }
-:root[data-theme="ember"] body { background: #0a0603; background-image: none; }
+/* Theme-matched statusline (outer body uses --outer-bg per theme) */
 :root[data-theme="ocean"] .ops-statusline,
 :root[data-theme="ember"] .ops-statusline { background: var(--panel-sunken); }
 

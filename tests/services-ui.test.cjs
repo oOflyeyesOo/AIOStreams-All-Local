@@ -621,6 +621,12 @@ test('openServiceViewer upgrades unauthenticated web player URLs using cachedMan
   dialog.open = false;
   vm.runInContext("openServiceViewer('Prowlarr', '/service-proxy/prowlarr/', 'http://server:9696/?apikey=secret-token')", env.context);
   assert.ok(!env.nodes.get('service-frame-direct').title.includes('secret-token'), 'direct link tooltip must not expose query params');
+
+  // Reopening while closing cancels the pending close timer and keeps iframe intact.
+  dialog.classList.add('closing');
+  vm.runInContext("openServiceViewer('Prowlarr', '/service-proxy/prowlarr/', 'http://server:9696')", env.context);
+  assert.equal(dialog.classList.contains('closing'), false);
+  assert.equal(env.nodes.get('service-frame-iframe').src, '/service-proxy/prowlarr/');
 });
 
 test('Stats HUD paints live values from the embedded player video element', () => {

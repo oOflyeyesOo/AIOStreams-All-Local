@@ -799,6 +799,20 @@ class PortalTests(unittest.TestCase):
         self.assertNotIn("jellyfinPassword", data)
         self.assertEqual(data["jellyfinServer"], "https://aio.example.com/jellyfin/test-user-uuid/enc-pass-123")
         self.assertEqual(data["jellyfinWebPlayer"], "https://aio.example.com/jellyfin/test-user-uuid/enc-pass-123/web/")
+
+        # Special characters in mount tokens are URL-encoded.
+        portal.save_env_updates({
+            "DEFAULT_AIO_UUID": "user/one",
+            "DEFAULT_AIO_ENCRYPTED_PASSWORD": "enc+pass?two#3"
+        })
+        status, body, _ = self.request("/api/manifest-info", auth=True)
+        self.assertEqual(status, 200)
+        encoded_data = json.loads(body)
+        self.assertEqual(encoded_data["directManifest"], "https://aio.example.com/stremio/user%2Fone/enc%2Bpass%3Ftwo%233/manifest.json")
+        self.assertEqual(encoded_data["jellyfinWebPlayer"], "https://aio.example.com/jellyfin/user%2Fone/enc%2Bpass%3Ftwo%233/web/")
+        self.assertEqual(encoded_data["jellyfinWebPlayerProxy"], "/jellyfin/user%2Fone/enc%2Bpass%3Ftwo%233/web/")
+        ui_url = portal.service_ui_url("aiostreams", "localhost", {}, install_info={"uuid": "install/u", "encrypted_password": "tok+1"})
+        self.assertTrue(ui_url.endswith("/stremio/install%2Fu/tok%2B1/configure"))
         csp = headers.get("Content-Security-Policy", "")
         self.assertIn("script-src 'self';", csp)
         self.assertIn("frame-src 'self' http: https: about:;", csp)
@@ -2252,6 +2266,10 @@ class PortalTests(unittest.TestCase):
             status, body, _ = self.request("/jellyfin/web/index.html", auth=True)
             self.assertEqual(status, 200)
             self.assertIn(b'<base href="/jellyfin/web/">', body)
+
+            status, body, _ = self.request("/jellyfin/user-1/enc-1/web/index.html", auth=True)
+            self.assertEqual(status, 200)
+            self.assertIn(b'<base href="/jellyfin/user-1/enc-1/web/">', body)
 
         # 6. Referer fallback for unhandled subresources
         with patch.object(portal._PROXY_OPENER, "open", return_value=mock_resp):
@@ -4582,6 +4600,169 @@ class PortalTests(unittest.TestCase):
         self.assertTrue(data["success"])
         self.assertEqual(data["httpStatus"], 200)
         mock_open.assert_called_once()
+
+    def test_proxy_204_and_304_omit_content_length_and_body(self):
+        for code in (204, 304):
+            with self.subTest(code=code):
+                mock_resp = MagicMock()
+                mock_resp.status = code
+                mock_resp.headers = Message()
+                mock_resp.headers["Content-Length"] = "12"
+                mock_resp.headers["ETag"] = '"abc"'
+                mock_resp.read.return_value = b"should-skip!"
+                mock_resp.__enter__.return_value = mock_resp
+                with patch.object(portal._PROXY_OPENER, "open", return_value=mock_resp):
+                    conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=10)
+                    try:
+                        conn.request("GET", "/service-proxy/prowlarr/ping", headers={
+                            "Authorization": "Basic " + base64.b64encode(b"admin:test-password").decode(),
+                        })
+                        resp = conn.getresponse()
+                        body = resp.read()
+                        self.assertEqual(resp.status, code)
+                        self.assertIsNone(resp.headers.get("Content-Length"))
+                        self.assertEqual(body, b"")
+                    finally:
+                        conn.close()
+                mock_resp.read.assert_not_called()
+
+    def test_proxy_skips_rewriting_encoded_html_and_handles_bad_custom_port(self):
+        import gzip
+        raw_html = b"<html><head></head><body><a href='/ui/app.js'>hi</a></body></html>"
+        gz_bytes = gzip.compress(raw_html)
+        mock_resp = MagicMock()
+        mock_resp.status = 200
+        mock_resp.headers = Message()
+        mock_resp.headers["Content-Type"] = "text/html; charset=utf-8"
+        mock_resp.headers["Content-Encoding"] = "gzip"
+        mock_resp.read.return_value = gz_bytes
+        mock_resp.__enter__.return_value = mock_resp
+
+        with patch.dict(os.environ, {"PORT_PROWLARR": "not-a-port"}), \
+             patch.object(portal, "read_saved_env", return_value={}), \
+             patch.object(portal._PROXY_OPENER, "open", return_value=mock_resp):
+            status, body, headers = self.request("/service-proxy/prowlarr/", "GET", auth=True)
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get("Content-Encoding"), "gzip")
+        self.assertEqual(body, gz_bytes)
+        self.assertEqual(gzip.decompress(body), raw_html)
+
+    def test_proxy_streams_oversized_response_without_rewriting(self):
+        import io
+        large_size = portal._MAX_PROXY_BUFFER_BYTES + 1024
+        payload = b"x" * large_size
+        stream_resp = io.BytesIO(payload)
+        stream_resp.status = 200
+        stream_resp.headers = Message()
+        stream_resp.headers["Content-Type"] = "application/octet-stream"
+        stream_resp.headers["Content-Length"] = str(large_size)
+        with patch.object(portal._PROXY_OPENER, "open", return_value=stream_resp):
+            status, body, headers = self.request("/service-proxy/prowlarr/big.bin", "GET", auth=True)
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get("Content-Length"), str(large_size))
+        self.assertEqual(len(body), large_size)
+
+    def test_service_proxy_without_trailing_slash_validates_target_and_controls(self):
+        status, _, headers = self.request("/service-proxy/unknown-svc", "GET", auth=True)
+        self.assertEqual(status, 404)
+        self.assertIsNone(headers.get("Location"))
+
+        status, _, headers = self.request("/service-proxy/prowlarr", "GET", auth=True)
+        self.assertEqual(status, 302)
+        self.assertEqual(headers.get("Location"), "/service-proxy/prowlarr/")
+
+        # Control chars in redirect target rejected with 400
+        handler = portal.AppliancePortalHandler.__new__(portal.AppliancePortalHandler)
+        handler.send_error = MagicMock()
+        handler.send_response = MagicMock()
+        handler.handle_proxy_route("/service-proxy/prowlarr", "a=1\r\nX-Injected: 1")
+        handler.send_error.assert_called_once_with(400, "Invalid redirect target")
+        handler.send_response.assert_not_called()
+
+    def test_get_active_service_from_request_uses_parsed_referer_path(self):
+        def check(referer, req_path="/some-subresource.js"):
+            handler = portal.AppliancePortalHandler.__new__(portal.AppliancePortalHandler)
+            handler.path = req_path
+            handler.headers = {"Referer": referer}
+            return handler.get_active_service_from_request()
+
+        self.assertEqual(check("http://127.0.0.1:8088/?next=/jellyfin"), (None, False))
+        self.assertEqual(check("http://127.0.0.1:8088/foo/u/bar"), (None, False))
+        self.assertEqual(check("http://127.0.0.1:8088/dashboard?ref=/service-proxy/prowlarr/"), (None, False))
+        self.assertEqual(check("http://127.0.0.1:8088/other/stremio/config"), (None, False))
+        self.assertEqual(check("http://127.0.0.1:8088/jellyfin/web/"), ("aiostreams", True))
+        self.assertEqual(check("http://127.0.0.1:8088/u/alice/web/"), ("aiostreams", True))
+        self.assertEqual(check("http://127.0.0.1:8088/stremio/u/local/configure"), ("aiostreams", False))
+        self.assertEqual(check("http://127.0.0.1:8088/service-proxy/prowlarr/settings"), ("prowlarr", False))
+
+    def test_engine_status_skips_cookie_lookup_when_password_empty(self):
+        handler = portal.AppliancePortalHandler.__new__(portal.AppliancePortalHandler)
+        handler.json_response = MagicMock()
+        with patch.object(portal, "read_saved_env", return_value={}), \
+             patch.dict(os.environ, {"ADDON_PASSWORD": ""}), \
+             patch.object(portal, "_aiostreams_admin_cookie") as cookie_mock:
+            handler.handle_api_engine_status()
+        handler.json_response.assert_called_once_with({"available": False})
+        cookie_mock.assert_not_called()
+
+    def test_lumiere_search_quotes_query_with_safe_empty(self):
+        seen_urls = []
+        fake_resp = MagicMock()
+        fake_resp.status = 200
+        fake_resp.read.return_value = json.dumps({"items": []}).encode("utf-8")
+        fake_resp.__enter__.return_value = fake_resp
+
+        def capture(req, timeout=3):
+            seen_urls.append(req.full_url)
+            return fake_resp
+
+        with patch("urllib.request.urlopen", side_effect=capture):
+            status, _, _ = self.request("/api/lumiere/search?q=a%2Fb%26c%3Dd", "GET", auth=True)
+        self.assertEqual(status, 200)
+        self.assertTrue(seen_urls)
+        self.assertIn("query=a%2Fb%26c%3Dd", seen_urls[0])
+
+    def test_forwarded_proto_list_and_default_internal_base_url_parsing(self):
+        self.assertTrue(portal._is_default_internal_base_url("http://localhost:3000"))
+        self.assertTrue(portal._is_default_internal_base_url("http://127.0.0.1:3000/"))
+        self.assertTrue(portal._is_default_internal_base_url("http://aiostreams:3000"))
+        self.assertFalse(portal._is_default_internal_base_url("http://localhost:30000"))
+        self.assertFalse(portal._is_default_internal_base_url("https://watch.example.test/?ref=localhost:3000"))
+
+        with patch.dict(os.environ, {"JELLYFIN_ENABLED": "true", "PORT_AIOSTREAMS": "3001"}), \
+             patch.object(portal, "read_saved_env", return_value={"BASE_URL": "http://localhost:3000", "PORT_AIOSTREAMS": "3001"}), \
+             patch.object(portal.AppliancePortalHandler, "_get_jellyfin_credentials", return_value=("u1", "enc1")):
+            status, _, headers = self.request(
+                "/watch/", auth=True,
+                headers={"Host": "192.168.1.50:8088", "X-Forwarded-Proto": "https, http"},
+            )
+            self.assertEqual(status, 302)
+            self.assertEqual(headers.get("Location"), "https://192.168.1.50:3001/jellyfin/u1/enc1/web/")
+
+            status, _, headers = self.request(
+                "/manifest.json",
+                headers={"Host": "192.168.1.50:8088", "X-Forwarded-Proto": "https, http"},
+            )
+            self.assertEqual(status, 302)
+            self.assertEqual(headers.get("Location"), "https://192.168.1.50:3001/stremio/u/local/manifest.json")
+
+        with patch.dict(os.environ, {"JELLYFIN_ENABLED": "true", "PORT_AIOSTREAMS": "3001"}), \
+             patch.object(portal, "read_saved_env", return_value={"BASE_URL": "http://localhost:30000", "PORT_AIOSTREAMS": "3001"}), \
+             patch.object(portal.AppliancePortalHandler, "_get_jellyfin_credentials", return_value=("u1", "enc1")):
+            status, _, headers = self.request("/watch/", auth=True, headers={"Host": "192.168.1.50:8088"})
+            self.assertEqual(status, 302)
+            self.assertEqual(headers.get("Location"), "http://localhost:30000/jellyfin/u1/enc1/web/")
+
+    def test_save_player_preferences_keeps_cache_unchanged_on_disk_error(self):
+        original_cache = portal._PLAYER_PREFS_MEMORY_CACHE
+        sentinel = {"audioLanguage": "eng", "audio_language": "eng"}
+        try:
+            portal._PLAYER_PREFS_MEMORY_CACHE = dict(sentinel)
+            with patch("builtins.open", side_effect=OSError("disk full")):
+                portal.save_player_preferences({"audioLanguage": "jpn"})
+            self.assertEqual(portal._PLAYER_PREFS_MEMORY_CACHE, sentinel)
+        finally:
+            portal._PLAYER_PREFS_MEMORY_CACHE = original_cache
 
 
 if __name__ == "__main__":

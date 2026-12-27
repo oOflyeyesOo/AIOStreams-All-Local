@@ -645,6 +645,30 @@ def rewrite_root_absolute_urls(text, service, kind):
     return re.sub(r"((?:href|src|action|poster)=[\"'])(/(?!/)[^\"']*)", replace, text, flags=re.I)
 
 
+def _safe_port(val, default):
+    try:
+        p = int(val)
+        return p if 1 <= p <= 65535 else default
+    except (ValueError, TypeError):
+        return default
+
+
+def _is_default_internal_base_url(base_url):
+    """Return True when base_url points at the default local/internal AIOStreams port 3000."""
+    if not base_url:
+        return True
+    try:
+        parsed = urllib.parse.urlsplit(base_url if "://" in base_url else f"http://{base_url}")
+        host = (parsed.hostname or "").lower()
+        port = parsed.port
+    except ValueError:
+        return False
+    return host in ("localhost", "127.0.0.1", "aiostreams") and port == 3000
+
+
+_MAX_PROXY_BUFFER_BYTES = 16 * 1024 * 1024
+
+
 class NoRedirectHandler(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -1945,7 +1969,7 @@ def aiostreams_admin_url(base_url, configured_base_url, request_host, aiostreams
     return admin_url
 
 
-def service_ui_url(service, request_host, env):
+def service_ui_url(service, request_host, env, install_info=None):
     path = SERVICE_UI_PATHS.get(service)
     if path is None:
         return None
@@ -1963,10 +1987,13 @@ def service_ui_url(service, request_host, env):
         else:
             path = "/configure"
     elif service == "aiostreams":
-        aios_uuid = env.get("DEFAULT_AIO_UUID") or os.environ.get("DEFAULT_AIO_UUID")
-        aios_enc = env.get("DEFAULT_AIO_ENCRYPTED_PASSWORD") or os.environ.get("DEFAULT_AIO_ENCRYPTED_PASSWORD")
+        info = install_info if isinstance(install_info, dict) else {}
+        raw_uuid = info.get("uuid") or env.get("DEFAULT_AIO_UUID") or os.environ.get("DEFAULT_AIO_UUID")
+        raw_enc = info.get("encrypted_password") or info.get("encryptedPassword") or env.get("DEFAULT_AIO_ENCRYPTED_PASSWORD") or os.environ.get("DEFAULT_AIO_ENCRYPTED_PASSWORD")
+        aios_uuid = str(raw_uuid).strip() if raw_uuid and str(raw_uuid).strip() not in ("null", "None", "") else ""
+        aios_enc = str(raw_enc).strip() if raw_enc and str(raw_enc).strip() not in ("null", "None", "") else ""
         if aios_uuid and aios_enc:
-            path = f"/stremio/{urllib.parse.quote(str(aios_uuid).strip(), safe='')}/{urllib.parse.quote(str(aios_enc).strip(), safe='')}/configure"
+            path = f"/stremio/{urllib.parse.quote(aios_uuid, safe='')}/{urllib.parse.quote(aios_enc, safe='')}/configure"
         elif aios_uuid:
             path = "/stremio/u/local/configure"
     address_key = {"aiostreams": "BASE_URL", "aiometadata": "AIOMETADATA_HOST"}.get(service)
@@ -2505,11 +2532,11 @@ def save_player_preferences(prefs):
         "fontScale": font_scale,
         "font_scale": font_scale,
     }
-    _PLAYER_PREFS_MEMORY_CACHE = normalized
     try:
         os.makedirs(os.path.dirname(PREFERENCES_FILE), exist_ok=True)
         with open(PREFERENCES_FILE, "w", encoding="utf-8") as f:
             json.dump(normalized, f, indent=2)
+        _PLAYER_PREFS_MEMORY_CACHE = normalized
     except OSError:
         pass
 
@@ -3034,7 +3061,7 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
         container, internal_port, default_host_port = INTERNAL_SERVICE_TARGETS[service]
         env_vars = read_saved_env()
         custom_port_var = f"PORT_{service.upper().replace('-', '_')}"
-        host_port = int(env_vars.get(custom_port_var) or os.environ.get(custom_port_var) or default_host_port)
+        host_port = _safe_port(env_vars.get(custom_port_var) or os.environ.get(custom_port_var), default_host_port)
 
         candidates = []
         for c in (f"http://{container}:{internal_port}", f"http://127.0.0.1:{host_port}"):
@@ -3100,6 +3127,144 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
                 except Exception:
                     pass
 
+        def _rewrite_proxy_location(loc_header, code):
+            if loc_header and code in (301, 302, 303, 307, 308):
+                parsed_loc = urllib.parse.urlsplit(loc_header)
+                if not parsed_loc.netloc or parsed_loc.netloc in (f"{container}:{internal_port}", f"127.0.0.1:{host_port}", f"localhost:{host_port}"):
+                    loc_path = parsed_loc.path or "/"
+                    if is_alias:
+                        if loc_path.startswith("/jellyfin") or loc_path.startswith("/stremio/"):
+                            new_loc = loc_path
+                        else:
+                            new_loc = "/jellyfin" + ("/" + loc_path.lstrip("/") if loc_path else "/")
+                    elif service == "prowlarr" and loc_path.startswith("/service-proxy/prowlarr"):
+                        # Prowlarr already includes its urlBase in Location headers; pass through as-is.
+                        new_loc = loc_path
+                    else:
+                        new_loc = f"/service-proxy/{service}" + ("/" + loc_path.lstrip("/") if loc_path else "/")
+                    if parsed_loc.query:
+                        new_loc += f"?{parsed_loc.query}"
+                    return new_loc
+            return loc_header
+
+        def _emit_proxy_headers(code, headers_obj, location_val=None, cookies=(), content_len=None, close_conn=False):
+            self.send_response(code)
+            scope_path = "/" if (is_alias or self.path.startswith("/stremio/")) else f"/service-proxy/{service}/"
+            for k, v in headers_obj.items():
+                k_lower = k.lower()
+                if k_lower in ("transfer-encoding", "content-length", "connection", "accept-ranges"):
+                    continue
+                if k_lower == "x-frame-options":
+                    self.send_header("X-Frame-Options", "SAMEORIGIN")
+                    continue
+                if k_lower == "content-security-policy":
+                    v = re.sub(r"frame-ancestors\s+[^;]+;?", "frame-ancestors 'self';", v, flags=re.I)
+                    self.send_header(k, v)
+                    continue
+                if k_lower == "referrer-policy":
+                    self.send_header("Referrer-Policy", "same-origin")
+                    continue
+                if k_lower == "location" and location_val:
+                    self.send_header("Location", location_val)
+                    continue
+                if k_lower == "set-cookie":
+                    parts = [p.strip() for p in v.split(";") if p.strip()]
+                    if parts:
+                        kept = [parts[0]]
+                        has_samesite = False
+                        has_secure = False
+                        for attr in parts[1:]:
+                            attr_l = attr.lower()
+                            if attr_l.startswith("path=") or attr_l.startswith("domain="):
+                                continue
+                            if attr_l.startswith("samesite="):
+                                has_samesite = True
+                            if attr_l == "secure":
+                                has_secure = True
+                            kept.append(attr)
+                        kept.append(f"Path={scope_path}")
+                        if not has_samesite:
+                            kept.append("SameSite=Lax")
+                        if not has_secure and self._cookie_secure_suffix():
+                            kept.append("Secure")
+                        self.send_header("Set-Cookie", "; ".join(kept))
+                    continue
+                self.send_header(k, v)
+
+            for raw_sc in cookies:
+                parts = [p.strip() for p in raw_sc.split(";") if p.strip()]
+                if parts:
+                    kept = [parts[0]]
+                    has_samesite = False
+                    for attr in parts[1:]:
+                        attr_l = attr.lower()
+                        if attr_l.startswith("path=") or attr_l.startswith("domain=") or attr_l == "secure":
+                            continue
+                        if attr_l.startswith("samesite="):
+                            has_samesite = True
+                        kept.append(attr)
+                    kept.append(f"Path={scope_path}")
+                    if not has_samesite:
+                        kept.append("SameSite=Lax")
+                    if self._cookie_secure_suffix():
+                        kept.append("Secure")
+                    self.send_header("Set-Cookie", "; ".join(kept))
+
+            self.send_header("Set-Cookie", f"active_service_proxy={service}; Path=/; HttpOnly; SameSite=Lax{self._cookie_secure_suffix()}")
+
+            if "x-frame-options" not in [k.lower() for k in headers_obj.keys()]:
+                self.send_header("X-Frame-Options", "SAMEORIGIN")
+
+            if content_len is not None:
+                self.send_header("Content-Length", str(content_len))
+            if close_conn:
+                self.send_header("Connection", "close")
+                self.close_connection = True
+            self.end_headers()
+
+        def _stream_oversized_response(upstream_resp, code, headers_obj, initial_chunk=None, known_cl=None):
+            self._is_proxy_response = True
+            try:
+                loc_val = _rewrite_proxy_location(headers_obj.get("Location"), code)
+                _emit_proxy_headers(
+                    code,
+                    headers_obj,
+                    location_val=loc_val,
+                    cookies=extra_set_cookies,
+                    content_len=known_cl,
+                    close_conn=(known_cl is None),
+                )
+                if self.command != "HEAD":
+                    if initial_chunk:
+                        self.wfile.write(initial_chunk)
+                    while True:
+                        piece = upstream_resp.read(65536)
+                        if not piece:
+                            break
+                        self.wfile.write(piece)
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
+            finally:
+                self._is_proxy_response = False
+
+        def _consume_upstream(upstream_resp, code, headers_obj):
+            if code in (204, 304) or (100 <= code < 200):
+                return b"", False
+            raw_cl = headers_obj.get("Content-Length")
+            if raw_cl is not None:
+                try:
+                    cl_val = int(raw_cl)
+                except (ValueError, TypeError):
+                    cl_val = -1
+                if cl_val > _MAX_PROXY_BUFFER_BYTES:
+                    _stream_oversized_response(upstream_resp, code, headers_obj, known_cl=cl_val)
+                    return None, True
+            chunk = upstream_resp.read(_MAX_PROXY_BUFFER_BYTES + 1)
+            if len(chunk) > _MAX_PROXY_BUFFER_BYTES:
+                _stream_oversized_response(upstream_resp, code, headers_obj, initial_chunk=chunk, known_cl=None)
+                return None, True
+            return chunk, False
+
         status_code = None
         resp_headers = None
         response_data = None
@@ -3120,14 +3285,18 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
                     with _PROXY_OPENER.open(req, timeout=10) as resp:
                         status_code = resp.status
                         resp_headers = resp.headers
-                        response_data = resp.read()
+                        response_data, streamed = _consume_upstream(resp, status_code, resp_headers)
                         active_base = base
+                        if streamed:
+                            return
                         break
                 except urllib.error.HTTPError as e:
                     status_code = e.code
                     resp_headers = e.headers
-                    response_data = e.read()
+                    response_data, streamed = _consume_upstream(e, status_code, resp_headers)
                     active_base = base
+                    if streamed:
+                        return
                     break
             except Exception as e:
                 last_error = e
@@ -3180,11 +3349,15 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
                                 with _PROXY_OPENER.open(retry_req, timeout=10) as rresp:
                                     status_code = rresp.status
                                     resp_headers = rresp.headers
-                                    response_data = rresp.read()
+                                    response_data, streamed = _consume_upstream(rresp, status_code, resp_headers)
+                                    if streamed:
+                                        return
                             except urllib.error.HTTPError as re_err:
                                 status_code = re_err.code
                                 resp_headers = re_err.headers
-                                response_data = re_err.read()
+                                response_data, streamed = _consume_upstream(re_err, status_code, resp_headers)
+                                if streamed:
+                                    return
                 except Exception:
                     pass
 
@@ -3226,27 +3399,13 @@ button:hover {{ background: #0369a1; }}
                 self._is_proxy_response = False
             return
 
-        location = resp_headers.get("Location")
-        if location and status_code in (301, 302, 303, 307, 308):
-            parsed_loc = urllib.parse.urlsplit(location)
-            if not parsed_loc.netloc or parsed_loc.netloc in (f"{container}:{internal_port}", f"127.0.0.1:{host_port}", f"localhost:{host_port}"):
-                loc_path = parsed_loc.path or "/"
-                if is_alias:
-                    if loc_path.startswith("/jellyfin") or loc_path.startswith("/stremio/"):
-                        new_loc = loc_path
-                    else:
-                        new_loc = "/jellyfin" + ("/" + loc_path.lstrip("/") if loc_path else "/")
-                elif service == "prowlarr" and loc_path.startswith("/service-proxy/prowlarr"):
-                    # Prowlarr already includes its urlBase in Location headers; pass through as-is.
-                    new_loc = loc_path
-                else:
-                    new_loc = f"/service-proxy/{service}" + ("/" + loc_path.lstrip("/") if loc_path else "/")
-                if parsed_loc.query:
-                    new_loc += f"?{parsed_loc.query}"
-                location = new_loc
+        location = _rewrite_proxy_location(resp_headers.get("Location"), status_code)
 
+        no_body = status_code in (204, 304) or (100 <= status_code < 200)
+        content_encoding = (resp_headers.get("Content-Encoding") or "").strip().lower()
+        is_encoded = bool(content_encoding and content_encoding != "identity")
         content_type = resp_headers.get("Content-Type", "")
-        if response_data and "text/html" in content_type.lower():
+        if not no_body and not is_encoded and response_data and "text/html" in content_type.lower():
             try:
                 encoding = "utf-8"
                 match = re.search(r"charset=([a-zA-Z0-9_-]+)", content_type, re.I)
@@ -3258,7 +3417,11 @@ button:hover {{ background: #0369a1; }}
                     if watch_base:
                         base_href = watch_base
                     else:
-                        base_href = "/jellyfin/web/" if "/web" in normalized_subpath else "/jellyfin/"
+                        mount_match = re.match(r"^(/jellyfin/([^/]+)/([^/]+))(/web(?:/|$)|/|$)", normalized_subpath)
+                        if mount_match and mount_match.group(2).lower() != "web":
+                            base_href = mount_match.group(1) + ("/web/" if mount_match.group(4).startswith("/web") else "/")
+                        else:
+                            base_href = "/jellyfin/web/" if "/web" in normalized_subpath else "/jellyfin/"
                 elif is_root_stremio:
                     base_href = "/"
                 else:
@@ -3289,7 +3452,7 @@ button:hover {{ background: #0369a1; }}
                 response_data = html_text.encode(encoding)
             except Exception:
                 pass
-        elif response_data and not is_alias and "text/css" in content_type.lower():
+        elif not no_body and not is_encoded and response_data and not is_alias and "text/css" in content_type.lower():
             try:
                 encoding = "utf-8"
                 match = re.search(r"charset=([a-zA-Z0-9_-]+)", content_type, re.I)
@@ -3300,7 +3463,7 @@ button:hover {{ background: #0369a1; }}
             except Exception:
                 pass
 
-        if response_data and service == "prowlarr" and (normalized_subpath == "/initialize.json" or normalized_subpath.startswith("/initialize.json")):
+        if not no_body and not is_encoded and response_data and service == "prowlarr" and (normalized_subpath == "/initialize.json" or normalized_subpath.startswith("/initialize.json")):
             try:
                 init_data = json.loads(response_data.decode("utf-8"))
                 if isinstance(init_data, dict):
@@ -3314,78 +3477,14 @@ button:hover {{ background: #0369a1; }}
 
         self._is_proxy_response = True
         try:
-            self.send_response(status_code)
-            scope_path = "/" if (is_alias or self.path.startswith("/stremio/")) else f"/service-proxy/{service}/"
-            for k, v in resp_headers.items():
-                k_lower = k.lower()
-                if k_lower in ("transfer-encoding", "content-length", "connection", "accept-ranges"):
-                    continue
-                if k_lower == "x-frame-options":
-                    self.send_header("X-Frame-Options", "SAMEORIGIN")
-                    continue
-                if k_lower == "content-security-policy":
-                    v = re.sub(r"frame-ancestors\s+[^;]+;?", "frame-ancestors 'self';", v, flags=re.I)
-                    self.send_header(k, v)
-                    continue
-                if k_lower == "referrer-policy":
-                    self.send_header("Referrer-Policy", "same-origin")
-                    continue
-                if k_lower == "location" and location:
-                    self.send_header("Location", location)
-                    continue
-                if k_lower == "set-cookie":
-                    parts = [p.strip() for p in v.split(";") if p.strip()]
-                    if parts:
-                        kept = [parts[0]]
-                        has_samesite = False
-                        has_secure = False
-                        for attr in parts[1:]:
-                            attr_l = attr.lower()
-                            if attr_l.startswith("path=") or attr_l.startswith("domain="):
-                                continue
-                            if attr_l.startswith("samesite="):
-                                has_samesite = True
-                            if attr_l == "secure":
-                                has_secure = True
-                            kept.append(attr)
-                        kept.append(f"Path={scope_path}")
-                        if not has_samesite:
-                            kept.append("SameSite=Lax")
-                        if not has_secure and self._cookie_secure_suffix():
-                            kept.append("Secure")
-                        self.send_header("Set-Cookie", "; ".join(kept))
-                    continue
-                self.send_header(k, v)
-
-            for raw_sc in extra_set_cookies:
-                parts = [p.strip() for p in raw_sc.split(";") if p.strip()]
-                if parts:
-                    kept = [parts[0]]
-                    has_samesite = False
-                    for attr in parts[1:]:
-                        attr_l = attr.lower()
-                        if attr_l.startswith("path=") or attr_l.startswith("domain=") or attr_l == "secure":
-                            continue
-                        if attr_l.startswith("samesite="):
-                            has_samesite = True
-                        kept.append(attr)
-                    kept.append(f"Path={scope_path}")
-                    if not has_samesite:
-                        kept.append("SameSite=Lax")
-                    if self._cookie_secure_suffix():
-                        kept.append("Secure")
-                    self.send_header("Set-Cookie", "; ".join(kept))
-
-            self.send_header("Set-Cookie", f"active_service_proxy={service}; Path=/; HttpOnly; SameSite=Lax{self._cookie_secure_suffix()}")
-
-            if "x-frame-options" not in [k.lower() for k in resp_headers.keys()]:
-                self.send_header("X-Frame-Options", "SAMEORIGIN")
-
-            if response_data is not None:
-                self.send_header("Content-Length", str(len(response_data)))
-            self.end_headers()
-
-            if self.command != "HEAD" and response_data:
+            _emit_proxy_headers(
+                status_code,
+                resp_headers,
+                location_val=location,
+                cookies=extra_set_cookies,
+                content_len=(None if no_body or response_data is None else len(response_data)),
+            )
+            if not no_body and self.command != "HEAD" and response_data:
                 self.wfile.write(response_data)
         finally:
             self._is_proxy_response = False
@@ -3425,6 +3524,12 @@ button:hover {{ background: #0369a1; }}
             rest = path[len("/service-proxy/"):]
             service, sep, subpath = rest.partition("/")
             if not sep:
+                if any(ord(c) < 32 or ord(c) == 127 for c in service + query):
+                    self.send_error(400, "Invalid redirect target")
+                    return
+                if service not in INTERNAL_SERVICE_TARGETS:
+                    self.send_error(404, "Service not found")
+                    return
                 qs = f"?{query}" if query else ""
                 self.send_response(302)
                 self.send_header("Location", f"/service-proxy/{service}/{qs}")
@@ -3451,12 +3556,16 @@ button:hover {{ background: #0369a1; }}
             return None, False
         referer = self.headers.get("Referer", "")
         if referer:
-            match = re.search(r"/service-proxy/([a-zA-Z0-9_-]+)(?:/|$)", referer)
+            try:
+                ref_path = _normalize_request_path(urllib.parse.urlsplit(referer).path)
+            except ValueError:
+                ref_path = ""
+            match = re.match(r"^/service-proxy/([a-zA-Z0-9_-]+)(?:/|$)", ref_path)
             if match and match.group(1) in INTERNAL_SERVICE_TARGETS:
                 return match.group(1), False
-            if ("/jellyfin" in referer or "/u/" in referer) and "aiostreams" in INTERNAL_SERVICE_TARGETS:
+            if (ref_path == "/jellyfin" or ref_path.startswith("/jellyfin/") or ref_path.startswith("/u/")) and "aiostreams" in INTERNAL_SERVICE_TARGETS:
                 return "aiostreams", True
-            if "/stremio/" in referer and "aiostreams" in INTERNAL_SERVICE_TARGETS:
+            if ref_path.startswith("/stremio/") and "aiostreams" in INTERNAL_SERVICE_TARGETS:
                 return "aiostreams", False
         cookie_header = self.headers.get("Cookie", "")
         if cookie_header:
@@ -3582,9 +3691,10 @@ button:hover {{ background: #0369a1; }}
                 aio_port = 3001
         except (TypeError, ValueError):
             aio_port = 3001
-        proto = "https" if ((self._is_trusted_proxy() and self.headers.get("X-Forwarded-Proto") == "https") or (base_url and base_url.startswith("https://"))) else "http"
+        xfp = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+        proto = "https" if ((self._is_trusted_proxy() and xfp == "https") or (base_url and base_url.lower().startswith("https://"))) else "http"
 
-        if base_url and not any(h in base_url for h in ("localhost:3000", "127.0.0.1:3000", "aiostreams:3000")):
+        if base_url and not _is_default_internal_base_url(base_url):
             aio_base = normalize_base_url(base_url, aio_port).rstrip("/")
         else:
             aio_base = f"{proto}://{raw_host}:{aio_port}"
@@ -3757,29 +3867,32 @@ button:hover {{ background: #0369a1; }}
                 integrations = list(pool.map(probe_integration, INTEGRATIONS))
                 infra = list(pool.map(probe_integration, INFRA_SERVICES))
             env = read_saved_env()
+            request_host = self._safe_request_host()
+            install_info = _read_aiostreams_install_info([
+                os.path.join(WEB_ROOT, "data", "aiostreams", "aiostreams_install.json"),
+                os.path.join(WEB_ROOT, "data", "aiostreams_install.json"),
+                "/data/aiostreams/aiostreams_install.json",
+                "/data/aiostreams_install.json",
+            ])
             for item, (_, service, _, _) in zip(integrations + infra, INTEGRATIONS + INFRA_SERVICES):
                 if not item.get("enabled", True):
                     continue
-                ui_url = service_ui_url(service, self.headers.get("Host", "localhost"), env)
+                ui_url = service_ui_url(service, request_host, env, install_info=install_info if service == "aiostreams" else None)
                 if ui_url:
                     item["uiUrl"] = ui_url
                 if service == "aiostreams":
-                    install_info = _read_aiostreams_install_info([
-                        os.path.join(WEB_ROOT, "data", "aiostreams", "aiostreams_install.json"),
-                        os.path.join(WEB_ROOT, "data", "aiostreams_install.json"),
-                        "/data/aiostreams/aiostreams_install.json",
-                        "/data/aiostreams_install.json",
-                    ])
                     aio_uuid = str(install_info.get("uuid") or env.get("DEFAULT_AIO_UUID") or "").strip()
                     aio_enc = str(install_info.get("encrypted_password") or install_info.get("encryptedPassword") or env.get("DEFAULT_AIO_ENCRYPTED_PASSWORD") or "").strip()
                     if aio_uuid and aio_enc and aio_uuid not in ("null", "None") and aio_enc not in ("null", "None"):
-                        item["proxyUrl"] = f"/stremio/{aio_uuid}/{aio_enc}/configure"
+                        item["proxyUrl"] = f"/stremio/{urllib.parse.quote(aio_uuid, safe='')}/{urllib.parse.quote(aio_enc, safe='')}/configure"
                     else:
                         item["proxyUrl"] = "/stremio/u/local/configure"
                 else:
                     proxy_path = SERVICE_UI_PATHS.get(service)
                     if service == "aiometadata" and env.get("AIOMETADATA_PROFILE_UUID"):
-                        proxy_path = f"/stremio/{env['AIOMETADATA_PROFILE_UUID']}/configure"
+                        aiom_uuid = str(env["AIOMETADATA_PROFILE_UUID"]).strip()
+                        if aiom_uuid:
+                            proxy_path = f"/stremio/{urllib.parse.quote(aiom_uuid, safe='')}/configure"
                     if proxy_path is not None:
                         item["proxyUrl"] = f"/service-proxy/{service}{proxy_path}"
             for item in infra:
@@ -3919,11 +4032,12 @@ button:hover {{ background: #0369a1; }}
                 aio_port = 3001
         except (TypeError, ValueError):
             aio_port = 3001
-        if base_url and not any(h in base_url for h in ("localhost:3000", "127.0.0.1:3000", "aiostreams:3000")):
+        if base_url and not _is_default_internal_base_url(base_url):
             target = f"{normalize_base_url(base_url, aio_port).rstrip('/')}/stremio/u/local/manifest.json"
         else:
             raw_host = self._safe_request_host()
-            proto = "https" if (self._is_trusted_proxy() and self.headers.get("X-Forwarded-Proto") == "https") else "http"
+            xfp = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+            proto = "https" if (self._is_trusted_proxy() and xfp == "https") else "http"
             target = f"{proto}://{raw_host}:{aio_port}/stremio/u/local/manifest.json"
         self.redirect_response(target)
 
@@ -4849,7 +4963,7 @@ button:hover {{ background: #0369a1; }}
                 with open(ENV_PATH, "r", encoding="utf-8", errors="ignore") as f:
                     env_vars = parse_env_text(f)
 
-            request_host = self.headers.get("Host", "localhost")
+            request_host = self._safe_request_host()
             base_url = dashboard_origin(
                 env_vars.get("BASE_URL") or os.environ.get("BASE_URL"),
                 request_host, env_vars.get("PORT_AIOSTREAMS") or os.environ.get("PORT_AIOSTREAMS"), 3001,
@@ -4859,8 +4973,10 @@ button:hover {{ background: #0369a1; }}
 
             uuid = str(raw_uuid).strip() if raw_uuid and str(raw_uuid).strip() not in ("null", "None", "") else None
             encrypted_password = str(raw_enc).strip() if raw_enc and str(raw_enc).strip() not in ("null", "None", "") else None
+            quoted_uuid = urllib.parse.quote(uuid, safe="") if uuid else None
+            quoted_enc = urllib.parse.quote(encrypted_password, safe="") if encrypted_password else None
 
-            direct_manifest = f"{base_url}/stremio/{uuid}/{encrypted_password}/manifest.json" if uuid and encrypted_password else None
+            direct_manifest = f"{base_url}/stremio/{quoted_uuid}/{quoted_enc}/manifest.json" if quoted_uuid and quoted_enc else None
             alias_manifest = f"{base_url}/stremio/u/local/manifest.json"
 
             # AIOMetadata public subdomain and manifest
@@ -4875,10 +4991,10 @@ button:hover {{ background: #0369a1; }}
             aiom_manifest = f"{aiom_host}{aiom_path}/manifest.json" if aiom_path else None
 
             jellyfin_enabled_val = (env_vars.get("JELLYFIN_ENABLED") or os.environ.get("JELLYFIN_ENABLED", "true")).lower() not in ("false", "0", "no")
-            jellyfin_server = f"{base_url}/jellyfin/{uuid}/{encrypted_password}" if uuid and encrypted_password else f"{base_url}/jellyfin"
-            jellyfin_web_player = f"{base_url}/jellyfin/{uuid}/{encrypted_password}/web/" if uuid and encrypted_password else f"{base_url}/jellyfin/web"
-            jellyfin_web_player_proxy = f"/jellyfin/{uuid}/{encrypted_password}/web/" if uuid and encrypted_password else "/jellyfin/web/"
-            jellyfin_server_proxy = f"/jellyfin/{uuid}/{encrypted_password}" if uuid and encrypted_password else "/jellyfin"
+            jellyfin_server = f"{base_url}/jellyfin/{quoted_uuid}/{quoted_enc}" if quoted_uuid and quoted_enc else f"{base_url}/jellyfin"
+            jellyfin_web_player = f"{base_url}/jellyfin/{quoted_uuid}/{quoted_enc}/web/" if quoted_uuid and quoted_enc else f"{base_url}/jellyfin/web"
+            jellyfin_web_player_proxy = f"/jellyfin/{quoted_uuid}/{quoted_enc}/web/" if quoted_uuid and quoted_enc else "/jellyfin/web/"
+            jellyfin_server_proxy = f"/jellyfin/{quoted_uuid}/{quoted_enc}" if quoted_uuid and quoted_enc else "/jellyfin"
             aiostreams_admin = aiostreams_admin_url(
                 base_url,
                 env_vars.get("BASE_URL") or os.environ.get("BASE_URL"),
@@ -5380,6 +5496,9 @@ button:hover {{ background: #0369a1; }}
     def handle_api_engine_status(self):
         aio_url = os.environ.get("AIOSTREAMS_URL", "http://aiostreams:3000").rstrip("/")
         password = read_saved_env().get("ADDON_PASSWORD") or os.environ.get("ADDON_PASSWORD", "")
+        if not password:
+            self.json_response({"available": False})
+            return
         endpoints = [aio_url + "/api/v1/dashboard/engine/status"]
         fallback = get_service_fallback_url(endpoints[0])
         if fallback and fallback not in endpoints:
@@ -5576,7 +5695,7 @@ button:hover {{ background: #0369a1; }}
                 limit = min(max(int((query_params.get("limit") or ["10"])[0] or 10), 1), 50)
             except (ValueError, TypeError):
                 limit = 10
-            encoded_query = urllib.parse.quote(q)
+            encoded_query = urllib.parse.quote(q, safe="")
             endpoints = [
                 f"http://lumiere-db:8000/search?query={encoded_query}&limit={limit}",
                 f"http://127.0.0.1:8000/search?query={encoded_query}&limit={limit}"

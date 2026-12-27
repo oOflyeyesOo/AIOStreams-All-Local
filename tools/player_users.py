@@ -143,10 +143,10 @@ def mutate_user(uuid, password, base_url, payload):
             if not isinstance(name, str) or not 1 <= len(name.strip()) <= 32 or any(ord(c) < 32 for c in name):
                 raise PlayerUsersError('Enter a name between 1 and 32 characters.')
             name = name.strip()
-            if any(str(p.get('name', '')).casefold() == name.casefold() for p in people) or name.casefold() == str(updated.get('addonName', '')).casefold():
+            if any(isinstance(p, dict) and str(p.get('name', '')).casefold() == name.casefold() for p in people) or name.casefold() == str(updated.get('addonName', '')).casefold():
                 raise PlayerUsersError('A player with that name already exists.')
             limit = caps.get('maxProfiles', caps.get('maxPersonas'))
-            if not isinstance(limit, int) or isinstance(limit, bool) or sum(bool(p.get('id')) for p in people) >= limit:
+            if not isinstance(limit, int) or isinstance(limit, bool) or sum(isinstance(p, dict) and bool(p.get('id')) for p in people) >= limit:
                 raise PlayerUsersError('The player profile limit is reached or unavailable.', 409)
             person = {'id': 'guest-' + secrets.token_hex(6), 'name': name, 'history': 'own',
                       'hidden': True, 'address': secrets.token_hex(16)}
@@ -183,7 +183,7 @@ def mutate_user(uuid, password, base_url, payload):
             raise PlayerUsersError('Save completed but could not be verified. Refresh users before another change.', 502)
         new_caps = caps
         view = _view(saved, new_caps, base)
-        saved_person = next((p for p in _people(saved) if p.get('id') == person_id), None)
+        saved_person = next((p for p in _people(saved) if isinstance(p, dict) and p.get('id') == person_id), None)
         valid = saved_person is None if action == 'remove' else (
             saved_person is not None and _isolated(saved_person) and saved_person.get('address') == person.get('address')
             and saved_person.get('history') == person.get('history') and bool(saved_person.get('lock')))

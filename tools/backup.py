@@ -137,8 +137,29 @@ def postgres_container():
     return containers[0]
 
 
-def copy_consistent(source, destination):
+def _restrict_file_mode(path: Path, mode: int = 0o600) -> None:
+    try:
+        os.chmod(path, mode)
+    except OSError:
+        pass
+
+
+def _sorted_archives_by_mtime(directory: Path) -> list[Path]:
+    """Return aio-backup-*.tar.gz files newest first, skipping files removed concurrently."""
+    dated = []
+    for path in directory.glob("aio-backup-*.tar.gz"):
+        try:
+            mtime = path.stat().st_mtime
+        except FileNotFoundError:
+            continue
+        dated.append((mtime, path))
+    dated.sort(key=lambda item: item[0], reverse=True)
+    return [path for _, path in dated]
+
+
+def copy_consistent(source, destination, fallback_warnings=None):
     source, destination = Path(source), Path(destination)
+    is_sqlite = False
     try:
         with source.open("rb") as handle:
             is_sqlite = handle.read(16) == b"SQLite format 3\x00"
@@ -158,8 +179,15 @@ def copy_consistent(source, destination):
             finally:
                 if db is not None:
                     db.close()
-    except Exception:
-        pass
+    except Exception as exc:
+        if is_sqlite:
+            print(
+                f"  [!] Warning: SQLite online backup failed for {source.name} ({type(exc).__name__}); "
+                "fell back to raw file copy.",
+                file=sys.stderr,
+            )
+            if fallback_warnings is not None:
+                fallback_warnings.append(source.name)
     return shutil.copy2(source, destination)
 
 
@@ -184,6 +212,7 @@ def dump_postgres(dump_file: Path) -> bool:
             chunks.append(result.stdout)
         dump_file.parent.mkdir(parents=True, exist_ok=True)
         dump_file.write_bytes(b"\n".join(chunks))
+        _restrict_file_mode(dump_file)
         return True
     except (OSError, RuntimeError, subprocess.SubprocessError):
         # RuntimeError: postgres_container() found zero (stack stopped) or several
@@ -300,14 +329,13 @@ def create_backup(output_dir: Path = None, root: Path = None, include_cache: boo
         if not pg_ok:
             print("  [!] Note: shared-postgres container not reachable for pg_dump.", flush=True)
 
-        (staging_dir / "backup-manifest.json").write_text(json.dumps({
-            "format": "aio-backup-v1", "postgresIncluded": pg_ok,
-            "sqliteSnapshot": True,
-        }), encoding="utf-8")
-
         # 3. Back up essential configuration and database files
         data_dir = root / "data"
         staging_data = staging_dir / "data"
+        sqlite_fallback_files = []
+
+        def _copy_item(src_path, dest_path):
+            return copy_consistent(src_path, dest_path, fallback_warnings=sqlite_fallback_files)
 
         # Explicit list of valuable files / directories to copy:
         items_to_backup = [
@@ -327,12 +355,24 @@ def create_backup(output_dir: Path = None, root: Path = None, include_cache: boo
             dest = staging_data / item_rel
             if is_dir and src.is_dir():
                 def filter_files(directory, contents):
-                    # Filter out cache subdirs and shm/wal files
+                    # Always skip live SQLite journal files; skip cache subdirs unless include_cache=True.
+                    if include_cache:
+                        return [c for c in contents if c == ".git" or c.endswith(("-shm", "-wal"))]
                     return [c for c in contents if c in EXCLUDE_PATTERNS or c.endswith(("-shm", "-wal"))]
-                shutil.copytree(src, dest, ignore=filter_files, dirs_exist_ok=True, copy_function=copy_consistent)
+                shutil.copytree(src, dest, ignore=filter_files, dirs_exist_ok=True, copy_function=_copy_item)
             elif not is_dir and src.is_file():
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                copy_consistent(src, dest)
+                _copy_item(src, dest)
+
+        sqlite_snapshot_ok = not sqlite_fallback_files
+        manifest = {
+            "format": "aio-backup-v1",
+            "postgresIncluded": pg_ok,
+            "sqliteSnapshot": sqlite_snapshot_ok,
+        }
+        if sqlite_fallback_files:
+            manifest["sqliteFallbackFiles"] = list(sqlite_fallback_files)
+        (staging_dir / "backup-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
 
         # 4. Pack into tar.gz
         descriptor, pending = tempfile.mkstemp(prefix=".aio-backup-", suffix=".tmp", dir=output_dir)
@@ -354,7 +394,10 @@ def create_backup(output_dir: Path = None, root: Path = None, include_cache: boo
     status={'archive':archive_path.name,'createdAt':datetime.now(timezone.utc).isoformat(),
             'sizeBytes':archive_path.stat().st_size,'sha256':digest.hexdigest(),
             'postgresIncluded':pg_ok,'configurationIncluded':env_file.is_file(),
-            'profileIncluded':profile_ok,'complete':bool(pg_ok and env_file.is_file() and profile_ok)}
+            'profileIncluded':profile_ok,'sqliteSnapshot':sqlite_snapshot_ok,
+            'complete':bool(pg_ok and env_file.is_file() and profile_ok and sqlite_snapshot_ok)}
+    if sqlite_fallback_files:
+        status['sqliteFallbackFiles'] = list(sqlite_fallback_files)
     descriptor, pending = tempfile.mkstemp(prefix='.backup-status-',dir=output_dir)
     try:
         with os.fdopen(descriptor,'w',encoding='utf-8') as output:json.dump(status,output)
@@ -410,7 +453,7 @@ def prune_backups(output_dir: Path = None, keep_last: int = None, root: Path = N
     if not output_dir.is_dir():
         return {"retained": [], "pruned": [], "keep_last": keep_last, "total_on_disk": 0}
 
-    archives = sorted(output_dir.glob("aio-backup-*.tar.gz"), key=lambda p: p.stat().st_mtime, reverse=True)
+    archives = _sorted_archives_by_mtime(output_dir)
     protected = _newest_complete_archive(archives) if keep_last > 0 else None
     retained = []
     pruned = []
@@ -442,13 +485,17 @@ def get_backup_telemetry(output_dir: Path = None, root: Path = None) -> dict:
     if not output_dir.is_dir():
         return {"count": 0, "total_size_mb": 0.0, "latest": None, "archives": []}
 
-    archives = sorted(output_dir.glob("aio-backup-*.tar.gz"), key=lambda p: p.stat().st_mtime, reverse=True)
+    archives = _sorted_archives_by_mtime(output_dir)
     total_bytes = 0
     items = []
     for arch in archives:
-        sz = arch.stat().st_size
+        try:
+            stat_info = arch.stat()
+        except FileNotFoundError:
+            continue
+        sz = stat_info.st_size
         total_bytes += sz
-        mtime = datetime.fromtimestamp(arch.stat().st_mtime, timezone.utc).isoformat()
+        mtime = datetime.fromtimestamp(stat_info.st_mtime, timezone.utc).isoformat()
         pg_inc = None
         complete = None
         status = "unverified"
@@ -481,7 +528,7 @@ def get_backup_telemetry(output_dir: Path = None, root: Path = None) -> dict:
 
 def latest_backup_status(directory):
     directory=Path(directory)
-    archives=sorted(directory.glob('aio-backup-*.tar.gz'),key=lambda p:p.stat().st_mtime,reverse=True)
+    archives=_sorted_archives_by_mtime(directory)
     if not archives:return {'status':'missing','complete':False}
     archive=archives[0]
     try:
@@ -661,6 +708,7 @@ def restore_backup(archive_path: Path, root: Path = None) -> bool:
                 print(f"      python3 tools/backup.py --restore-postgres {restore_sql}")
                 (root / "backups").mkdir(exist_ok=True)
                 shutil.copy2(sql_dump, restore_sql)
+                _restrict_file_mode(restore_sql)
                 return False
 
     return True
@@ -718,6 +766,7 @@ def main():
         dump_target = Path(args.dump_postgres) if args.dump_postgres else (out_dir / "postgres_cluster.sql")
         print(f"[i] Dumping PostgreSQL databases to {dump_target}...", flush=True)
         if dump_postgres(dump_target):
+            _restrict_file_mode(dump_target)
             print(f"[✓] PostgreSQL dump written to {dump_target} ({dump_target.stat().st_size} bytes)", flush=True)
         else:
             print("[✗] PostgreSQL dump failed (ensure shared-postgres is running).", file=sys.stderr)

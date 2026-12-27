@@ -298,24 +298,26 @@ def send_discord_alert(title: str, description: str, color: int = 0x3498DB, fiel
         return False
 
     now = time.monotonic()
-    # Prune alerts older than the sliding window
-    while DISCORD_ALERT_HISTORY and (now - DISCORD_ALERT_HISTORY[0]) > ALERT_WINDOW_SECONDS:
-        DISCORD_ALERT_HISTORY.pop(0)
+    with _STATE_LOCK:
+        # Prune alerts older than the sliding window
+        while DISCORD_ALERT_HISTORY and (now - DISCORD_ALERT_HISTORY[0]) > ALERT_WINDOW_SECONDS:
+            DISCORD_ALERT_HISTORY.pop(0)
 
-    if len(DISCORD_ALERT_HISTORY) >= MAX_ALERTS_PER_WINDOW:
-        THROTTLED_ALERTS_COUNT += 1
-        return False
+        if len(DISCORD_ALERT_HISTORY) >= MAX_ALERTS_PER_WINDOW:
+            THROTTLED_ALERTS_COUNT += 1
+            return False
 
-    try:
         fields_list = list(fields) if fields else []
-        if THROTTLED_ALERTS_COUNT > 0:
+        suppressed = THROTTLED_ALERTS_COUNT
+        if suppressed > 0:
             fields_list.append({
                 "name": "Alert Storm Throttling",
-                "value": f"{THROTTLED_ALERTS_COUNT} intermediate alert(s) were suppressed during rapid-fire activity.",
+                "value": f"{suppressed} intermediate alert(s) were suppressed during rapid-fire activity.",
                 "inline": False
             })
             THROTTLED_ALERTS_COUNT = 0
 
+    try:
         embed = {
             "title": title,
             "description": description,
@@ -337,10 +339,17 @@ def send_discord_alert(title: str, description: str, color: int = 0x3498DB, fiel
         )
         with _NO_REDIRECT_OPENER.open(req, timeout=5) as resp:
             if resp.status in (200, 204):
-                DISCORD_ALERT_HISTORY.append(now)
+                with _STATE_LOCK:
+                    DISCORD_ALERT_HISTORY.append(now)
                 return True
+            if suppressed > 0:
+                with _STATE_LOCK:
+                    THROTTLED_ALERTS_COUNT += suppressed
             return False
     except Exception as e:
+        if suppressed > 0:
+            with _STATE_LOCK:
+                THROTTLED_ALERTS_COUNT += suppressed
         err_text = str(e).replace(webhook_url, "[REDACTED]") if webhook_url else str(e)
         print(f"  [!] Failed to deliver Discord webhook: {err_text}", file=sys.stderr)
         return False
@@ -349,15 +358,21 @@ def send_discord_alert(title: str, description: str, color: int = 0x3498DB, fiel
 def _sanitize_probe_error(err: Exception) -> str:
     """Return a bounded, secret-free error summary for probe results."""
     webhook = get_webhook_url()
-    prowlarr_key = os.environ.get("PROWLARR_API_KEY", "").strip()
+    prowlarr_key = get_prowlarr_api_key()
     if isinstance(err, urllib.error.URLError):
         raw = str(err.reason) if hasattr(err, "reason") else type(err).__name__
     else:
         raw = f"Probe failed ({type(err).__name__})"
     if webhook:
         raw = raw.replace(webhook, "[REDACTED]")
+        quoted_webhook = urllib.parse.quote(webhook, safe="")
+        if quoted_webhook != webhook:
+            raw = raw.replace(quoted_webhook, "[REDACTED]")
     if prowlarr_key and len(prowlarr_key) >= 4:
         raw = raw.replace(prowlarr_key, "[REDACTED]")
+        quoted_key = urllib.parse.quote(prowlarr_key, safe="")
+        if quoted_key != prowlarr_key:
+            raw = raw.replace(quoted_key, "[REDACTED]")
     raw = re.sub(r"([?&](?:api[_-]?key|apikey|token|secret|password|key)=)[^&\s]+", r"\1[REDACTED]", raw, flags=re.I)
     return raw[:240]
 
@@ -516,66 +531,71 @@ def check_memory_pressure(threshold_percent: float = 95.0, auto_restart: bool = 
             except ValueError:
                 continue
             if perc >= threshold_percent:
-                hits = MEMORY_FAILURES.get(name, 0) + 1
-                MEMORY_FAILURES[name] = hits
+                with _STATE_LOCK:
+                    hits = MEMORY_FAILURES.get(name, 0) + 1
+                    MEMORY_FAILURES[name] = hits
+                    should_attempt = False
+                    if auto_restart and hits >= 3:
+                        last_r = LAST_MEMORY_RESTART.get(name)
+                        if last_r is None or now - last_r >= cooldown_sec:
+                            LAST_MEMORY_RESTART[name] = now
+                            MEMORY_FAILURES[name] = 0
+                            should_attempt = True
                 entry = {"container": name, "mem_percent": perc, "consecutive_hits": hits}
-                if auto_restart and hits >= 3:
-                    last_r = LAST_MEMORY_RESTART.get(name)
-                    if last_r is None or now - last_r >= cooldown_sec:
-                        LAST_MEMORY_RESTART[name] = now
-                        MEMORY_FAILURES[name] = 0
-                        if not _container_is_managed(name):
-                            # Never restart a container the watchdog cannot
-                            # positively identify as its own: another
-                            # project's container (or a plain `docker run`
-                            # container) that happens to share the host must
-                            # not be touched. The pressure is still recorded
-                            # in the entry; the hit count is reset and the
-                            # skip is rate-limited by the same cooldown as a
-                            # restart attempt, so this logs at most once per
-                            # cooldown window. No Discord alert: a skip is
-                            # the safe outcome, not a failure.
-                            entry["restart_skipped_unmanaged"] = True
-                            print(
-                                f"  [!] Skipping memory restart for unmanaged container {name} "
-                                f"({perc}% memory): not in Compose project "
-                                f"'{_expected_compose_project()}' or not an approved service.",
-                                flush=True,
+                if should_attempt:
+                    if not _container_is_managed(name):
+                        # Never restart a container the watchdog cannot
+                        # positively identify as its own: another
+                        # project's container (or a plain `docker run`
+                        # container) that happens to share the host must
+                        # not be touched. The pressure is still recorded
+                        # in the entry; the hit count is reset and the
+                        # skip is rate-limited by the same cooldown as a
+                        # restart attempt, so this logs at most once per
+                        # cooldown window. No Discord alert: a skip is
+                        # the safe outcome, not a failure.
+                        entry["restart_skipped_unmanaged"] = True
+                        print(
+                            f"  [!] Skipping memory restart for unmanaged container {name} "
+                            f"({perc}% memory): not in Compose project "
+                            f"'{_expected_compose_project()}' or not an approved service.",
+                            flush=True,
+                        )
+                    else:
+                        restarted = restart_container(name)
+                        if restarted:
+                            entry["restarted"] = True
+                            send_discord_alert(
+                                title=f"⚠️ AIO Watchdog: Memory Limit Restart ({name})",
+                                description=f"Container `{name}` sustained {perc}% memory usage for {hits} consecutive checks.\nAutomatic restart executed to relieve memory pressure.",
+                                color=0xE74C3C,
+                                fields=[
+                                    {"name": "Container", "value": name, "inline": True},
+                                    {"name": "RAM Usage", "value": f"{perc}%", "inline": True}
+                                ]
                             )
                         else:
-                            restarted = restart_container(name)
-                            if restarted:
-                                entry["restarted"] = True
-                                send_discord_alert(
-                                    title=f"⚠️ AIO Watchdog: Memory Limit Restart ({name})",
-                                    description=f"Container `{name}` sustained {perc}% memory usage for {hits} consecutive checks.\nAutomatic restart executed to relieve memory pressure.",
-                                    color=0xE74C3C,
-                                    fields=[
-                                        {"name": "Container", "value": name, "inline": True},
-                                        {"name": "RAM Usage", "value": f"{perc}%", "inline": True}
-                                    ]
-                                )
-                            else:
-                                # A failed restart used to be silent: the entry
-                                # recorded nothing and no alert went out, so a
-                                # container stuck over its memory limit looked
-                                # like any other pressure alert. Alert once per
-                                # restart attempt; attempts are already gated by
-                                # the LAST_MEMORY_RESTART cooldown above, and
-                                # send_discord_alert adds its own storm throttle.
-                                entry["restart_failed"] = True
-                                send_discord_alert(
-                                    title=f"⚠️ AIO Watchdog: Memory Limit Restart Failed ({name})",
-                                    description=f"Container `{name}` sustained {perc}% memory usage for {hits} consecutive checks, but the automatic restart did not succeed.\nThe container may still be over its memory limit — check it manually.",
-                                    color=0xE74C3C,
-                                    fields=[
-                                        {"name": "Container", "value": name, "inline": True},
-                                        {"name": "RAM Usage", "value": f"{perc}%", "inline": True}
-                                    ]
-                                )
+                            # A failed restart used to be silent: the entry
+                            # recorded nothing and no alert went out, so a
+                            # container stuck over its memory limit looked
+                            # like any other pressure alert. Alert once per
+                            # restart attempt; attempts are already gated by
+                            # the LAST_MEMORY_RESTART cooldown above, and
+                            # send_discord_alert adds its own storm throttle.
+                            entry["restart_failed"] = True
+                            send_discord_alert(
+                                title=f"⚠️ AIO Watchdog: Memory Limit Restart Failed ({name})",
+                                description=f"Container `{name}` sustained {perc}% memory usage for {hits} consecutive checks, but the automatic restart did not succeed.\nThe container may still be over its memory limit — check it manually.",
+                                color=0xE74C3C,
+                                fields=[
+                                    {"name": "Container", "value": name, "inline": True},
+                                    {"name": "RAM Usage", "value": f"{perc}%", "inline": True}
+                                ]
+                            )
                 alerts.append(entry)
             else:
-                MEMORY_FAILURES[name] = 0
+                with _STATE_LOCK:
+                    MEMORY_FAILURES[name] = 0
     except Exception:
         pass
     return alerts
@@ -596,7 +616,7 @@ def check_prowlarr_indexers() -> dict:
 
     try:
         req_idx = urllib.request.Request(f"{prowlarr_base}/api/v1/indexer", headers=headers)
-        with urllib.request.urlopen(req_idx, timeout=3.5) as r:
+        with _NO_REDIRECT_OPENER.open(req_idx, timeout=3.5) as r:
             indexers = json.loads(r.read().decode("utf-8"))
             id_to_name = {
                 idx["id"]: idx.get("name", f"Indexer #{idx['id']}")
@@ -605,7 +625,7 @@ def check_prowlarr_indexers() -> dict:
             }
 
         req_st = urllib.request.Request(f"{prowlarr_base}/api/v1/indexerstatus", headers=headers)
-        with urllib.request.urlopen(req_st, timeout=3.5) as r:
+        with _NO_REDIRECT_OPENER.open(req_st, timeout=3.5) as r:
             statuses = json.loads(r.read().decode("utf-8"))
             degraded = []
             for s in statuses:
@@ -616,12 +636,19 @@ def check_prowlarr_indexers() -> dict:
                         "disabled_till": s.get("disabledTill")
                     })
             return {
+                "reachable": True,
                 "total_indexers": len(id_to_name),
                 "healthy_indexers": len(id_to_name) - len(degraded),
                 "degraded_indexers": degraded
             }
-    except Exception:
-        return {"total_indexers": 0, "healthy_indexers": 0, "degraded_indexers": []}
+    except Exception as e:
+        return {
+            "reachable": False,
+            "total_indexers": 0,
+            "healthy_indexers": 0,
+            "degraded_indexers": [],
+            "error": _sanitize_probe_error(e),
+        }
 
 
 def get_zilean_stats() -> dict:
