@@ -3211,6 +3211,7 @@ class AppliancePortalHandler(http.server.SimpleHTTPRequestHandler):
         if not self.authorize():
             return
         if self.command not in ("GET", "HEAD", "OPTIONS") and not self.request_origin_is_local():
+            self._drain_small_body()
             self.json_response({"error": "Cross-origin proxy request rejected"}, 403)
             return
         if service not in INTERNAL_SERVICE_TARGETS:
@@ -4588,11 +4589,23 @@ button:hover {{ background: #0369a1; }}
         except Exception:
             self.json_response({"success": False, "error": "The Compose controller is unreachable. Retry when setup is not running."}, 503)
 
+    def _drain_small_body(self, limit=65536):
+        """Consume a small unread request body before closing to avoid TCP RST."""
+        if (self.headers.get("Expect") or "").strip().lower() == "100-continue":
+            return
+        try:
+            cl = int(self.headers.get("Content-Length", 0) or 0)
+            if cl > 0:
+                self.rfile.read(min(cl, limit))
+        except Exception:
+            pass
+
     def do_POST(self):
         url_parts = urllib.parse.urlsplit(self.path)
         path = _normalize_request_path(url_parts.path)
         if self._is_proxy_path(path):
             if not self.authorize():
+                self._drain_small_body()
                 return
             self.handle_proxy_route(path, url_parts.query)
             return
@@ -4600,9 +4613,11 @@ button:hover {{ background: #0369a1; }}
             if self.check_proxy_referer_fallback(path, url_parts.query):
                 return
         if os.environ.get("AIO_STARTUP_ONLY") == "true":
+            self._drain_small_body()
             self.json_response({"error": "Appliance is still starting. Wait for the setup portal before saving settings."}, 503)
             return
         if not self.authorize():
+            self._drain_small_body()
             return
         # Defense-in-depth: block admin /api/* mutations whose Referer points
         # inside a proxied third-party UI even in single-port mode.
@@ -4614,17 +4629,11 @@ button:hover {{ background: #0369a1; }}
                 except ValueError:
                     ref_path = ""
                 if ref_path.startswith("/service-proxy/"):
+                    self._drain_small_body()
                     self.send_error(403, "Proxied service frames cannot modify portal settings")
                     return
         if not self.request_origin_is_local():
-            try:
-                cl = int(self.headers.get("Content-Length", 0) or 0)
-                if 0 < cl <= 65536:
-                    self.rfile.read(cl)
-                elif cl > 65536:
-                    self.rfile.read(65536)
-            except Exception:
-                pass
+            self._drain_small_body()
             self.send_error(403, "Cross-origin configuration changes are not allowed")
             return
 
@@ -4697,8 +4706,10 @@ button:hover {{ background: #0369a1; }}
         path = _normalize_request_path(url_parts.path)
         if self._is_proxy_path(path):
             if not self.authorize():
+                self._drain_small_body()
                 return
             if not self.request_origin_is_local():
+                self._drain_small_body()
                 self.send_error(403, "Cross-origin requests are not allowed")
                 return
             self.handle_proxy_route(path, url_parts.query)

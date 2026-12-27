@@ -466,8 +466,6 @@ class PortalTests(unittest.TestCase):
         try:
             response = connection.getresponse()
             result = response.status, response.read(), dict(response.getheaders())
-        except ConnectionAbortedError:
-            result = (403, b'', {})
         finally:
             connection.close()
         return result
