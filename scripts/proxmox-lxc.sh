@@ -7172,7 +7172,7 @@ lxc_merge_aio_env_file() {
       continue
     fi
     case "$key" in
-      ADDON_PASSWORD|SECRET_KEY|POSTGRES_PASSWORD|PROWLARR_API_KEY|PICTORIUM_ADMIN_TOKEN|BTTRSUBS_CONFIG_SECRET|AIO_CONTROL_TOKEN)
+      ADDON_PASSWORD|SECRET_KEY|POSTGRES_PASSWORD|PROWLARR_API_KEY|PICTORIUM_ADMIN_TOKEN|BTTRSUBS_CONFIG_SECRET|AIO_CONTROL_TOKEN|REDIS_PASSWORD)
         lxc_log_info "Keeping generated secret '${key}' (the ${source_label} value for a generated secret is ignored)."
         continue
         ;;
@@ -8363,7 +8363,7 @@ _lxc_filter_bootstrap_env() {
     key="${key%"${key##*[![:space:]]}"}"
     [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
     case "$key" in
-      ADDON_PASSWORD|SECRET_KEY|POSTGRES_PASSWORD|PROWLARR_API_KEY|PICTORIUM_ADMIN_TOKEN|BTTRSUBS_CONFIG_SECRET|AIO_CONTROL_TOKEN)
+      ADDON_PASSWORD|SECRET_KEY|POSTGRES_PASSWORD|PROWLARR_API_KEY|PICTORIUM_ADMIN_TOKEN|BTTRSUBS_CONFIG_SECRET|AIO_CONTROL_TOKEN|REDIS_PASSWORD)
         continue
         ;;
     esac

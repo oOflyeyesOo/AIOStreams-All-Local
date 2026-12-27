@@ -63,6 +63,8 @@ services:
     - AIO_COMPOSE_FILE=compose.manager.yml
     - AIO_IMAGE_TAG=${AIO_IMAGE_TAG:-latest}
     - AIO_IMAGE_PREFIX=${AIO_IMAGE_PREFIX:-ghcr.io/ooflyeyesoo/aio-local}
+    - AIOMETADATA_DB_PASSWORD=${AIOMETADATA_DB_PASSWORD:-}
+    - AIOMETADATA_DB_USER=${AIOMETADATA_DB_USER:-}
     - AIOMETADATA_HOST=${AIOMETADATA_HOST:-}
     - AIOMETADATA_MEM_LIMIT=${AIOMETADATA_MEM_LIMIT:-}
     - AIOMETADATA_TEMPLATE=${AIOMETADATA_TEMPLATE:-}
@@ -162,6 +164,7 @@ services:
     - PROWLARR_URL=${PROWLARR_URL:-}
     - REALDEBRID_API_KEY=${REALDEBRID_API_KEY:-}
     - REDIS_MEM_LIMIT=${REDIS_MEM_LIMIT:-}
+    - REDIS_PASSWORD=${REDIS_PASSWORD:-}
     - RPDB_API_KEY=${RPDB_API_KEY:-}
     - SCRAPER_TIMEOUT_MS=${SCRAPER_TIMEOUT_MS:-}
     - SEEDR_API_KEY=${SEEDR_API_KEY:-}
@@ -202,6 +205,8 @@ services:
     - ZILEAN_BATCH_SIZE=${ZILEAN_BATCH_SIZE:-}
     - ZILEAN_CPU_LIMIT=${ZILEAN_CPU_LIMIT:-}
     - ZILEAN_CPU_SHARES=${ZILEAN_CPU_SHARES:-}
+    - ZILEAN_DB_PASSWORD=${ZILEAN_DB_PASSWORD:-}
+    - ZILEAN_DB_USER=${ZILEAN_DB_USER:-}
     - ZILEAN_ENABLE_SCRAPING=${ZILEAN_ENABLE_SCRAPING:-}
     - ZILEAN_GC_SERVER=${ZILEAN_GC_SERVER:-}
     - ZILEAN_MEM_LIMIT=${ZILEAN_MEM_LIMIT:-}
@@ -384,8 +389,8 @@ services:
     - CONFIG_ACCESS_KEY=${ADDON_PASSWORD:-}
     - AIOSTREAMS_AUTH_REQUIRED=true
     - DATABASE_URI=sqlite:///data/db.sqlite
-    - REDIS_URI=redis://shared-redis:6379/6
-    - REDIS_URL=redis://shared-redis:6379/6
+    - REDIS_URI=redis://${REDIS_PASSWORD:+:${REDIS_PASSWORD}@}shared-redis:6379/6
+    - REDIS_URL=redis://${REDIS_PASSWORD:+:${REDIS_PASSWORD}@}shared-redis:6379/6
     - AIO_PRECACHE_NEXT_EPISODE=${AIO_PRECACHE_NEXT_EPISODE:-false}
     - USENET_PAR2_REBUILD=${USENET_PAR2_REBUILD:-false}
     - ALLOW_PRIVATE_URLS=true
@@ -477,7 +482,7 @@ services:
     - DOTNET_PROCESSOR_COUNT=${ZILEAN_THREADS:-2}
     - DOTNET_gcServer=${ZILEAN_GC_SERVER:-0}
     - Zilean__Database__Type=postgres
-    - Zilean__Database__ConnectionString=Host=shared-postgres;Database=zilean;Username=postgres;Password=${POSTGRES_PASSWORD:-}
+    - Zilean__Database__ConnectionString=Host=shared-postgres;Database=zilean;Username=${ZILEAN_DB_USER:-postgres};Password=${ZILEAN_DB_PASSWORD:-${POSTGRES_PASSWORD:-}}
     - Zilean__Dmm__ImportBatched=true
     - Zilean__Imdb__UseLucene=${ZILEAN_USE_LUCENE:-false}
     - Zilean__Parsing__BatchSize=${ZILEAN_BATCH_SIZE:-5000}
@@ -774,8 +779,8 @@ services:
     - TRAKT_CLIENT_SECRET=${TRAKT_CLIENT_SECRET:-}
     - ANILIST_CLIENT_ID=${ANILIST_CLIENT_ID:-}
     - ANILIST_CLIENT_SECRET=${ANILIST_CLIENT_SECRET:-}
-    - REDIS_URL=redis://shared-redis:6379/5
-    - DATABASE_URI=postgresql://postgres:${POSTGRES_PASSWORD:-}@shared-postgres:5432/aiometadata
+    - REDIS_URL=redis://${REDIS_PASSWORD:+:${REDIS_PASSWORD}@}shared-redis:6379/5
+    - DATABASE_URI=postgresql://${AIOMETADATA_DB_USER:-postgres}:${AIOMETADATA_DB_PASSWORD:-${POSTGRES_PASSWORD:-}}@shared-postgres:5432/aiometadata
     - ADMIN_KEY=${SECRET_KEY:-}
     - ADDON_PASSWORD=${ADDON_PASSWORD:-}
     - IMAGE_PROXY_SIGNING_SECRET=${SECRET_KEY:-}
@@ -998,15 +1003,22 @@ services:
     pids_limit: 100
     security_opt:
     - no-new-privileges:true
-    command: redis-server --maxmemory 200mb --maxmemory-policy allkeys-lru --lazyfree-lazy-eviction yes --lazyfree-lazy-expire
-      yes --lazyfree-lazy-server-del yes --save "" --appendonly no
+    environment:
+    - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+    command:
+    - sh
+    - -c
+    - "if [ -n \"$$REDIS_PASSWORD\" ]; then\n  exec redis-server --maxmemory 200mb --maxmemory-policy allkeys-lru --lazyfree-lazy-eviction\
+      \ yes --lazyfree-lazy-expire yes --lazyfree-lazy-server-del yes --save \"\" --appendonly no --requirepass \"$$REDIS_PASSWORD\"\
+      \nfi\nexec redis-server --maxmemory 200mb --maxmemory-policy allkeys-lru --lazyfree-lazy-eviction yes --lazyfree-lazy-expire\
+      \ yes --lazyfree-lazy-server-del yes --save \"\" --appendonly no\n"
     volumes:
     - redis-data:/data
     healthcheck:
       test:
-      - CMD
-      - redis-cli
-      - ping
+      - CMD-SHELL
+      - if [ -n "$$REDIS_PASSWORD" ]; then REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG; else redis-cli
+        ping | grep -q PONG; fi
       interval: 15s
       timeout: 3s
       retries: 5

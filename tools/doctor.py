@@ -150,17 +150,22 @@ def check_redis(env: dict) -> dict:
     port = 6379
 
     try:
-        # Check through docker exec or TCP socket
+        # Pass REDISCLI_AUTH via env (never -a in argv) when configured.
+        redis_pw = str(env.get("REDIS_PASSWORD") or os.environ.get("REDIS_PASSWORD") or "").strip()
+        cmd_prefix = ["docker", "exec"]
+        if redis_pw:
+            cmd_prefix += ["-e", "REDISCLI_AUTH"]
+        run_env = {**os.environ, "REDISCLI_AUTH": redis_pw} if redis_pw else None
         res = subprocess.run(
-            ["docker", "exec", "shared-redis", "redis-cli", "ping"],
-            capture_output=True, text=True, timeout=4
+            [*cmd_prefix, "shared-redis", "redis-cli", "ping"],
+            capture_output=True, text=True, timeout=4, env=run_env
         )
         rtt = round((time.monotonic() - start) * 1000.0, 1)
         if res.returncode == 0 and "PONG" in res.stdout:
             # Check info memory
             mem_res = subprocess.run(
-                ["docker", "exec", "shared-redis", "redis-cli", "info", "memory"],
-                capture_output=True, text=True, timeout=4
+                [*cmd_prefix, "shared-redis", "redis-cli", "info", "memory"],
+                capture_output=True, text=True, timeout=4, env=run_env
             )
             mem_human = ""
             for line in mem_res.stdout.splitlines():

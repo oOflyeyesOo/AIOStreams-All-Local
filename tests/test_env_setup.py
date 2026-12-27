@@ -116,6 +116,7 @@ class EnvironmentSetupTests(unittest.TestCase):
                 'PROWLARR_API_KEY=fixture-existing-prowlarr-key\n'
                 'PICTORIUM_ADMIN_TOKEN=fixture-existing-pictorium-token\n'
                 'BTTRSUBS_CONFIG_SECRET=fixture-existing-bttrsubs-secret\n'
+                'REDIS_PASSWORD=fixture-existing-redis-password\n'
                 'JIKAN_TYPESENSE_API_KEY=fixture-existing-jikan-typesense-key\n'
                 'CUSTOM_SETTING=preserve-this\n'
             )
@@ -331,7 +332,8 @@ class ParseEnvLineTests(unittest.TestCase):
             ('KEY=value', ('KEY', 'value')),
             ('KEY="value"', ('KEY', 'value')),
             ("KEY='value'", ('KEY', 'value')),
-            ('KEY=\'"abc"\'', ('KEY', 'abc')),
+            ('KEY=\'"abc"\'', ('KEY', '"abc"')),
+            ('KEY=my\'pass"', ('KEY', 'my\'pass"')),
             ('  KEY  =  value  ', ('KEY', 'value')),
             ('KEY=', ('KEY', '')),
             ('KEY=a=b=c', ('KEY', 'a=b=c')),

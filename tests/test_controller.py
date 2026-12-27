@@ -114,12 +114,12 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(started, ['aiostreams', 'zilean'])
         self.assertNotIn('stack-check', started)
 
-    def test_read_env_values_first_wins_and_missing_file_is_empty(self):
+    def test_read_env_values_last_wins_and_missing_file_is_empty(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / '.env').write_text('COMPOSE_PROFILES=core\nCOMPOSE_PROFILES=anime\n')
             with patch.object(controller, 'ROOT', root):
-                self.assertEqual(controller.read_env_values(), {'COMPOSE_PROFILES': 'core'})
+                self.assertEqual(controller.read_env_values(), {'COMPOSE_PROFILES': 'anime'})
         with tempfile.TemporaryDirectory() as directory:
             with patch.object(controller, 'ROOT', Path(directory)):
                 self.assertEqual(controller.read_env_values(), {})

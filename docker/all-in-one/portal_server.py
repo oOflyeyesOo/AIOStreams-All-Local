@@ -5550,6 +5550,7 @@ button:hover {{ background: #0369a1; }}
             "SECRET_KEY", "POSTGRES_PASSWORD", "PROWLARR_API_KEY",
             "PICTORIUM_ADMIN_TOKEN", "BTTRSUBS_CONFIG_SECRET",
             "AIO_CONTROL_TOKEN", "AIO_PASSWORD_PREVIOUS",
+            "REDIS_PASSWORD", "ZILEAN_DB_PASSWORD", "AIOMETADATA_DB_PASSWORD",
         }
         env_vars = {k: v for k, v in read_saved_env().items() if k not in bundle_exclude}
         prefs = get_player_preferences()

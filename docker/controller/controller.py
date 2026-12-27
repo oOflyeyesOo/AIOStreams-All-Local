@@ -494,8 +494,9 @@ def project_identity(inspect):
 def read_env_values():
     """Read the workspace .env with the shared parser; {} if unreadable.
 
-    First occurrence wins, matching the previous next(...) lookups in
-    apply(). Commented and malformed lines are skipped.
+    Last occurrence wins, matching parse_env_text(), the portal reader,
+    and Docker Compose/dotenv behavior. Commented and malformed lines
+    are skipped.
     """
     try:
         lines = (ROOT / '.env').read_text(encoding='utf-8', errors='replace').splitlines()
@@ -505,7 +506,7 @@ def read_env_values():
     for line in lines:
         parsed = parse_env_line(line)
         if parsed is not None:
-            values.setdefault(parsed[0], parsed[1])
+            values[parsed[0]] = parsed[1]
     return values
 
 

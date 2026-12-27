@@ -192,8 +192,8 @@ services:
       - CONFIG_ACCESS_KEY=${ADDON_PASSWORD:-}
       - AIOSTREAMS_AUTH_REQUIRED=true
       - DATABASE_URI=sqlite:///data/db.sqlite
-      - REDIS_URI=redis://shared-redis:6379/6
-      - REDIS_URL=redis://shared-redis:6379/6
+      - REDIS_URI=redis://${REDIS_PASSWORD:+:${REDIS_PASSWORD}@}shared-redis:6379/6
+      - REDIS_URL=redis://${REDIS_PASSWORD:+:${REDIS_PASSWORD}@}shared-redis:6379/6
       - AIO_PRECACHE_NEXT_EPISODE=${AIO_PRECACHE_NEXT_EPISODE:-false}
       - USENET_PAR2_REBUILD=${USENET_PAR2_REBUILD:-false}
       - ALLOW_PRIVATE_URLS=true
@@ -295,7 +295,7 @@ services:
       - DOTNET_PROCESSOR_COUNT=${ZILEAN_THREADS:-2}
       - DOTNET_gcServer=${ZILEAN_GC_SERVER:-0}
       - Zilean__Database__Type=postgres
-      - Zilean__Database__ConnectionString=Host=shared-postgres;Database=zilean;Username=postgres;Password=${POSTGRES_PASSWORD:-}
+      - Zilean__Database__ConnectionString=Host=shared-postgres;Database=zilean;Username=${ZILEAN_DB_USER:-postgres};Password=${ZILEAN_DB_PASSWORD:-${POSTGRES_PASSWORD:-}}
       - Zilean__Dmm__ImportBatched=true
       - Zilean__Imdb__UseLucene=${ZILEAN_USE_LUCENE:-false}
       - Zilean__Parsing__BatchSize=${ZILEAN_BATCH_SIZE:-5000}
@@ -651,8 +651,8 @@ services:
       - TRAKT_CLIENT_SECRET=${TRAKT_CLIENT_SECRET:-}
       - ANILIST_CLIENT_ID=${ANILIST_CLIENT_ID:-}
       - ANILIST_CLIENT_SECRET=${ANILIST_CLIENT_SECRET:-}
-      - REDIS_URL=redis://shared-redis:6379/5
-      - DATABASE_URI=postgresql://postgres:${POSTGRES_PASSWORD:-}@shared-postgres:5432/aiometadata
+      - REDIS_URL=redis://${REDIS_PASSWORD:+:${REDIS_PASSWORD}@}shared-redis:6379/5
+      - DATABASE_URI=postgresql://${AIOMETADATA_DB_USER:-postgres}:${AIOMETADATA_DB_PASSWORD:-${POSTGRES_PASSWORD:-}}@shared-postgres:5432/aiometadata
       - ADMIN_KEY=${SECRET_KEY:-}
       - ADDON_PASSWORD=${ADDON_PASSWORD:-}
       - IMAGE_PROXY_SIGNING_SECRET=${SECRET_KEY:-}
@@ -868,11 +868,20 @@ services:
     pids_limit: 100
     security_opt:
       - no-new-privileges:true
-    command: redis-server --maxmemory 200mb --maxmemory-policy allkeys-lru --lazyfree-lazy-eviction yes --lazyfree-lazy-expire yes --lazyfree-lazy-server-del yes --save "" --appendonly no
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+    command:
+      - sh
+      - -c
+      - |
+        if [ -n "$$REDIS_PASSWORD" ]; then
+          exec redis-server --maxmemory 200mb --maxmemory-policy allkeys-lru --lazyfree-lazy-eviction yes --lazyfree-lazy-expire yes --lazyfree-lazy-server-del yes --save "" --appendonly no --requirepass "$$REDIS_PASSWORD"
+        fi
+        exec redis-server --maxmemory 200mb --maxmemory-policy allkeys-lru --lazyfree-lazy-eviction yes --lazyfree-lazy-expire yes --lazyfree-lazy-server-del yes --save "" --appendonly no
     volumes:
       - ./data/redis:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "if [ -n \"$$REDIS_PASSWORD\" ]; then REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG; else redis-cli ping | grep -q PONG; fi"]
       interval: 15s
       timeout: 3s
       retries: 5

@@ -105,11 +105,12 @@ def _env_file_value(env_file, key):
         lines = env_file.read_text(encoding="utf-8").splitlines()
     except Exception:
         return ""
+    found = ""
     for line in lines:
         if parse_env_line is not None:
             parsed = parse_env_line(line)
             if parsed is not None and parsed[0] == key:
-                return parsed[1]
+                found = parsed[1]
         else:
             stripped = line.strip()
             if not stripped or stripped.startswith("#") or "=" not in stripped:
@@ -117,8 +118,11 @@ def _env_file_value(env_file, key):
             raw_key, raw_value = stripped.split("=", 1)
             raw_key = re.sub(r"^export(?:\s+|$)", "", raw_key.strip())
             if raw_key == key:
-                return raw_value.strip().strip("\"'")
-    return ""
+                val = raw_value.strip()
+                if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+                    val = val[1:-1]
+                found = val
+    return found
 
 
 def is_running_in_docker() -> bool:

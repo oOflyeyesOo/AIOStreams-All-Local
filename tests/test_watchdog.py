@@ -1022,15 +1022,20 @@ class WatchdogSecurityAndTelemetryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             env_file = Path(tmp) / ".env"
             env_file.write_text(
+                "export FOO = 'first'\n"
                 "export FOO = \"bar#baz # keep\"\n"
                 "exportBAR=ignored\n"
-                "  SPACED  =  'val#1'  \n",
+                "  SPACED  =  'val#1'  \n"
+                "NESTED = '\"quoted\"'\n"
+                "UNBALANCED = my'pass\"\n",
                 encoding="utf-8",
             )
             with mock.patch.object(watchdog, "parse_env_line", None):
                 self.assertEqual(watchdog._env_file_value(env_file, "FOO"), "bar#baz # keep")
                 self.assertEqual(watchdog._env_file_value(env_file, "BAR"), "")
                 self.assertEqual(watchdog._env_file_value(env_file, "SPACED"), "val#1")
+                self.assertEqual(watchdog._env_file_value(env_file, "NESTED"), '"quoted"')
+                self.assertEqual(watchdog._env_file_value(env_file, "UNBALANCED"), 'my\'pass"')
 
 
 if __name__ == "__main__":

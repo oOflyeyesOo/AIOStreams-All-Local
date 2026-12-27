@@ -19,6 +19,9 @@ INTERNAL_SECRET_DEFAULTS = {
     # control socket. Generated when absent/empty, preserved once set;
     # rotating it requires restarting both services with the new value.
     'AIO_CONTROL_TOKEN': set(),
+    # Optional Redis password; generated on fresh installs, preserved empty
+    # on existing installs with saved data so live stacks are not broken.
+    'REDIS_PASSWORD': set(),
 }
 
 ADDON_PASSWORD_DEFAULTS = {'admin'}
@@ -58,16 +61,13 @@ def parse_env_line(line):
     (``init/bootstrap/setup_stack.py``) and the portal reader
     (``docker/all-in-one/portal_server.py``): blank lines and ``#``
     comments are skipped, the key is split on the first ``=``, and the
-    value has surrounding whitespace and quote characters stripped.
-    Inline comments are kept, so values may contain ``#``.
+    value has surrounding whitespace and at most one matching outer pair
+    of quote characters (``"..."`` or ``'...'``) stripped. Inline
+    comments and unmatched/nested quotes are kept, so values may contain
+    ``#`` or literal quote characters.
 
-    Two deliberate alignments over what those readers did inline:
-    an optional leading ``export `` is removed from the key (both
-    readers previously kept it as part of the key, so ``export FOO=bar``
-    never loaded), and quote stripping follows the portal's single
-    strip of both quote characters — the bootstrap stripped ``"`` then
-    ``'`` in two passes, which disagreed only for nested mixed quotes
-    such as ``'"abc"'`` (bootstrap kept ``"abc"``, portal gave ``abc``).
+    An optional leading ``export `` is removed from the key so
+    ``export FOO=bar`` parses identically to ``FOO=bar``.
     """
     if not isinstance(line, str):
         return None
@@ -79,7 +79,10 @@ def parse_env_line(line):
     key = re.sub(r'^export(?:\s+|$)', '', key)
     if not key:
         return None
-    return key, value.strip().strip('"\'')
+    val = value.strip()
+    if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
+        val = val[1:-1]
+    return key, val
 
 
 def parse_env_text(lines):
