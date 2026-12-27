@@ -566,6 +566,14 @@ services:
         compress: 'true'
     mem_limit: ${PROWLARR_MEM_LIMIT:-384m}
     pids_limit: 200
+    cap_drop:
+    - ALL
+    cap_add:
+    - CHOWN
+    - DAC_OVERRIDE
+    - FOWNER
+    - SETGID
+    - SETUID
     security_opt:
     - no-new-privileges:true
     dns:
@@ -1045,6 +1053,14 @@ services:
     stop_grace_period: 60s
     mem_limit: ${POSTGRES_MEM_LIMIT:-1024m}
     pids_limit: 256
+    cap_drop:
+    - ALL
+    cap_add:
+    - CHOWN
+    - DAC_OVERRIDE
+    - FOWNER
+    - SETGID
+    - SETUID
     security_opt:
     - no-new-privileges:true
     shm_size: 512mb
