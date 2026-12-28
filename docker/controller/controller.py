@@ -39,7 +39,7 @@ COMPOSE_FILE = os.environ.get('AIO_COMPOSE_FILE', 'docker-compose.yml')
 SOCKET = '/runtime/control.sock'
 LOCK = threading.Lock()
 JOB = {'status': 'idle', 'step': 'Ready to configure', 'logs': deque(maxlen=80), 'exit_code': None}
-RESTART_SERVICES = {'aiostreams', 'zilean', 'prowlarr', 'aiometadata', 'bttrsubs',
+RESTART_SERVICES = {'aiostreams', 'transcoder', 'zilean', 'prowlarr', 'aiometadata', 'bttrsubs',
                     'cloudflared', 'shared-postgres', 'shared-redis',
                     'anime-meta', 'lumiere-db', 'pictorium', 'flaresolverr', 'yomi'}
 # Logical inventory name -> real Compose service. anime-meta is served by the

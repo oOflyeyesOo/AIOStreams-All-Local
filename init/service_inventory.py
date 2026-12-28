@@ -2,6 +2,7 @@
 
 INTEGRATIONS = (
     ("AIOStreams", "aiostreams", 3000, "Core"),
+    ("Transcoder", "transcoder", 3001, "Core"),
     ("Prowlarr", "prowlarr", 9696, "Indexers"),
     ("Bypassarr", "flaresolverr", 8191, "Indexers"),
     ("Zilean", "zilean", 8181, "Indexers"),
@@ -88,6 +89,7 @@ SUPPORTED_LEGACY_PROFILES = frozenset({
 # when credentials are set, and a 401 proves the service is responding.
 HEALTH_PROBES = {
     "aiostreams": {"path": "/api/v1/status", "expected_code": [200, 401], "critical": True, "host_exposed": True},
+    "transcoder": {"path": "/health", "expected_code": [200], "critical": False, "host_exposed": True},
     "prowlarr": {"path": "/ping", "expected_code": [200], "critical": False, "host_exposed": True},
     "flaresolverr": {"path": "/health", "expected_code": [200], "critical": False, "host_exposed": True},
     "zilean": {"path": "/dmm/filtered?query=ping", "expected_code": [200], "critical": False, "host_exposed": True},

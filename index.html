@@ -833,6 +833,10 @@
       <p>When off, profiles in the embedded player sign in without a PIN.</p>
       <label class="optional-service" for="aio-root-redirect-to-player"><input id="aio-root-redirect-to-player" type="checkbox" checked> Redirect root URL to embedded Web Player (<code>AIO_ROOT_REDIRECT_TO_PLAYER</code>)</label>
       <p>When enabled with Jellyfin active, visiting the AIOStreams root URL redirects directly to the Web Player instead of the configure page.</p>
+      <div class="optional-service">Browser transcoder (<code>TRANSCODER_HWACCEL</code> / <code>TRANSCODER_PREFERRED_LANG</code>) — encoder <select id="transcoder-hwaccel" aria-label="Transcoder hardware acceleration"><option value="auto">Auto (GPU → CPU)</option><option value="vaapi">VAAPI (Intel/AMD)</option><option value="qsv">Intel QSV</option><option value="nvenc">NVIDIA NVENC</option><option value="none">CPU (libx264)</option></select> · audio lang <input id="transcoder-preferred-lang" type="text" placeholder="eng,en" aria-label="Transcoder preferred audio languages"></div>
+      <p>Automatically transcodes unsupported audio (AC3/DTS/TrueHD) and video (HEVC/10-bit HDR) for Chrome while keeping Direct Play on native apps.</p>
+      <div class="optional-service">Remote transcode ceiling (<code>TRANSCODER_MAX_BITRATE</code> / <code>TRANSCODER_MAX_HEIGHT</code>) — max bitrate <select id="transcoder-max-bitrate" aria-label="Transcoder max bitrate"><option value="">Uncapped</option><option value="12M">12 Mbps</option><option value="8M">8 Mbps</option><option value="5M">5 Mbps</option><option value="3M">3 Mbps</option></select> · max height <select id="transcoder-max-height" aria-label="Transcoder max video height"><option value="0">Original</option><option value="1080">1080p</option><option value="720">720p</option></select></div>
+      <p>Optional bitrate and resolution cap when transcoding over remote/tunnel connections.</p>
     </div>
     <div class="op-card" id="player-prefs-card">
       <div class="op-card-header">

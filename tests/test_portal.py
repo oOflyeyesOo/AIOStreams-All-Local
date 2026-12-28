@@ -248,12 +248,10 @@ class PortalTests(unittest.TestCase):
         result=json.loads(body);self.assertTrue(result['USENET_PASSWORD_SAVED']);self.assertEqual(result['USENET_USER'],'fixture-user')
 
     def test_integration_probes_use_container_ports(self):
-        # Nine integrations: StremThru was replaced by AIOStreams' native
-        # library preset, SubSense swapped for BttrSubs, the internal
-        # Yomi anime-meta addon added for rich MAL catalogs/metadata, and
-        # the standalone Anime Kitsu service removed.
-        self.assertEqual(len(portal.INTEGRATIONS), 9)
+        # Ten integrations: includes Transcoder sidecar in front of AIOStreams.
+        self.assertEqual(len(portal.INTEGRATIONS), 10)
         expected = {
+            "transcoder": 3001,
             "anime-meta": 8080,
             "pictorium": 8080,
         }
@@ -681,6 +679,23 @@ class PortalTests(unittest.TestCase):
         status, _, headers = self.request("/")
         self.assertEqual(status, 401)
         self.assertIn("WWW-Authenticate", headers)
+
+    def test_transcoder_options_survive_import_and_reload(self):
+        options = {
+            "TRANSCODER_HWACCEL": "none", "TRANSCODER_PREFERRED_LANG": "jpn,eng",
+            "TRANSCODER_MAX_BITRATE": "5M", "TRANSCODER_MAX_HEIGHT": "720",
+            "TRANSCODER_CACHE_MB": "512",
+        }
+        with patch.dict(os.environ), tempfile.TemporaryDirectory() as tmp:
+            with patch.object(portal, "ENV_PATH", str(Path(tmp) / ".env")):
+                status, _, _ = self.request("/api/config-import", "POST", {
+                    "format": "aio-local-config-v1", "values": options,
+                }, auth=True)
+                self.assertEqual(status, 200)
+                status, body, _ = self.request("/api/env", auth=True)
+                self.assertEqual(status, 200)
+                restored = json.loads(body)
+                self.assertEqual({k: restored[k] for k in options}, options)
 
     def test_env_read_skips_service_probes(self):
         with patch.object(portal.subprocess, "run") as command, patch.object(portal.urllib.request, "urlopen") as probe:

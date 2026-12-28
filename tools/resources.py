@@ -35,7 +35,7 @@ def _docker_run(args, timeout=12, check=False):
 
 
 AIO_CONTAINERS = {
-    "aiostreams", "zilean", "prowlarr",
+    "aiostreams", "transcoder", "zilean", "prowlarr",
     "flaresolverr", "cloudflared",
     "aio-tunnel", "aiometadata", "pictorium", "bttrsubs",
     "shared-redis", "shared-postgres", "lumiere-db",
