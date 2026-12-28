@@ -58,8 +58,8 @@ class TestComposePortConsistency(unittest.TestCase):
         mgr_services = self.manager["services"]
 
         for svc, (internal_port, default_host_port, _) in SERVICE_PORT_MAP.items():
-            if svc in ("lumiere-db",):
-                continue  # internal-only: no published host port in either compose
+            if svc in ("lumiere-db", "aiostreams"):
+                continue  # internal-only: aiostreams is fronted on :3001 by transcoder
             # Logical hosts can alias a real service (anime-meta -> yomi,
             # published a second time on the alias's host port), so resolve
             # through SERVICE_CONTAINERS and match among all its ports.

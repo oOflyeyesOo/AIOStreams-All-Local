@@ -31,6 +31,7 @@ SERVICE_PORT_MAP = {
     "pictorium": (8080, 8090, "PORT_PICTORIUM"),
     "aiometadata": (4005, 4005, "PORT_AIOMETADATA"),
     "aiostreams": (3000, 3001, "PORT_AIOSTREAMS"),
+    "transcoder": (3001, 3001, "PORT_AIOSTREAMS"),
     "prowlarr": (9696, 9696, "PORT_PROWLARR"),
     "flaresolverr": (8191, 8191, "PORT_FLARESOLVERR"),
     "zilean": (8181, 8181, "PORT_ZILEAN"),
@@ -59,6 +60,7 @@ OPTIONAL_SERVICE_REPLICAS = {
 # yomi, so it is deliberately absent here.
 MANAGED_SERVICES = frozenset({
     "aiostreams",
+    "transcoder",
     "prowlarr",
     "flaresolverr",
     "zilean",
