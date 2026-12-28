@@ -135,6 +135,7 @@ def is_running_in_docker() -> bool:
 # the services the watchdog previously never probed are appended.
 _WATCHDOG_PROBE_ORDER = (
     "aiostreams",
+    "transcoder",
     "aiometadata",
     "bttrsubs",
     "zilean",

@@ -2,13 +2,22 @@
 
 ![AIOStreams All-Local banner: Setup Portal connecting Debrid, Usenet, AIOMetadata, BttrSubs, Bypassarr, Zilean, and optional Yomi into Stremio, Nuvio, and the built-in Web Player](assets/aio-banner.svg)
 
+<div align="center">
+
 **A self-hosted streaming stack for Stremio, Nuvio, and a built-in Web Player — with one Setup Portal to wire everything together.**
 
-Instead of configuring a dozen containers and addon manifests by hand, run one Docker Compose stack and manage providers, catalogs, subtitles, anime, player profiles, health, logs, and backups from a single portal.
+![Docker Compose](https://img.shields.io/badge/Docker%20Compose-One%20Stack-2496ED?style=flat-square&logo=docker&logoColor=white)
+![Proxmox LXC](https://img.shields.io/badge/Proxmox%20LXC-Guided%20Installer-E57000?style=flat-square&logo=proxmox&logoColor=white)
+![Transcoder](https://img.shields.io/badge/Transcoder-NVENC%20%7C%20QSV%20%7C%20VAAPI%20%7C%20CPU-10B981?style=flat-square)
+![Portal](https://img.shields.io/badge/Setup%20Portal-4%20Themes-7C3AED?style=flat-square)
+
+[Features](#features) · [Screenshots](#setup-portal-screenshots) · [Quick start](#quick-start) · [Documentation](#documentation--deep-dives)
+
+</div>
+
+Instead of configuring a dozen containers and addon manifests by hand, run one Docker Compose stack and manage providers, catalogs, subtitles, anime, transcoding, player profiles, health, logs, and backups from a single portal.
 
 > **"All-Local" describes where you run the stack** — not where every stream or metadata source comes from. This is not a content provider: bring your own Debrid, Usenet, and metadata API keys.
-
-**Jump to:** [Features](#features) · [Screenshots](#setup-portal-screenshots) · [Quick start](#quick-start) · [Documentation](#documentation--deep-dives)
 
 ---
 
@@ -18,6 +27,7 @@ Instead of configuring a dozen containers and addon manifests by hand, run one D
 - **Debrid, Usenet, and Hybrid modes.** Connect Real-Debrid, TorBox, Premiumize, AllDebrid, Debrid-Link, EasyDebrid, Offcloud, Seedr, EasyNews, and direct Usenet/Newznab servers—with optional PAR2 rebuild and configurable connections/SSL—or combine Debrid and Usenet in Hybrid mode.
 - **Filtering, ranking & deduplication.** AIOStreams merges results from your providers, Prowlarr indexers, and Zilean's local DMM cache, removes duplicate info-hashes, and ranks streams by preferred resolution, result limits, and scraper timeouts.
 - **Built-in Web Player (`/watch/`) & Jellyfin bridge.** Stream straight from your browser or compatible Jellyfin clients with optional root-URL redirect, episode pre-caching, auto-play next episode, failover pre-cache, "Are you still there?" prompts, and on-playback `ffprobe` media-info probing.
+- **Built-in GPU/CPU media transcoder (`aio-transcoder`).** Automatically transcodes incompatible browser audio/video codecs (AC3, DTS, TrueHD, HEVC) into browser-ready HLS on port `3001` with **NVENC / Intel QSV / VAAPI** hardware acceleration and automatic `libx264` CPU fallback, HDR-to-SDR tone-mapping, 720p ABR ladder, PGS/VOBSUB bitmap subtitle burn-in, `.vtt` extraction, and live telemetry.
 - **Optional Live TV (IPTV).** Enable M3U playlists, XMLTV EPG guides, or Xtream server connections directly in your AIOStreams configuration.
 - **Shareable People profiles.** Create separate player links (`/alex`, `/u/alex/manifest.json`) with optional PINs and `Locked` vs. `Customizer` roles for family or guests—without exposing portal admin access.
 
@@ -111,10 +121,11 @@ Deploy [`compose.manager.yml`](compose.manager.yml) in Portainer or Dockge, set 
 
 ## Documentation & deep dives
 
-- [Services & Architecture](docs/SERVICES-AND-ARCHITECTURE.md) — 13-service overview, ports, Yomi/Bypassarr/BttrSubs details, and exposure rules
-- [Documentation Index](docs/README.md) — Full map of all guides
-- [Deployment Options](DEPLOYMENT.md) · [Deployment Matrix](docs/DEPLOYMENT-MATRIX.md) — Source, manager, and packaged installs
-- [Guided LXC Setup](docs/LXC-GUIDED-SETUP.md) · [LXC Update Runbook](docs/LXC-UPDATE-RUNBOOK.md) — Proxmox LXC installs and upgrades
-- [Cloudflare Tunnel & Web Player](docs/CLOUDFLARE-AND-WEB-PLAYER.md) — Remote access, custom domains, and reverse proxies
-- [Compose Services & Ports](COMPOSE.md) · [Streaming Flow](docs/STREAMING-PATH.md) · [Anime Options](docs/ANIME-AND-PROFILES.md)
-- [Operations & Troubleshooting](docs/OPERATIONS.md) · [Zilean Tuning](docs/ZILEAN-TUNING.md) · [Benchmarks](docs/BENCHMARKS.md)
+| Topic | Guide |
+| :--- | :--- |
+| **Architecture & services** | [Services & Architecture](docs/SERVICES-AND-ARCHITECTURE.md) — service overview, ports, Yomi/Bypassarr/BttrSubs/Transcoder details |
+| **Install & deploy** | [Deployment Options](DEPLOYMENT.md) · [Deployment Matrix](docs/DEPLOYMENT-MATRIX.md) · [Compose Services & Ports](COMPOSE.md) |
+| **Proxmox LXC** | [Guided LXC Setup](docs/LXC-GUIDED-SETUP.md) · [LXC Update Runbook](docs/LXC-UPDATE-RUNBOOK.md) |
+| **Remote access & player** | [Cloudflare Tunnel & Web Player](docs/CLOUDFLARE-AND-WEB-PLAYER.md) · [Streaming Flow](docs/STREAMING-PATH.md) |
+| **Anime & operations** | [Anime Options](docs/ANIME-AND-PROFILES.md) · [Operations & Troubleshooting](docs/OPERATIONS.md) · [Zilean Tuning](docs/ZILEAN-TUNING.md) · [Benchmarks](docs/BENCHMARKS.md) |
+| **All docs** | [Documentation Index](docs/README.md) |

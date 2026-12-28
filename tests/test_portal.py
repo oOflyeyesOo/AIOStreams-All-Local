@@ -185,12 +185,10 @@ class PortalTests(unittest.TestCase):
         result=json.loads(body);self.assertTrue(result['USENET_PASSWORD_SAVED']);self.assertEqual(result['USENET_USER'],'fixture-user')
 
     def test_integration_probes_use_container_ports(self):
-        # Nine integrations: StremThru was replaced by AIOStreams' native
-        # library preset, SubSense swapped for BttrSubs, the internal
-        # Yomi anime-meta addon added for rich MAL catalogs/metadata, and
-        # the standalone Anime Kitsu service removed.
-        self.assertEqual(len(portal.INTEGRATIONS), 9)
+        # Ten integrations: includes Transcoder sidecar in front of AIOStreams.
+        self.assertEqual(len(portal.INTEGRATIONS), 10)
         expected = {
+            "transcoder": 3001,
             "anime-meta": 8080,
             "pictorium": 8080,
         }
