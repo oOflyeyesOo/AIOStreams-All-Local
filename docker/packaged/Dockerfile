@@ -93,7 +93,7 @@ RUN echo "464beb5e7bf0c311e68b45ae2f04e9cc2af88851abb4082231742a74d97b524c  /tmp
     && /slim/bin/ffmpeg -hide_banner -muxers 2>/dev/null | grep -qw ass \
     && /slim/bin/ffmpeg -hide_banner -encoders 2>/dev/null | grep -qw ass
 
-FROM ghcr.io/jager-gg/bttrsubs@sha256:2b91201be0bdfad9ad9bac2bba1f11a99d248deb217544a7df1caccb517961a7 AS bttr-upstream
+FROM ghcr.io/jager-gg/bttrsubs@sha256:c4e0ce3cdbe1545b29c99ad271b83edf835d7b69238beb8a0faf59ed7ebfcc88 AS bttr-upstream
 
 FROM node:26.15.0-bookworm-slim AS bttrsubs
 ENV NODE_ENV=production \
