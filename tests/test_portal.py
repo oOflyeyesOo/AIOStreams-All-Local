@@ -433,7 +433,9 @@ class PortalTests(unittest.TestCase):
         (cls.root / "data/db.sqlite").write_text("private database")
         cls.settings = patch.multiple(portal, WEB_ROOT=str(cls.root),
                                      ENV_PATH=str(cls.root / ".env"),
-                                     ENV_EXAMPLE_PATH=str(cls.root / ".env.example"))
+                                     ENV_EXAMPLE_PATH=str(cls.root / ".env.example"),
+                                     PREFERENCES_FILE=str(cls.root / "data/player_preferences.json"),
+                                     _PLAYER_PREFS_MEMORY_CACHE=None)
         cls.settings.start()
         cls.auth_env = patch.dict(os.environ, {"ADDON_PASSWORD": "test-password", "PORTAL_AUTH_REQUIRED": "true"})
         cls.auth_env.start()
