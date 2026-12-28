@@ -95,7 +95,7 @@ RUN echo "464beb5e7bf0c311e68b45ae2f04e9cc2af88851abb4082231742a74d97b524c  /tmp
 
 FROM ghcr.io/jager-gg/bttrsubs@sha256:2b91201be0bdfad9ad9bac2bba1f11a99d248deb217544a7df1caccb517961a7 AS bttr-upstream
 
-FROM node:26.15.0-bookworm-slim AS bttrsubs
+FROM node:26.15.1-bookworm-slim AS bttrsubs
 ENV NODE_ENV=production \
     PORT=7000 \
     CACHE_DIR=cache \
