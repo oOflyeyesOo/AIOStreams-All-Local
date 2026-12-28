@@ -756,7 +756,7 @@ services:
       solver-net: {}
     user: 1000:1000
   flaresolverr:
-    image: ghcr.io/ooflyeyesoo/bypassarr@sha256:c25f6ea82452d099100e16b5674fcf7d4c091793e6b253373bbc130839d614b9
+    image: ghcr.io/ooflyeyesoo/bypassarr@sha256:984fed9b9f74bf290583524cf45b4e9859c6a54e1a63cd24d8ccda7c8262fd78
     shm_size: 512mb
     pids_limit: 1024
     restart: unless-stopped
