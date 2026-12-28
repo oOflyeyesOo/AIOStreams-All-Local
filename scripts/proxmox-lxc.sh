@@ -97,6 +97,7 @@ GPU_MODE="auto"
 PCI_SLOT=""
 CT_CONSOLE_PASSWORD=""
 CONSOLE_PASSWORD_SET=0
+AIO_ADDON_PASSWORD=""
 LAN_SUBNETS="10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
 AIO_DIR="/opt/aiostreams"
 MEDIA_DIR=""
@@ -2513,6 +2514,35 @@ wizard_prompt_console_password() {
   done
 }
 
+wizard_prompt_addon_password() {
+  [[ -z "$AIO_ADDON_PASSWORD" ]] || return 0
+  local _apw1="" _apw2=""
+  while true; do
+    prompt_val _apw1 "Optional Setup Portal & AIOStreams password (ADDON_PASSWORD, 12-64 chars; Enter = auto-generate/keep)" "" 1
+    if [[ -z "$_apw1" ]]; then
+      AIO_ADDON_PASSWORD=""
+      return 0
+    fi
+    if [[ "$_apw1" == *$'\n'* || "$_apw1" == *$'\r'* ]]; then
+      log_warn "Portal password cannot contain newlines."
+      continue
+    fi
+    if [[ ! "$_apw1" =~ ^[A-Za-z0-9_.!@%+~=-]{12,64}$ ]]; then
+      log_warn "Portal password must be 12-64 characters using A-Z, a-z, 0-9, or _.!@%+~=-"
+      continue
+    fi
+    prompt_val _apw2 "Confirm Setup Portal & AIOStreams password" "" 1
+    if [[ "$_apw1" != "$_apw2" ]]; then
+      log_warn "Passwords did not match; try again (or press Enter to skip)."
+      _apw1=""; _apw2=""
+      continue
+    fi
+    AIO_ADDON_PASSWORD="$_apw1"
+    _apw1=""; _apw2=""
+    return 0
+  done
+}
+
 wizard_run_reprovision_steps() {
   load_existing_ct_reprovision_defaults "$CTID"
   print_summary_banner
@@ -2520,6 +2550,7 @@ wizard_run_reprovision_steps() {
   wizard_keys_file_step
   wizard_indexers_file_step
   wizard_prompt_console_password
+  wizard_prompt_addon_password
   WIZARD_RAN=1
 }
 
@@ -2661,6 +2692,7 @@ run_interactive_wizard() {
   wizard_keys_file_step
   wizard_indexers_file_step
   wizard_prompt_console_password
+  wizard_prompt_addon_password
 
   WIZARD_RAN=1
 }
@@ -7029,7 +7061,11 @@ lxc_render_aio_env() {
   local mode_or_val="$1"
   local addon_pw="" secret_key="" pg_pw="" prowl_key="" pictorium_token="" bttrsubs_secret="" control_token=""
   if [[ "$mode_or_val" == "generate" ]]; then
-    addon_pw="$(lxc_generate_hex_secret)"
+    if [[ -n "${AIO_ADDON_PASSWORD:-}" ]]; then
+      addon_pw="${AIO_ADDON_PASSWORD}"
+    else
+      addon_pw="$(lxc_generate_hex_secret)"
+    fi
     secret_key="$(lxc_generate_hex_secret)"
     pg_pw="$(lxc_generate_hex_secret)"
     prowl_key="$(lxc_generate_hex_secret)"
@@ -7429,6 +7465,22 @@ lxc_prepare_aiostreams() {
   fi
   if [[ -f "${AIO_DIR}/.env" ]]; then
     lxc_migrate_legacy_aio_env "${AIO_DIR}/.env"
+  fi
+  if [[ -n "${AIO_ADDON_PASSWORD:-}" ]]; then
+    local _apw_tmp="" _apw_target=""
+    for _apw_target in "$env_generated" "${AIO_DIR}/.env"; do
+      [[ -f "$_apw_target" ]] || continue
+      lxc_mktemp _apw_tmp "${_apw_target}.XXXXXX"
+      awk -v pw="$AIO_ADDON_PASSWORD" '
+        BEGIN { done=0 }
+        /^ADDON_PASSWORD=/ { print "ADDON_PASSWORD=" pw; done=1; next }
+        { print }
+        END { if (!done) print "ADDON_PASSWORD=" pw }
+      ' "$_apw_target" > "$_apw_tmp"
+      chmod 0600 "$_apw_tmp"
+      mv -f "$_apw_tmp" "$_apw_target"
+    done
+    AIO_ADDON_PASSWORD=""
   fi
   if [[ -f "${AIO_DIR}/compose.setup.yml" ]]; then
     lxc_log_info "Detected compose.setup.yml in ${AIO_DIR}: run 'SETUP_UID=\"\$(id -u)\" SETUP_GID=\"\$(id -g)\" docker compose -f compose.setup.yml --profile setup run --rm env-init' to create/complete .env from .env.example."
@@ -8788,6 +8840,7 @@ stream_lxc_payload() {
     printf 'AIO_UP=%q\n' "$AIO_UP"
     printf 'SCRIPT_VERSION=%q\n' "$SCRIPT_VERSION"
     [[ -n "$DOCKER_DATA_DIR" ]] && printf 'DOCKER_DATA_DIR=%q\n' "$DOCKER_DATA_DIR"
+    [[ -n "$AIO_ADDON_PASSWORD" ]] && printf 'AIO_ADDON_PASSWORD=%q\n' "$AIO_ADDON_PASSWORD"
     [[ -n "$aio_compose_b64" ]] && printf 'AIO_COMPOSE_B64=%q\n' "$aio_compose_b64"
     [[ -n "$aio_env_file_b64" ]] && printf 'AIO_ENV_FILE_B64=%q\n' "$aio_env_file_b64"
     [[ -n "$aio_indexers_b64" ]] && printf 'AIO_INDEXERS_B64=%q\n' "$aio_indexers_b64"
@@ -9088,6 +9141,8 @@ print_post_install_cheat_sheet() {
   else
     printf '  Setup Portal      : http://%s:8088 (after stack startup)\n' "$lxc_ip"
     printf '  AIOStreams        : http://%s:3001 (after stack startup)\n' "$lxc_ip"
+    printf '  Portal Login      : username '\''admin'\'' | password: ADDON_PASSWORD in %s/.env\n' "$aio_dir"
+    printf '  View Password     : pct exec %s -- grep '\''^ADDON_PASSWORD='\'' %s/.env\n' "$CTID" "$aio_dir"
     printf '  Security Note     : "%s" is in the docker group (root-equivalent on this LXC).\n' "$ADMIN_USER"
     printf '  GPU               : %s\n' "$gpu_line"
     printf '  AIOStreams Setup  :\n'

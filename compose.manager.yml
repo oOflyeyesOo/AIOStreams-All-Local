@@ -36,6 +36,7 @@ services:
       stremio-net:
         aliases:
         - stack-check
+      solver-net: {}
   controller:
     logging:
       driver: json-file
@@ -532,15 +533,15 @@ services:
     command:
     - sh
     - -ec
-    - "umask 077\nmkdir -p /prowlarr /aiometadata /pictorium /aiostreams /lumiere-db /bttrsubs\nchown -R 1000:1000 /bttrsubs\n\
-      # A fresh bind mount is root-owned; Yomi runs as node (uid 1000).\nchown 1000:1000 /yomi\nchmod 0700 /yomi\nif grep\
-      \ -q '\"uuid\": *null' /aiostreams/aiostreams_install.json 2>/dev/null; then\n  rm -f /aiostreams/aiostreams_install.json\n\
-      fi\nif [ ! -f /prowlarr/config.xml ]; then\n  awk '\n    function xml_escape(s, out, i, c) {\n      out = \"\"\n   \
-      \   for (i = 1; i <= length(s); i++) {\n        c = substr(s, i, 1)\n        if (c == \"&\") out = out \"&amp;\"\n \
-      \       else if (c == \"<\") out = out \"&lt;\"\n        else if (c == \">\") out = out \"&gt;\"\n        else if (c\
-      \ == \"\\\"\") out = out \"&quot;\"\n        else if (c == \"\\047\") out = out \"&apos;\"\n        else out = out c\n\
-      \      }\n      return out\n    }\n    BEGIN {\n      k = xml_escape(ENVIRON[\"PROWLARR_API_KEY\"])\n      printf \"\
-      <Config><Port>9696</Port><UrlBase></UrlBase><BindAddress>*</BindAddress><ApiKey>%s</ApiKey><AuthenticationMethod>External</AuthenticationMethod><AuthenticationRequired>DisabledForLocalAddresses</AuthenticationRequired><LogLevel>info</LogLevel><Branch>master</Branch><LaunchBrowser>False</LaunchBrowser><UpdateMechanism>BuiltIn</UpdateMechanism></Config>\\\
+    - "umask 077\nmkdir -p /prowlarr /aiometadata /pictorium /aiostreams /lumiere-db /bttrsubs\nchown -R 1000:1000 /bttrsubs\
+      \ /pictorium\n# A fresh bind mount is root-owned; Yomi and Pictorium run as node (uid 1000).\nchown 1000:1000 /yomi\n\
+      chmod 0700 /yomi /pictorium\nif grep -q '\"uuid\": *null' /aiostreams/aiostreams_install.json 2>/dev/null; then\n  rm\
+      \ -f /aiostreams/aiostreams_install.json\nfi\nif [ ! -f /prowlarr/config.xml ]; then\n  awk '\n    function xml_escape(s,\
+      \ out, i, c) {\n      out = \"\"\n      for (i = 1; i <= length(s); i++) {\n        c = substr(s, i, 1)\n        if\
+      \ (c == \"&\") out = out \"&amp;\"\n        else if (c == \"<\") out = out \"&lt;\"\n        else if (c == \">\") out\
+      \ = out \"&gt;\"\n        else if (c == \"\\\"\") out = out \"&quot;\"\n        else if (c == \"\\047\") out = out \"\
+      &apos;\"\n        else out = out c\n      }\n      return out\n    }\n    BEGIN {\n      k = xml_escape(ENVIRON[\"PROWLARR_API_KEY\"\
+      ])\n      printf \"<Config><Port>9696</Port><UrlBase></UrlBase><BindAddress>*</BindAddress><ApiKey>%s</ApiKey><AuthenticationMethod>External</AuthenticationMethod><AuthenticationRequired>DisabledForLocalAddresses</AuthenticationRequired><LogLevel>info</LogLevel><Branch>master</Branch><LaunchBrowser>False</LaunchBrowser><UpdateMechanism>BuiltIn</UpdateMechanism></Config>\\\
       n\", k\n    }\n  ' > /prowlarr/config.xml\nelse\n  awk '\n    function xml_escape(s, out, i, c) {\n      out = \"\"\n\
       \      for (i = 1; i <= length(s); i++) {\n        c = substr(s, i, 1)\n        if (c == \"&\") out = out \"&amp;\"\n\
       \        else if (c == \"<\") out = out \"&lt;\"\n        else if (c == \">\") out = out \"&gt;\"\n        else if (c\

@@ -32,6 +32,7 @@ services:
       stremio-net:
         aliases:
           - stack-check
+      solver-net: {}
 
   # ============================================================================
   # 0. BUILT-IN WEB PORTAL & SETUP HUB (PORT 8088)
@@ -346,10 +347,10 @@ services:
       - |
         umask 077
         mkdir -p /prowlarr /aiometadata /pictorium /aiostreams /lumiere-db /bttrsubs
-        chown -R 1000:1000 /bttrsubs
-        # A fresh bind mount is root-owned; Yomi runs as node (uid 1000).
+        chown -R 1000:1000 /bttrsubs /pictorium
+        # A fresh bind mount is root-owned; Yomi and Pictorium run as node (uid 1000).
         chown 1000:1000 /yomi
-        chmod 0700 /yomi
+        chmod 0700 /yomi /pictorium
         if grep -q '"uuid": *null' /aiostreams/aiostreams_install.json 2>/dev/null; then
           rm -f /aiostreams/aiostreams_install.json
         fi
