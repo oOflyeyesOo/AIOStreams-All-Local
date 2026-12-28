@@ -269,10 +269,7 @@ services:
 
   # FFmpeg Transcode-Proxy Sidecar (transparently transcodes AC3/DTS/HEVC for Chrome on :3001)
   transcoder:
-    build:
-      context: .
-      dockerfile: docker/transcoder/Dockerfile
-    image: aio-transcoder:latest
+    image: ghcr.io/ooflyeyesoo/aio-transcoder:latest
     container_name: aio-transcoder
     restart: unless-stopped
     logging: *default-logging
@@ -288,7 +285,13 @@ services:
       - UPSTREAM_URL=http://aiostreams:3000
       - TRANSCODER_MAX_JOBS=${TRANSCODER_MAX_JOBS:-2}
       - TRANSCODER_IDLE_SECONDS=${TRANSCODER_IDLE_SECONDS:-60}
+      - TRANSCODER_CACHE_MB=${TRANSCODER_CACHE_MB:-1536}
+      - TRANSCODER_PREFERRED_LANG=${TRANSCODER_PREFERRED_LANG:-eng,en}
       - TRANSCODER_HWACCEL=${TRANSCODER_HWACCEL:-auto}
+      - TRANSCODER_MAX_BITRATE=${TRANSCODER_MAX_BITRATE:-}
+      - TRANSCODER_MAX_HEIGHT=${TRANSCODER_MAX_HEIGHT:-0}
+      - TRANSCODER_STREMIO_WEB=${TRANSCODER_STREMIO_WEB:-false}
+      - SECRET_KEY=${SECRET_KEY:-}
     tmpfs:
       - /tmp/transcode-cache:size=2G,uid=1000,gid=1000
     healthcheck:

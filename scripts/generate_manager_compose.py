@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PACKAGED = {
     'portal': 'portal', 'controller': 'controller', 'aiostreams': 'aiostreams',
     'stack-bootstrap': 'bootstrap', 'stack-check': 'bootstrap',
-    'bttrsubs': 'bttrsubs', 'transcoder': 'transcoder',
+    'bttrsubs': 'bttrsubs',
 }
 
 
