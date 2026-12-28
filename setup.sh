@@ -254,7 +254,7 @@ update_stack() {
     fi
     initialize_environment
     echo -e "${CYAN}[i] Pulling newest upstream container images...${NC}"
-    docker compose pull
+    docker compose pull --ignore-buildable
     echo -e "${CYAN}[i] Rebuilding local custom images...${NC}"
     docker compose build --pull
     echo -e "${CYAN}[i] Re-launching stack with updated images...${NC}"

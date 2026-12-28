@@ -8378,7 +8378,7 @@ if [[ "\${AIO_SKIP_GIT_PULL:-0}" != "1" ]] && [[ -d .git ]] && command -v git >/
   fi
 fi
 echo "[i] Pulling newest upstream container images..."
-docker compose pull
+docker compose pull --ignore-buildable
 echo "[i] Rebuilding local custom images..."
 docker compose build --pull
 echo "[i] Re-launching stack with updated images..."

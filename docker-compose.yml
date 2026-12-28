@@ -870,6 +870,7 @@ services:
     build:
       context: ./docker/bttrsubs
     image: aio-bttrsubs:slim
+    pull_policy: build
     container_name: bttrsubs
     restart: unless-stopped
     logging: *default-logging
