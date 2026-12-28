@@ -7832,6 +7832,7 @@ Run Docker Compose directly from this directory inside the LXC.
 
 - **Watchdog**: the stack watchdog (\`tools/watchdog.py\` in the AIOStreams repo) is wired as the systemd unit \`aio-watchdog.service\` (starts when \`tools/watchdog.py\` exists in this directory; restarts on failure). It probes the stack's HTTP endpoints and restarts unhealthy containers. Check it with \`systemctl status aio-watchdog\`.
 - **Disk watch**: \`aio-disk-watch.timer\` (hourly) checks \`/\` and the Docker data dir and alerts at 85% (warn) / 95% (critical) via the stack's \`DISCORD_WEBHOOK_URL\` from the project \`.env\` (at most once per day per level); quiet when no webhook is set. Check it with \`systemctl status aio-disk-watch.timer\`.
+- **Updates**: run \`update\` from anywhere inside this LXC (or \`./setup.sh update\` in this directory) to pull repo updates (when clean), refresh images, rebuild, restart, and verify stack health.
 - **Backups**: ${backup_state}. The backup script is \`/usr/local/bin/aio-backup.sh\` (timestamped \`aiostreams-<date>.tar.gz\` in \`./backups\`, 7-day retention; archives are \`0600\` because they contain \`.env\` secrets). Restore by stopping the stack and extracting an archive over this directory.
 - **Auto-start**: ${autostart_state}.
 
@@ -8349,6 +8350,43 @@ EOF
   systemctl enable --now aio-disk-watch.timer || systemctl enable aio-disk-watch.timer || true
 }
 
+# Installs a simple one-word helper (/usr/local/bin/update) so users can
+# run `update` from anywhere inside the LXC to pull updates, rebuild,
+# restart, and verify stack health.
+lxc_install_aio_update() {
+  lxc_log_info "Installing update helper (/usr/local/bin/update)..."
+  local q_aio_dir_up=""
+  printf -v q_aio_dir_up '%q' "$AIO_DIR"
+  lxc_write_file "/usr/local/bin/update" 0755 <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+AIO_DIR=${q_aio_dir_up}
+if [[ ! -d "\$AIO_DIR" ]]; then
+  echo "ERROR: AIOStreams directory not found: \$AIO_DIR" >&2
+  exit 1
+fi
+cd "\$AIO_DIR"
+if [[ -f "./setup.sh" ]]; then
+  exec bash "./setup.sh" update
+fi
+if [[ "\${AIO_SKIP_GIT_PULL:-0}" != "1" ]] && [[ -d .git ]] && command -v git >/dev/null 2>&1; then
+  if git diff --quiet && git diff --cached --quiet; then
+    echo "[i] Pulling latest repository changes (fast-forward only)..."
+    git pull --ff-only || echo "[!] git pull --ff-only did not succeed; continuing with image updates."
+  else
+    echo "[!] Local git changes detected; skipping git pull (run 'git status' to review)."
+  fi
+fi
+echo "[i] Pulling newest upstream container images..."
+docker compose pull
+echo "[i] Rebuilding local custom images..."
+docker compose build --pull
+echo "[i] Re-launching stack with updated images..."
+docker compose up -d --remove-orphans
+echo "[✓] Stack update completed."
+EOF
+}
+
 # Optional auto-start: bring the staged AIOStreams project up after
 # provisioning. ON by default (AIO_UP=1); --no-aio-up opts out. Best
 # effort: a failed `up -d` only warns, so a stack misconfiguration never
@@ -8711,6 +8749,7 @@ lxc_payload_main() {
   lxc_install_aio_watchdog_unit
   lxc_install_aio_backup
   lxc_install_aio_disk_watch
+  lxc_install_aio_update
   if [[ "$TEMPLATE_HYGIENE" == 1 ]]; then
     [[ ! -e "${AIO_DIR}/.env" ]] || lxc_die "Refusing to clone an active configuration."
     lxc_apply_template_hygiene

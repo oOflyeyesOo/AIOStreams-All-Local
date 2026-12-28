@@ -242,6 +242,16 @@ restore_stack() {
 
 update_stack() {
     write_header "Updating AIO Local Services & Container Images"
+    if [ "${AIO_SKIP_GIT_PULL:-0}" != "1" ] && [ -d .git ] && command -v git &>/dev/null; then
+        if git diff --quiet && git diff --cached --quiet; then
+            echo -e "${CYAN}[i] Pulling latest repository changes (fast-forward only)...${NC}"
+            if ! git pull --ff-only; then
+                echo -e "${YELLOW}[!] git pull --ff-only did not succeed; continuing with image updates.${NC}"
+            fi
+        else
+            echo -e "${YELLOW}[!] Local git changes detected; skipping git pull (run 'git status' to review).${NC}"
+        fi
+    fi
     initialize_environment
     echo -e "${CYAN}[i] Pulling newest upstream container images...${NC}"
     docker compose pull

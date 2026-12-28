@@ -3,6 +3,20 @@
 For a stack already installed in a Proxmox LXC from the older branches.
 For fresh installs, use [LXC guided setup](LXC-GUIDED-SETUP.md) instead.
 
+## Quick update (current installs)
+
+Inside the LXC, run:
+
+```sh
+update
+```
+
+(Or, from your stack checkout directory, `./setup.sh update`.)
+
+It runs a fast-forward `git pull` when your working tree is clean, completes `.env` initialization, pulls and rebuilds Docker images, restarts the stack, and runs the post-update health check. Set `AIO_SKIP_GIT_PULL=1` if you only want to update container images.
+
+For older branch migrations (or when `git status` shows local edits), follow the manual steps below.
+
 What changes in this update, in brief:
 
 - Redesigned 8-page portal (Home, Streaming, Catalog & playback, Extras,
