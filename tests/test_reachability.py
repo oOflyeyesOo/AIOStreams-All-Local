@@ -630,6 +630,13 @@ class TestCheckStackModes(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("3001", detail)
 
+    def test_check_stack_includes_enabled_yomi_and_checks_solver_once(self):
+        with patch.dict(os.environ, {"AIO_ANIME_REPLICAS": "1"}, clear=True):
+            checks = check_stack.active_checks()
+        self.assertIn("yomi", checks)
+        self.assertIn("anime-meta", checks)
+        self.assertEqual(checks.count("flaresolverr"), 1)
+
     def test_check_stack_http_paths_match_health_probes(self):
         for name, (url, _manifest) in check_stack.HTTP_CHECKS.items():
             if name == "portal":

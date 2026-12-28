@@ -43,7 +43,9 @@ function form(saved){
     usenetPasswordSaved:false,deriveAiometaHost:()=>'',setProgress:()=>{},pollSetup:async()=>{},renderPlaybackReadiness:()=>{},playbackBusy:false,setupFormDirty:false,lastJobStatus:"complete",refreshPlaybackReadiness:async()=>({ready:true}),
     notify:message=>{throw Error(message);},api:async(path,options)=>{
       if(path==='/api/env')return saved;
-      calls.push({path,payload:options.body?JSON.parse(options.body):null});return {success:true};
+      calls.push({path,payload:options.body?JSON.parse(options.body):null});
+      if(path==='/api/validate-provider')return {status:'valid'};
+      return {success:true};
     }});
   const validation=source.slice(source.indexOf('const SUPPORTED_VALIDATION_PROVIDERS ='),source.indexOf('function renderFields('));
   const load=source.match(/async function loadSettings\(options\) \{[\s\S]*?\n\}/)[0];
@@ -2659,4 +2661,36 @@ test('Service options, expanded restart select, and BUNDLE_IMPORT_ALLOWED_KEYS p
   assert.equal(env.document.getElementById('scraper-timeout-ms').value, '4500');
   assert.equal(env.document.getElementById('aio-root-redirect-to-player').checked, false);
   assert.equal(env.document.getElementById('yomi-base').value, 'https://metadata.example.org/v4');
+});
+
+test('new provider keys are checked before save and failed verification preserves edits', async () => {
+  for (const status of ['valid', 'rejected', 'unavailable', 'rate_limited']) {
+    const env = form({configuredKeys:['PROVIDER_KEY','TMDB_API_KEY']});
+    env.context.fields.push(['PREMIUMIZE_API_KEY','Premiumize'], ['TMDB_API_KEY','TMDB']);
+    await vm.runInContext('loadSettings()', env.context);
+    env.nodes.get('PREMIUMIZE_API_KEY').value = 'test-key';
+    const original = env.context.api;
+    env.context.api = async (path, opts) => {
+      const response = await original(path, opts);
+      return path === '/api/validate-provider' ? {status, detail:'private-content'} : response;
+    };
+    let prompted = false;
+    let quickDisabled = true;
+    env.context.renderQuickSettingsState = () => {
+      quickDisabled = vm.runInContext("setupSaveInFlight || lastJobStatus === 'running'", env.context);
+    };
+    env.context.confirm = () => { prompted = true; return false; };
+    await env.nodes.get('setup-form').handlers.submit({preventDefault(){}});
+    assert.equal(env.calls[0].path, '/api/validate-provider');
+    assert.deepEqual(env.calls[0].payload, {provider:'premiumize',key:'test-key'});
+    assert.equal(env.calls.filter(c => c.path === '/api/validate-provider').length, 1);
+    assert.equal(env.calls.some(c => c.path === '/api/save-env'), status === 'valid');
+    assert.equal(prompted, status === 'unavailable' || status === 'rate_limited');
+    assert.doesNotMatch(env.nodes.get('key-check-report').textContent, /test-key|private-content/);
+    if (status !== 'valid') {
+      assert.equal(quickDisabled, false);
+      assert.equal(env.nodes.get('PREMIUMIZE_API_KEY').value, 'test-key');
+      assert.equal(env.nodes.get('setup-button').disabled, false);
+    }
+  }
 });

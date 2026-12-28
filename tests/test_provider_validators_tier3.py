@@ -140,7 +140,7 @@ class Tier3ProviderValidatorTests(unittest.TestCase):
         self.assertEqual(portal._seedr_access_token(""), "")
 
     def test_app_js_validation_set_matches_server_table(self):
-        app_js = (Path(__file__).resolve().parents[1] / "assets/app.js").read_text()
+        app_js = (Path(__file__).resolve().parents[1] / "assets/app.js").read_text(encoding="utf-8")
         match = re.search(
             r"const SUPPORTED_VALIDATION_PROVIDERS = new Set\(\[(.*?)\]\);",
             app_js, re.S)

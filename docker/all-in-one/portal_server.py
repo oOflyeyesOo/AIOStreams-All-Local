@@ -438,6 +438,8 @@ _MEM_LIMIT_ENV_KEYS = (
 
 def validate_env_field_updates(updates, require_http_nzb=False):
     """Validate common environment/config update fields in place."""
+    if "BACKUP_SCHEDULE" in updates and updates["BACKUP_SCHEDULE"] not in ("daily", "weekly", "off"):
+        raise ValueError("Choose daily, weekly or off for automatic backups")
     if updates.get("STREAMING_MODE") and updates["STREAMING_MODE"] not in ("debrid", "usenet", "hybrid"):
         raise ValueError("Invalid streaming mode; must be debrid, usenet, or hybrid")
     if updates.get("ENABLE_ANIME_SOURCES", "false") not in ("true", "false"):
@@ -2521,12 +2523,84 @@ def get_aiostreams_latest_version(cache_only=False):
     return latest
 
 
+BACKUP_LOCK = threading.Lock()
+BACKUP_PERIODS = {"daily": 86400, "weekly": 604800}
+
+
+def backup_schedule(now=None):
+    """Read persistent deadlines without changing them when the dashboard refreshes."""
+    now = int(time.time()) if now is None else now
+    frequency = read_saved_env().get("BACKUP_SCHEDULE", "daily")
+    path = Path(WEB_ROOT) / "backups" / ".schedule.json"
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(saved, dict):
+            saved = {}
+    except (OSError, ValueError):
+        saved = {}
+    last = saved.get("last")
+    if frequency not in BACKUP_PERIODS:
+        return {"frequency": "off", "last": last, "next": None, "status": "off"}
+    if saved.get("frequency") == frequency and isinstance(saved.get("next"), int):
+        return {key: saved.get(key) for key in ("frequency", "last", "next", "status")}
+    return {"frequency": frequency, "last": last, "next": now + BACKUP_PERIODS[frequency], "status": "pending"}
+
+
+def save_backup_schedule(schedule):
+    directory = Path(WEB_ROOT) / "backups"
+    if directory.is_symlink():
+        raise ValueError("Unsafe backup location")
+    directory.mkdir(mode=0o700, exist_ok=True)
+    path = directory / ".schedule.json"
+    content = json.dumps(schedule)
+    if path.is_file() and path.read_text(encoding="utf-8") == content:
+        return
+    fd, pending = tempfile.mkstemp(dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as output:
+            output.write(content)
+        os.replace(pending, path)
+    finally:
+        Path(pending).unlink(missing_ok=True)
+
+
+def scheduled_backup_tick(now=None):
+    """Only back up settings automatically. Full DB snapshots stay administrator-initiated."""
+    from tools.backup import create_backup
+    now = int(time.time()) if now is None else now
+    with BACKUP_LOCK:
+        schedule = backup_schedule(now)
+        if schedule["next"] is None or schedule["next"] > now:
+            save_backup_schedule(schedule)
+            return
+        schedule.update(status="running", next=now + 3600)
+        save_backup_schedule(schedule)
+        try:
+            with ENV_LOCK:
+                create_backup(root=Path(WEB_ROOT), configuration_only=True)
+            schedule.update(status="complete", last=now, next=now + BACKUP_PERIODS[schedule["frequency"]])
+        except Exception:
+            schedule.update(status="failed")
+            raise
+        finally:
+            save_backup_schedule(schedule)
+
+
+def backup_scheduler():
+    while True:
+        try:
+            scheduled_backup_tick()
+        except Exception:
+            print("[PORTAL] Scheduled backup failed. Check backup storage and saved settings.", flush=True)
+        time.sleep(60)
+
+
 PORTAL_API_GET_PATHS = {
     "/api/setup-status", "/api/export-manifest", "/api/playback-readiness",
     "/api/integrations", "/api/maintenance",
     "/api/diagnostics/export", "/api/diagnostics",
     "/api/config-export", "/api/export-profile", "/api/export-aiometadata",
-    "/api/profile-recommendation", "/api/update-plan", "/api/proxy-config",
+    "/api/profile-recommendation", "/api/update-plan", "/api/updates", "/api/proxy-config",
     "/api/status", "/api/manifest-info", "/api/env", "/api/logs",
     "/api/templates", "/api/backup", "/api/resources", "/api/health-stats", "/api/engine-status",
     "/api/watchdog", "/api/zilean", "/api/zilean-stats",
@@ -2538,6 +2612,7 @@ PORTAL_API_GET_PATHS = {
 }
 
 PORTAL_API_POST_PATHS = {
+    "/api/updates/run", "/api/updates/enable", "/api/updates/disable", "/api/updates/rollback",
     "/api/webhook-test", "/api/setup", "/api/repush-config", "/api/aiometadata/apply-template",
     "/api/validate-provider", "/api/test-provider", "/api/smoke-test", "/api/test-playback",
     "/api/config-import", "/api/save-env",
@@ -4297,6 +4372,7 @@ button:hover {{ background: #0369a1; }}
             "/api/export-profile": self.handle_api_export_profile,
             "/api/export-aiometadata": self.handle_api_export_aiometadata,
             "/api/profile-recommendation": self.handle_api_profile_recommendation,
+            "/api/updates": self.handle_api_updates,
             "/api/update-plan": lambda: self.json_response({
                 "status": "manual-review",
                 "commands": ["git stash push -m aio-update-rescue", "git pull origin main", "git stash pop", "docker compose pull", "docker compose build --pull", "docker compose up -d"],
@@ -4589,6 +4665,24 @@ button:hover {{ background: #0369a1; }}
         except Exception:
             self.json_response({"success": False, "error": "The Compose controller is unreachable. Retry when setup is not running."}, 503)
 
+    def handle_api_updates(self, action=None):
+        if action:
+            self._drain_small_body()
+        try:
+            if not os.environ.get("COMPOSE_CONTROL_SOCKET"):
+                raise OSError()
+            status, payload = (control_request("POST", "/updates/" + action) if action
+                               else control_request("GET", "/updates"))
+            if status == 409:
+                self.json_response({"error": "Controller busy or no rollback available."}, 409)
+                return
+            if status not in (200, 202) or not isinstance(payload, dict):
+                raise ValueError()
+            fields = ("running", "next", "last", "results", "rollback")
+            self.json_response({key: payload.get(key) for key in fields}, status)
+        except (OSError, ValueError, http.client.HTTPException):
+            self.json_response({"error": "Update controller unavailable. Check the controller version and health."}, 503)
+
     def _drain_small_body(self, limit=65536):
         """Consume a small unread request body before closing to avoid TCP RST."""
         if (self.headers.get("Expect") or "").strip().lower() == "100-continue":
@@ -4638,6 +4732,10 @@ button:hover {{ background: #0369a1; }}
             return
 
         post_routes = {
+            "/api/updates/run": lambda: self.handle_api_updates("run"),
+            "/api/updates/enable": lambda: self.handle_api_updates("enable"),
+            "/api/updates/disable": lambda: self.handle_api_updates("disable"),
+            "/api/updates/rollback": lambda: self.handle_api_updates("rollback"),
             "/api/config-bundle-raw": self.handle_api_config_bundle_raw,
             "/api/player-users": lambda: self.handle_api_player_users(mutate=True),
             "/api/people": lambda: self.handle_api_people(mutate=True),
@@ -5551,10 +5649,13 @@ button:hover {{ background: #0369a1; }}
     def handle_api_backup(self):
         try:
             backup_dir = Path(WEB_ROOT) / "backups"
+            if backup_dir.is_symlink():
+                raise ValueError("Unsafe backup location")
             backup_dir.mkdir(parents=True, exist_ok=True)
             sys.path.insert(0, str(WEB_ROOT))
             import tools.backup as stack_backup
-            archive = stack_backup.create_backup(backup_dir, Path(WEB_ROOT), label="manual")
+            with BACKUP_LOCK:
+                archive = stack_backup.create_backup(backup_dir, Path(WEB_ROOT), label="manual")
             if not archive.resolve().is_relative_to(backup_dir.resolve()):
                 raise ValueError("Unsafe backup path")
             try:
@@ -5966,6 +6067,7 @@ button:hover {{ background: #0369a1; }}
             sys.path.insert(0, str(WEB_ROOT))
             import tools.backup as stack_backup
             telemetry = stack_backup.get_backup_telemetry(Path(WEB_ROOT) / "backups", Path(WEB_ROOT))
+            telemetry["schedule"] = backup_schedule()
             self.json_response(telemetry)
         except Exception:
             self.json_response({"success": False, "error": "Internal server error occurred while retrieving backups list."}, 500)
@@ -5985,7 +6087,8 @@ button:hover {{ background: #0369a1; }}
             except (ValueError, TypeError):
                 self.json_response({"success": False, "error": "keep_last must be a positive integer."}, 400)
                 return
-            res = stack_backup.prune_backups(Path(WEB_ROOT) / "backups", keep_last=keep_last, root=Path(WEB_ROOT))
+            with BACKUP_LOCK:
+                res = stack_backup.prune_backups(Path(WEB_ROOT) / "backups", keep_last=keep_last, root=Path(WEB_ROOT))
             try:
                 import tools.activity as stack_activity
                 stack_activity.record("backups-pruned", f"kept last {keep_last}; pruned {len(res.get('pruned', []))}")
@@ -5998,6 +6101,7 @@ button:hover {{ background: #0369a1; }}
             self.json_response({"success": False, "error": "Internal server error occurred while pruning backups."}, 500)
 
     def handle_api_backups_restore(self):
+        global _PLAYER_PREFS_MEMORY_CACHE
         try:
             payload = self.read_json_body()
             filename = payload.get("filename")
@@ -6030,6 +6134,14 @@ button:hover {{ background: #0369a1; }}
             if not resolved_target.is_file():
                 self.json_response({"success": False, "error": "Backup archive not found."}, 404)
                 return
+            try:
+                job = setup_snapshot()
+            except (OSError, ValueError, http.client.HTTPException):
+                self.json_response({"success": False, "error": "Cannot confirm controller status. Retry later."}, 503)
+                return
+            if job.get("updating") or job.get("status") == "running":
+                self.json_response({"success": False, "error": "Wait for setup or updates to finish before restoring."}, 409)
+                return
             sys.path.insert(0, str(WEB_ROOT))
             import tools.backup as stack_backup
             # Preflight: refuse doomed restores before anything is overwritten.
@@ -6047,7 +6159,16 @@ button:hover {{ background: #0369a1; }}
                     "preflight": preflight,
                 }, 400)
                 return
-            ok = stack_backup.restore_backup(resolved_target, Path(WEB_ROOT))
+            with BACKUP_LOCK, ENV_LOCK:
+                if not resolved_target.is_file():
+                    self.json_response({"error": "Selected archive is no longer available."}, 404)
+                    return
+                if Path(ENV_PATH).is_file():
+                    stack_backup.create_backup(backup_dir, Path(WEB_ROOT), configuration_only=True,
+                                               keep_last=0, label="pre-restore")
+                ok = stack_backup.restore_backup(resolved_target, Path(WEB_ROOT))
+                _ENV_CACHE.update(data={}, mtime=0.0, source="")
+                _PLAYER_PREFS_MEMORY_CACHE = None
             try:
                 import tools.activity as stack_activity
                 stack_activity.record("backup-restored" if ok else "backup-restore-failed", filename)
@@ -6484,6 +6605,8 @@ class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
 def run():
     server_address = ("0.0.0.0", PORT)
     httpd = ThreadingHTTPServer(server_address, AppliancePortalHandler)
+    if os.environ.get("AIO_STARTUP_ONLY") != "true":
+        threading.Thread(target=backup_scheduler, name="backup-scheduler", daemon=True).start()
     print(f"[PORTAL] Serving AIOStreams Appliance Portal on 0.0.0.0:{PORT} from {WEB_ROOT}...", flush=True)
     servers = [httpd]
     proxy_httpd = None

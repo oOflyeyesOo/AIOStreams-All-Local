@@ -360,7 +360,7 @@ class PackagedPortalTests(unittest.TestCase):
             self.assertIn('solver-net', config['networks'], filename)
             solver_nets = set(config['services']['flaresolverr'].get('networks') or {})
             self.assertEqual(solver_nets, {'solver-net'}, f'{filename}: flaresolverr must only join solver-net')
-            for caller in ('portal', 'prowlarr', 'stack-bootstrap'):
+            for caller in ('portal', 'prowlarr', 'stack-bootstrap', 'stack-check'):
                 caller_nets = set(config['services'][caller].get('networks') or {})
                 self.assertIn('solver-net', caller_nets, f'{filename}: {caller} must reach solver-net')
             yomi_image = config['services']['yomi']['image']

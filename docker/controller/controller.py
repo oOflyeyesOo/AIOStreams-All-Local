@@ -1,4 +1,4 @@
-"""Authorized Compose controller. Only apply/status are exposed, over a Unix socket."""
+"""Authorized Compose controller. Authenticated local operations over a Unix socket."""
 import hmac
 import http.server
 import json
@@ -14,7 +14,7 @@ import time
 import urllib.parse
 import base64
 from collections import deque
-from tools.release_manager import apply_images, decode_lock
+from tools.release_manager import LOCAL, PIN, apply_images, decode_lock, save_private
 from tools.env_secrets import parse_env_line
 
 try:
@@ -570,59 +570,65 @@ def log_command(arguments, step, timeout=900, allowed_codes=(0,)):
         return code
 
 
+def render_project():
+    own = command_json(['docker', 'inspect', os.environ['HOSTNAME']])[0]
+    project, host_root = project_identity(own)
+    if COMPOSE_FILE not in ('docker-compose.yml', 'compose.manager.yml'):
+        raise RuntimeError('Unsupported Compose definition')
+    compose = ['docker', 'compose', '-p', project, '--project-directory', str(ROOT), '-f', str(ROOT / COMPOSE_FILE)]
+    env_values = read_env_values()
+    replica_flags = derive_replica_flags(env_values) if derive_replica_flags is not None else {}
+    # Runtime-saved values in the shared env file (written via the portal
+    # save-env endpoint) must win over this container's deployment env:
+    # empty auto-collected values here would otherwise shadow them (e.g.
+    # NZB_INDEXER_URL saved just before apply). Deployment secrets stay
+    # pinned from the deployment env so the render matches stack-up.
+    protected = {'SECRET_KEY', 'POSTGRES_PASSWORD', 'PROWLARR_API_KEY',
+                 'PICTORIUM_ADMIN_TOKEN', 'BTTRSUBS_CONFIG_SECRET',
+                 'ADDON_PASSWORD', 'AIO_RELEASE_LOCK_B64', 'AIO_IMAGE_TAG'}
+    runtime_protected = {'AIO_CONTROL_TOKEN', 'AIO_COMPOSE_FILE', 'DOCKER_HOST',
+                         'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR'}
+    runtime_protected_prefixes = ('PYTHON', 'LD_')
+
+    def _is_runtime_protected(name):
+        upper = name.upper()
+        return upper in runtime_protected or upper.startswith(runtime_protected_prefixes)
+
+    render_env = dict(os.environ)
+    # The shared env file's parser deliberately keeps inline comments in
+    # values (e.g. PORT_PICTORIUM=8090 # host port). Process env takes
+    # precedence over compose's own dotenv parsing at render, which strips
+    # them — so strip here too, or the raw comment breaks the render
+    # (invalid hostPort). Same splitter as tools/env_secrets.py.
+    for key, value in env_values.items():
+        if value and key not in protected and not _is_runtime_protected(key):
+            render_env[key] = re.split(r'\s+#', value, maxsplit=1)[0].rstrip()
+    for key in protected:
+        if key == 'ADDON_PASSWORD' and env_values.get('AIO_PORTAL_MANAGED_PASSWORD', '').strip().lower() == 'true' and env_values.get(key):
+            render_env[key] = re.split(r'\s+#', env_values[key], maxsplit=1)[0].rstrip()
+            continue
+        if not render_env.get(key) and env_values.get(key):
+            render_env[key] = re.split(r'\s+#', env_values[key], maxsplit=1)[0].rstrip()
+    for key, value in replica_flags.items():
+        if not _is_runtime_protected(key):
+            render_env[key] = value
+    rendered = rewrite_mount_paths(
+        command_json(compose + ['--profile', '*', 'config', '--format', 'json'], env=render_env),
+        host_root,
+    )
+    release_value = os.environ.get('AIO_RELEASE_LOCK_B64', '')
+    if not release_value:
+        release_value = env_values.get('AIO_RELEASE_LOCK_B64', '')
+    if release_value:
+        rendered = apply_images(rendered, decode_lock(release_value))
+    return project, rendered, env_values
+
+
 def apply():
     temporary = None
     try:
-        own = command_json(['docker', 'inspect', os.environ['HOSTNAME']])[0]
-        project, host_root = project_identity(own)
-        if COMPOSE_FILE not in ('docker-compose.yml', 'compose.manager.yml'):
-            raise RuntimeError('Unsupported Compose definition')
-        compose = ['docker', 'compose', '-p', project, '--project-directory', str(ROOT), '-f', str(ROOT / COMPOSE_FILE)]
-        env_values = read_env_values()
-        replica_flags = derive_replica_flags(env_values) if derive_replica_flags is not None else {}
-        # Runtime-saved values in the shared env file (written via the portal
-        # save-env endpoint) must win over this container's deployment env:
-        # empty auto-collected values here would otherwise shadow them (e.g.
-        # NZB_INDEXER_URL saved just before apply). Deployment secrets stay
-        # pinned from the deployment env so the render matches stack-up.
-        protected = {'SECRET_KEY', 'POSTGRES_PASSWORD', 'PROWLARR_API_KEY',
-                     'PICTORIUM_ADMIN_TOKEN', 'BTTRSUBS_CONFIG_SECRET',
-                     'ADDON_PASSWORD', 'AIO_RELEASE_LOCK_B64', 'AIO_IMAGE_TAG'}
-        runtime_protected = {'AIO_CONTROL_TOKEN', 'AIO_COMPOSE_FILE', 'DOCKER_HOST',
-                             'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR'}
-        runtime_protected_prefixes = ('PYTHON', 'LD_')
-
-        def _is_runtime_protected(name):
-            upper = name.upper()
-            return upper in runtime_protected or upper.startswith(runtime_protected_prefixes)
-
-        render_env = dict(os.environ)
-        # The shared env file's parser deliberately keeps inline comments in
-        # values (e.g. PORT_PICTORIUM=8090 # host port). Process env takes
-        # precedence over compose's own dotenv parsing at render, which strips
-        # them — so strip here too, or the raw comment breaks the render
-        # (invalid hostPort). Same splitter as tools/env_secrets.py.
-        for key, value in env_values.items():
-            if value and key not in protected and not _is_runtime_protected(key):
-                render_env[key] = re.split(r'\s+#', value, maxsplit=1)[0].rstrip()
-        for key in protected:
-            if key == 'ADDON_PASSWORD' and env_values.get('AIO_PORTAL_MANAGED_PASSWORD', '').strip().lower() == 'true' and env_values.get(key):
-                render_env[key] = re.split(r'\s+#', env_values[key], maxsplit=1)[0].rstrip()
-                continue
-            if not render_env.get(key) and env_values.get(key):
-                render_env[key] = re.split(r'\s+#', env_values[key], maxsplit=1)[0].rstrip()
-        for key, value in replica_flags.items():
-            if not _is_runtime_protected(key):
-                render_env[key] = value
-        rendered = rewrite_mount_paths(
-            command_json(compose + ['--profile', '*', 'config', '--format', 'json'], env=render_env),
-            host_root,
-        )
-        release_value = os.environ.get('AIO_RELEASE_LOCK_B64', '')
-        if not release_value:
-            release_value = env_values.get('AIO_RELEASE_LOCK_B64', '')
-        if release_value:
-            rendered = apply_images(rendered, decode_lock(release_value))
+        project, rendered, env_values = render_project()
+        apply_image_holds(project, rendered)
         descriptor, temporary = tempfile.mkstemp(suffix='.json')
         with os.fdopen(descriptor, 'w') as output:
             json.dump(rendered, output)
@@ -751,6 +757,219 @@ def apply():
             Path(temporary).unlink(missing_ok=True)
 
 
+# The authenticated API never accepts image references, paths or service names.
+# Only these applications can be refreshed, against the deployment's own
+# Compose references (or immutable release lock), and only if already healthy.
+UPDATE_SERVICES = ('aiostreams', 'aiometadata', 'prowlarr', 'zilean', 'yomi',
+                   'pictorium', 'flaresolverr', 'bttrsubs')
+UPDATE_FILE = Path('/runtime/updates.json')
+UPDATE_WEEK = 7 * 24 * 60 * 60
+UPDATE_BUSY = False
+
+
+def update_state():
+    if UPDATE_FILE.is_symlink():
+        raise ValueError('Invalid maintenance state')
+    if UPDATE_FILE.exists():
+        return json.loads(UPDATE_FILE.read_text(encoding='utf-8'))
+    return {'next': None, 'last': None, 'results': {}, 'rollback': {}, 'holds': {}}
+
+
+def update_status():
+    with LOCK:
+        state = update_state()
+        return {'running': UPDATE_BUSY, 'next': state['next'], 'last': state['last'],
+                'results': state['results'], 'rollback': sorted(state['rollback'])}
+
+
+def image_tag(project, name, image_id):
+    if name not in UPDATE_SERVICES or not LOCAL.fullmatch(image_id):
+        raise ValueError('Invalid recovery image')
+    return f'aio-recovery-{project}-{name}:' + image_id.removeprefix('sha256:')
+
+
+def apply_image_holds(project, config):
+    # Normal setup must not immediately reinstall a failed image. A new
+    # deployment pin or successful explicit update supersedes this hold.
+    for name, hold in update_state()['holds'].items():
+        service = config['services'].get(name)
+        if service and service.get('image') == hold['target']:
+            service['image'] = image_tag(project, name, hold['id'])
+
+
+def update_command(*args, timeout=600):
+    # Never include Docker output or rendered configuration in status/logs.
+    return subprocess.run(['docker', *args], capture_output=True, check=True, text=True,
+                          encoding='utf-8', errors='replace', timeout=timeout).stdout.strip()
+
+
+def service_id(project, name):
+    args = ['ps', '-q', '--no-trunc',
+            '--filter', f'label=com.docker.compose.project={project}',
+            '--filter', f'label=com.docker.compose.service={name}']
+    ids = update_command(*args, timeout=15).split()
+    return ids[0] if len(ids) == 1 else None
+
+
+def verified_snapshot(project):
+    portal = service_id(project, 'portal')
+    if not portal:
+        raise RuntimeError('Portal unavailable')
+    # The full archive streams PostgreSQL through the controller RPC as one
+    # response. Avoid buffering a multi-GB database for an image-only rollback.
+    script = """from pathlib import Path
+import tarfile
+from tools.backup import create_backup
+path = create_backup(root=Path('/app'), label='pre-update', configuration_only=True)
+with tarfile.open(path, 'r:gz') as archive:
+    env = archive.getmember('.env')
+    if not env.isfile() or not env.size:
+        raise RuntimeError('Missing settings')
+"""
+    update_command('exec', '-w', '/app', portal, 'python3', '-c', script, timeout=1200)
+
+
+def deploy_image(project, config, name, image):
+    # Use an override in the temporary config only. No project files are changed.
+    service = config['services'][name]
+    rendered = {**config, 'services': {**config['services'], name: {**service, 'image': image}}}
+    with tempfile.TemporaryDirectory() as temp:
+        path = Path(temp) / 'maintenance.json'
+        path.write_text(json.dumps(rendered), encoding='utf-8')
+        update_command('compose', '-p', project, '-f', str(path), 'up', '-d', '--no-deps',
+                       '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '600',
+                       name, timeout=660)
+
+
+def restore_image(project, config, name, state):
+    previous = state['rollback'][name]
+    tag = image_tag(project, name, previous['id'])
+    if update_command('image', 'inspect', '--format', '{{.Id}}', tag) != previous['id']:
+        raise RuntimeError('Recovery image missing')
+    deploy_image(project, config, name, tag)
+    state['holds'][name] = state['rollback'].pop(name)
+
+
+def update_application(project, config, name, state):
+    service = config['services'][name]
+    target = service['image']
+    container = service_id(project, name)
+    if not container:
+        return
+    current = command_json(['docker', 'inspect', container])[0]
+    if current['State'].get('Health', {}).get('Status') != 'healthy':
+        state['results'][name] = 'Skipped because the container is not healthy'
+        return
+    old = current['Image']
+    if not LOCAL.fullmatch(target):
+        if PIN.fullmatch(target) and current['Config']['Image'] == target:
+            state['results'][name] = 'Up to date'
+            return
+        update_command('pull', target)
+    candidate = update_command('image', 'inspect', '--format', '{{.Id}}', target)
+    if candidate == old:
+        state['results'][name] = 'Up to date'
+        return
+    if not LOCAL.fullmatch(candidate):
+        raise RuntimeError('Image unavailable')
+    if 'backup' not in state['results']:
+        state['results']['backup'] = 'Creating and verifying a backup'
+        save_private(UPDATE_FILE, state)
+        verified_snapshot(project)
+        state['results']['backup'] = 'Verified'
+    # Pin the previous image before replacement and persist recovery metadata
+    # first, so the rollback action survives a controller restart.
+    update_command('image', 'tag', old, image_tag(project, name, old))
+    state['rollback'][name] = {'id': old, 'target': target}
+    state['results'][name] = 'Waiting for health check'
+    save_private(UPDATE_FILE, state)
+    try:
+        deploy_image(project, config, name, target)
+    except (OSError, subprocess.SubprocessError, RuntimeError):
+        state['next'] = None
+        state['holds'][name] = state['rollback'][name]
+        try:
+            restore_image(project, config, name, state)
+        except (OSError, RuntimeError, subprocess.SubprocessError, ValueError):
+            state['results'][name] = 'Rollback failed. Check the container logs'
+        else:
+            state['results'][name] = 'Update failed. Previous image restored'
+        return False
+    state['holds'].pop(name, None)
+    state['results'][name] = 'Updated'
+
+
+def run_updates(rollback=False):
+    global UPDATE_BUSY
+    try:
+        state = update_state()
+        state['results'] = {}
+        if state['next']:
+            state['next'] = None if rollback else int(time.time()) + UPDATE_WEEK
+        save_private(UPDATE_FILE, state)
+        try:
+            project, config, _ = render_project()
+            for name in UPDATE_SERVICES:
+                service = config['services'].get(name, {})
+                health = service.get('healthcheck', {})
+                if (not service.get('image') or service.get('build') or service.get('profiles')
+                        or service.get('deploy', {}).get('replicas') == 0 or not health.get('test')
+                        or health.get('disable') or health['test'][0] == 'NONE'):
+                    continue
+                if rollback and name not in state['rollback']:
+                    continue
+                try:
+                    if rollback:
+                        restore_image(project, config, name, state)
+                        state['results'][name] = 'Restored'
+                    else:
+                        if update_application(project, config, name, state) is False:
+                            break
+                except (OSError, RuntimeError, subprocess.SubprocessError, ValueError):
+                    if state['results'].get('backup') not in (None, 'Verified'):
+                        state['results']['backup'] = 'Backup incomplete. No applications changed'
+                        break
+                    state['results'].setdefault(name, 'Restore failed' if rollback else 'Image check failed')
+                save_private(UPDATE_FILE, state)
+        except Exception:
+            state['results']['controller'] = 'Maintenance interrupted. Check Compose settings and logs'
+        state['last'] = int(time.time())
+        save_private(UPDATE_FILE, state)
+    finally:
+        with LOCK:
+            UPDATE_BUSY = False
+
+
+def request_updates(action):
+    global UPDATE_BUSY
+    with LOCK:
+        if UPDATE_BUSY or JOB['status'] == 'running':
+            return 409
+        state = update_state()
+        if action in ('enable', 'disable'):
+            state['next'] = int(time.time()) + UPDATE_WEEK if action == 'enable' else None
+            save_private(UPDATE_FILE, state)
+            return 200
+        if action == 'scheduled' and (not state['next'] or state['next'] > time.time()):
+            return 204
+        if action not in ('scheduled', 'run', 'rollback'):
+            return 404
+        if action == 'rollback' and not state['rollback']:
+            return 409
+        UPDATE_BUSY = True
+    threading.Thread(target=run_updates, args=(action == 'rollback',), daemon=True).start()
+    return 202
+
+
+def schedule_updates():
+    while True:
+        time.sleep(60)
+        try:
+            request_updates('scheduled')
+        except (OSError, ValueError, KeyError):
+            print('Maintenance state unavailable', flush=True)
+
+
 def control_authorized(provided):
     expected = os.environ.get('AIO_CONTROL_TOKEN', '')
     return bool(expected) and hmac.compare_digest(str(provided or ''), expected)
@@ -771,9 +990,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.respond(401, {'error': 'unauthorized'})
             return
         url = urllib.parse.urlsplit(self.path)
+        if url.path == '/updates':
+            try:
+                self.respond(200, update_status())
+            except (OSError, KeyError, ValueError):
+                self.respond(503, {'error': 'Maintenance state unavailable'})
+            return
         if url.path == '/status':
             with LOCK:
-                snapshot = {**JOB, 'logs': list(JOB['logs'])}
+                snapshot = {**JOB, 'updating': UPDATE_BUSY, 'logs': list(JOB['logs'])}
             self.respond(200, snapshot)
             return
         if url.path == '/docker-ready':
@@ -794,6 +1019,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         if not control_authorized(self.headers.get('X-AIO-Control-Token')):
             self.respond(401, {'error': 'unauthorized'})
+            return
+        if self.path in ('/updates/run', '/updates/rollback', '/updates/enable', '/updates/disable'):
+            try:
+                status = request_updates(self.path.rsplit('/', 1)[1])
+                self.respond(status, update_status())
+            except (OSError, KeyError, ValueError):
+                self.respond(503, {'error': 'Maintenance state unavailable'})
             return
         if self.path == '/rebuild-lumiere':
             # Synchronous one-shot: there is no job state to queue behind.
@@ -848,7 +1080,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.respond(404, {'error': 'Unknown action'})
             return
         with LOCK:
-            if JOB['status'] == 'running':
+            if UPDATE_BUSY or JOB['status'] == 'running':
                 self.respond(409, {'success': False, 'message': 'Setup is already running.'})
                 return
             JOB.update(status='running', step='Applying configuration', exit_code=None, logs=deque(maxlen=80))
@@ -882,4 +1114,5 @@ if __name__ == '__main__':
             # the world-writable fallback is confined to this stack.
             print("control socket chown failed; falling back to 0666", flush=True)
             os.chmod(SOCKET, 0o666)
+        threading.Thread(target=schedule_updates, daemon=True).start()
         server.serve_forever()

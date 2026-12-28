@@ -1,7 +1,7 @@
 """Read-only internal, host-port, portal-route, and Cloudflare origin reachability checks.
 
 Run inside Compose test profile (`docker compose --profile test run --rm stack-check`)
-or directly on the host (`python tests/check_stack.py --full`).
+or directly on the host (`python tests/check_stack.py --mode full`).
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -48,7 +48,6 @@ HTTP_CHECKS.update(
 )
 TCP_CHECKS = {"shared-postgres": 5432, "shared-redis": 6379, **{
     host: TCP_PORTS[host] for host in (
-        "flaresolverr",
         "pictorium", "zilean", "lumiere-db",
     )
 }}

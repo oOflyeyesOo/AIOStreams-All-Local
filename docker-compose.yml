@@ -32,6 +32,7 @@ services:
       stremio-net:
         aliases:
           - stack-check
+      solver-net: {}
 
   # ============================================================================
   # 0. BUILT-IN WEB PORTAL & SETUP HUB (PORT 8088)

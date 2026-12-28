@@ -82,6 +82,10 @@ jobs:
           docker build -f docker/packaged/Dockerfile --target portal -t aio-feature-tools .
           docker compose -p aio-feature-tests -f compose.test.yml up -d --wait shared-postgres
           docker run --rm --user root -e AIO_PROJECT_NAME=aio-feature-tests -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/src:ro" --entrypoint python3 aio-feature-tools /src/tests/check_backup_restore_live.py
+      - name: Test application updates and health rollback
+        run: |
+          docker image inspect alpine:3.25.1 >/dev/null 2>&1 || docker pull alpine:3.25.1
+          python3 tests/check_update_rollback_live.py
       - name: Clean up test project
         if: always()
         run: |

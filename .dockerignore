@@ -20,3 +20,7 @@ outputs/
 **/__pycache__
 *.log
 *.tmp
+backups/
+.private-upgrades/
+.openchamber/
+.opencode/

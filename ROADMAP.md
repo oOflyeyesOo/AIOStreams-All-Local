@@ -1,6 +1,15 @@
 # AIO Local — status and roadmap
 
-See the [November 25 audit & 24/7 stability roadmap](docs/DEVELOPMENT-ROADMAP.md#deep-dive-247-stability-security--missing-links-roadmap--november-25-2026) for the current
+## Current maintenance priorities
+
+1. Preserve the existing deployment, persistent data and configuration during a source checkout migration. Validate both a clean installation and a restart with existing state.
+2. Check provider access before applying settings. Keep credentials out of diagnostic results and use the active service inventory for health checks.
+3. Schedule configuration backups with bounded retention. Verify restores separately against a disposable database.
+4. Offer opt-in application updates with health checks, a pre-update backup and rollback to the previous images.
+
+## Historical roadmap
+
+See the [November 25 audit & 24/7 stability roadmap](docs/archive/DEVELOPMENT-ROADMAP.md#deep-dive-247-stability-security--missing-links-roadmap--november-25-2026) for the current
 review, verified findings, and active implementation plan. Status below is historical.
 
 Updated 2026-11-17. Goal: deploy through Docker Compose or a management app,

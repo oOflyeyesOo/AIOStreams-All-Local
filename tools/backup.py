@@ -288,12 +288,14 @@ def default_keep_last(root: Path = None) -> int:
     return 7
 
 
-def create_backup(output_dir: Path = None, root: Path = None, include_cache: bool = False, keep_last: int = None, label: str = None) -> Path:
+def create_backup(output_dir: Path = None, root: Path = None, include_cache: bool = False,
+                  keep_last: int = None, label: str = None, *, configuration_only=False) -> Path:
     """Create a compressed .tar.gz backup archive.
 
     `label` (e.g. "manual", "pre-update") is sanitized and embedded in
     the archive name; labeled archives are protected from auto-prune so a
     deliberate snapshot is never silently aged out.
+    Scheduled configuration snapshots intentionally omit live databases and caches.
     """
     if root is None:
         root = get_project_root()
@@ -320,13 +322,15 @@ def create_backup(output_dir: Path = None, root: Path = None, include_cache: boo
 
         # 1. Back up .env if present
         env_file = root / ".env"
+        if configuration_only and (not env_file.is_file() or not env_file.stat().st_size):
+            raise ValueError("Save settings before creating a configuration backup")
         if env_file.is_file():
             shutil.copy2(env_file, staging_dir / ".env")
 
         # 2. Dump PostgreSQL databases
         pg_dump_file = staging_dir / "postgres_cluster.sql"
-        pg_ok = dump_postgres(pg_dump_file)
-        if not pg_ok:
+        pg_ok = not configuration_only and dump_postgres(pg_dump_file)
+        if not pg_ok and not configuration_only:
             print("  [!] Note: shared-postgres container not reachable for pg_dump.", flush=True)
 
         # 3. Back up essential configuration and database files
@@ -350,6 +354,9 @@ def create_backup(output_dir: Path = None, root: Path = None, include_cache: boo
             ("bttrsubs", True)
         ]
 
+        if configuration_only:
+            items_to_backup = [("player_preferences.json", False)]
+
         for item_rel, is_dir in items_to_backup:
             src = data_dir / item_rel
             dest = staging_data / item_rel
@@ -367,6 +374,7 @@ def create_backup(output_dir: Path = None, root: Path = None, include_cache: boo
         sqlite_snapshot_ok = not sqlite_fallback_files
         manifest = {
             "format": "aio-backup-v1",
+            "configurationOnly": configuration_only,
             "postgresIncluded": pg_ok,
             "sqliteSnapshot": sqlite_snapshot_ok,
         }
@@ -392,6 +400,7 @@ def create_backup(output_dir: Path = None, root: Path = None, include_cache: boo
         members={m.name:m.size for m in archive.getmembers()}
     profile_ok=all(members.get('data/aiostreams/'+item,0)>0 for item in ('db.sqlite','aiostreams_install.json'))
     status={'archive':archive_path.name,'createdAt':datetime.now(timezone.utc).isoformat(),
+            'configurationOnly':configuration_only,
             'sizeBytes':archive_path.stat().st_size,'sha256':digest.hexdigest(),
             'postgresIncluded':pg_ok,'configurationIncluded':env_file.is_file(),
             'profileIncluded':profile_ok,'sqliteSnapshot':sqlite_snapshot_ok,
@@ -497,6 +506,7 @@ def get_backup_telemetry(output_dir: Path = None, root: Path = None) -> dict:
         total_bytes += sz
         mtime = datetime.fromtimestamp(stat_info.st_mtime, timezone.utc).isoformat()
         pg_inc = None
+        configuration_only = False
         complete = None
         status = "unverified"
         sidecar_path = arch.with_suffix(arch.suffix + ".json")
@@ -507,6 +517,9 @@ def get_backup_telemetry(output_dir: Path = None, root: Path = None) -> dict:
                     pg_inc = bool(sidecar.get("postgresIncluded"))
                     complete = bool(sidecar.get("complete"))
                     status = "complete" if complete else "partial"
+                    configuration_only = sidecar.get("configurationOnly") is True
+                    if configuration_only:
+                        status = "configuration"
             except (OSError, ValueError, TypeError):
                 pass
         items.append({
@@ -514,6 +527,7 @@ def get_backup_telemetry(output_dir: Path = None, root: Path = None) -> dict:
             "size_mb": round(sz / (1024 * 1024), 2),
             "mtime": mtime,
             "postgresIncluded": pg_inc,
+            "configurationOnly": configuration_only,
             "complete": complete,
             "status": status,
         })
@@ -534,7 +548,8 @@ def latest_backup_status(directory):
     try:
         data=json.loads(archive.with_suffix(archive.suffix+'.json').read_text(encoding='utf-8'))
         if data.get('archive')!=archive.name or data.get('sizeBytes')!=archive.stat().st_size:raise ValueError('Backup changed')
-        return {key:data.get(key) for key in ('archive','createdAt','sizeBytes','sha256','postgresIncluded','configurationIncluded','profileIncluded','complete')} | {'status':'complete' if data.get('complete') else 'partial'}
+        status = 'configuration' if data.get('configurationOnly') else 'complete' if data.get('complete') else 'partial'
+        return {key:data.get(key) for key in ('archive','createdAt','sizeBytes','sha256','postgresIncluded','configurationIncluded','profileIncluded','complete')} | {'status':status}
     except (OSError,ValueError):return {'status':'unverified','complete':False,'archive':archive.name}
 
 

@@ -36,6 +36,7 @@ services:
       stremio-net:
         aliases:
         - stack-check
+      solver-net: {}
   controller:
     logging:
       driver: json-file

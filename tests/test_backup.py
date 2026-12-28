@@ -10,6 +10,27 @@ from tools import backup
 
 
 class BackupTests(unittest.TestCase):
+    def test_configuration_snapshot_round_trip_skips_databases(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(backup, "dump_postgres") as dump:
+            root = Path(temp)
+            with self.assertRaises(ValueError):
+                backup.create_backup(root=root, configuration_only=True)
+            (root / ".env").write_text("BASE_URL=http://nas:3001")
+            (root / "data/aiostreams").mkdir(parents=True)
+            (root / "data/aiostreams/db.sqlite").write_bytes(b"not included")
+            (root / "data/player_preferences.json").write_text("{}")
+            archive = backup.create_backup(root=root, configuration_only=True)
+            dump.assert_not_called()
+            self.assertEqual(backup.latest_backup_status(root / "backups")["status"], "configuration")
+            meta = backup.get_backup_telemetry(root=root)["latest"]
+            self.assertTrue(meta["configurationOnly"])
+            self.assertEqual(meta["status"], "configuration")
+            self.assertTrue(backup.preflight_restore(archive)["ok"])
+            self.assertTrue(backup.restore_backup(archive, root / "restored"))
+            self.assertEqual((root / "restored/.env").read_text(), "BASE_URL=http://nas:3001")
+            self.assertTrue((root / "restored/data/player_preferences.json").is_file())
+            self.assertFalse((root / "restored/data/aiostreams/db.sqlite").exists())
+
     def test_backup_restore_round_trip_without_postgres(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir) / "source"

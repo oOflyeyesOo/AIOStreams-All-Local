@@ -169,6 +169,40 @@ function supportsSavedKeyValidation(key) {
   return SUPPORTED_VALIDATION_PROVIDERS.has(getProviderCode(key));
 }
 
+// Never test a newly entered indexer key against a previously saved URL.
+function providerChecks(payload, includeSaved = false) {
+  return fields.flatMap(([name, label]) => {
+    if (!supportsSavedKeyValidation(name) || name === 'NZB_INDEXER_API_KEY') return [];
+    const key = payload[name] || (includeSaved && savedKeys.has(name) ? 'saved' : '');
+    return key ? [{provider: getProviderCode(name), key, label}] : [];
+  });
+}
+
+async function checkProviderKeys(checks) {
+  const report = document.getElementById('key-check-report');
+  report.hidden = false;
+  report.textContent = checks.length ? 'Contacting providers…' : 'Add a supported provider key first.';
+  const results = [];
+  for (let i = 0; i < checks.length; i += 4) {
+    const batch = await Promise.all(checks.slice(i, i + 4).map(async ({provider, key, label}) => {
+      try {
+        const result = await api('/api/validate-provider', {
+          method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({provider, key})
+        });
+        const status = {valid: 'Verified', ok: 'Verified', rejected: 'Rejected', invalid: 'Invalid', rate_limited: 'Rate limited'}[result.status];
+        return {label, status: status || 'Unavailable'};
+      } catch {
+        return {label, status: 'Unavailable'};
+      }
+    }));
+    results.push(...batch);
+  }
+  const problems = results.filter(result => result.status !== 'Verified');
+  report.dataset.state = problems.length ? 'warn' : 'ok';
+  if (results.length) report.textContent = results.map(r => `${r.label} — ${r.status}`).join('\n');
+  return problems;
+}
+
 function renderFields(id, values) {
   const target = document.getElementById(id);
   const wrappers = [];
@@ -3146,8 +3180,29 @@ document.getElementById('setup-form').addEventListener('submit',async event=>{
   setupSaveInFlight = true;
   if (typeof setFormDirty === 'function') setFormDirty(true);
   const submittedRevision = settingsEditRevision;
-  setProgress('Saving your configuration','Connecting local services and checking your keys.',true);
   try {
+    const checks = providerChecks(payload);
+    if (checks.length) {
+      setProgress('Checking new keys', 'Verifying access with each provider before saving.', true);
+      const problems = await checkProviderKeys(checks);
+      if (submittedRevision !== settingsEditRevision) {
+        setProgress('Settings changed', 'Review your edits and connect again.');
+        button.disabled = false;
+        return;
+      }
+      const rejected = problems.filter(r => ['Rejected', 'Invalid'].includes(r.status));
+      if (rejected.length) {
+        setProgress('Check your keys', 'Replace or remove rejected keys for ' + rejected.map(r => r.label).join(', ') + '.');
+        button.disabled = false;
+        return;
+      }
+      if (problems.length && !confirm('Unable to verify ' + problems.map(r => r.label).join(', ') + '. Save and connect anyway?')) {
+        setProgress('Setup paused', 'No changes saved. Retry when providers are available.');
+        button.disabled = false;
+        return;
+      }
+    }
+    setProgress('Saving your configuration','Connecting local services.',true);
     await api('/api/save-env',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
     const headers = newPassword ? {Authorization: 'Basic ' + btoa('admin:' + newPassword)} : undefined;
     await api('/api/setup', {method:'POST', headers});
@@ -3156,11 +3211,21 @@ document.getElementById('setup-form').addEventListener('submit',async event=>{
     renderPlaybackReadiness();
     await pollSetup(headers);
   } catch(error) { setProgress('Setup needs attention',error.message); button.disabled=false; notify(error.message, true); }
-  finally { setupSaveInFlight = false; }
+  finally {
+    setupSaveInFlight = false;
+    if (typeof renderQuickSettingsState === 'function') renderQuickSettingsState();
+  }
 });
 
 document.getElementById('refresh-services').addEventListener('click',()=>refreshServices().catch(error=>notify(error.message, true)));
 bindServiceFilterControls();
+document.getElementById('verify-keys')?.addEventListener('click', async event => {
+  if (setupSaveInFlight) return;
+  await withBusy(event.currentTarget, 'Checking…', async () => {
+    const values = Object.fromEntries(fields.map(([key]) => [key, document.getElementById(key)?.value.trim()]));
+    await checkProviderKeys(providerChecks(values, true));
+  });
+});
 document.getElementById('quick-settings-apply')?.addEventListener('click', () => {
   const setupButton = document.getElementById('setup-button');
   if (setupButton && !setupButton.disabled) setupButton.click();
@@ -3223,17 +3288,22 @@ document.getElementById('btn-test-playback')?.addEventListener('click', () => {
   if (typeof runPlaybackTest === 'function') runPlaybackTest();
 });
 
-const backupSched = document.getElementById('backup-schedule-select');
-if (backupSched) {
-  backupSched.addEventListener('change', async () => {
-    const val = backupSched.value;
+for (const [id, key] of [['backup-schedule-select','BACKUP_SCHEDULE'], ['backup-keep-last','BACKUP_KEEP_LAST']]) {
+  const selector = document.getElementById(id);
+  selector?.addEventListener('change', async () => {
+    const val = selector.value;
+    selector.disabled = true;
     try {
-      const res = await api('/api/save-env', { method: 'POST', body: JSON.stringify({ BACKUP_SCHEDULE: val }) });
-      if (res && res.success) {
-        notify(`Automated backup schedule set to: ${val}`);
-      }
-    } catch (e) {
-      notify('Failed to update backup schedule', true);
+      const res = await api('/api/save-env', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({[key]:val})});
+      if (!res?.success) throw new Error('Backup setting rejected');
+      if (cachedEnv) cachedEnv[key] = val;
+      notify(key === 'BACKUP_SCHEDULE' ? `Automatic backups set to ${val}.` : `Keeping ${val} archives on future backups.`);
+    } catch {
+      selector.value = cachedEnv?.[key] || (key === 'BACKUP_SCHEDULE' ? 'daily' : '7');
+      notify('Failed to update backup settings', true);
+    } finally {
+      selector.disabled = false;
+      refreshBackupsList().catch(() => notify('Refresh archives to check the schedule.', true));
     }
   });
 }
@@ -3520,7 +3590,11 @@ if (syncAiomBtn) {
 }
 
 function setFormDirty(dirty) {
-  if (dirty) settingsEditRevision++;
+  if (dirty) {
+    settingsEditRevision++;
+    const report = document.getElementById('key-check-report');
+    if (report) report.hidden = true;
+  }
   setupFormDirty = dirty;
   if (typeof renderQuickSettingsState === 'function') renderQuickSettingsState();
   renderPlaybackReadiness();
@@ -5195,6 +5269,17 @@ function renderBackupArchives(telemetry) {
   const listEl = document.getElementById('backup-archives-list');
   const countPill = document.getElementById('backup-archives-count');
   if (!listEl) return;
+  const schedule = telemetry?.schedule;
+  const status = document.getElementById('backup-schedule-state');
+  if (schedule && status) {
+    const selector = document.getElementById('backup-schedule-select');
+    if (selector && !selector.disabled) selector.value = schedule.frequency;
+    status.textContent = [
+      schedule.frequency === 'off' ? 'Automatic backups off' : schedule.frequency + ' · ' + schedule.status,
+      schedule.last ? 'Last attempt ' + new Date(schedule.last * 1000).toLocaleString() : '',
+      schedule.next ? 'Next ' + new Date(schedule.next * 1000).toLocaleString() : ''
+    ].filter(Boolean).join(' · ');
+  }
   const archives = Array.isArray(telemetry?.archives) ? telemetry.archives : [];
   if (countPill) {
     if (!archives.length) {
@@ -5218,7 +5303,8 @@ function renderBackupArchives(telemetry) {
     const dateStr = parsedDate && !Number.isNaN(parsedDate.getTime()) ? escapeHtml(parsedDate.toLocaleString()) : 'Unknown date';
     const sizeNum = Number(arch.size_mb ?? 0);
     const sizeLabel = `${Number.isFinite(sizeNum) ? sizeNum.toFixed(2) : '0.00'} MB`;
-    const pgBadge = arch.postgresIncluded === true
+    const settingsOnly = arch.configurationOnly === true || arch.status === 'configuration';
+    const pgBadge = settingsOnly ? '<span class="op-badge">Settings only</span>' : arch.postgresIncluded === true
       ? '<span class="op-badge badge-pg-included">Postgres Included</span>'
       : (arch.postgresIncluded === false
         ? '<span class="op-badge badge-pg-missing">No Postgres</span>'
@@ -5229,7 +5315,7 @@ function renderBackupArchives(telemetry) {
         <span class="backup-archive-sub"><span>${dateStr}</span><span>•</span><span>${escapeHtml(sizeLabel)}</span>${pgBadge}</span>
       </div>
       <div class="backup-archive-actions">
-        <button type="button" class="mini-action-btn btn-danger-outline btn-restore-backup" data-archive="${safeName}" aria-label="Restore backup ${safeName}">Restore ↺</button>
+        <button type="button" class="mini-action-btn btn-danger-outline btn-restore-backup" data-archive="${safeName}" data-settings-only="${settingsOnly}" aria-label="Restore backup ${safeName}">Restore ↺</button>
       </div>
     </div>`;
   }).join('');
@@ -5281,7 +5367,8 @@ async function refreshActivityJournal() {
 
 async function restoreBackupArchive(filename, button) {
   if (!filename) return false;
-  if (!confirm(`Restore backup "${filename}"? This will overwrite current stack configuration and databases.`)) return false;
+  const scope = button?.dataset?.settingsOnly === 'true' ? 'settings and player preferences only' : 'stack configuration and databases';
+  if (!confirm(`Restore backup "${filename}"? This will overwrite current ${scope}.`)) return false;
   const restoreBtns = Array.from(document.querySelectorAll?.('.btn-restore-backup') || []);
   const targets = restoreBtns.length ? restoreBtns : (button ? [button] : []);
   const origText = button ? button.textContent : '';
@@ -6714,6 +6801,68 @@ async function refreshHealthTelemetry() {
   }
 }
 
+function initApplicationUpdates() {
+  const weekly = document.getElementById('weekly-updates');
+  const run = document.getElementById('apply-updates');
+  const rollback = document.getElementById('rollback-updates');
+  const status = document.getElementById('update-schedule-state');
+  const output = document.getElementById('update-results');
+  if (!weekly || !run || !rollback || !status || !output) return;
+  let loading = false;
+  let timer;
+  let previous = [];
+  const visible = () => !document.hidden && !run.closest('[hidden]');
+  const actions = {
+    run: () => api('/api/updates/run', {method:'POST'}),
+    rollback: () => api('/api/updates/rollback', {method:'POST'}),
+    enable: () => api('/api/updates/enable', {method:'POST'}),
+    disable: () => api('/api/updates/disable', {method:'POST'})
+  };
+  async function refresh(action) {
+    clearTimeout(timer);
+    if (loading || (!action && !visible())) return;
+    loading = true;
+    weekly.disabled = run.disabled = rollback.disabled = true;
+    let wait = 30000;
+    try {
+      const data = await (action ? actions[action]() : api('/api/updates'));
+      previous = data.rollback || [];
+      weekly.checked = Boolean(data.next);
+      weekly.disabled = run.disabled = Boolean(data.running);
+      rollback.disabled = data.running || !previous.length;
+      status.textContent = [
+        data.running ? 'Updating applications…' : '',
+        data.next ? 'Next run ' + new Date(data.next * 1000).toLocaleString() : 'Weekly updates off',
+        data.last ? 'Last run ' + new Date(data.last * 1000).toLocaleString() : ''
+      ].filter(Boolean).join(' · ');
+      output.textContent = Object.entries(data.results || {}).map(([service,result]) => service + ' — ' + result).join('\n');
+      if (data.running) wait = 3000;
+    } catch (error) {
+      status.textContent = error.status === 409 ? 'Busy or no rollback available. Checking again…' : 'Update controller unavailable. Retrying…';
+      if (error.status === 409) wait = 3000;
+    } finally {
+      loading = false;
+      if (visible()) timer = setTimeout(() => refresh(), wait);
+    }
+  }
+  weekly.addEventListener('change', () => {
+    const enable = weekly.checked;
+    weekly.checked = !enable;
+    if (!enable || confirm('Apply weekly updates starting in seven days? Services may restart during playback.')) {
+      return refresh(enable ? 'enable' : 'disable');
+    }
+  });
+  run.addEventListener('click', () => {
+    if (confirm('Apply the pinned images now? Changed services will restart and playback may pause.')) return refresh('run');
+  });
+  rollback.addEventListener('click', () => {
+    if (confirm('Disable weekly updates and restore previous images for ' + previous.join(', ') + '? Databases will stay unchanged.')) return refresh('rollback');
+  });
+  document.addEventListener('portal:navigation', () => refresh());
+  document.addEventListener('visibilitychange', () => refresh());
+  refresh();
+}
+
 function initHealthTelemetry() {
   document.getElementById('refresh-health')?.addEventListener('click', async event => {
     const btn = event.currentTarget;
@@ -7713,6 +7862,7 @@ async function refreshYomiTelemetry() {
 }
 
 runOperations();
+initApplicationUpdates();
 initHealthTelemetry();
 startHealthStream();
 refreshYomiTelemetry();
