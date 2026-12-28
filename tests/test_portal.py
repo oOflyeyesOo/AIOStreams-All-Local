@@ -19,6 +19,69 @@ spec.loader.exec_module(portal)
 
 
 class PortalTests(unittest.TestCase):
+    def test_update_actions_use_fixed_controller_paths(self):
+        state = {"next": 12345, "last": None, "running": False, "results": {}, "rollback": []}
+        with patch.dict(os.environ, {"COMPOSE_CONTROL_SOCKET": "/test/socket"}), \
+             patch.object(portal, "control_request", return_value=(200, {**state, "debug": "private"})) as control:
+            self.assertEqual(self.request("/api/updates")[0], 401)
+            self.assertEqual(self.request("/api/updates/run", "POST", {}, True,
+                                          {"Origin": "https://example.org"})[0], 403)
+            self.assertEqual(self.request("/api/updates/custom", "POST", {}, True)[0], 404)
+            control.assert_not_called()
+            status, body, _ = self.request("/api/updates", auth=True)
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body), state)
+            control.assert_called_with("GET", "/updates")
+            for action in ("run", "rollback", "enable", "disable"):
+                code = 202 if action in ("run", "rollback") else 200
+                control.return_value = (code, state)
+                path = "/api/updates/" + action
+                self.assertEqual(self.request(path, "POST", {"target": "other"}, True)[0], code)
+                control.assert_called_with("POST", "/updates/" + action)
+            control.return_value = (409, {"error": "private"})
+            status, body, _ = self.request("/api/updates/run", "POST", {}, True)
+            self.assertEqual(status, 409)
+            self.assertNotIn(b"private", body)
+            control.side_effect = OSError("private controller failure")
+            status, body, _ = self.request("/api/updates", auth=True)
+            self.assertEqual(status, 503)
+            self.assertNotIn(b"private", body)
+
+    def test_scheduled_snapshots_persist_and_respect_changes(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(portal, "WEB_ROOT", temp), \
+             patch.object(portal, "read_saved_env", return_value={"BACKUP_SCHEDULE": "daily"}) as config, \
+             patch("tools.backup.create_backup") as create:
+            portal.scheduled_backup_tick(100)
+            portal.scheduled_backup_tick(86499)
+            create.assert_not_called()
+            portal.scheduled_backup_tick(86500)
+            portal.scheduled_backup_tick(86501)
+            create.assert_called_once_with(root=Path(temp), configuration_only=True)
+            data = json.loads(self.request("/api/backups", auth=True)[1])
+            self.assertEqual(data["schedule"], {"frequency": "daily", "last": 86500,
+                                               "next": 172900, "status": "complete"})
+            config.return_value = {"BACKUP_SCHEDULE": "weekly"}
+            portal.scheduled_backup_tick(86502)
+            self.assertEqual(portal.backup_schedule()["next"], 86502 + 7 * 86400)
+            config.return_value = {"BACKUP_SCHEDULE": "off"}
+            portal.scheduled_backup_tick(1000000)
+            self.assertIsNone(portal.backup_schedule()["next"])
+            create.assert_called_once()
+        with self.assertRaises(ValueError):
+            portal.validate_env_field_updates({"BACKUP_SCHEDULE": "bogus"})
+
+    def test_failed_scheduled_backup_retries_later(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(portal, "WEB_ROOT", temp), \
+             patch.object(portal, "read_saved_env", return_value={}), \
+             patch("tools.backup.create_backup", side_effect=OSError("storage full")) as create:
+            portal.scheduled_backup_tick(1)
+            with self.assertRaises(OSError):
+                portal.scheduled_backup_tick(86401)
+            self.assertEqual(portal.backup_schedule()["status"], "failed")
+            self.assertIsNone(portal.backup_schedule()["last"])
+            portal.scheduled_backup_tick(86402)
+            create.assert_called_once()
+
     def test_selected_restart_and_apply_use_distinct_controller_actions(self):
         with patch.dict(portal.os.environ, {'COMPOSE_CONTROL_SOCKET': '/fixture/socket'}), \
              patch.object(portal, 'control_request', return_value=(202, {'success': True})) as control:
@@ -2775,6 +2838,10 @@ class PortalTests(unittest.TestCase):
 
         archive = backup_dir / "aio-backup-20261125-000000-abcdef123456.tar.gz"
         archive.write_bytes(b"fixture-tar")
+        with patch.object(portal, "setup_snapshot", return_value={"updating": True}), \
+             patch("tools.backup.restore_backup") as mock_restore:
+            self.assertEqual(self.request("/api/backups/restore", "POST", {"filename": archive.name}, auth=True)[0], 409)
+            mock_restore.assert_not_called()
         with patch("tools.backup.preflight_restore", return_value={"ok": True}, create=True), \
              patch("tools.backup.restore_backup", return_value=True) as mock_restore:
             status, body, _ = self.request("/api/backups/restore", "POST", {"filename": archive.name}, auth=True)

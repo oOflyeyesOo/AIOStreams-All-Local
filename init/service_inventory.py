@@ -225,7 +225,8 @@ def migrate_compose_profiles(existing=None, incoming=None, *, include_enable_ani
 
 def derive_replica_flags(env_vars=None):
     """Return active ``AIO_ANIME_REPLICAS`` and ``AIO_TUNNEL_REPLICAS`` ('0'|'1')."""
-    source = dict(env_vars) if isinstance(env_vars, dict) else {}
+    from collections.abc import Mapping
+    source = dict(env_vars) if isinstance(env_vars, Mapping) else {}
     updates, _ = migrate_compose_profiles(source, include_enable_anime_sources=False)
     return {
         "AIO_ANIME_REPLICAS": updates.get("AIO_ANIME_REPLICAS", _truthy_replica(source.get("AIO_ANIME_REPLICAS"))),

@@ -672,3 +672,93 @@ test('maintenance release, index status, and configuration portability handlers 
  assert.equal(exportProfileBtn.disabled, false);
  assert.equal(exportProfileBtn.attrs['aria-busy'], undefined);
 });
+
+function updatePanel() {
+  const nodes = new Map(), calls = [], timers = [];
+  let visible = true, accepted = false;
+  const document = {
+    handlers:{}, addEventListener(type, fn) { this.handlers[type] = fn; },
+    getElementById(id) {
+      if (!nodes.has(id)) nodes.set(id, {
+        handlers:{}, addEventListener(type, fn) { this.handlers[type] = fn; },
+        closest() {return !visible;}
+      });
+      return nodes.get(id);
+    }
+  };
+  const context = vm.createContext({
+    document, confirm: () => accepted,
+    clearTimeout(){}, setTimeout(fn, delay){timers.push({fn,delay});},
+    async api(path, options) {
+      calls.push([path, options?.method || 'GET']);
+      return {running:path.endsWith('/run'), next:path.endsWith('/enable') ? 1800000000 : null,
+        last:null, results:{aiostreams:'<test>'}, rollback:['aiostreams']};
+    }
+  });
+  vm.runInContext(source.slice(source.indexOf('function initApplicationUpdates()'),source.indexOf('function initHealthTelemetry()'))+'initApplicationUpdates()',context);
+  return {calls,nodes,document,timers,context,accept(){accepted=true;},hide(){visible=false;}};
+}
+
+test('application update actions confirm before writes, then poll only when visible', async () => {
+  const env = updatePanel();
+  await new Promise(setImmediate);
+  const run = env.nodes.get('apply-updates'), weekly = env.nodes.get('weekly-updates');
+  const rollback = env.nodes.get('rollback-updates');
+  assert.equal(run.disabled, false);
+  assert.equal(rollback.disabled, false);
+  assert.equal(env.nodes.get('update-results').textContent, 'aiostreams — <test>');
+  await run.handlers.click();
+  await rollback.handlers.click();
+  weekly.checked = true;
+  await weekly.handlers.change();
+  assert.equal(weekly.checked,false);
+  assert.deepEqual(env.calls,[['/api/updates','GET']]);
+  env.accept();
+  weekly.checked = true;
+  await weekly.handlers.change();
+  assert.equal(weekly.checked,true);
+  weekly.checked = false;
+  await weekly.handlers.change();
+  await rollback.handlers.click();
+  await run.handlers.click();
+  assert.deepEqual(env.calls.slice(1),['enable','disable','rollback','run'].map(action=>['/api/updates/'+action,'POST']));
+  assert.equal(run.disabled, true);
+  assert.equal(rollback.disabled, true);
+  assert.equal(env.timers.at(-1).delay, 3000);
+  env.hide();
+  await env.timers.at(-1).fn();
+  assert.equal(env.calls.length, 5);
+});
+
+test('controller conflicts disable application updates and retry with a read',async()=>{
+  const env = updatePanel();
+  await new Promise(setImmediate);
+  env.accept();
+  const api = env.context.api;
+  env.context.api = async () => {throw Object.assign(Error('busy'),{status:409});};
+  await env.nodes.get('apply-updates').handlers.click();
+  assert.equal(env.nodes.get('apply-updates').disabled,true);
+  assert.match(env.nodes.get('update-schedule-state').textContent,/Busy/);
+  env.context.api = api;
+  await env.timers.at(-1).fn();
+  assert.equal(env.nodes.get('apply-updates').disabled,false);
+  assert.deepEqual(env.calls.at(-1),['/api/updates','GET']);
+});
+
+test('settings-only backup displays schedule and accurate restore scope', async () => {
+  const nodes = new Map();
+  const document = {getElementById(id) { if(!nodes.has(id)) nodes.set(id,{dataset:{}}); return nodes.get(id); }};
+  let prompt;
+  const context = vm.createContext({document, escapeHtml:value=>value, confirm:message=>{prompt=message; return false;}});
+  vm.runInContext(source.slice(source.indexOf('function renderBackupArchives('),source.indexOf('async function refreshMaintenance(')), context);
+  context.renderBackupArchives({
+    schedule:{frequency:'weekly',status:'pending',next:1810000000},
+    archives:[{name:'settings.tar.gz',configurationOnly:true,postgresIncluded:false}]
+  });
+  assert.equal(nodes.get('backup-schedule-select').value,'weekly');
+  assert.match(nodes.get('backup-schedule-state').textContent,/weekly.*Next/);
+  assert.match(nodes.get('backup-archives-list').innerHTML,/Settings only[\s\S]*data-settings-only="true"/);
+  await context.restoreBackupArchive('settings.tar.gz',{dataset:{settingsOnly:'true'}});
+  assert.match(prompt,/settings and player preferences only/);
+  assert.doesNotMatch(prompt,/databases/);
+});

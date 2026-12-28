@@ -39,10 +39,17 @@ Instead of configuring a dozen containers and addon manifests by hand, run one D
 ### Portal, operations & remote access
 - **4 themes & auto-login Service Viewer.** Switch between **Dark, Light, Ocean, and Ember** and open AIOStreams, AIOMetadata, BttrSubs, Prowlarr, and Pictorium inside the portal without re-entering credentials, with full keyboard shortcut navigation (`?`).
 - **Fleet health, logs & benchmarks.** Monitor live container CPU/RAM/latency, inspect redacted logs, run end-to-end playback, reachability & benchmark checks, export diagnostics reports, and tune per-service memory limits.
-- **Backups, portability & remote access.** Export/import redacted config JSONs or encrypted bundles, schedule/prune `.env` + PostgreSQL/SQLite backups, and optionally publish only your player/metadata endpoints through Cloudflare Tunnel (with DNS/CNAME helpers) or an existing reverse proxy while keeping `:8088` on your LAN.
+- **Backups, portability & remote access.** Export/import redacted config JSONs or encrypted bundles, schedule settings snapshots, create manual PostgreSQL/SQLite archives, and optionally publish only your player/metadata endpoints through Cloudflare Tunnel (with DNS/CNAME helpers) or an existing reverse proxy while keeping `:8088` on your LAN.
 - **Proxmox LXC appliance features.** Guided installer supports unprivileged containers, GPU passthrough, automatic self-healing watchdog, and hourly disk-usage alerts (with optional Discord webhook notifications).
 
 ---
+
+## Maintenance in the portal
+
+- **Keys** checks changed provider credentials before setup. Recheck saved keys when a provider account changes. A successful check confirms access at that moment. It cannot guarantee playback.
+- **Services & Health** shows service availability and live telemetry. Run diagnostics to inspect failures before restarting services.
+- **Backups** schedules daily or weekly snapshots of `.env` and player preferences. Select **Off** to disable them. The first run is one full interval after scheduling. Keep the backup directory private because it contains credentials. Create and verify a full archive separately before database changes.
+- **Application updates** can run on demand or weekly. Weekly updates start disabled. The controller checks eligible healthy applications against their configured image references, respects release pins, and skips local builds and databases. New major versions or digest changes require updating the deployment references. Before replacing an image it verifies a settings snapshot and tags the current image locally. If startup fails, it attempts to restore the previous image and stops weekly updates. **Roll back images** uses those local tags. It cannot reverse database migrations.
 
 ## Setup portal screenshots
 

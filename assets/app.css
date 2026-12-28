@@ -6262,3 +6262,24 @@ details.hub-card-disclosure { align-self:start; height:auto !important; min-heig
     flex-shrink:0; padding:6px 8px !important; font-size:11px !important; min-height:36px !important; white-space:nowrap;
   }
 }
+
+.stack-shortcuts, .update-schedule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.stack-shortcuts { padding: 14px 0 0; }
+.stack-shortcuts a { color: var(--accent-cyan); text-decoration: underline; text-underline-offset: 4px; }
+#quick-settings-group .quick-settings-footer { flex-wrap: wrap; }
+#quick-settings-group .quick-settings-footer > * { flex: 1 1 160px; width: auto; }
+#key-check-report, #update-results { white-space: pre-line; overflow-wrap: anywhere; line-height: 1.65; }
+#key-check-report[data-state="warn"] { color: var(--amber); }
+.update-schedule { padding: 12px 0; border-block: 1px solid var(--line); }
+.update-schedule .optional-service { margin: 0; }
+@media (max-width: 760px) {
+  #quick-settings-group .quick-settings-footer { flex-direction: column; align-items: stretch; }
+  #quick-settings-group .quick-settings-footer > * { flex-basis: auto; }
+}

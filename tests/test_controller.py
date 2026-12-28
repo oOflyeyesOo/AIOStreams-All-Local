@@ -1103,3 +1103,133 @@ class ControllerTests(unittest.TestCase):
         self.assertNotIn(unsaved_token, payload['output'])
         self.assertNotIn(unsaved_token, payload['error'])
         self.assertIn('[REDACTED]', payload['error'])
+
+
+class ApplicationUpdateTests(unittest.TestCase):
+    old = 'sha256:' + '1' * 64
+    new = 'sha256:' + '2' * 64
+    target = 'registry.example/service:v1'
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.config = {'services': {'aiostreams': {
+            'image': self.target, 'healthcheck': {'test': ['CMD', 'probe']}}}}
+        self.current = {'State': {'Health': {'Status': 'healthy'}}, 'Image': self.old}
+        self.commands = []
+        for patcher in (
+            patch.object(controller, 'UPDATE_FILE', Path(temp.name) / 'updates.json'),
+            patch.object(controller, 'UPDATE_BUSY', False),
+            patch.dict(controller.JOB, {'status': 'idle'}),
+            patch.dict(controller.os.environ, {'AIO_CONTROL_TOKEN': CONTROL_TOKEN}),
+            patch.object(controller, 'render_project', return_value=('test', self.config, {})),
+            patch.object(controller, 'command_json', return_value=[self.current]),
+            patch.object(controller, 'update_command', side_effect=self.docker),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def docker(self, *args, timeout=None):
+        self.commands.append(args)
+        if args[0] == 'ps':
+            self.assertIn('label=com.docker.compose.project=test', args)
+            return 'fixture-container'
+        if args[:2] == ('image', 'inspect'):
+            return self.new if args[-1] == self.target else self.old
+        if args[0] == 'compose':
+            self.assertIn('--no-deps', args)
+            self.assertIn('--wait', args)
+            self.assertEqual(args[args.index('--pull') + 1], 'never')
+            self.assertEqual(args[-1], 'aiostreams')
+            self.assertEqual(args[args.index('-p') + 1], 'test')
+            config = json.loads(Path(args[args.index('-f') + 1]).read_text())
+            self.deployed = config['services']['aiostreams']['image']
+        return ''
+
+    def test_authenticated_schedule_defaults_off_and_persists(self):
+        handler = mock_handler('/updates')
+        controller.Handler.do_GET(handler)
+        self.assertIsNone(handler.respond.call_args.args[1]['next'])
+        handler = mock_handler('/updates/enable')
+        with patch.object(controller.time, 'time', return_value=100):
+            controller.Handler.do_POST(handler)
+            self.assertEqual(handler.respond.call_args.args[0], 200)
+            self.assertEqual(controller.update_status()['next'], 100 + 604800)
+            self.assertEqual(controller.request_updates('scheduled'), 204)
+        with patch.object(controller.time, 'time', return_value=604900), patch.object(controller.threading, 'Thread') as thread:
+            self.assertEqual(controller.request_updates('scheduled'), 202)
+            thread.assert_called_once_with(target=controller.run_updates, args=(False,), daemon=True)
+            self.assertTrue(controller.update_status()['running'])
+            self.assertEqual(controller.request_updates('run'), 409)
+            apply = mock_handler('/apply')
+            controller.Handler.do_POST(apply)
+            self.assertEqual(apply.respond.call_args.args[0], 409)
+
+    def test_rejects_invalid_token_arbitrary_updates_and_busy_setup(self):
+        handler = mock_handler('/updates/run')
+        handler.headers.clear()
+        controller.Handler.do_POST(handler)
+        self.assertEqual(handler.respond.call_args.args[0], 401)
+        handler = mock_handler('/updates/shared-postgres')
+        controller.Handler.do_POST(handler)
+        self.assertEqual(handler.respond.call_args.args[0], 404)
+        self.assertEqual(controller.request_updates('rollback'), 409)
+        controller.JOB['status'] = 'running'
+        self.assertEqual(controller.request_updates('run'), 409)
+
+    def test_roll_back_image_and_hold_on_subsequent_setup(self):
+        controller.request_updates('enable')
+        controller.run_updates()
+        self.assertEqual(self.deployed, self.target)
+        self.assertEqual(controller.update_status()['rollback'], ['aiostreams'])
+        self.assertEqual(controller.update_status()['results']['backup'], 'Verified')
+        self.assertEqual(next(args for args in self.commands if args[0] == 'pull'), ('pull', self.target))
+        actions = [args[0] for args in self.commands]
+        self.assertLess(actions.index('exec'), actions.index('compose'))
+        controller.run_updates(True)
+        tag = controller.image_tag('test', 'aiostreams', self.old)
+        self.assertEqual(self.deployed, tag)
+        self.assertIsNone(controller.update_status()['next'])
+        self.assertFalse(controller.update_status()['rollback'])
+        controller.apply_image_holds('test', self.config)
+        self.assertEqual(self.config['services']['aiostreams']['image'], tag)
+
+    def test_backup_failure_stops_before_deployment_and_hides_error(self):
+        with patch.object(controller, 'verified_snapshot', side_effect=RuntimeError('secret')):
+            controller.run_updates()
+        self.assertNotIn('secret', str(controller.update_status()))
+        self.assertIn('incomplete', controller.update_status()['results']['backup'])
+        self.assertFalse(hasattr(self, 'deployed'))
+
+    def test_failed_health_check_restores_original_and_stops_schedule(self):
+        controller.request_updates('enable')
+        with patch.object(controller, 'deploy_image', side_effect=[RuntimeError('failure'), None]) as deploy:
+            controller.run_updates()
+        self.assertEqual(deploy.call_count, 2)
+        self.assertEqual(deploy.call_args.args[-1], controller.image_tag('test', 'aiostreams', self.old))
+        self.assertIn('restored', controller.update_status()['results']['aiostreams'])
+        self.assertIsNone(controller.update_status()['next'])
+
+    def test_failed_recovery_retains_recovery_reference(self):
+        with patch.object(controller, 'deploy_image', side_effect=RuntimeError('failure')):
+            controller.run_updates()
+        self.assertIn('Rollback failed', controller.update_status()['results']['aiostreams'])
+        self.assertEqual(controller.update_status()['rollback'], ['aiostreams'])
+
+    def test_excludes_databases_local_builds_disabled_services_and_unhealthy(self):
+        services = self.config['services']
+        for name in ['portal', 'controller', 'shared-redis', 'shared-postgres', 'yomi', 'bttrsubs']:
+            services[name] = dict(services['aiostreams'])
+        services['bttrsubs']['build'] = {'context': '/workspace'}
+        services['yomi']['deploy'] = {'replicas': 0}
+        self.current['State']['Health']['Status'] = 'unhealthy'
+        controller.run_updates()
+        self.assertEqual(list(controller.update_status()['results']), ['aiostreams'])
+        self.assertEqual([args[0] for args in self.commands], ['ps'])
+
+    def test_no_replacement_for_current_images(self):
+        self.current['Image'] = self.new
+        controller.run_updates()
+        self.assertEqual(controller.update_status()['results'], {'aiostreams': 'Up to date'})
+        self.assertFalse(hasattr(self, 'deployed'))
+        self.assertNotIn('exec', [args[0] for args in self.commands])

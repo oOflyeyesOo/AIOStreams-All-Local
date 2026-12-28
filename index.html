@@ -274,11 +274,19 @@
     <header class="quick-settings-header">
       <div>
         <h2>Connect my stack</h2>
-        <p>Stack status and the apply button live here; every setting has its own page.</p>
+        <p>New provider keys are checked before saving. You can also check saved keys without applying changes.</p>
       </div>
       <span id="quick-settings-state" class="quick-settings-state" role="status" aria-live="polite">Loading saved settings…</span>
     </header>
+    <nav class="stack-shortcuts" aria-label="Stack shortcuts">
+      <a href="#telemetry">Live health</a>
+      <a href="#run-diagnostics">Diagnostics</a>
+      <a href="#btn-refresh-backups">Backups</a>
+      <a href="#show-update-plan">Updates</a>
+    </nav>
+    <p id="key-check-report" class="field-help" role="status" hidden></p>
     <footer class="quick-settings-footer">
+      <button type="button" id="verify-keys" class="light-button">Check provider keys</button>
       <a class="light-button" href="#step-admin-network">Access &amp; Network ↗</a>
       <button type="button" id="quick-settings-apply" class="primary-button">Connect my stack <span>↗</span></button>
     </footer>
@@ -916,7 +924,7 @@
   <span>Per-container fleet metrics (CPU, RAM, Net I/O) ▾</span>
   <span class="fleet-summary-hint">Click to expand</span>
 </summary>
-<div class="fleet-controls"><h3 class="fleet-controls-title">Container Fleet Telemetry</h3><div class="fleet-actions"><button type="button" class="subtle-link" data-download-backup="true">Download Backup (Keep 7) ↓</button><label for="backup-schedule-select" class="fleet-schedule-label">Schedule:<select id="backup-schedule-select" class="subtle-select"><option value="daily" selected>Daily (Keep 7)</option><option value="weekly">Weekly (Keep 7)</option><option value="off">Manual Only</option></select></label><button type="button" id="btn-prune-backups" class="subtle-link fleet-prune-btn">Prune Old Backups ⤓</button></div></div><div class="telemetry-table-wrapper"><table class="telemetry-table"><thead><tr><th>Container</th><th>CPU %</th><th>RAM Used / Limit</th><th>RAM %</th><th>Net I/O</th><th>Status</th></tr></thead><tbody id="telemetry-table-body"><tr><td colspan="6" class="telemetry-empty-cell">Loading live container metrics…</td></tr></tbody></table></div>
+<div class="fleet-controls"><h3 class="fleet-controls-title">Container Fleet Telemetry</h3><div class="fleet-actions"><button type="button" class="subtle-link" data-download-backup="true">Download backup ↓</button><button type="button" id="btn-prune-backups" class="subtle-link fleet-prune-btn">Prune Old Backups ⤓</button></div></div><div class="telemetry-table-wrapper"><table class="telemetry-table"><thead><tr><th>Container</th><th>CPU %</th><th>RAM Used / Limit</th><th>RAM %</th><th>Net I/O</th><th>Status</th></tr></thead><tbody id="telemetry-table-body"><tr><td colspan="6" class="telemetry-empty-cell">Loading live container metrics…</td></tr></tbody></table></div>
 </details></section>
 </details>
 <details class="tool-group"><summary>Backups and maintenance</summary>
@@ -990,6 +998,16 @@
           <button type="button" id="btn-refresh-backups" class="light-button">Refresh archives ↻</button>
         </div>
         <div class="backup-retention-bar">
+          <label class="field-label" for="backup-schedule-select">Automatic backups</label>
+          <select id="backup-schedule-select" class="subtle-select">
+            <option value="off">Off</option>
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+          </select>
+        </div>
+        <p class="field-help">Scheduled archives contain settings and player preferences only. Use a manual backup to include databases.</p>
+        <p id="backup-schedule-state" role="status" class="field-help"></p>
+        <div class="backup-retention-bar">
           <label class="field-label" for="backup-keep-last" style="margin:0;white-space:nowrap;">Keep last</label>
           <select id="backup-keep-last" aria-label="Number of backup archives to keep">
             <option value="3">3 archives</option>
@@ -1011,7 +1029,7 @@
           </div>
           <span class="tools-status-pill" data-state="warn">Overwrites live state</span>
         </div>
-        <p class="op-danger-note">Restoring an archive overwrites current <code>.env</code> settings and databases. Download a fresh backup before restoring.</p>
+        <p class="op-danger-note">Restoring an archive replaces settings and any included databases. Download a fresh backup before restoring.</p>
         <div id="backup-archives-list" class="backup-archives-list" aria-live="polite">Loading backup archives…</div>
       </div>
     </div>
@@ -1025,25 +1043,29 @@
     <div class="op-card-header">
       <div class="op-card-title-group">
         <span class="op-badge">SAFETY</span>
-        <h3>Updates &amp; Safety Net</h3>
+        <h3>Application updates</h3>
       </div>
       <div class="op-card-status">
         <span id="update-state-pill" class="op-state-pill" data-state="idle">Idle</span>
         <span class="op-status-dot"></span>
       </div>
     </div>
-    <p class="op-card-desc">Inspects upgrade requirements, creates pre-flight backups, and manages rollback recovery.</p>
+    <p class="op-card-desc">Update healthy apps to the images pinned in this Compose project. Local builds, disabled services, databases, the portal and the controller are excluded. A failed health check triggers image rollback. The automatic copy covers settings only. Back up databases separately.</p>
     <div class="op-card-actions">
-      <button type="button" id="show-update-plan" class="light-button">Show safe update plan 🔄</button>
+      <button type="button" id="show-update-plan" class="light-button">View update plan</button>
+      <button type="button" id="apply-updates" class="light-button" disabled>Update now</button>
+      <button type="button" id="rollback-updates" class="light-button btn-warning-outline" disabled>Roll back images</button>
+    </div>
+    <div class="update-schedule">
+      <label class="optional-service" for="weekly-updates"><input type="checkbox" id="weekly-updates" disabled> Apply updates weekly</label>
+      <span id="update-schedule-state" role="status">Checking schedule…</span>
     </div>
     <div class="op-console">
       <div class="op-console-header"><span>update · safety-plan</span><span class="code-dot">● ● ●</span></div>
-      <pre id="update-output" aria-live="polite">Backup is recommended before updates.</pre>
+      <pre id="update-output" aria-live="polite">Choose View update plan to inspect the release.</pre>
     </div>
-    <div class="op-safety-callout">
-      <div class="op-safety-title"><strong class="u-text-amber">Rollback Recovery:</strong> If an upgrade encounters issues:</div>
-      <code>docker compose -f compose.tools.yml run --rm release-tools rollback --project aio --state backups/upgrade-state.json</code>
-    </div>
+    <div id="update-results" class="field-help" role="status"></div>
+    <p class="op-card-desc">Rolling back restores previous images and disables weekly updates. To recover data, open <a href="#btn-refresh-backups">Backups</a>.</p>
   </div>
 
   <div class="op-card" id="card-resource-use">
