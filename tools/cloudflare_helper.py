@@ -325,7 +325,7 @@ def _derive_aiometadata_origin(aio_origin: str, aiom_port: int = 4005) -> str:
         parsed = urllib.parse.urlsplit(aio_origin)
         host = (parsed.hostname or "").lower()
         scheme = parsed.scheme or "http"
-        if host == "aiostreams":
+        if host in ("aiostreams", "transcoder"):
             return f"{scheme}://aiometadata:{aiom_port}"
         if host:
             host_fmt = f"[{host}]" if ":" in host and not host.startswith("[") else host
@@ -454,7 +454,7 @@ def recommend_cloudflare_origin(
     Determine the recommended Cloudflare Tunnel origin URL and connector topology.
 
     - In-network `aio-tunnel` (or external connector attached to `stremio-net`):
-      `http://aiostreams:3000`
+      `http://transcoder:3001` (routes through aio-transcoder proxy to aiostreams:3000)
     - External host-network connector:
       `http://127.0.0.1:{PORT_AIOSTREAMS}` (default 3001)
     - External bridge/non-`stremio-net` connector or AIO DinD / unconfigured external:
@@ -505,7 +505,7 @@ def recommend_cloudflare_origin(
             )
         elif ext_mode == "stremio-net":
             connector_mode = "external_stremio_net"
-            recommended_origin = "http://aiostreams:3000"
+            recommended_origin = "http://transcoder:3001"
         else:
             connector_mode = "external_bridge"
             recommended_origin = f"http://host.docker.internal:{resolved_aio_port}"
@@ -519,10 +519,10 @@ def recommend_cloudflare_origin(
             recommended_origin = f"http://127.0.0.1:{resolved_aio_port}"
         else:
             connector_mode = "local_tunnel"
-            recommended_origin = "http://aiostreams:3000"
+            recommended_origin = "http://transcoder:3001"
     elif has_run_token:
         connector_mode = "local_tunnel"
-        recommended_origin = "http://aiostreams:3000"
+        recommended_origin = "http://transcoder:3001"
     else:
         connector_mode = "none"
         recommended_origin = f"http://host.docker.internal:{resolved_aio_port}"
@@ -532,9 +532,9 @@ def recommend_cloudflare_origin(
             saved_parsed = urllib.parse.urlsplit(validate_service_url(saved_origin))
             saved_host = (saved_parsed.hostname or "").lower()
             saved_port = saved_parsed.port or (443 if saved_parsed.scheme == "https" else 80)
-            if saved_host == "aiostreams" and saved_port == 3000 and connector_mode in ("external_host", "external_bridge", "none"):
+            if saved_host in ("aiostreams", "transcoder") and saved_port in (3000, 3001) and connector_mode in ("external_host", "external_bridge", "none"):
                 origin_warning = (
-                    f"Saved Cloudflare origin '{saved_origin}' targets aiostreams:3000, which is unreachable from "
+                    f"Saved Cloudflare origin '{saved_origin}' targets {saved_host}:{saved_port}, which is unreachable from "
                     f"external connectors. Update to {recommended_origin}."
                 )
             elif saved_host in ("localhost", "127.0.0.1", "host.docker.internal") and saved_port == 3000 and resolved_aio_port != 3000:
@@ -562,7 +562,11 @@ def recommend_cloudflare_origin(
             "url": f"http://{lan_ip}:{resolved_aio_port}",
         })
     candidates.append({
-        "label": "Internal Docker Network (built-in aio-tunnel on stremio-net only) — :3000",
+        "label": "Internal Docker Network (built-in aio-tunnel on stremio-net — includes transcode & poster proxy) — :3001",
+        "url": "http://transcoder:3001",
+    })
+    candidates.append({
+        "label": "Internal Docker Network direct (bypasses aio-transcoder proxy) — :3000",
         "url": "http://aiostreams:3000",
     })
 

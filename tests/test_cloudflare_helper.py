@@ -465,7 +465,7 @@ class TestCloudflareHelper(unittest.TestCase):
         self.assertEqual(topo["recommended_origin"], "http://127.0.0.1:13001")
         self.assertEqual(topo["aiometadata_origin"], "http://127.0.0.1:4005")
 
-        # 3. Local aio-tunnel running on stremio-net -> aiostreams:3000
+        # 3. Local aio-tunnel running on stremio-net -> transcoder:3001
         mock_run.return_value = MagicMock(
             returncode=0,
             stdout="cid1\taio-tunnel\tcloudflare/cloudflared:latest\tUp 10 mins\trunning\ttunnel run\tcom.docker.compose.service=cloudflared\taio_stremio-net\n",
@@ -475,7 +475,8 @@ class TestCloudflareHelper(unittest.TestCase):
         self.assertEqual(containers["local_tunnel"]["network_mode"], "stremio-net")
         topo = recommend_cloudflare_origin(containers)
         self.assertEqual(topo["connector_mode"], "local_tunnel")
-        self.assertEqual(topo["recommended_origin"], "http://aiostreams:3000")
+        self.assertEqual(topo["recommended_origin"], "http://transcoder:3001")
+        self.assertEqual(topo["aiometadata_origin"], "http://aiometadata:4005")
         self.assertIsNone(topo["origin_warning"])
 
         # 4. No running connector / AIO DinD default -> host.docker.internal:3001
