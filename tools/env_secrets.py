@@ -15,6 +15,9 @@ INTERNAL_SECRET_DEFAULTS = {
     # BttrSubs per-config encryption. Empty unsafe set: generated when
     # absent/empty, preserved once set (rotating it breaks install URLs).
     'BTTRSUBS_CONFIG_SECRET': set(),
+    # Yomi admin bearer token. Generated automatically on fresh installs,
+    # preserved once set (and never rotated on existing stacks).
+    'YOMI_ADMIN_TOKEN': set(),
     # Shared secret between the portal and controller on their private
     # control socket. Generated when absent/empty, preserved once set;
     # rotating it requires restarting both services with the new value.

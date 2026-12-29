@@ -5826,6 +5826,7 @@ button:hover {{ background: #0369a1; }}
         bundle_exclude = {
             "SECRET_KEY", "POSTGRES_PASSWORD", "PROWLARR_API_KEY",
             "PICTORIUM_ADMIN_TOKEN", "BTTRSUBS_CONFIG_SECRET",
+            "YOMI_ADMIN_TOKEN",
             "AIO_CONTROL_TOKEN", "AIO_PASSWORD_PREVIOUS",
             "REDIS_PASSWORD", "ZILEAN_DB_PASSWORD", "AIOMETADATA_DB_PASSWORD",
         }
