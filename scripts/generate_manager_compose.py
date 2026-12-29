@@ -31,6 +31,8 @@ def generate(source):
     for name, service in source['services'].items():
         service.pop('container_name', None)
         service.pop('build', None)
+        if service.get('pull_policy') == 'build':
+            service.pop('pull_policy', None)
         if name in ('portal', 'stack-bootstrap'):
             # Packaged images align the shared env-file owner with the
             # service user, so the source stack's DAC_OVERRIDE grant
