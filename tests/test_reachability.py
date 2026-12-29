@@ -258,7 +258,7 @@ class TestReachabilityModule(unittest.TestCase):
             )
         self.assertTrue(report["ok"])
         self.assertEqual(report["connector_mode"], "local_tunnel")
-        self.assertEqual(report["checks"][0]["target"], "http://aiostreams:3000")
+        self.assertEqual(report["checks"][0]["target"], "http://transcoder:3001")
         self.assertEqual(report["checks"][0]["status"], "ok")
 
     def test_remote_base_url_failure_and_internal_dns_outside_container(self):
