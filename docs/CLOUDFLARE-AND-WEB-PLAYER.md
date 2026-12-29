@@ -23,14 +23,23 @@ Start or reconcile the stack:
 docker compose up -d
 ```
 
-In the tunnel's public-hostname settings, add a hostname and route it to the
-AIOStreams service URL `http://aiostreams:3000`. Cloudflared is on the same
-Docker network, so use the service name and container port rather than the host
-port. Save the hostname. Do not create a public hostname for the portal.
+In the tunnel's public-hostname settings, add a hostname and route it to
+`http://transcoder:3001`. Cloudflared is on the same Docker network, so use the
+service name and container port rather than the host port. Routing through
+`transcoder:3001` keeps all AIOStreams routes working while also providing:
 
-If remote Stremio clients also need AIOMetadata catalogs, add a separate hostname
-routed to `http://aiometadata:4005`. For web-player-only use, expose only
-AIOStreams.
+- automatic browser/TV transcoding fallback when needed,
+- same-origin AIOMetadata poster proxying at `/poster/...` (and `/aiometa/...`)
+  so HTTPS pages avoid Mixed Content and LAN-IP timeouts, and
+- CORS-safe server-side proxying for redirected `/jellyfin/Items/.../Images/...`
+  thumbnails.
+
+Save the hostname. Do not create a public hostname for the portal.
+
+If remote Stremio clients also need AIOMetadata catalogs directly, you can
+either point them at `https://your-host/aiometa/` or add a separate hostname
+routed to `http://aiometadata:4005`. For web-player-only use, expose only the
+single hostname to `http://transcoder:3001`.
 
 Set the public AIOStreams address in the portal (or `BASE_URL`) to the HTTPS
 hostname clients will use, then choose **Connect my stack** so generated
