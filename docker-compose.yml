@@ -614,7 +614,7 @@ services:
   # Fork lineage: Reclassified FlareSolverr / FlareSolverr (nodriver + real
   # Chrome). Preserves flaresolverr service DNS/API/port for Prowlarr+AIO.
   flaresolverr:
-    image: ghcr.io/ooflyeyesoo/bypassarr@sha256:c25f6ea82452d099100e16b5674fcf7d4c091793e6b253373bbc130839d614b9
+    image: ghcr.io/ooflyeyesoo/bypassarr@sha256:984fed9b9f74bf290583524cf45b4e9859c6a54e1a63cd24d8ccda7c8262fd78
     shm_size: "512mb"
     # Browsers need far more than 200 tasks (Chrome threads/processes);
     # 200 caused chromedriver exits and "can't start new thread" failures.
