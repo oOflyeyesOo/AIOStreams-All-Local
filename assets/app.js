@@ -4008,17 +4008,35 @@ function updateClientTokenPreview() {
       cnameCard.style.display = 'block';
       if (cnameTargetEl) cnameTargetEl.textContent = target;
       const hostUrl = (proxyUrlInput?.value?.trim()) || (baseUrlInput?.value?.trim()) || '';
+      const ipWarningEl = document.getElementById('cf-cname-ip-warning');
+      const isLocalOrIp = (h) => {
+        if (!h) return true;
+        const lower = h.toLowerCase();
+        if (lower === 'localhost' || lower.endsWith('.local') || lower.includes(':')) return true;
+        return /^\d{1,3}(\.\d{1,3}){3}$/.test(lower);
+      };
       if (cnameSubdomainEl) {
         if (hostUrl) {
           try {
             const parsed = new URL(hostUrl.startsWith('http') ? hostUrl : `https://${hostUrl}`);
-            const parts = parsed.hostname.split('.');
-            cnameSubdomainEl.textContent = parts.length > 2 ? parts[0] : '@';
+            if (isLocalOrIp(parsed.hostname)) {
+              cnameSubdomainEl.textContent = '<subdomain>';
+              if (ipWarningEl) {
+                ipWarningEl.textContent = `Your Streaming address is still a local address (${parsed.hostname}). Enter your public subdomain above (e.g. https://watch.yourdomain.com) to fill in the DNS Name.`;
+                ipWarningEl.hidden = false;
+              }
+            } else {
+              const parts = parsed.hostname.split('.');
+              cnameSubdomainEl.textContent = parts.length > 2 ? parts.slice(0, -2).join('.') : '@';
+              if (ipWarningEl) ipWarningEl.hidden = true;
+            }
           } catch (_) {
             cnameSubdomainEl.textContent = 'watch';
+            if (ipWarningEl) ipWarningEl.hidden = true;
           }
         } else {
           cnameSubdomainEl.textContent = 'watch';
+          if (ipWarningEl) ipWarningEl.hidden = true;
         }
       }
     }
@@ -4117,11 +4135,13 @@ function populateCloudflareOriginControls(statusRes) {
   if (presetEl && typeof presetEl.innerHTML === 'string') {
     const prevVal = presetEl.value;
     const seen = new Set();
-    const optionHtml = ['<option value="">Auto (Recommended by topology)</option>'];
+    const optionHtml = ['<option value="">Auto (Recommended)</option>'];
     candidates.forEach(c => {
       if (!c || !c.url || seen.has(c.url)) return;
       seen.add(c.url);
-      optionHtml.push(`<option value="${escapeHtml(c.url)}">${escapeHtml(c.url)}${c.label ? ` (${escapeHtml(c.label)})` : ''}</option>`);
+      const shortUrl = String(c.url).replace(/^https?:\/\//i, '');
+      const shortLabel = c.label ? String(c.label).split('(')[0].trim() : '';
+      optionHtml.push(`<option value="${escapeHtml(c.url)}">${escapeHtml(shortUrl)}${shortLabel ? ` (${escapeHtml(shortLabel)})` : ''}</option>`);
     });
     optionHtml.push('<option value="custom">Custom origin URL…</option>');
     presetEl.innerHTML = optionHtml.join('');

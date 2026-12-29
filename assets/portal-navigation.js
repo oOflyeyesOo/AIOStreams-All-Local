@@ -27,7 +27,7 @@
       streaming: 'Accounts and providers that find your streams: debrid, Usenet, and the optional extras.',
       'catalog-playback': 'What appears in your players: catalogs, artwork, anime metadata, subtitles, and playback preferences.',
       extras: 'Anime sources and live TV — the optional catalogs that round out your players.',
-      'remote-access': 'Reach your stack from outside your network through a Cloudflare Tunnel.'
+      'remote-access': 'Reach your stack from outside your network via Cloudflare Tunnel, Tailscale, WireGuard, or a reverse proxy.'
     };
     // Eight pages; no dedicated Setup page and no Quick-settings hub: each
     // section lives where it belongs and Home carries status plus connect.
@@ -173,10 +173,6 @@
         ['catalogs', 'Catalogs & metadata', ['.section-divider', '.template-selector-box', '#metadata-fields', '#public-databases-panel', '#service-quick-settings']],
         ['subtitles-tracking', 'Subtitles & tracking', ['#subtitles-extras-panel', '#tracking-scrobbling-panel']],
         ['playback-jellyfin', 'Playback & Jellyfin', ['#playback-caching-panel', '#player-prefs-card']]
-      ]],
-      ['step-admin-network', [
-        ['access', 'Addresses & password', ['.step-settings-grid', '.endpoints-grid']],
-        ['cloudflare', 'Cloudflare tunnel', ['#remote-access-guide']]
       ]]
     ];
     for (const [sectionId, tabDefinitions] of sectionTabs) {
@@ -297,8 +293,6 @@
         if (section.id === 'step-streaming-providers') {
           if (selected?.dataset?.portalTask === 'debrid') legacyShow('debrid-provider-container');
           if (selected?.dataset?.portalTask === 'usenet') legacyShow('usenet-primary-container');
-        } else if (section.id === 'step-admin-network' && selected?.dataset?.portalTask === 'cloudflare') {
-          legacyShow('remote-access-guide');
         }
       }
       let ancestor = target;

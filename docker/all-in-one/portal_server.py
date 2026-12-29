@@ -1706,6 +1706,34 @@ def proxy_config(kind, base_url, origin_url=None):
     aio_host = base_url.split('://', 1)[-1].split(':', 1)[0]
     meta_slug = aiometa.split('://', 1)[-1].split(':', 1)[0]
 
+    if kind == "tailscale":
+        return (
+            f"# ==============================================================================\n"
+            f"# Tailscale (Private Tailnet via Serve, or Public via Funnel)\n"
+            f"# ==============================================================================\n"
+            f"# 1) Private access for your own devices (Tailnet only, automatic HTTPS):\n"
+            f"tailscale serve --bg http://127.0.0.1:3001\n\n"
+            f"# 2) OR public HTTPS access (for Stremio/friends without Tailscale installed):\n"
+            f"tailscale funnel --bg http://127.0.0.1:3001\n\n"
+            f"# Check your Tailscale HTTPS URL and copy it into Streaming address above:\n"
+            f"tailscale status --json | grep -o '\"DNSName\":\"[^\"]*\"' | head -n1\n\n"
+            f"# Keep the Setup Portal (:8088) and companion services private on loopback."
+        )
+    if kind == "wireguard":
+        return (
+            f"# ==============================================================================\n"
+            f"# WireGuard VPN (Private Peer / Subnet Access — No Public Domain Needed)\n"
+            f"# ==============================================================================\n"
+            f"# Allow your WireGuard client/peer to reach only port 3001 on this host:\n"
+            f"#   Streaming address: http://<this-host-wg-ip>:3001\n"
+            f"#   Example peer [Interface] / [Peer] AllowedIPs:\n"
+            f"[Peer]\n"
+            f"PublicKey = <SERVER_PUBLIC_KEY>\n"
+            f"Endpoint = <YOUR_HOME_PUBLIC_IP_OR_DDNS>:51820\n"
+            f"AllowedIPs = <THIS_HOST_WG_IP>/32\n"
+            f"PersistentKeepalive = 25\n\n"
+            f"# Note: Keep :8088 (Setup Portal) restricted to trusted admin peers only."
+        )
     if kind == "caddy":
         caddy_aio = base_url.replace('https://', '').replace('http://', '').rstrip('/')
         caddy_meta = aiometa.replace('https://', '').replace('http://', '').rstrip('/')

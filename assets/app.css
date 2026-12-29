@@ -4749,6 +4749,67 @@ a.disabled, button.disabled {
 }
 
 /* Cloudflare Origin Target & Reachability Checks */
+.cf-primary-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.cf-primary-fields > label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cf-optional-dns {
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 10px 14px;
+  background: color-mix(in srgb, var(--panel-elevated) 60%, transparent);
+}
+
+.cf-optional-dns > summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  list-style: none;
+}
+
+.cf-optional-dns > summary::-webkit-details-marker { display: none; }
+.cf-optional-dns > summary::after { content: "▾"; color: var(--text-muted); transition: transform 0.15s ease; }
+.cf-optional-dns[open] > summary::after { transform: rotate(180deg); }
+.cf-optional-dns > summary > span {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  margin-left: auto;
+  margin-right: 6px;
+}
+
+.cf-cname-ip-warning {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--amber) 55%, transparent);
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
+  color: var(--amber);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+@media (max-width: 780px) {
+  .cf-primary-fields {
+    grid-template-columns: 1fr;
+  }
+}
+
 .cf-origin-controls {
   display: grid;
   grid-template-columns: minmax(210px, 0.9fr) minmax(240px, 1.3fr);

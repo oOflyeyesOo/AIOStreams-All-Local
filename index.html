@@ -359,7 +359,7 @@
       <label class="field-label">Access Scope <span>NETWORK ACCESS</span></label>
       <div class="mode-selector-pills" role="radiogroup" aria-label="Access Scope">
         <button type="button" class="mode-pill active" id="scope-local" data-scope="local" role="radio" aria-checked="true"><span class="mode-pill-icon">🏠</span><span class="mode-pill-title">Local Access</span><span class="mode-pill-desc">LAN / Home Network (No Domain Needed)</span></button>
-        <button type="button" class="mode-pill" id="scope-remote" data-scope="remote" role="radio" aria-checked="false"><span class="mode-pill-icon">🌐</span><span class="mode-pill-title">Remote Access<span id="cf-host-badge" class="cf-detected-badge u-hidden">☁️ Connector Found</span></span><span class="mode-pill-desc">Cloudflare Tunnel / Reverse Proxy</span></button>
+        <button type="button" class="mode-pill" id="scope-remote" data-scope="remote" role="radio" aria-checked="false"><span class="mode-pill-icon">🌐</span><span class="mode-pill-title">Remote Access<span id="cf-host-badge" class="cf-detected-badge u-hidden">☁️ Connector Found</span></span><span class="mode-pill-desc">Cloudflare, Tailscale, WireGuard &amp; Proxy</span></button>
       </div>
       <div class="cf-detected-hint" id="cf-detected-hint"></div>
     </div>
@@ -383,29 +383,31 @@
 
   <div id="remote-access-guide" class="remote-access-guide-card" style="display:none;">
     <div class="remote-settings-heading">
-      <h4>Remote access</h4>
-      <p>Choose how devices outside your home connect. For home-only use, select Local Access above.</p>
+      <h4>Remote access setup</h4>
+      <p>Enter the public subdomain you want devices outside your home to use, then pick how traffic reaches port <code>3001</code>.</p>
     </div>
     <div class="remote-player-address">
-      <div><span class="field-label">Player address</span><code id="guide-player-preview">https://watch.yourdomain.com</code></div>
+      <div><span class="field-label">Player address preview</span><code id="guide-player-preview">https://watch.yourdomain.com</code></div>
       <button type="button" class="light-button" id="btn-copy-guide-player-url">Copy address</button>
     </div>
     <div class="integrated-proxy-card">
       <div class="integrated-proxy-inputs">
         <div class="proxy-input-field">
-          <label class="field-label" for="proxy-url">External Domain / Base URL</label>
-          <input id="proxy-url" type="url" placeholder="https://watch.yourdomain.com" aria-label="Reverse proxy external base URL">
-          <span class="field-sub-note">Synced with your Web Player Public Address above</span>
+          <label class="field-label" for="proxy-url">Public subdomain URL <span>REQUIRED FOR REMOTE</span></label>
+          <input id="proxy-url" type="url" placeholder="https://watch.yourdomain.com" aria-label="Reverse proxy external base URL" spellcheck="false">
+          <span class="field-sub-note">Type your full subdomain here (e.g. <code>https://watch.yourdomain.com</code>). Syncs with <strong>Streaming address</strong> above and fills your DNS record below.</span>
         </div>
         <div class="proxy-input-field">
           <label class="field-label" for="proxy-format">Connection Method</label>
           <select id="proxy-format" aria-label="Reverse proxy configuration format">
             <option value="cloudflare" selected>Cloudflare Tunnel</option>
+            <option value="tailscale">Tailscale (Serve / Funnel)</option>
+            <option value="wireguard">WireGuard (VPN / Peer)</option>
             <option value="caddy">Caddy</option>
             <option value="nginx">Nginx</option>
             <option value="traefik">Traefik</option>
           </select>
-          <span class="field-sub-note">Select method to view configuration &amp; controls</span>
+          <span class="field-sub-note">Choose a tunnel, VPN, or reverse proxy to see controls &amp; copy-ready config.</span>
         </div>
       </div>
 
@@ -413,11 +415,11 @@
       <div id="cloudflare-automation-panel" class="cf-dns-hub">
         <div class="cf-hub-banner-title">
           <div class="cf-connector-header">
-            <span class="cf-connector-title">Cloudflare connection</span>
+            <span class="cf-connector-title">Cloudflare Tunnel</span>
             <button type="button" id="btn-scan-cf-connectors" class="mini-action-btn" title="Scan Docker for running Cloudflare connectors">Find connectors</button>
           </div>
           <p class="cf-hub-explanation">
-            Save a tunnel token to connect this stack. Use Test connection to check both the origin and public address.
+            Paste your tunnel token, confirm your subdomain above, then click <strong>Save token</strong> and <strong>Start</strong>.
           </p>
         </div>
 
@@ -431,8 +433,9 @@
             <strong class="u-cyan-12">Manual DNS record</strong>
             <a href="https://dash.cloudflare.com" target="_blank" rel="noopener noreferrer" class="mini-action-btn u-link-11">Open Cloudflare DNS ↗</a>
           </div>
+          <p id="cf-cname-ip-warning" class="cf-cname-ip-warning" hidden></p>
           <p style="font-size:11.5px;color:var(--text-muted);margin:0 0 8px 0;">Without an API token, add this record in Cloudflare under <strong>DNS &rarr; Records &rarr; Add record</strong>:</p>
-          <div class="cf-cname-row">
+          <div class="cf-cname-row" id="cf-cname-row">
             <span>Type: <code>CNAME</code></span>
             <span>Name: <code id="cf-cname-subdomain">watch</code></span>
             <span>Target: <code id="cf-cname-target">&lt;tunnel_id&gt;.cfargotunnel.com</code></span>
@@ -441,39 +444,45 @@
           </div>
         </div>
 
-        <div class="field-grid u-mt-12">
+        <div class="cf-primary-fields u-mt-12">
           <label for="cf-tunnel-token">
-            <span class="field-label"><span class="field-title">Cloudflare Tunnel Token <span>DIRECT INPUT</span></span><small id="cf-tunnel-token-saved" class="saved-indicator" hidden></small><button type="button" id="cf-tunnel-token-remove" class="clear-key" hidden aria-label="Clear saved Cloudflare tunnel token">×</button></span>
+            <span class="field-label"><span class="field-title">Cloudflare Tunnel Token <span>REQUIRED</span></span><small id="cf-tunnel-token-saved" class="saved-indicator" hidden></small><button type="button" id="cf-tunnel-token-remove" class="clear-key" hidden aria-label="Clear saved Cloudflare tunnel token">×</button></span>
             <input id="cf-tunnel-token" type="password" autocomplete="new-password" placeholder="eyJhIjoi... (paste token from Cloudflare Zero Trust)">
-            <span class="field-help-inline">Choose Save token to apply this token. Leaving it blank keeps your saved token.</span>
+            <span class="field-help-inline">Leave blank to keep your saved token. Click <strong>Save token</strong> to update it.</span>
           </label>
-          <label for="cf-zone-id">
-            <span class="field-label">Cloudflare Zone ID (Optional) <span>ZONE ID</span></span>
-            <input id="cf-zone-id" type="text" autocomplete="off" placeholder="Found on domain Overview page in Cloudflare">
-            <span class="field-help-inline">Only needed for automated DNS record creation via API.</span>
-          </label>
-          <label class="u-grid-full" for="cf-api-token">
-            <span class="field-label"><span class="field-title">Cloudflare API Token (Optional) <span>AUTO-DNS ONLY</span></span><small id="cf-api-token-saved" class="saved-indicator" hidden></small></span>
-            <input id="cf-api-token" type="password" autocomplete="new-password" placeholder="Cloudflare API Token with Zone.DNS:Edit permissions">
-            <span class="field-help-inline">Leave blank if creating the CNAME record manually using the 1-click target above.</span>
-          </label>
-          <label class="u-grid-full" for="cf-origin-preset">
-            <span class="field-label">Cloudflare Origin Target <span>INGRESS SERVICE URL</span></span>
+          <label for="cf-origin-preset">
+            <span class="field-label">Origin Target <span>INTERNAL ROUTE</span></span>
             <div class="cf-origin-controls">
               <select id="cf-origin-preset" aria-label="Preset Cloudflare origin target">
-                <option value="">Auto (Recommended by topology)</option>
-                <option value="http://host.docker.internal:3001">http://host.docker.internal:3001 (External Bridge / DinD)</option>
-                <option value="http://127.0.0.1:3001">http://127.0.0.1:3001 (Host-Network Connector)</option>
-                <option value="http://aiostreams:3000">http://aiostreams:3000 (Built-in aio-tunnel only)</option>
+                <option value="">Auto (Recommended)</option>
+                <option value="http://host.docker.internal:3001">host.docker.internal:3001 (Docker Host)</option>
+                <option value="http://127.0.0.1:3001">127.0.0.1:3001 (Host Network)</option>
+                <option value="http://aiostreams:3000">aiostreams:3000 (Built-in Tunnel)</option>
                 <option value="custom">Custom origin URL…</option>
               </select>
               <input id="cf-origin-target" type="url" list="cf-origin-candidates" autocomplete="off" placeholder="http://host.docker.internal:3001" aria-label="Custom Cloudflare origin target URL" spellcheck="false">
             </div>
             <datalist id="cf-origin-candidates"></datalist>
-            <span class="field-help-inline">Use Auto unless your tunnel connector runs outside this stack. The suggested address depends on where the connector runs.</span>
+            <span class="field-help-inline">Leave on <strong>Auto</strong> unless your tunnel connector runs outside this stack.</span>
             <div id="cf-origin-warning" class="cf-origin-warning u-hidden" role="status" aria-live="polite"></div>
           </label>
         </div>
+
+        <details class="cf-optional-dns">
+          <summary>Optional: Automatic DNS via Cloudflare API <span>Zone ID &amp; API Token</span></summary>
+          <div class="field-grid u-mt-12">
+            <label for="cf-zone-id">
+              <span class="field-label">Cloudflare Zone ID <span>OPTIONAL</span></span>
+              <input id="cf-zone-id" type="text" autocomplete="off" placeholder="Found on domain Overview page in Cloudflare">
+              <span class="field-help-inline">Only needed if you want <strong>Update DNS</strong> to create the record automatically.</span>
+            </label>
+            <label for="cf-api-token">
+              <span class="field-label"><span class="field-title">Cloudflare API Token <span>ZONE.DNS:EDIT</span></span><small id="cf-api-token-saved" class="saved-indicator" hidden></small></span>
+              <input id="cf-api-token" type="password" autocomplete="new-password" placeholder="Cloudflare API Token with Zone.DNS:Edit permissions">
+              <span class="field-help-inline">Leave blank if creating the CNAME record manually above.</span>
+            </label>
+          </div>
+        </details>
 
         <div class="u-hidden-mt-8" id="cf-token-meta-preview">
           <span class="cf-dns-meta-badge" id="cf-token-meta-text"></span>
