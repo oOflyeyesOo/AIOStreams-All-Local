@@ -787,7 +787,7 @@ services:
   # http://anime-meta:8080/manifest.json. Addon datasets live next to the
   # SQLite cache under /app/data (dirname(DB_PATH)).
   yomi:
-    image: ghcr.io/ooflyeyesoo/yomi@sha256:5ead0a178bf4aa19577c1c63a50ba51552e2f956a26ff91e3c841c3f6bde46dd
+    image: ghcr.io/ooflyeyesoo/yomi@sha256:0609e2a3d42ad4fe3b6367e78c68bd9843ccff1fd9bc3c797e38fcc05cd9272b
     container_name: yomi
     depends_on:
       init-configs:
