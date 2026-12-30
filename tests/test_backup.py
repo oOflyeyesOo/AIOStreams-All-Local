@@ -1,3 +1,4 @@
+import io
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 import tarfile
@@ -10,6 +11,45 @@ from tools import backup
 
 
 class BackupTests(unittest.TestCase):
+    def test_invalid_settings_archives_fail_before_writing(self):
+        valid = b'{"format":"aio-backup-v1","configurationOnly":true}'
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            archive = root / "fixture.tar.gz"
+            settings = root / ".env"
+            settings.write_bytes(b"MODE=original\n")
+            for manifest, payload in (
+                (b"[]", b"MODE=changed\n"), (b"null", b"MODE=changed\n"),
+                (b"{", b"MODE=changed\n"), (valid, None), (valid, b""),
+            ):
+                with self.subTest(manifest=manifest, payload=payload):
+                    with tarfile.open(archive, "w:gz") as tar:
+                        for name, data in (("backup-manifest.json", manifest), (".env", payload)):
+                            if data is not None:
+                                info = tarfile.TarInfo(name)
+                                info.size = len(data)
+                                tar.addfile(info, io.BytesIO(data))
+                    report = backup.preflight_restore(archive)
+                    self.assertFalse(report["ok"])
+                    self.assertTrue(report["errors"])
+                    self.assertFalse(backup.restore_backup(archive, root))
+                    self.assertEqual(settings.read_bytes(), b"MODE=original\n")
+
+    def test_truncated_snapshot_fails_before_writing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            settings = root / ".env"
+            settings.write_bytes(b"MODE=old\n")
+            archive = backup.create_backup(root=root, configuration_only=True)
+            original = archive.read_bytes()
+            settings.write_bytes(b"MODE=current\n")
+            for length in (60, len(original) - 1):
+                with self.subTest(length=length):
+                    archive.write_bytes(original[:length])
+                    self.assertFalse(backup.preflight_restore(archive)["ok"])
+                    self.assertFalse(backup.restore_backup(archive, root))
+                    self.assertEqual(settings.read_bytes(), b"MODE=current\n")
+
     def test_configuration_snapshot_round_trip_skips_databases(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(backup, "dump_postgres") as dump:
             root = Path(temp)

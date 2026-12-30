@@ -462,6 +462,8 @@ test('filter pill bar filters cards, shows empty state when needed, and preserve
   await vm.runInContext('refreshServices()', env.context);
   const grid = env.nodes.get('service-grid');
 
+  assert.equal(env.nodes.get('service-status-strip').querySelector('.service-flow-headline').textContent, '1 needs attention');
+
   // Filter: Attention / Stopped
   env.nodes.get('filter-services-attention').click();
   assert.equal(env.nodes.get('filter-services-attention').getAttribute('aria-pressed'), 'true');

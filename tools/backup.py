@@ -26,6 +26,7 @@ import sys
 import tarfile
 import tempfile
 import uuid
+import zlib
 
 # Force UTF-8 on Windows consoles to prevent charmap encoding errors
 if sys.stdout and hasattr(sys.stdout, "reconfigure"):
@@ -564,6 +565,32 @@ def restore_file(source, destination):
     return shutil.copy2(source, destination)
 
 
+def _restore_members(tar):
+    members = tar.getmembers()
+    # The tar end marker can precede the gzip checksum and length trailer.
+    # Finish reading the compressed stream before trusting any settings.
+    while tar.fileobj.read(65536):
+        pass
+    return members
+
+
+def _validate_restore_manifest(tar, members, *, required):
+    files = {member.name: member for member in members if member.isfile()}
+    if "backup-manifest.json" not in files:
+        if required or any(m.name == "backup-manifest.json" for m in members):
+            raise ValueError("Backup manifest missing; archive was not created by this stack.")
+        return  # Direct CLI restores also support legacy, unmanifested archives.
+    try:
+        with tar.extractfile(files["backup-manifest.json"]) as stream:
+            manifest = json.loads(stream.read().decode("utf-8"))
+    except (ValueError, RecursionError):
+        raise ValueError("Backup manifest is unreadable.") from None
+    if not isinstance(manifest, dict) or manifest.get("format") != "aio-backup-v1":
+        raise ValueError("Backup manifest format is not recognized (expected aio-backup-v1).")
+    if manifest.get("configurationOnly") and (".env" not in files or not files[".env"].size):
+        raise ValueError("Settings backup requires a non-empty .env file.")
+
+
 def preflight_restore(archive_path: Path) -> dict:
     """Validate a backup archive without touching the live stack.
 
@@ -588,7 +615,7 @@ def preflight_restore(archive_path: Path) -> dict:
         return report
     try:
         with tarfile.open(archive_path, "r:gz") as tar:
-            members = tar.getmembers()
+            members = _restore_members(tar)
             report["members"] = len(members)
             sizes = {}
             for member in members:
@@ -606,19 +633,11 @@ def preflight_restore(archive_path: Path) -> dict:
                 sizes.get("data/aiostreams/" + item, 0) > 0
                 for item in ("db.sqlite", "aiostreams_install.json")
             )
-            manifest_member = tar.extractfile("backup-manifest.json") if "backup-manifest.json" in sizes else None
-            if manifest_member is None:
-                report["errors"].append("Backup manifest missing; archive was not created by this stack.")
-                return report
-            try:
-                manifest = json.loads(manifest_member.read().decode("utf-8"))
-            except (ValueError, UnicodeDecodeError):
-                report["errors"].append("Backup manifest is unreadable.")
-                return report
-            if manifest.get("format") != "aio-backup-v1":
-                report["errors"].append("Backup manifest format is not recognized (expected aio-backup-v1).")
-                return report
-    except tarfile.TarError:
+            _validate_restore_manifest(tar, members, required=True)
+    except ValueError as exc:
+        report["errors"].append(str(exc))
+        return report
+    except (tarfile.TarError, EOFError, zlib.error):
         report["errors"].append("Backup archive is corrupt or not a .tar.gz file.")
         return report
     except OSError as exc:
@@ -647,13 +666,14 @@ def restore_backup(archive_path: Path, root: Path = None) -> bool:
         tmp_path = Path(tmp_dir).resolve()
         try:
             with tarfile.open(archive_path, "r:gz") as tar:
-                members = tar.getmembers()
+                members = _restore_members(tar)
                 for member in members:
                     target = (tmp_path / member.name).resolve()
                     if (not (member.isfile() or member.isdir())
                             or (target != tmp_path and tmp_path not in target.parents)):
                         print(f"[!] Error: Unsafe archive member: {member.name}", file=sys.stderr)
                         return False
+                _validate_restore_manifest(tar, members, required=False)
                 destination = root.resolve()
                 for member in members:
                     target = (destination / member.name).resolve()
@@ -665,7 +685,7 @@ def restore_backup(archive_path: Path, root: Path = None) -> bool:
                     tar.extractall(tmp_path, members=members, filter="data")
                 else:
                     tar.extractall(tmp_path, members=members)
-        except (tarfile.TarError, OSError) as exc:
+        except (tarfile.TarError, OSError, EOFError, zlib.error, ValueError) as exc:
             print(f"[!] Error: Failed to read backup archive: {exc}", file=sys.stderr)
             return False
 

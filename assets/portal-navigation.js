@@ -204,8 +204,10 @@
         nav.appendChild(link);
         group.link = link;
       }
-      const header = Array.from(section.children || []).find((kid) => kid.classList && kid.classList.contains('setup-step-header'));
-      section.insertBefore(nav, header ? (header.nextSibling || section.firstChild) : section.firstChild);
+      // Mode controls the entire provider list. Keep it above the account tabs.
+      const anchor = directSectionChild(section, '.streaming-mode-section')
+        || directSectionChild(section, '.setup-step-header');
+      section.insertBefore(nav, anchor ? anchor.nextSibling || null : section.firstChild);
       for (const group of groups) section.appendChild(group.panel);
       taskGroups.set(section, groups);
     }

@@ -252,6 +252,8 @@ test('backup browser renders escaped archives, postgres badges, retention prune,
  };
  const context=vm.createContext({
   document,
+  setupSaveInFlight:false, renderQuickSettingsState(){},
+  loadSettings:async()=>true, loadManifest:async()=>{},
   confirm:()=>confirmed,
   notify:()=>{},
   api:async(path,options)=>{
@@ -301,12 +303,39 @@ test('backup browser renders escaped archives, postgres badges, retention prune,
   :origApi(path,options);
  const restoring=context.restoreBackupArchive('aio-backup-2026.tar.gz',restoreBtn);
  assert.equal(restoreBtn.disabled,true);
+ assert.equal(context.setupSaveInFlight,true);
+ assert.equal(nodes.get('setup-form').inert,true);
  assert.equal(restoreBtn.textContent,'Restoring…');
  resolveRestore({success:true,message:'Restored aio-backup-2026.tar.gz'});
  assert.equal(await restoring,true);
+ assert.equal(context.setupSaveInFlight,false);
+ assert.equal(nodes.get('setup-form').inert,false);
+ assert.equal(calls.at(-2).path,'/api/backups');
  assert.equal(restoreBtn.disabled,false);
  assert.equal(restoreBtn.textContent,'Restore ↺');
  assert.match(nodes.get('maintenance-output').textContent,/Restored aio-backup-2026\.tar\.gz/);
+});
+
+test('failed settings refresh after restore keeps stale settings locked until reload',async()=>{
+ const form = {};
+ let writes = 0, reloads = 0;
+ const notices = [];
+ const context = vm.createContext({
+  document:{getElementById:id=>id==='setup-form'?form:null},
+  setupSaveInFlight:false, renderQuickSettingsState(){}, confirm:()=>true,
+  notify:msg=>notices.push(msg),
+  api:async()=>{writes++; return {success:true};},
+  loadSettings:async()=>{throw new Error('offline');},
+  location:{reload(){reloads++;}}
+ });
+ vm.runInContext(source.slice(source.indexOf('async function restoreBackupArchive('),
+    source.indexOf('async function pruneBackups(')),context);
+ assert.equal(await context.restoreBackupArchive('settings.tar.gz'),true);
+ assert.equal(reloads,1);
+ assert.equal(form.inert,true);
+ assert.match(notices.at(-1),/Backup restored/);
+ assert.equal(await context.restoreBackupArchive('settings.tar.gz'),false);
+ assert.equal(writes,1);
 });
 
 test('safe stack restart requires confirmation and disables button in flight',async()=>{
@@ -357,6 +386,7 @@ test('backup, cache preview, and stack restart handlers release busy states on 5
  };
  const context = vm.createContext({
   document,
+  setupSaveInFlight:false, renderQuickSettingsState(){},
   confirm: () => true,
   notify: (msg, isErr) => notices.push({ msg, isErr }),
   api: async () => { throw new Error('The server returned 502. Check setup details and retry.'); }
@@ -749,7 +779,7 @@ test('settings-only backup displays schedule and accurate restore scope', async 
   const nodes = new Map();
   const document = {getElementById(id) { if(!nodes.has(id)) nodes.set(id,{dataset:{}}); return nodes.get(id); }};
   let prompt;
-  const context = vm.createContext({document, escapeHtml:value=>value, confirm:message=>{prompt=message; return false;}});
+  const context = vm.createContext({document, setupSaveInFlight:false, escapeHtml:value=>value, confirm:message=>{prompt=message; return false;}});
   vm.runInContext(source.slice(source.indexOf('function renderBackupArchives('),source.indexOf('async function refreshMaintenance(')), context);
   context.renderBackupArchives({
     schedule:{frequency:'weekly',status:'pending',next:1810000000},

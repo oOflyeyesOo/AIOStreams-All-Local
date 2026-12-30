@@ -68,25 +68,34 @@ test('initShortcutsAndHUD ignores modified browser shortcuts, updates aria-expan
   };
   let refreshed = 0;
   const shownTargets = [];
-  const targetNode = {
-    scrollIntoView: () => {}
-  };
+  const targetNode = { scrollIntoView: () => {} };
+  const playback = { scrollIntoView: () => {} };
+  const bundle = { scrollIntoView: () => {} };
+  const historyEntries = [];
+  let tested = false;
+  let passphraseFocused = false;
 
   const ctx = vm.createContext({
     document: {
       getElementById: (id) => {
         if (id === 'btn-toggle-stats-hud') return toggleHudBtn;
         if (id === 'player-stats-hud') return statsHud;
+        if (id === 'btn-test-playback') return { click: () => { tested = true; } };
+        if (id === 'bundle-passphrase') return { focus: () => { passphraseFocused = true; } };
         return null;
       },
-      querySelector: (sel) => (sel === '#manifest' ? targetNode : null),
+      querySelector: (sel) => ({
+        '#startup-readiness': targetNode,
+        '#playback-test-card': playback,
+        '#card-encrypted-bundle': bundle
+      })[sel],
       addEventListener: (ev, fn) => { listeners[`doc:${ev}`] = fn; }
     },
     window: {
       matchMedia: () => ({ matches: true }),
       portalNavigation: { showTarget: (el, focus) => shownTargets.push({ el, focus }) }
     },
-    history: { pushState: () => {} },
+    history: { pushState: (_, title, hash) => historyEntries.push(hash) },
     notify: () => {},
     refreshHealthTelemetry: () => { refreshed += 1; },
     setInterval,
@@ -107,6 +116,16 @@ test('initShortcutsAndHUD ignores modified browser shortcuts, updates aria-expan
   listeners['doc:keydown']({ key: '1', target: { tagName: 'BODY' }, preventDefault: () => { prevented = true; } });
   assert.equal(prevented, true);
   assert.deepEqual(shownTargets, [{ el: targetNode, focus: true }]);
+
+  listeners['doc:keydown']({ key: 'p', target: { tagName: 'INPUT' }, preventDefault() {} });
+  assert.equal(tested, false);
+  listeners['doc:keydown']({ key: 'p', target: { tagName: 'BODY' }, preventDefault() {} });
+  assert.equal(tested, true);
+  assert.deepEqual(shownTargets.at(-1), { el: playback, focus: true });
+  listeners['doc:keydown']({ key: 'e', target: { tagName: 'BODY' }, preventDefault() {} });
+  assert.equal(passphraseFocused, true);
+  assert.deepEqual(shownTargets.at(-1), { el: bundle, focus: true });
+  assert.deepEqual(historyEntries, ['#startup-readiness', '#playback-test-card', '#card-encrypted-bundle']);
 
   // Toggling HUD updates aria-expanded
   listeners['hud:click']();

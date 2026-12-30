@@ -304,7 +304,7 @@ function navigationEnv() {
   main.appendChild(topbar);
   const topbarLinks = [];
   for (const [href, label] of [
-    ['#manifest', 'Home'], ['#step-streaming-providers', 'Streaming'],
+    ['#startup-readiness', 'Home'], ['#step-streaming-providers', 'Streaming'],
     ['#step-addon-catalogs', 'Catalog & playback'], ['#anime-section-card', 'Extras'],
     ['#step-admin-network', 'Access & Network'], ['#integrations', 'Services & Health'],
     ['#player-users', 'People'], ['#maintenance', 'Tools'],
@@ -711,7 +711,7 @@ test('navigation labels agree across topbar, mobile nav and keyboard shortcuts',
       `expected a link to ${href} labelled "${label}"`);
   };
   const pageAnchors = [
-    ['#manifest', 'Home'], ['#step-streaming-providers', 'Streaming'],
+    ['#startup-readiness', 'Home'], ['#step-streaming-providers', 'Streaming'],
     ['#step-addon-catalogs', 'Catalog &amp; playback'], ['#anime-section-card', 'Extras'],
     ['#step-admin-network', 'Access &amp; Network'], ['#integrations', 'Services &amp; Health'],
     ['#player-users', 'People'], ['#maintenance', 'Tools'],
@@ -720,7 +720,7 @@ test('navigation labels agree across topbar, mobile nav and keyboard shortcuts',
   // The mobile nav labels the same eight destinations (short forms fit the
   // horizontally scrolling row; the row itself scrolls, see app.css).
   for (const [href, label] of [
-    ['#manifest', 'Home'], ['#step-streaming-providers', 'Streaming'],
+    ['#startup-readiness', 'Home'], ['#step-streaming-providers', 'Streaming'],
     ['#step-addon-catalogs', 'Catalog'], ['#anime-section-card', 'Extras'],
     ['#step-admin-network', 'Access'], ['#integrations', 'Services'],
     ['#player-users', 'People'], ['#maintenance', 'Tools'],
@@ -729,7 +729,7 @@ test('navigation labels agree across topbar, mobile nav and keyboard shortcuts',
   }
   // Keyboard cheat-sheet: one "Jump to <label> (#hash)" row per key, 1 to 8.
   for (const [key, href, label] of [
-    ['1', '#manifest', 'Home'], ['2', '#step-streaming-providers', 'Streaming'],
+    ['1', '#startup-readiness', 'Home'], ['2', '#step-streaming-providers', 'Streaming'],
     ['3', '#step-addon-catalogs', 'Catalog &amp; playback'],
     ['4', '#anime-section-card', 'Extras'], ['5', '#step-admin-network', 'Access &amp; Network'],
     ['6', '#integrations', 'Services &amp; Health'], ['7', '#player-users', 'People'],
@@ -818,7 +818,11 @@ test('showTarget switches pages, panels, aliases and topbar state', () => {
     .map(l => l.getAttribute('href'));
 
   // Initial state: Home, topbar points at it.
-  assert.deepEqual(topbarCurrent(), ['#manifest']);
+  assert.deepEqual(topbarCurrent(), ['#startup-readiness']);
+  assert.ok(html.includes('id="open-stack-settings" href="#step-streaming-providers">Streaming accounts</a>'));
+  assert.ok(html.includes('href="#manifest">Addon hub</a>'));
+  assert.ok(nav.showTarget('#manifest'));
+  assert.deepEqual(topbarCurrent(), ['#startup-readiness']);
 
   assert.equal(nav.showTarget('#telemetry'), true);
   assert.equal(pages['services-health'].hidden, false);

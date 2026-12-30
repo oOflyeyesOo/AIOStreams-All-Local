@@ -107,7 +107,7 @@ function createDiagnosticsEnv(options = {}) {
     hidden: false,
     createElement: tag => makeElement(tag),
     getElementById: id => (options.missingIds?.has(id) ? null : getOrCreate(id)),
-    querySelectorAll: () => [],
+    querySelectorAll: selector => selector === '[data-zilean-badge]' ? [getOrCreate('zilean-badge')] : [],
     addEventListener: () => {},
   };
 
@@ -129,6 +129,8 @@ function createDiagnosticsEnv(options = {}) {
     Date,
     console,
     cachedEnv: options.cachedEnv || {},
+    lastCardResources: null,
+    lastZileanStats: null,
     cachedCloudflareStatus: null,
     pollTimer: null,
     readinessTimer: null,
@@ -256,6 +258,7 @@ test('refreshHealthTelemetry handles empty container list and API failures clean
   assert.equal(env.nodes.get('health-mem-fill').dataset.level, 'ok');
   assert.equal(env.nodes.get('health-cpu-fill').dataset.level, 'ok');
   assert.match(env.nodes.get('telemetry-table-body').children[0].innerHTML, /No active containers reported/);
+  assert.match(env.nodes.get('zilean-badge').textContent, /offline/);
 });
 
 test('Zilean Cache Card indicator reflects ZILEAN_ENABLE_SCRAPING active, paused, and off states with schedule hint', async () => {

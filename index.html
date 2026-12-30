@@ -16,7 +16,7 @@
   <a class="brand" href="/" aria-label="AIO Local home"><span class="brand-text">aio@local — portal</span></a>
   <span id="topbar-session" class="topbar-session">session: home</span>
   <nav class="topbar-nav" aria-label="Main Navigation">
-    <a href="#manifest" class="topbar-nav-link">Home</a>
+    <a href="#startup-readiness" class="topbar-nav-link">Home</a>
     <a href="#step-streaming-providers" class="topbar-nav-link">Streaming</a>
     <a href="#step-addon-catalogs" class="topbar-nav-link">Catalog &amp; playback</a>
     <a href="#anime-section-card" class="topbar-nav-link">Extras</a>
@@ -48,7 +48,7 @@
     </div>
     <div class="stack-actions status-bar-actions" id="stack-next-actions">
       <a class="text-button" href="#manifest">Addon hub</a>
-      <a class="text-button" id="open-stack-settings" href="#setup">Stack settings</a>
+      <a class="text-button" id="open-stack-settings" href="#step-streaming-providers">Streaming accounts</a>
       <a class="text-button" id="open-stack-password" href="#stack-admin-password">Set admin password</a>
       <a class="text-button" href="#integrations">Manage services</a>
     </div>
@@ -339,11 +339,10 @@
 <section class="panel setup-panel" id="setup">
 <form id="setup-form">
 
-<details class="tool-group" open><summary>Access &amp; Network</summary>
+<details class="tool-group" open><summary><h2>Access &amp; Network</h2></summary>
 <div class="setup-step-card" id="step-admin-network">
   <div class="setup-step-header">
     <div class="setup-step-title-group">
-      <h2 class="setup-step-title">Access &amp; Network</h2>
       <p class="setup-step-subtitle">Set your admin password and choose how your devices connect.</p>
     </div>
   </div>
@@ -395,7 +394,7 @@
         <div class="proxy-input-field">
           <label class="field-label" for="proxy-url">Public subdomain URL <span>REQUIRED FOR REMOTE</span></label>
           <input id="proxy-url" type="url" placeholder="https://watch.yourdomain.com" aria-label="Reverse proxy external base URL" spellcheck="false">
-          <span class="field-sub-note">Type your full subdomain here (e.g. <code>https://watch.yourdomain.com</code>). Syncs with <strong>Streaming address</strong> above and fills your DNS record below.</span>
+          <span class="field-sub-note">Type your full subdomain here (e.g. <code>https://watch.yourdomain.com</code>). Syncs with your <strong>Streaming address</strong> and fills your DNS record below.</span>
         </div>
         <div class="proxy-input-field">
           <label class="field-label" for="proxy-format">Connection Method</label>
@@ -523,11 +522,10 @@
 </details>
 
 
-<details class="tool-group" open><summary>Streaming accounts</summary>
+<details class="tool-group" open><summary><h2>Streaming accounts</h2></summary>
 <div class="setup-step-card" id="step-streaming-providers">
   <div class="setup-step-header">
     <div class="setup-step-title-group">
-      <h2 class="setup-step-title">Streaming accounts</h2>
       <p class="setup-step-subtitle">Add your debrid accounts, Usenet servers, or both.</p>
     </div>
   </div>
@@ -535,7 +533,7 @@
   <div class="streaming-mode-section">
     <label class="field-label">Streaming provider mode <span>BACKEND</span></label>
     <div class="mode-selector-pills" role="radiogroup" aria-label="Streaming Provider Mode">
-      <button type="button" class="mode-pill active" id="mode-debrid" data-mode="debrid" role="radio" aria-checked="true"><span class="mode-pill-icon">⚡</span><span class="mode-pill-title">Debrid (Default)</span><span class="mode-pill-desc">Real-Debrid, TorBox, PM, AllDebrid</span></button>
+      <button type="button" class="mode-pill active" id="mode-debrid" data-mode="debrid" role="radio" aria-checked="true"><span class="mode-pill-icon">⚡</span><span class="mode-pill-title">Debrid (Default)</span><span class="mode-pill-desc">Real-Debrid, TorBox, Premiumize, AllDebrid</span></button>
       <button type="button" class="mode-pill" data-mode="usenet" role="radio" aria-checked="false"><span class="mode-pill-icon">📰</span><span class="mode-pill-title">Usenet Only</span><span class="mode-pill-desc">NNTP &amp; NZB Indexers (No Debrid)</span></button>
       <button type="button" class="mode-pill" id="mode-hybrid" data-mode="hybrid" role="radio" aria-checked="false"><span class="mode-pill-icon">🔀</span><span class="mode-pill-title">Hybrid</span><span class="mode-pill-desc">Debrid + Usenet Failover</span></button>
     </div>
@@ -671,11 +669,10 @@
 </details>
 
 
-<details class="tool-group" open><summary>Catalogs, sources &amp; playback</summary>
+<details class="tool-group" open><summary><h2>Catalogs, sources &amp; playback</h2></summary>
 <div class="setup-step-card" id="step-addon-catalogs">
   <div class="setup-step-header">
     <div class="setup-step-title-group">
-      <h2 class="setup-step-title">Catalogs &amp; extras</h2>
       <p class="setup-step-subtitle">Metadata catalogs, anime auto-skip, watch tracking, and subtitle providers.</p>
     </div>
   </div>
@@ -937,7 +934,7 @@
     <div id="service-infra-grid" class="service-grid service-infra-grid"></div></section>
 <details class="panel advanced-tools" id="advanced-tools"><summary>System Diagnostics, Backups &amp; Maintenance (Optional)</summary>
 <details class="tool-group"><summary>Health and telemetry</summary>
-<section class="operations-section panel" id="telemetry"><div class="integrations-heading"><div><div class="eyebrow">LIVE TELEMETRY &amp; SELF-HEALING</div><h2>Stack Health &amp; Watchdog.</h2></div><div class="telemetry-controls"><span id="health-last-updated" class="telemetry-updated-badge" data-state="idle" title="Last telemetry update">Updated: --</span><select id="auto-refresh-select" class="subtle-select" aria-label="Telemetry auto-refresh interval"><option value="0">Auto-refresh: Off</option><option value="5000">Auto-refresh: 5s</option><option value="10000" selected>Auto-refresh: 10s</option><option value="30000">Auto-refresh: 30s</option></select><button type="button" id="refresh-health" class="light-button">Refresh Health ↻</button><button type="button" id="run-watchdog-probe" class="light-button">Run Probe 🛡️</button></div></div><p class="section-description">Real-time resource telemetry across your active containers, self-healing endpoint watchdog status, and automated backup rotation.</p><div class="telemetry-grid"><div class="telemetry-card"><div class="stat-label">Active Containers</div><div class="stat-val text-green" id="health-fleet-count">-- / --</div><div class="stat-sub">All containers monitored</div></div><div class="telemetry-card"><div class="stat-label">Stack Memory</div><div class="stat-val" id="health-mem-used">-- GB</div><div class="stat-sub" id="health-mem-host">of -- GB Host (--%)</div><div class="stat-bar"><div class="stat-fill u-width-0" id="health-mem-fill" data-level="ok"></div></div></div><div class="telemetry-card"><div class="stat-label">Stack CPU Load</div><div class="stat-val text-blue" id="health-cpu-load">--%</div><div class="stat-sub" id="health-cpu-sub">Across active containers</div><div class="stat-bar"><div class="stat-fill u-width-0" id="health-cpu-fill" data-level="ok"></div></div></div><div class="telemetry-card"><div class="stat-label">Watchdog &amp; Backups</div><div class="stat-val text-green" id="health-watchdog-state">-- / -- Online</div><div class="stat-sub" id="health-backup-summary">Checking storage…</div></div><div class="telemetry-card"><div class="stat-label">AIOStreams Engine</div><div class="stat-val" id="engine-status-val">--</div><div class="stat-sub" id="engine-status-sub">Checking engine…</div></div><div class="telemetry-card" id="zilean-cache-card"><div class="telemetry-card-head"><div class="stat-label">Zilean DMM Cache</div><span id="zilean-scraping-badge" class="telemetry-status-pill" data-state="active">Scraping active</span></div><div class="stat-val text-green" id="zilean-dmm-availability">Checking…</div><div class="stat-sub" id="zilean-torrent-hash-count">Cached Hashes: --</div><div class="stat-sub" id="zilean-last-sync-status">Last Sync: Checking…</div><div class="stat-sub telemetry-schedule-hint" id="zilean-schedule-hint">Schedule: 0 6 * * * (UTC)</div></div></div><details id="fleet-details" class="fleet-details">
+<section class="operations-section panel" id="telemetry"><div class="integrations-heading"><div><div class="eyebrow">LIVE TELEMETRY &amp; SELF-HEALING</div><h2>Stack health &amp; watchdog</h2></div><div class="telemetry-controls"><span id="health-last-updated" class="telemetry-updated-badge" data-state="idle" title="Last telemetry update">Updated: --</span><select id="auto-refresh-select" class="subtle-select" aria-label="Telemetry auto-refresh interval"><option value="0">Auto-refresh: Off</option><option value="5000">Auto-refresh: 5s</option><option value="10000" selected>Auto-refresh: 10s</option><option value="30000">Auto-refresh: 30s</option></select><button type="button" id="refresh-health" class="light-button">Refresh Health ↻</button><button type="button" id="run-watchdog-probe" class="light-button">Run Probe 🛡️</button></div></div><p class="section-description">Real-time resource telemetry across your active containers, self-healing endpoint watchdog status, and automated backup rotation.</p><div class="telemetry-grid"><div class="telemetry-card"><div class="stat-label">Active Containers</div><div class="stat-val text-green" id="health-fleet-count">-- / --</div><div class="stat-sub">All containers monitored</div></div><div class="telemetry-card"><div class="stat-label">Stack Memory</div><div class="stat-val" id="health-mem-used">-- GB</div><div class="stat-sub" id="health-mem-host">of -- GB Host (--%)</div><div class="stat-bar"><div class="stat-fill u-width-0" id="health-mem-fill" data-level="ok"></div></div></div><div class="telemetry-card"><div class="stat-label">Stack CPU Load</div><div class="stat-val text-blue" id="health-cpu-load">--%</div><div class="stat-sub" id="health-cpu-sub">Across active containers</div><div class="stat-bar"><div class="stat-fill u-width-0" id="health-cpu-fill" data-level="ok"></div></div></div><div class="telemetry-card"><div class="stat-label">Watchdog &amp; Backups</div><div class="stat-val text-green" id="health-watchdog-state">-- / -- Online</div><div class="stat-sub" id="health-backup-summary">Checking storage…</div></div><div class="telemetry-card"><div class="stat-label">AIOStreams Engine</div><div class="stat-val" id="engine-status-val">--</div><div class="stat-sub" id="engine-status-sub">Checking engine…</div></div><div class="telemetry-card" id="zilean-cache-card"><div class="telemetry-card-head"><div class="stat-label">Zilean DMM Cache</div><span id="zilean-scraping-badge" class="telemetry-status-pill" data-state="active">Scraping active</span></div><div class="stat-val text-green" id="zilean-dmm-availability">Checking…</div><div class="stat-sub" id="zilean-torrent-hash-count">Cached Hashes: --</div><div class="stat-sub" id="zilean-last-sync-status">Last Sync: Checking…</div><div class="stat-sub telemetry-schedule-hint" id="zilean-schedule-hint">Schedule: 0 6 * * * (UTC)</div></div></div><details id="fleet-details" class="fleet-details">
 <summary>
   <span>Per-container fleet metrics (CPU, RAM, Net I/O) ▾</span>
   <span class="fleet-summary-hint">Click to expand</span>
@@ -1857,7 +1854,7 @@
     <div><kbd>F</kbd></div><div>Toggle fullscreen on active viewer</div>
     <div><kbd>G</kbd></div><div>Toggle "Stats for Geeks" diagnostics HUD</div>
     <div><kbd>R</kbd></div><div>Refresh stack health and watchdog telemetry</div>
-    <div><kbd>1</kbd></div><div>Jump to Home (#manifest)</div>
+    <div><kbd>1</kbd></div><div>Jump to Home (#startup-readiness)</div>
     <div><kbd>2</kbd></div><div>Jump to Streaming (#step-streaming-providers)</div>
     <div><kbd>3</kbd></div><div>Jump to Catalog &amp; playback (#step-addon-catalogs)</div>
     <div><kbd>4</kbd></div><div>Jump to Extras (#anime-section-card)</div>
@@ -1865,8 +1862,8 @@
     <div><kbd>6</kbd></div><div>Jump to Services &amp; Health (#integrations)</div>
     <div><kbd>7</kbd></div><div>Jump to People (#player-users)</div>
     <div><kbd>8</kbd></div><div>Jump to Tools (#maintenance)</div>
-    <div><kbd>P</kbd></div><div>Test playback (or open the Web Player)</div>
-    <div><kbd>E</kbd></div><div>Encrypted bundle export</div>
+    <div><kbd>P</kbd></div><div>Run the playback test on Home or open the Web Player</div>
+    <div><kbd>E</kbd></div><div>Open encrypted backups and focus the passphrase</div>
     <div><kbd>Ctrl+S</kbd></div><div>Connect my stack (save &amp; apply)</div>
   </div>
 </dialog>
@@ -1884,7 +1881,7 @@
   </div>
 </div>
 <nav class="mobile-nav" aria-label="Mobile Navigation">
-  <a href="#manifest" class="mobile-nav-link">Home</a>
+  <a href="#startup-readiness" class="mobile-nav-link">Home</a>
   <a href="#step-streaming-providers" class="mobile-nav-link">Streaming</a>
   <a href="#step-addon-catalogs" class="mobile-nav-link">Catalog</a>
   <a href="#anime-section-card" class="mobile-nav-link">Extras</a>

@@ -56,32 +56,34 @@ Instead of configuring a dozen containers and addon manifests by hand, run one D
 
 ## Maintenance in the portal
 
-- **Keys** checks changed provider credentials before setup. Recheck saved keys when a provider account changes. A successful check confirms access at that moment. It cannot guarantee playback.
+- **Streaming** lets you choose a provider mode and check credentials before setup. Recheck saved keys when a provider account changes. A successful check confirms access at that moment. It cannot guarantee playback.
 - **Services & Health** shows service availability and live telemetry. Run diagnostics to inspect failures before restarting services.
-- **Backups** schedules daily or weekly snapshots of `.env` and player preferences. Select **Off** to disable them. The first run is one full interval after scheduling. Keep the backup directory private because it contains credentials. Create and verify a full archive separately before database changes.
-- **Application updates** can run on demand or weekly. Weekly updates start disabled. The controller checks eligible healthy applications against their configured image references, respects release pins, and skips local builds and databases. New major versions or digest changes require updating the deployment references. Before replacing an image it verifies a settings snapshot and tags the current image locally. If startup fails, it attempts to restore the previous image and stops weekly updates. **Roll back images** uses those local tags. It cannot reverse database migrations.
+- **Tools → Maintenance → Backups** schedules daily or weekly snapshots of `.env` and player preferences. Select **Off** to disable them. The first run is one full interval after scheduling. Keep the backup directory private because it contains credentials. Create and verify a full archive separately before database changes.
+- **Tools → Maintenance → Updates** lets you run application updates on demand or weekly. Weekly updates start disabled. The controller checks eligible healthy applications against their configured image references, respects release pins, and skips local builds and databases. New major versions or digest changes require updating the deployment references. Before replacing an image it verifies a settings snapshot and tags the current image locally. If startup fails, it attempts to restore the previous image and stops weekly updates. **Roll back images** uses those local tags. It cannot reverse database migrations.
 
 ## Setup portal screenshots
 
+Choose a theme in the top-right corner of the portal. Your browser remembers it across pages and visits. Select any screenshot to see it at full size. These examples use sample data.
+
 <table>
   <tr>
-    <td width="50%">
-      <strong>Home — Guided setup &amp; Addon Hub</strong><br>
-      <a href="docs/screenshots/portal-home.png"><img src="docs/screenshots/portal-home.png" alt="Portal Home — Guided setup and Addon Hub" width="100%"></a>
+    <td width="50%" valign="top">
+      <strong>Home · Dark</strong><br>
+      <a href="docs/screenshots/portal-home.png"><img src="docs/screenshots/portal-home.png" alt="Home in the Dark theme — Guided setup and playback checks" width="100%"></a>
     </td>
-    <td width="50%">
-      <strong>Streaming — Debrid, Usenet &amp; Hybrid</strong><br>
-      <a href="docs/screenshots/portal-streaming.png"><img src="docs/screenshots/portal-streaming.png" alt="Portal Streaming — Debrid, Usenet, and Hybrid modes" width="100%"></a>
+    <td width="50%" valign="top">
+      <strong>Streaming · Ember</strong><br>
+      <a href="docs/screenshots/portal-streaming.png"><img src="docs/screenshots/portal-streaming.png" alt="Streaming in the Ember theme — Debrid, Usenet and hybrid accounts" width="100%"></a>
     </td>
   </tr>
   <tr>
-    <td width="50%">
-      <strong>Catalog &amp; playback — Metadata, posters &amp; tuning</strong><br>
-      <a href="docs/screenshots/portal-catalog.png"><img src="docs/screenshots/portal-catalog.png" alt="Portal Catalog &amp; playback — Metadata presets and tuning" width="100%"></a>
+    <td width="50%" valign="top">
+      <strong>Catalog &amp; playback · Light</strong><br>
+      <a href="docs/screenshots/portal-catalog.png"><img src="docs/screenshots/portal-catalog.png" alt="Catalog &amp; playback in the Light theme — Metadata presets and provider keys" width="100%"></a>
     </td>
-    <td width="50%">
-      <strong>Services &amp; Health — Fleet status &amp; controls</strong><br>
-      <a href="docs/screenshots/portal-services.png"><img src="docs/screenshots/portal-services.png" alt="Portal Services &amp; Health — Service fleet and status flow" width="100%"></a>
+    <td width="50%" valign="top">
+      <strong>Services &amp; Health · Ocean</strong><br>
+      <a href="docs/screenshots/portal-services.png"><img src="docs/screenshots/portal-services.png" alt="Services &amp; Health in the Ocean theme — Service status, logs and restart controls" width="100%"></a>
     </td>
   </tr>
 </table>

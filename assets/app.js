@@ -605,12 +605,12 @@ function addUsenetSource(source, saved = {}) {
           if (statusBadge) {
             statusBadge.style.display = 'inline-block';
             statusBadge.textContent = isValid ? 'VALID' : 'INVALID';
-            statusBadge.style.color = isValid ? '#34d399' : '#f87171';
+            statusBadge.style.color = isValid ? 'var(--green)' : 'var(--red)';
           }
           if (feedbackEl) {
             feedbackEl.style.display = 'block';
             feedbackEl.textContent = detailMsg;
-            feedbackEl.style.color = isValid ? '#34d399' : '#f87171';
+            feedbackEl.style.color = isValid ? 'var(--green)' : 'var(--red)';
           }
           notify(isValid ? `✓ ${indexerName} valid: ${detailMsg}` : `✗ ${indexerName}: ${detailMsg}`, !isValid);
         } catch (err) {
@@ -618,12 +618,12 @@ function addUsenetSource(source, saved = {}) {
           if (statusBadge) {
             statusBadge.style.display = 'inline-block';
             statusBadge.textContent = 'ERROR';
-            statusBadge.style.color = '#f87171';
+            statusBadge.style.color = 'var(--red)';
           }
           if (feedbackEl) {
             feedbackEl.style.display = 'block';
             feedbackEl.textContent = err.message;
-            feedbackEl.style.color = '#f87171';
+            feedbackEl.style.color = 'var(--red)';
           }
           notify(`${indexerName} test failed: ${err.message}`, true);
         } finally {
@@ -1509,12 +1509,11 @@ async function loadManifest() {
   } else {
     setHubCardStatus('hub-status-mediaserver', 'pending', 'Pending setup');
   }
-  if (info.aiometadataProfileUuid) {
-    const uuidSpan = document.getElementById('aiom-active-uuid');
-    if (uuidSpan) uuidSpan.textContent = info.aiometadataProfileUuid.slice(0, 8) + '...';
-    const profileBadge = document.getElementById('aiom-profile-badge');
-    if (profileBadge) profileBadge.style.color = '#10b981';
-  }
+  const uuidSpan = document.getElementById('aiom-active-uuid');
+  const profileBadge = document.getElementById('aiom-profile-badge');
+  const profileId = info.aiometadataProfileUuid;
+  if (uuidSpan) uuidSpan.textContent = profileId ? profileId.slice(0, 8) + '…' : 'unavailable';
+  if (profileBadge) profileBadge.style.color = profileId ? 'var(--green)' : 'var(--text-muted)';
   if (safeCfgAiom) {
     const quickLink = document.getElementById('quick-configure-aiometa');
     if (quickLink) quickLink.href = safeCfgAiom;
@@ -2476,9 +2475,13 @@ async function refreshServices() {
         return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
       });
     const upCount = ordered.filter((entry) => entry.statusMeta.filterBucket === 'online').length;
+    const attentionCount = ordered.length - upCount;
     const headline = ordered.length === 0
       ? 'No services enabled'
-      : (upCount === ordered.length ? 'All running' : (upCount > 0 ? `${ordered.length - upCount} need attention` : 'Stack down'));
+      : attentionCount === 0 ? 'All running'
+      : upCount === 0 ? 'Stack down'
+      : attentionCount === 1 ? '1 needs attention'
+      : `${attentionCount} need attention`;
     strip.append(makeEl('span', 'service-flow-headline', { text: headline }));
     ordered.forEach((entry, index) => {
       if (index > 0) strip.append(makeEl('span', 'service-flow-arrow', { text: '→', ariaLabel: 'then' }));
@@ -2530,7 +2533,7 @@ async function refreshServices() {
     topbarHealth.textContent = `${reachableCount}/${active.length} Online`;
   }
   if (topbarDot) {
-    topbarDot.style.background = reachableCount === active.length ? 'var(--accent-green, #10b981)' : (reachableCount > 0 ? 'var(--accent-gold, #f59e0b)' : 'var(--accent-red, #ef4444)');
+    topbarDot.style.background = reachableCount === active.length ? 'var(--green)' : (reachableCount > 0 ? 'var(--amber)' : 'var(--red)');
   }
 
   const aioSvc = integrations.find(s => s.name === 'AIOStreams' || s.host === 'aiostreams');
@@ -3579,7 +3582,7 @@ if (syncAiomBtn) {
           const uuidSpan = document.getElementById('aiom-active-uuid');
           if (uuidSpan) uuidSpan.textContent = res.uuid.slice(0, 8) + '...';
           const profileBadge = document.getElementById('aiom-profile-badge');
-          if (profileBadge) profileBadge.style.color = '#10b981';
+          if (profileBadge) profileBadge.style.color = 'var(--green)';
         }
       } else {
         flashStatus(res.error || 'Failed to apply preset', true);
@@ -3664,19 +3667,17 @@ function setStreamingMode(mode) {
   const usenetContainer = document.getElementById('usenet-primary-container');
   const enableUsenet = document.getElementById('enable-usenet');
 
-  if (mode === 'usenet') {
-    if (debridContainer && debridContainer.style) debridContainer.style.display = 'none';
-    if (usenetContainer && usenetContainer.style) usenetContainer.style.display = 'block';
-    if (enableUsenet) enableUsenet.checked = true;
-  } else if (mode === 'hybrid') {
-    if (debridContainer && debridContainer.style) debridContainer.style.display = 'block';
-    if (usenetContainer && usenetContainer.style) usenetContainer.style.display = 'block';
-    if (enableUsenet) enableUsenet.checked = true;
-  } else {
-    // debrid
-    if (debridContainer && debridContainer.style) debridContainer.style.display = 'block';
-    if (usenetContainer && usenetContainer.style) usenetContainer.style.display = 'none';
+  // Tab panels own visibility. A late settings response must not blank
+  // the tab the user opened while the request was in flight.
+  for (const [container, active] of [
+    [debridContainer, mode !== 'usenet'],
+    [usenetContainer, mode === 'usenet' || mode === 'hybrid'],
+  ]) {
+    if (!container?.style) continue;
+    const tabbed = container.parentElement?.matches?.('[data-portal-task]');
+    container.style.display = tabbed || active ? 'block' : 'none';
   }
+  if (enableUsenet && (mode === 'usenet' || mode === 'hybrid')) enableUsenet.checked = true;
 }
 
 // Live TV presets: the iptv-org playlist addresses offered in Setup step 2.
@@ -3746,11 +3747,12 @@ function setAccessScope(scope) {
   const aioPort = (env && env.ports && env.ports.aiostreams) || (env && env.PORT_AIOSTREAMS) || '3001';
   const aiomPort = (env && env.ports && env.ports.aiometadata) || (env && env.PORT_AIOMETADATA) || '4005';
 
+  if (guide) {
+    const tabbed = guide.parentElement?.matches?.('[data-portal-task]');
+    guide.hidden = scope === 'local' && !tabbed;
+    if (guide.style) guide.style.display = guide.hidden ? 'none' : 'block';
+  }
   if (scope === 'local') {
-    if (guide) {
-      if (guide.style) guide.style.display = 'none';
-      guide.hidden = true;
-    }
     const localBase = `${location.protocol}//${location.hostname}:${aioPort}`;
     const localAiom = `${location.protocol}//${location.hostname}:${aiomPort}`;
     if (baseUrlInput && (!baseUrlInput.value || baseUrlInput.value.includes('yourdomain.com'))) {
@@ -3763,10 +3765,6 @@ function setAccessScope(scope) {
     if (baseUrlHelp) baseUrlHelp.textContent = `Use your server’s LAN address (published port ${aioPort}). No domain or tunnel required.`;
     if (aiomHelp) aiomHelp.textContent = `Use your server’s LAN address (published port ${aiomPort}) for metadata catalogs.`;
   } else {
-    if (guide) {
-      if (guide.style) guide.style.display = 'block';
-      guide.hidden = false;
-    }
     if (proxyUrlInput && baseUrlInput) {
       if (baseUrlInput.value && proxyUrlInput.value !== baseUrlInput.value) {
         proxyUrlInput.value = baseUrlInput.value;
@@ -3999,7 +3997,7 @@ function updateClientTokenPreview() {
     const target = meta.cname_target || `${meta.tunnel_id}.cfargotunnel.com`;
     let previewContent = `Tunnel ID: <code>${escapeHtml(meta.tunnel_id || 'valid')}</code> · CNAME Target: <code>${escapeHtml(target)}</code>`;
     if (meta.is_run_token === false) {
-      previewContent += ` <span style="color:#fbbf24;font-size:11px;">(UUID detected — paste full token for connector)</span>`;
+      previewContent += ` <span style="color:var(--amber);font-size:11px;">(UUID detected — paste full token for connector)</span>`;
     }
     if (previewText) previewText.innerHTML = previewContent;
     if (previewBox) previewBox.style.display = 'block';
@@ -4208,7 +4206,7 @@ async function refreshCloudflareStatus() {
       res.external_connectors.forEach(c => {
         html += `<div class="cf-connector-item">
           <span><strong>${escapeHtml(c.name)}</strong> <span style="color:var(--text-muted);font-size:11px;">(${escapeHtml(c.image)})</span></span>
-          <span style="color:#34d399;font-weight:600;">${escapeHtml(c.status || c.state)}</span>
+          <span style="color:var(--green);font-weight:600;">${escapeHtml(c.status || c.state)}</span>
         </div>`;
       });
       html += `<div style="font-size:11.5px;color:var(--text-muted);margin-top:8px;line-height:1.4;">
@@ -4218,24 +4216,24 @@ async function refreshCloudflareStatus() {
       if (hostBadge) hostBadge.style.display = 'none';
       if (hintBox) hintBox.style.display = 'none';
       if (res.local_tunnel && (res.local_tunnel.state === 'running' || String(res.local_tunnel.status || '').toLowerCase().includes('up'))) {
-        html += `<div style="color:#34d399;font-weight:700;">✓ Local aio-tunnel container is running (Origin: <code>${escapeHtml(recommendedOrigin)}</code>). Remote connectivity is not verified.</div>
+        html += `<div style="color:var(--green);font-weight:700;">✓ Local aio-tunnel container is running (Origin: <code>${escapeHtml(recommendedOrigin)}</code>). Remote connectivity is not verified.</div>
                  <div style="font-size:11.5px;color:var(--text-muted);margin-top:4px;">Status: ${escapeHtml(res.local_tunnel.status)}</div>`;
       } else if (res.token_configured) {
-        html += `<div style="color:#fbbf24;font-weight:600;">⚠️ Tunnel token is saved, but local container aio-tunnel is stopped. Click 'Start' below to route traffic.</div>`;
+        html += `<div style="color:var(--amber);font-weight:600;">⚠️ Tunnel token is saved, but local container aio-tunnel is stopped. Click 'Start' below to route traffic.</div>`;
       } else {
         html += `<div style="color:var(--text-muted);font-size:12px;">ℹ️ No running Cloudflare connectors detected. Enter your Tunnel Token below and click 'Start'. Recommended origin: <code>${escapeHtml(recommendedOrigin)}</code>.</div>`;
       }
     }
 
     if (res.origin_warning) {
-      html += `<div style="margin-top:6px;color:#fbbf24;font-size:11.5px;">⚠️ ${escapeHtml(res.origin_warning)}</div>`;
+      html += `<div style="margin-top:6px;color:var(--amber);font-size:11.5px;">⚠️ ${escapeHtml(res.origin_warning)}</div>`;
     }
 
     body.innerHTML = html;
     if (banner) banner.style.display = 'block';
     return true;
   } catch (err) {
-    if (body) body.innerHTML = `<span style="color:#f87171;">⚠️ Could not scan Docker host: ${escapeHtml(err.message)}</span>`;
+    if (body) body.innerHTML = `<span style="color:var(--red);">⚠️ Could not scan Docker host: ${escapeHtml(err.message)}</span>`;
     return false;
   }
 }
@@ -4530,7 +4528,7 @@ document.getElementById('btn-push-cf-dns')?.addEventListener('click', async (e) 
   }
   if (!hostname) {
     notify('Enter your Web Player public address or external domain above before pushing DNS.', true);
-    if (baseUrlInput && typeof baseUrlInput.focus === 'function') baseUrlInput.focus();
+    (proxyUrlInput || baseUrlInput)?.focus?.();
     return;
   }
 
@@ -4550,7 +4548,7 @@ document.getElementById('btn-push-cf-dns')?.addEventListener('click', async (e) 
 
   if (isLocalHost) {
     notify('Cloudflare DNS requires a public domain name (e.g. https://watch.yourdomain.com), not a local IP address.', true);
-    if (baseUrlInput && typeof baseUrlInput.focus === 'function') baseUrlInput.focus();
+    (proxyUrlInput || baseUrlInput)?.focus?.();
     return;
   }
 
@@ -4644,17 +4642,17 @@ document.getElementById('btn-push-cf-dns')?.addEventListener('click', async (e) 
       if (resultBox) {
         resultBox.style.display = 'block';
         const appliedOrigin = res.service_url || serviceUrl;
-        let statusHtml = `<span style="color:#34d399;font-weight:700;">✓ ${escapeHtml(res.message)}</span>
+        let statusHtml = `<span style="color:var(--green);font-weight:700;">✓ ${escapeHtml(res.message)}</span>
           <div style="margin-top:4px;color:var(--text-muted);font-size:11.5px;">
             Hostname: <code>${escapeHtml(res.hostname)}</code> &rarr; Target: <code>${escapeHtml(res.cname_target)}</code> (Zone: <code>${escapeHtml(res.zone_name)}</code>, Proxied: ON)${appliedOrigin ? ` · Origin: <code>${escapeHtml(appliedOrigin)}</code>` : ''}
           </div>`;
         if (res.repaired || res.ingress_action === 'repaired') {
-          statusHtml += `<div style="margin-top:6px;padding:6px 10px;background:rgba(52,211,153,0.1);border:1px solid rgba(52,211,153,0.3);border-radius:6px;font-size:11.5px;color:#34d399;">
+          statusHtml += `<div style="margin-top:6px;padding:6px 10px;background:var(--green-bg);border:1px solid color-mix(in srgb, var(--green) 30%, transparent);border-radius:6px;font-size:11.5px;color:var(--green);">
             ✓ Repaired stale Cloudflare ingress rule${res.previous_service_url ? ` from <code>${escapeHtml(res.previous_service_url)}</code>` : ''} to <code>${escapeHtml(appliedOrigin)}</code>.
           </div>`;
         }
         if (res.ingress_error) {
-          statusHtml += `<div style="margin-top:6px;padding:6px 10px;background:rgba(248,113,113,0.12);border:1px solid rgba(248,113,113,0.35);border-radius:6px;font-size:11.5px;color:#fecaca;">
+          statusHtml += `<div style="margin-top:6px;padding:6px 10px;background:var(--red-bg);border:1px solid color-mix(in srgb, var(--red) 35%, transparent);border-radius:6px;font-size:11.5px;color:var(--red);">
             ⚠️ Ingress update note: ${escapeHtml(res.ingress_error)}
           </div>`;
         }
@@ -4674,11 +4672,11 @@ document.getElementById('btn-push-cf-dns')?.addEventListener('click', async (e) 
           </div>`;
         }
         if (!res.tunnel_started && !res.external_connector_active) {
-          statusHtml += `<div style="margin-top:8px;padding:8px 10px;background:rgba(251,191,36,0.1);border:1px solid rgba(251,191,36,0.3);border-radius:6px;font-size:12px;color:#fbbf24;">
+          statusHtml += `<div style="margin-top:8px;padding:8px 10px;background:var(--amber-bg);border:1px solid color-mix(in srgb, var(--amber) 30%, transparent);border-radius:6px;font-size:12px;color:var(--amber);">
             <strong>⚠️ 502 Bad Gateway Prevention:</strong> DNS is pointing to Cloudflare, but local connector startup was not confirmed. Check its status and logs, then use <strong>Start</strong> if needed. A running connector alone does not verify the origin service.
           </div>`;
         } else if (res.external_connector_active) {
-          statusHtml += `<div style="margin-top:8px;padding:8px 10px;background:rgba(52,211,153,0.1);border:1px solid rgba(52,211,153,0.3);border-radius:6px;font-size:12px;color:#34d399;">
+          statusHtml += `<div style="margin-top:8px;padding:8px 10px;background:var(--green-bg);border:1px solid color-mix(in srgb, var(--green) 30%, transparent);border-radius:6px;font-size:12px;color:var(--green);">
             ✓ DNS &amp; origin rule pushed for your active external connector without starting a duplicate <code>aio-tunnel</code>.
           </div>`;
         }
@@ -4715,7 +4713,7 @@ document.getElementById('btn-push-cf-dns')?.addEventListener('click', async (e) 
                 notify(`✓ Synced BASE_URL to ${targetBaseUrl}`);
               } catch (syncErr) {
                 if (mismatchStatus) {
-                  mismatchStatus.innerHTML = `<span style="color:#fecaca;">✗ ${escapeHtml(syncErr.message)}</span>`;
+                  mismatchStatus.innerHTML = `<span style="color:var(--red);">✗ ${escapeHtml(syncErr.message)}</span>`;
                 }
                 notify(`Failed to sync BASE_URL: ${syncErr.message}`, true);
               }
@@ -4730,7 +4728,7 @@ document.getElementById('btn-push-cf-dns')?.addEventListener('click', async (e) 
     notify(`Cloudflare DNS push failed: ${err.message}`, true);
     if (resultBox) {
       resultBox.style.display = 'block';
-      resultBox.innerHTML = `<span style="color:#f87171;font-weight:700;">✗ ${escapeHtml(err.message)}</span>`;
+      resultBox.innerHTML = `<span style="color:var(--red);font-weight:700;">✗ ${escapeHtml(err.message)}</span>`;
     }
   }
   });
@@ -4868,7 +4866,7 @@ async function runReachabilityCheck(options = {}) {
       }
       if (card?.dataset) card.dataset.opState = 'error';
     }
-    if (summaryEl) summaryEl.innerHTML = `<span style="color:#f87171;">✗ Reachability check failed: ${escapeHtml(err.message)}</span>`;
+    if (summaryEl) summaryEl.innerHTML = `<span style="color:var(--red);">✗ Reachability check failed: ${escapeHtml(err.message)}</span>`;
     if (resultsEl) resultsEl.innerHTML = `<div class="reachability-item reachability-fail"><strong>✗ Reachability check failed:</strong> ${escapeHtml(err.message)}</div>`;
     if (typeof notify === 'function') notify(`Reachability check failed: ${err.message}`, true);
     return null;
@@ -4892,6 +4890,14 @@ document.querySelectorAll('.streaming-mode-section .mode-pill').forEach(btn => {
   btn.addEventListener('click', () => {
     const mode = btn.getAttribute('data-mode');
     setStreamingMode(mode);
+    // Follow explicit mode switches without navigating on settings load.
+    // Hybrid supports either form, so keep the current tab in that case.
+    if (mode === 'debrid' || mode === 'usenet') {
+      const hash = '#portal-task-' + mode;
+      if (window.portalNavigation?.showTarget(hash)) {
+        window.history.replaceState(window.history.state, '', hash);
+      }
+    }
     if (typeof setFormDirty === 'function') setFormDirty(true);
   });
 });
@@ -4921,7 +4927,7 @@ function renderPlaybackReadiness() {
   let message = playbackReadiness?.message || 'Checking services and setup progress.';
   if (failed) {
     title = 'Setup needs attention';
-    message = 'Check the setup output below, then retry from Stack settings.';
+    message = 'Check the setup output below, then retry with Connect my stack on Home.';
   } else if (running) {
     title = 'Starting services';
     message = 'Setup is in progress. Playback controls appear when checks pass.';
@@ -4933,7 +4939,7 @@ function renderPlaybackReadiness() {
     message = 'Use the manifest in your player or run a playback test here.';
   } else if (needsSetup) {
     title = 'Finish setup';
-    message = 'Add your keys in Stack settings, then choose Connect my stack.';
+    message = 'Add your keys in Streaming, then choose Connect my stack.';
   }
 
   const banner = document.getElementById('startup-readiness');
@@ -5153,14 +5159,14 @@ async function runPlaybackTest() {
   if (statusEl) {
     statusEl.textContent = 'Testing media flow…';
     if (statusEl.dataset) statusEl.dataset.state = 'running';
-    if (statusEl.style) statusEl.style.color = '#38bdf8';
+    if (statusEl.style) statusEl.style.color = 'var(--accent-cyan)';
   }
   if (troubleshootEl && troubleshootEl.style) troubleshootEl.style.display = 'none';
 
-  setTestStep(stepAuth, iconAuth, descAuth, 'running', '⏳', '#38bdf8', 'Checking provider / server credentials…');
-  setTestStep(stepRes, iconRes, descRes, 'pending', '○', '#8fa1a8', 'Waiting…');
-  setTestStep(stepMedia, iconMedia, descMedia, 'pending', '○', '#8fa1a8', 'Waiting…');
-  setTestStep(stepPlayback, iconPlayback, descPlayback, 'pending', '○', '#8fa1a8', 'Waiting…');
+  setTestStep(stepAuth, iconAuth, descAuth, 'running', '⏳', 'var(--accent-cyan)', 'Checking provider / server credentials…');
+  setTestStep(stepRes, iconRes, descRes, 'pending', '○', 'var(--text-muted)', 'Waiting…');
+  setTestStep(stepMedia, iconMedia, descMedia, 'pending', '○', 'var(--text-muted)', 'Waiting…');
+  setTestStep(stepPlayback, iconPlayback, descPlayback, 'pending', '○', 'var(--text-muted)', 'Waiting…');
 
   testBtns.forEach(btn => { if (btn) btn.disabled = true; });
   const mode = document.getElementById('streaming-mode')?.value || 'debrid';
@@ -5200,12 +5206,12 @@ async function runPlaybackTest() {
       if (statusEl) {
         statusEl.textContent = '✓ Media read verified';
         if (statusEl.dataset) statusEl.dataset.state = 'pass';
-        if (statusEl.style) statusEl.style.color = '#34d399';
+        if (statusEl.style) statusEl.style.color = 'var(--green)';
       }
       if (stepPlayback?.dataset) stepPlayback.dataset.stepState = 'running';
       if (iconPlayback) {
         iconPlayback.textContent = '▶';
-        if (iconPlayback.style) iconPlayback.style.color = '#38bdf8';
+        if (iconPlayback.style) iconPlayback.style.color = 'var(--accent-cyan)';
       }
       if (descPlayback) descPlayback.textContent = 'Press Play in the preview to verify browser playback.';
 
@@ -5227,12 +5233,12 @@ async function runPlaybackTest() {
               if (statusEl.dataset) statusEl.dataset.state = 'pass';
             }
             if (stepPlayback?.dataset) stepPlayback.dataset.stepState = 'pass';
-            if (iconPlayback) { iconPlayback.textContent = '✓'; if (iconPlayback.style) iconPlayback.style.color = '#34d399'; }
+            if (iconPlayback) { iconPlayback.textContent = '✓'; if (iconPlayback.style) iconPlayback.style.color = 'var(--green)'; }
             if (descPlayback) descPlayback.textContent = 'Confirmed browser video playback.';
           };
           videoPreview.onerror = () => {
             if (stepPlayback?.dataset) stepPlayback.dataset.stepState = 'warn';
-            if (iconPlayback) { iconPlayback.textContent = '⚠'; if (iconPlayback.style) iconPlayback.style.color = '#fbbf24'; }
+            if (iconPlayback) { iconPlayback.textContent = '⚠'; if (iconPlayback.style) iconPlayback.style.color = 'var(--amber)'; }
             if (descPlayback) descPlayback.textContent = 'The browser could not play the preview. Try the direct link in your player.';
           };
         }
@@ -5243,7 +5249,7 @@ async function runPlaybackTest() {
       } else {
         if (previewEmpty) previewEmpty.hidden = false;
         if (stepPlayback?.dataset) stepPlayback.dataset.stepState = 'pass';
-        if (iconPlayback) { iconPlayback.textContent = '✓'; if (iconPlayback.style) iconPlayback.style.color = '#34d399'; }
+        if (iconPlayback) { iconPlayback.textContent = '✓'; if (iconPlayback.style) iconPlayback.style.color = 'var(--green)'; }
         if (descPlayback) descPlayback.textContent = 'Stream verified; test playback in your external player.';
       }
       notify('Streams found and media read verified. Start the preview to check browser playback.');
@@ -5253,12 +5259,12 @@ async function runPlaybackTest() {
       if (statusEl) {
         statusEl.textContent = res.status === 'warning' ? '⚠ Playback Warning' : '✗ Setup check failed';
         if (statusEl.dataset) statusEl.dataset.state = res.status === 'warning' ? 'warn' : 'fail';
-        if (statusEl.style) statusEl.style.color = res.status === 'warning' ? '#fbbf24' : '#f87171';
+        if (statusEl.style) statusEl.style.color = res.status === 'warning' ? 'var(--amber)' : 'var(--red)';
       }
       if (stepPlayback?.dataset) stepPlayback.dataset.stepState = 'skipped';
       if (iconPlayback) {
         iconPlayback.textContent = '✗';
-        if (iconPlayback.style) iconPlayback.style.color = '#8fa1a8';
+        if (iconPlayback.style) iconPlayback.style.color = 'var(--text-muted)';
       }
       if (descPlayback) descPlayback.textContent = 'Skipped because an earlier check failed.';
       notify(`Playback check: ${res.message || 'Verification issue detected'}`, true);
@@ -5274,7 +5280,7 @@ async function runPlaybackTest() {
     if (statusEl) {
       statusEl.textContent = '✗ Check Interrupted';
       if (statusEl.dataset) statusEl.dataset.state = 'fail';
-      if (statusEl.style) statusEl.style.color = '#f87171';
+      if (statusEl.style) statusEl.style.color = 'var(--red)';
     }
     if (stepAuth?.dataset) stepAuth.dataset.stepState = 'fail';
     if (descAuth) descAuth.textContent = `Error: ${err.message}`;
@@ -5391,8 +5397,17 @@ async function refreshActivityJournal() {
 
 async function restoreBackupArchive(filename, button) {
   if (!filename) return false;
+  if (setupSaveInFlight) {
+    notify('Wait for the current save or restore to finish.', true);
+    return false;
+  }
   const scope = button?.dataset?.settingsOnly === 'true' ? 'settings and player preferences only' : 'stack configuration and databases';
-  if (!confirm(`Restore backup "${filename}"? This will overwrite current ${scope}.`)) return false;
+  if (!confirm(`Restore backup "${filename}"? This will overwrite current ${scope} and discard unsaved edits.`)) return false;
+  const form = document.getElementById('setup-form');
+  let reloading = false;
+  setupSaveInFlight = true;
+  if (form) form.inert = true;
+  renderQuickSettingsState();
   const restoreBtns = Array.from(document.querySelectorAll?.('.btn-restore-backup') || []);
   const targets = restoreBtns.length ? restoreBtns : (button ? [button] : []);
   const origText = button ? button.textContent : '';
@@ -5421,6 +5436,19 @@ async function restoreBackupArchive(filename, button) {
       actionPill.textContent = 'Restored';
       if (actionPill.dataset) actionPill.dataset.state = 'ok';
     }
+    // A subsequent Connect posts the entire form. Never leave pre-restore values in it.
+    const loaded = await loadSettings().catch(() => false);
+    if (!loaded) {
+      notify('Backup restored. Reloading the portal to fetch the restored settings.');
+      reloading = true;
+      location.reload();
+      return true;
+    }
+    const refreshed = await Promise.allSettled([loadManifest(), refreshBackupsList()]);
+    if (refreshed.some(result => result.status === 'rejected')) {
+      notify('Backup restored. Reload the portal to refresh manifests and backups.', true);
+      return true;
+    }
     notify(res?.message || `Backup ${filename} restored.`);
     return true;
   } catch (error) {
@@ -5433,6 +5461,11 @@ async function restoreBackupArchive(filename, button) {
     notify(`Restore failed: ${error.message}`, true);
     return false;
   } finally {
+    if (!reloading) {
+      setupSaveInFlight = false;
+      if (form) form.inert = false;
+      renderQuickSettingsState();
+    }
     targets.forEach(btn => { if (btn) btn.disabled = false; });
     if (button) {
       button.removeAttribute?.('aria-busy');
@@ -6694,10 +6727,29 @@ async function updateZileanCacheStats(providedStats) {
 
 let healthInterval = null;
 
+function renderFleetLatency(watchdog) {
+  const badge = document.getElementById('topbar-latency-badge');
+  if (!badge) return;
+  const measured = value => Number.isFinite(value) && value >= 0;
+  let latency = watchdog.latency_ms;
+  if (!measured(latency) && Array.isArray(watchdog.services)) {
+    const samples = watchdog.services.map(service => service?.latency_ms).filter(measured);
+    if (samples.length) latency = samples.reduce((sum, value) => sum + value, 0) / samples.length;
+  }
+  const available = measured(latency);
+  const ms = Math.round(latency);
+  badge.className = 'host-badge latency-badge';
+  if (available) badge.className += ' ' + (ms < 50 ? 'latency-green' : ms < 200 ? 'latency-yellow' : 'latency-red');
+  const text = document.getElementById('topbar-latency-text') || badge;
+  text.textContent = available ? ms + ' ms' : '— ms';
+  badge.title = available ? 'Fleet latency' : 'No latency measurements available';
+}
+
 function applyTelemetrySnapshot(data, { stream = false } = {}) {
   if (!data) return;
   const res = data.resources || {};
   const wd = data.watchdog || {};
+  renderFleetLatency(wd);
   const bk = data.backup || {};
   const idx = data.indexer_health || {};
   const zil = data.zilean || {};
@@ -6767,8 +6819,9 @@ function applyTelemetrySnapshot(data, { stream = false } = {}) {
   if (Array.isArray(res.containers) && res.containers.length) {
     lastCardResources = res.containers;
     lastCardCheckedAt = data.timestamp || '';
-    try { if (typeof updateServiceCardResources === 'function') updateServiceCardResources(); } catch (_) {}
   }
+  // Service probes may arrive without host container statistics.
+  if (data.zilean || res.containers?.length) updateServiceCardResources();
 }
 
 async function refreshEngineStatus() {
@@ -7034,21 +7087,6 @@ function applyHealthStreamPayload(data) {
         ...data,
         watchdog: { ...wd, overall: wd.overall || wd.overall_status }
       };
-
-  const latencyBadge = document.getElementById('topbar-latency-badge');
-  if (latencyBadge) {
-    let latencyMs = 0;
-    if (typeof wd.latency_ms === 'number') {
-      latencyMs = Math.round(wd.latency_ms);
-    } else if (Array.isArray(wd.services) && wd.services.length > 0) {
-      const valid = wd.services.map(s => s.latency_ms).filter(n => typeof n === 'number');
-      if (valid.length > 0) latencyMs = Math.round(valid.reduce((a, b) => a + b, 0) / valid.length);
-    } else {
-      latencyMs = 18;
-    }
-    latencyBadge.textContent = `● ${latencyMs}ms Fleet Latency`;
-    latencyBadge.className = 'latency-badge ' + (latencyMs < 50 ? 'latency-green' : (latencyMs < 200 ? 'latency-yellow' : 'latency-red'));
-  }
 
   applyTelemetrySnapshot(normalized, { stream: true });
 
@@ -7723,7 +7761,7 @@ function initShortcutsAndHUD() {
   }
 
   const navMap = {
-    '1': '#manifest',
+    '1': '#startup-readiness',
     '2': '#step-streaming-providers',
     '3': '#step-addon-catalogs',
     '4': '#anime-section-card',
@@ -7732,6 +7770,14 @@ function initShortcutsAndHUD() {
     '7': '#player-users',
     '8': '#maintenance'
   };
+
+  function jumpToShortcut(hash, behavior) {
+    const target = document.querySelector(hash);
+    if (!target) return;
+    window.portalNavigation?.showTarget(target, true);
+    target.scrollIntoView({ behavior });
+    if (window.location?.hash !== hash) history.pushState(null, '', hash);
+  }
 
   if (typeof document !== 'undefined' && document.addEventListener) {
     document.addEventListener('keydown', (e) => {
@@ -7813,26 +7859,17 @@ function initShortcutsAndHUD() {
         const openPlayerBtn = document.getElementById('aiostreams-player-action');
         if (testBtn && !testBtn.disabled) {
           testBtn.click();
+          jumpToShortcut('#playback-test-card', scrollBehavior);
         } else if (openPlayerBtn && openPlayerBtn.style.display !== 'none') {
           openPlayerBtn.click();
         }
       } else if (e.key === 'e' || e.key === 'E') {
         e.preventDefault();
-        const bundleCard = document.getElementById('card-encrypted-bundle');
-        if (bundleCard) {
-          window.portalNavigation?.showTarget(bundleCard, true);
-          bundleCard.scrollIntoView({ behavior: scrollBehavior });
-          const pass = document.getElementById('bundle-passphrase');
-          if (pass) pass.focus();
-        }
+        jumpToShortcut('#card-encrypted-bundle', scrollBehavior);
+        document.getElementById('bundle-passphrase')?.focus({ preventScroll: true });
       } else if (navMap[e.key]) {
         e.preventDefault();
-        const target = document.querySelector(navMap[e.key]);
-        if (target) {
-          window.portalNavigation?.showTarget(target, true);
-          target.scrollIntoView({ behavior: scrollBehavior });
-          history.pushState(null, '', navMap[e.key]);
-        }
+        jumpToShortcut(navMap[e.key], scrollBehavior);
       }
     });
   }

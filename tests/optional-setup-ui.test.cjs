@@ -68,6 +68,81 @@ function deferred() {
   return {promise,resolve,reject};
 }
 
+test('settings refresh leaves tabbed provider forms and the remote access guide available', () => {
+  const {document,context} = form({});
+  const debrid = document.getElementById('debrid-provider-container');
+  const usenet = document.getElementById('usenet-primary-container');
+  const guide = document.getElementById('remote-access-guide');
+  vm.runInContext(source.match(/function setStreamingMode\(mode\) \{[\s\S]*?\n\}/)[0], context);
+  vm.runInContext(source.match(/function setAccessScope\(scope\) \{[\s\S]*?\n\}/)[0], context);
+  vm.runInContext("setStreamingMode('debrid'); setAccessScope('local')", context);
+  assert.equal(usenet.style.display, 'none');
+  assert.equal(guide.hidden, true);
+  for (const block of [debrid, usenet, guide]) {
+    block.parentElement = {matches: selector => selector === '[data-portal-task]'};
+  }
+  vm.runInContext("setStreamingMode('usenet'); setAccessScope('local')", context);
+  assert.equal(debrid.style.display, 'block');
+  assert.equal(guide.hidden, false);
+  assert.equal(guide.style.display, 'block');
+  vm.runInContext("setStreamingMode('debrid')", context);
+  assert.equal(usenet.style.display, 'block');
+});
+
+test('only explicit single-provider mode switches navigate to a matching tab', () => {
+  const {document, context} = form({});
+  const modes = ['usenet', 'hybrid', 'debrid'].map(mode => ({
+    getAttribute: () => mode,
+    addEventListener(type, handler) { this[type] = handler; }
+  }));
+  document.querySelectorAll = selector => selector.includes('streaming-mode-section') ? modes : [];
+  const targets = [], hashes = [];
+  context.window = {
+    portalNavigation: {showTarget: hash => targets.push(hash)},
+    history: {replaceState: (_, title, hash) => hashes.push(hash)}
+  };
+  context.setFormDirty = () => {};
+  vm.runInContext(source.match(/function setStreamingMode\(mode\) \{[\s\S]*?\n\}/)[0], context);
+  vm.runInContext(source.slice(source.lastIndexOf("document.querySelectorAll('.streaming-mode-section"), source.indexOf('let playbackReadiness =')), context);
+  vm.runInContext("setStreamingMode('debrid')", context);
+  for (const button of modes) button.click();
+  assert.deepEqual(targets, ['#portal-task-usenet', '#portal-task-debrid']);
+  assert.deepEqual(hashes, targets);
+});
+
+test('restore refreshes saved settings before Connect can submit the previous form', async () => {
+  const env = form({BASE_URL:'http://before.example',configuredKeys:['PROVIDER_KEY']});
+  const {context,nodes} = env;
+  await vm.runInContext('loadSettings()',context);
+  vm.runInContext(source.slice(source.indexOf('async function restoreBackupArchive('),
+    source.indexOf('async function pruneBackups(')),context);
+  const pending = deferred();
+  const steps = [];
+  let posted;
+  Object.assign(context,{
+    confirm:()=>true, notify(){}, renderQuickSettingsState(){},
+    loadManifest:async()=>steps.push('manifest'), refreshBackupsList:async()=>steps.push('backups'),
+    api:async(path,options)=>{
+      steps.push(path);
+      if (path==='/api/env') return pending.promise;
+      if (path==='/api/save-env') posted = JSON.parse(options.body);
+      return {success:true};
+    }
+  });
+  const submit = () => nodes.get('setup-form').handlers.submit({preventDefault(){}});
+  const restoring = context.restoreBackupArchive('settings.tar.gz',{dataset:{settingsOnly:'true'}});
+  await new Promise(setImmediate);
+  assert.deepEqual(steps,['/api/backups/restore','/api/env']);
+  await submit();
+  assert.equal(posted, undefined);
+  pending.resolve({BASE_URL:'http://restored.example',configuredKeys:['PROVIDER_KEY']});
+  assert.equal(await restoring,true);
+  assert.deepEqual(steps.slice(-2),['manifest','backups']);
+  assert.equal(nodes.get('base-url').value,'http://restored.example');
+  await submit();
+  assert.equal(posted.BASE_URL,'http://restored.example');
+});
+
 test('pending save blocks duplicate submission and preserves newer edits and dirty state',async()=>{
   const env=form({configuredKeys:['PROVIDER_KEY'],BASE_URL:'http://saved.example'});
   await vm.runInContext('loadSettings()',env.context);
@@ -1058,10 +1133,13 @@ test('btn-push-cf-dns rejects private/local IP hostnames and resolves cname_targ
   await vm.runInContext('loadSettings()', env.context);
 
   // 1. Private/local IP rejection
+  let proxyFocused = false;
+  env.nodes.get('proxy-url').focus = () => { proxyFocused = true; };
   env.nodes.get('base-url').value = 'http://192.168.1.100:3001';
   env.nodes.get('cf-api-token').value = 'api-token-valid';
   await env.nodes.get('btn-push-cf-dns').handlers.click({ currentTarget: env.nodes.get('btn-push-cf-dns') });
   assert.match(lastNotification, /Cloudflare DNS requires a public domain name/);
+  assert.equal(proxyFocused, true);
   assert.equal(env.calls.length, 0);
 
   // 2. Localhost rejection
@@ -2693,4 +2771,19 @@ test('new provider keys are checked before save and failed verification preserve
       assert.equal(env.nodes.get('setup-button').disabled, false);
     }
   }
+});
+
+test('fleet latency uses measured samples and clears unavailable readings', () => {
+  const badge = {};
+  const text = {};
+  const ctx = vm.createContext({document: {getElementById: id => id === 'topbar-latency-text' ? text : badge}});
+  vm.runInContext(source.slice(source.indexOf('function renderFleetLatency('), source.indexOf('function applyTelemetrySnapshot(')), ctx);
+  ctx.renderFleetLatency({ latency_ms: 0 });
+  assert.equal(text.textContent, '0 ms');
+  ctx.renderFleetLatency({ services: [{latency_ms: 80}, {}, {latency_ms: 100}, {latency_ms: -1}] });
+  assert.equal(text.textContent, '90 ms');
+  assert.match(badge.className, /latency-yellow/);
+  ctx.renderFleetLatency({services: []});
+  assert.equal(text.textContent, '— ms');
+  assert.equal(badge.className, 'host-badge latency-badge');
 });

@@ -39,3 +39,39 @@ test('app.js wires the picker to localStorage', () => {
   assert.match(js, /function initThemePicker\(\)/);
   assert.match(js, /localStorage\.setItem\('aio-theme'/);
 });
+
+test('text and status colors stay readable on each theme surface', () => {
+  function luminance(hex) {
+    const linear = hex.match(/[\da-f]{2}/gi).map(pair => {
+      const value = parseInt(pair, 16) / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
+  }
+  const palettes = {};
+  for (const [, theme = 'dark', declarations] of css.matchAll(/:root(?:\[data-theme="(\w+)"\])?\s*\{([^}]+)\}/g)) {
+    const colors = palettes[theme] ??= {};
+    for (const [, key, hex] of declarations.matchAll(/--([\w-]+):\s*(#[\da-f]{6});/gi)) {
+      colors[key] = luminance(hex);
+    }
+  }
+  for (const theme of ['dark', 'light', 'ocean', 'ember']) {
+    const values = { ...palettes.dark, ...palettes[theme] };
+    function check(text, surface) {
+      const a = values[text], b = values[surface];
+      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      assert.ok(ratio >= 4.5, `${theme} ${text} on ${surface} has contrast ${ratio.toFixed(2)}`);
+    }
+    for (const surface of ['bg', 'panel', 'panel-sunken', 'panel-elevated']) {
+      for (const text of ['text-main', 'text-sub', 'text-muted', 'text-faint', 'accent-cyan', 'accent-gold', 'green', 'red', 'violet']) {
+        check(text, surface);
+      }
+    }
+    check('color-text-on-accent', 'accent-cyan');
+    check('color-text-on-accent', 'green');
+  }
+});
+
+test('dynamic status labels inherit the active palette when switching themes', () => {
+  assert.doesNotMatch(js, /(?:style\.color\s*=|color:|setStep\()[^;\n]*#[a-f\d]{6}\b/i);
+});
